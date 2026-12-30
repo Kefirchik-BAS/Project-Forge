@@ -14,6 +14,7 @@ internal sealed class ReadyHudArtWindow:Window
     internal sealed record Result(ReadyHudArtCatalog.Entry Entry,int Tint);
     private sealed record Row(ReadyHudArtCatalog.Entry Entry,string Title,Bitmap Bitmap);
     private readonly Row[] _rows;
+    private static readonly PrototypeSpriteCategory[] SpriteCategories=Enum.GetValues<PrototypeSpriteCategory>().Where(c=>c!=PrototypeSpriteCategory.Terrain).ToArray();
     private readonly TextBox _search=new(){Name="ReadyHudArtSearch",MaxLength=128};
     private readonly ComboBox _kind=new(){Name="ReadyHudArtKind",MinWidth=130};
     private readonly ListBox _list=new(){Name="ReadyHudArtList"};
@@ -43,7 +44,8 @@ internal sealed class ReadyHudArtWindow:Window
         }
         catch{foreach(var row in rows)row.Bitmap.Dispose();throw;}
         _rows=rows.ToArray();
-        _kind.ItemsSource=new[]{T("PrototypeGalleryAll"),T("HudArtFrames"),T("HudArtImages")};_kind.SelectedIndex=0;
+        _kind.ItemsSource=new[]{T("PrototypeGalleryAll"),T("HudArtFrames"),T("HudArtImages")}.Concat(
+            SpriteCategories.Select(c=>T(PrototypeShapeAsset.CategoryKey(c)))).ToArray();_kind.SelectedIndex=0;
         _search.PlaceholderText=T("PrototypeGallerySearch");_add.Content=T("HudArtAdd");
         var cancel=new Button{Name="ReadyHudArtCancel",Content=T("Cancel"),IsCancel=true};
         _list.ItemTemplate=new FuncDataTemplate<Row>((row,_)=>row is null?null:new StackPanel
@@ -55,7 +57,7 @@ internal sealed class ReadyHudArtWindow:Window
                 new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3,Children=
                 {
                     new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold},
-                    new TextBlock{Text=T(row.Entry.IsFrame?"HudArtFrames":"HudArtImages"),FontSize=11,Opacity=.75}
+                    new TextBlock{Text=T(row.Entry.Shape is PrototypeShape shape?PrototypeShapeAsset.CategoryKey(PrototypeShapeAsset.Category(shape)):"HudArtFrames"),FontSize=11,Opacity=.75}
                 }}
             }
         });
@@ -89,7 +91,9 @@ internal sealed class ReadyHudArtWindow:Window
     private Row[] CurrentRows()
     {
         string query=_search.Text?.Trim()??"";
-        return _rows.Where(r=>(_kind.SelectedIndex!=1||r.Entry.IsFrame)&&(_kind.SelectedIndex!=2||!r.Entry.IsFrame)&&
+        int index=_kind.SelectedIndex;
+        return _rows.Where(r=>(index!=1||r.Entry.IsFrame)&&(index!=2||!r.Entry.IsFrame)&&
+            (index<3||r.Entry.Shape is PrototypeShape shape&&PrototypeShapeAsset.Category(shape)==SpriteCategories[index-3])&&
             (r.Title.Contains(query,StringComparison.OrdinalIgnoreCase)||r.Entry.Id.Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
     }
     private void Refresh()

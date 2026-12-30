@@ -8,8 +8,10 @@ internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring,
     Panel, InventorySlot, ProgressTrack, ProgressFill, ToggleOn, ToggleOff, Pointer, SpeechBubble,
     TerrainGrass, TerrainDirt, TerrainSand, TerrainSnow, TerrainWater, TerrainStone, TerrainBrick, TerrainWood,
     TerrainMetal, TerrainCobble, TerrainAsphalt, TerrainChecker,
-    CraftPotion, CraftHerb, CraftMushroom, CraftLog, CraftOre, CraftIngot, CraftCrystal, CraftFabric, CraftRope, CraftScroll, CraftBook, CraftBread, CraftApple, CraftWaterFlask, CraftLantern, CraftCompass }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting }
+    CraftPotion, CraftHerb, CraftMushroom, CraftLog, CraftOre, CraftIngot, CraftCrystal, CraftFabric, CraftRope, CraftScroll, CraftBook, CraftBread, CraftApple, CraftWaterFlask, CraftLantern, CraftCompass,
+    ControlPlay, ControlPause, ControlStop, ControlRestart, ControlHome, ControlBack, ControlForward, ControlSave, ControlFolder, ControlSlider,
+    ControlSpeaker, ControlMute, ControlInfo, ControlWarning, ControlKeyboard, ControlMouse }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting, Controls }
 
 /// <summary>Original tintable silhouettes and terrain tiles, immediately usable as ordinary Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
@@ -31,6 +33,9 @@ internal static class PrototypeShapeAsset
             PrototypeShape.Pointer or PrototypeShape.SpeechBubble=>PrototypeSpriteCategory.Widgets,
         PrototypeShape.CraftPotion or PrototypeShape.CraftHerb or PrototypeShape.CraftMushroom or PrototypeShape.CraftLog or PrototypeShape.CraftOre or PrototypeShape.CraftIngot or PrototypeShape.CraftCrystal or PrototypeShape.CraftFabric or
             PrototypeShape.CraftRope or PrototypeShape.CraftScroll or PrototypeShape.CraftBook or PrototypeShape.CraftBread or PrototypeShape.CraftApple or PrototypeShape.CraftWaterFlask or PrototypeShape.CraftLantern or PrototypeShape.CraftCompass=>PrototypeSpriteCategory.Crafting,
+        PrototypeShape.ControlPlay or PrototypeShape.ControlPause or PrototypeShape.ControlStop or PrototypeShape.ControlRestart or PrototypeShape.ControlHome or PrototypeShape.ControlBack or PrototypeShape.ControlForward or
+            PrototypeShape.ControlSave or PrototypeShape.ControlFolder or PrototypeShape.ControlSlider or PrototypeShape.ControlSpeaker or PrototypeShape.ControlMute or PrototypeShape.ControlInfo or PrototypeShape.ControlWarning or
+            PrototypeShape.ControlKeyboard or PrototypeShape.ControlMouse=>PrototypeSpriteCategory.Controls,
         _ when IsTerrain(shape)=>PrototypeSpriteCategory.Terrain,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
@@ -294,6 +299,60 @@ internal static class PrototypeShapeAsset
                 canvas.DrawRoundRect(new SKRect(25,4,39,12),3,3,paint);
                 Polygon(32,14,43,43,32,39,21,43);HolePolygon(32,22,32,35,25,39);
                 canvas.DrawCircle(32,34,3,paint);break;
+            // Original neutral action glyphs use the same transparent/tintable sprite pipeline.
+            case PrototypeShape.ControlPlay:
+                Polygon(17,7,56,32,17,57);break;
+            case PrototypeShape.ControlPause:
+                canvas.DrawRoundRect(new SKRect(13,7,27,57),3,3,paint);
+                canvas.DrawRoundRect(new SKRect(37,7,51,57),3,3,paint);break;
+            case PrototypeShape.ControlStop:
+                canvas.DrawRoundRect(new SKRect(10,10,54,54),5,5,paint);break;
+            case PrototypeShape.ControlRestart:
+                using(var arc=new SKPaint{Color=color,IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=8,StrokeCap=SKStrokeCap.Round})
+                    canvas.DrawArc(new SKRect(9,9,55,55),-45,290,false,arc);
+                Polygon(6,10,28,12,16,30);break;
+            case PrototypeShape.ControlHome:
+                Polygon(5,27,32,5,59,27,51,27,51,58,13,58,13,27);
+                HoleRoundRect(27,39,39,58,2);break;
+            case PrototypeShape.ControlBack:
+                ThinStroke(9,34,11,13,32,34,53);ThinStroke(9,13,32,56,32);break;
+            case PrototypeShape.ControlForward:
+                ThinStroke(9,30,11,51,32,30,53);ThinStroke(9,8,32,51,32);break;
+            case PrototypeShape.ControlSave:
+                Polygon(7,6,45,6,57,18,57,58,7,58);
+                HoleRoundRect(16,6,41,26,2);HoleRoundRect(17,36,47,51,3);
+                canvas.DrawRect(new SKRect(31,8,37,22),paint);break;
+            case PrototypeShape.ControlFolder:
+                Polygon(5,15,23,15,30,23,58,23,58,54,5,54);
+                HoleRect(10,29,53,33);break;
+            case PrototypeShape.ControlSlider:
+                ThinStroke(5,9,14,55,14);ThinStroke(5,9,32,55,32);ThinStroke(5,9,50,55,50);
+                canvas.DrawCircle(23,14,8,paint);canvas.DrawCircle(43,32,8,paint);canvas.DrawCircle(29,50,8,paint);
+                HoleCircle(23,14,3);HoleCircle(43,32,3);HoleCircle(29,50,3);break;
+            case PrototypeShape.ControlSpeaker:
+                Polygon(6,23,20,23,33,12,33,52,20,41,6,41);
+                using(var waves=new SKPaint{Color=color,IsAntialias=true,Style=SKPaintStyle.Stroke,StrokeWidth=5,StrokeCap=SKStrokeCap.Round})
+                {
+                    canvas.DrawArc(new SKRect(19,15,51,49),-55,110,false,waves);
+                    canvas.DrawArc(new SKRect(11,7,59,57),-55,110,false,waves);
+                }
+                break;
+            case PrototypeShape.ControlMute:
+                Polygon(6,23,20,23,33,12,33,52,20,41,6,41);
+                ThinStroke(6,41,24,57,40);ThinStroke(6,57,24,41,40);break;
+            case PrototypeShape.ControlInfo:
+                canvas.DrawCircle(32,32,27,paint);HoleCircle(32,32,21);
+                canvas.DrawCircle(32,20,4,paint);canvas.DrawRoundRect(new SKRect(28,28,36,47),3,3,paint);break;
+            case PrototypeShape.ControlWarning:
+                Polygon(32,5,60,55,4,55);
+                HoleRoundRect(29,21,35,38,2);HoleCircle(32,46,3);break;
+            case PrototypeShape.ControlKeyboard:
+                canvas.DrawRoundRect(new SKRect(5,12,59,52),5,5,paint);
+                for(int y=18;y<=34;y+=8)for(int x=11;x<=47;x+=9)HoleRoundRect(x,y,x+6,y+5,1);
+                HoleRoundRect(17,42,47,47,1);break;
+            case PrototypeShape.ControlMouse:
+                canvas.DrawRoundRect(new SKRect(15,5,49,59),17,17,paint);
+                HoleRect(30,8,34,28);HoleRect(17,27,47,30);break;
         }
         // Shared path and knockout helpers leave genuinely transparent pixels, including holes.
         void Polygon(params float[] points)=>DrawPolygon(paint,points);
