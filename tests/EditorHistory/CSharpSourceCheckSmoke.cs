@@ -2027,8 +2027,10 @@ public partial class MainWindow
             targets.SelectedIndex=-1;Click("GraphApply");await Task.Delay(60);
             if(Action("GraphUndo").IsEnabled||!dialog.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==L("GraphSignalUnavailable")))
                 throw new Exception("Missing command target was accepted or not explained");
-            SelectEntity("GraphSignalTarget",builtin.Id);await Task.Delay(60);
-            if(!EndpointLabels("GraphSignalEndpoint","GraphSignalAngle","GraphSignalSpeed"))throw new Exception("Built-in command endpoints mixed with user bridge");
+            SelectEntity("GraphSignalTarget",builtin.Id);
+            // Wait for the dependent picker rather than assuming an inspector refresh fits in one fixed delay.
+            await Until(()=>IsSelected("GraphSignalTarget",builtin.Id)&&EndpointLabels("GraphSignalEndpoint","GraphSignalAngle","GraphSignalSpeed"),
+                "Built-in command endpoints mixed with user bridge");
             Find<ComboBox>("GraphSignalEndpoint").SelectedIndex=1;Click("GraphApply");await Task.Delay(80);
             if(!IsSelected("GraphSignalTarget",builtin.Id)||Find<ComboBox>("GraphSignalEndpoint").SelectedIndex!=1||!Action("GraphUndo").IsEnabled)throw new Exception("Built-in command selection not applied");
             Click("GraphUndo");await Task.Delay(80);
