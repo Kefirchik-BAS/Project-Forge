@@ -18,6 +18,10 @@ internal sealed partial class GraphEditorWindow
     private readonly TextBlock _ruleContext=new(){Name="GraphRuleOwnerContext",TextWrapping=TextWrapping.Wrap,Opacity=.85,VerticalAlignment=VerticalAlignment.Center};
     private readonly Image _ruleOwnerPreview=new(){Name="GraphRuleOwnerPreview",Width=44,Height=44,Stretch=Stretch.Uniform,IsVisible=false};
     private Guid? _rulePreviewOwner;
+    private readonly Button _ruleRecipeShortcut=new(){Name="OpenRuleRecipes",IsEnabled=false};
+    private readonly Button _ruleMechanicShortcut=new(){Name="OpenRuleMechanics",IsEnabled=false};
+    private GraphDocument? _ruleCatalogDocument;
+    private Guid? _ruleCatalogOwner;
     private readonly ComboBox _ruleRoot = new() { Name = "GraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _ruleFilter = new() { Name = "GraphRuleFilter", MaxLength = 120 };
     private readonly ListBox _ruleRows = new() { Name = "GraphRuleRows" };
@@ -63,15 +67,16 @@ internal sealed partial class GraphEditorWindow
         {
             try
             {
-                // The selected root's explicit owner takes precedence; an empty object filter still opens that object.
-                var owners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
-                Guid? owner=(_ruleRoot.SelectedItem is Choice root&&owners.TryGetValue(root.Id,out var id))?id:
-                    (_ruleOwnerFilter.SelectedItem as RuleOwnerOption)?.Owner;
-                await ObjectScriptsAsync(owner is Guid exact&&_scene.Entities.Any(e=>e.Id==exact)?exact:null);
+                await ObjectScriptsAsync(CurrentRuleOwner());
             }
             catch(Exception error){_status.Text=error.Message;}
         });
         scripts.Name="OpenRuleObjectScripts";actions.Children.Add(scripts);
+        _ruleRecipeShortcut.Content=T("RuleRecipes");
+        _ruleMechanicShortcut.Content=T("MechanicRecipes");
+        _ruleRecipeShortcut.Click+=async(_,_)=>await OpenRuleCatalogAsync(ObjectScriptStart.Recipes);
+        _ruleMechanicShortcut.Click+=async(_,_)=>await OpenRuleCatalogAsync(ObjectScriptStart.Mechanics);
+        actions.Children.Add(_ruleRecipeShortcut);actions.Children.Add(_ruleMechanicShortcut);
         header.Children.Add(actions);
         header.Children.Add(_ruleActions);
         _rulesPanel = new Grid { Name = "GraphRulesPanel", IsVisible = false,
@@ -189,6 +194,47 @@ internal sealed partial class GraphEditorWindow
         catch(Exception error){ToolTip.SetTip(_ruleOwnerPreview,error.Message);}
     }
 
+    /// <summary>Use an explicit event owner or an exact selected object, never an arbitrary first object.</summary>
+    private Guid? CurrentRuleOwner()
+    {
+        var owners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
+        Guid? owner=(_ruleRoot.SelectedItem is Choice root&&owners.TryGetValue(root.Id,out var id))?id:
+            (_ruleOwnerFilter.SelectedItem as RuleOwnerOption)?.Owner;
+        return owner is Guid exact&&_scene.Entities.Any(e=>e.Id==exact)?exact:null;
+    }
+
+    /// <summary>Open the same validated creation flow with the current exact object and requested catalogue.</summary>
+    private async Task OpenRuleCatalogAsync(ObjectScriptStart start)
+    {
+        try
+        {
+            if(CurrentRuleOwner() is Guid owner)await ObjectScriptsAsync(owner,start);
+        }
+        catch(Exception error){_status.Text=error.Message;}
+    }
+
+    /// <summary>Count compatible templates once for the current graph revision and exact owner.</summary>
+    private void RefreshRuleCatalogShortcuts(Guid? owner,GraphDocument document)
+    {
+        if(ReferenceEquals(document,_ruleCatalogDocument)&&owner==_ruleCatalogOwner)return;
+        _ruleCatalogDocument=document;_ruleCatalogOwner=owner;
+        int rules=0,mechanics=0;
+        if(owner is Guid exact)
+        {
+            // A malformed draft must remain browsable even if a catalogue cannot inspect it.
+            try{rules=GraphRuleRecipeCatalog.Compatible(_draft,exact,allowNewParameter:true).Length;}
+            catch(Exception error){_status.Text=error.Message;}
+            try{mechanics=GraphMechanicRecipeCatalog.Compatible(_draft,exact).Length;}
+            catch(Exception error){_status.Text=error.Message;}
+        }
+        _ruleRecipeShortcut.Content=T("RuleRecipes")+" ("+rules+")";
+        _ruleMechanicShortcut.Content=T("MechanicRecipes")+" ("+mechanics+")";
+        _ruleRecipeShortcut.IsEnabled=rules>0;
+        _ruleMechanicShortcut.IsEnabled=mechanics>0;
+        ToolTip.SetTip(_ruleRecipeShortcut,T(owner is null?"RuleCatalogSelectOwner":rules==0?"RuleCatalogNoCompatible":"RuleCatalogReady"));
+        ToolTip.SetTip(_ruleMechanicShortcut,T(owner is null?"RuleCatalogSelectOwner":mechanics==0?"RuleCatalogNoCompatible":"RuleCatalogReady"));
+    }
+
     private void RefreshRules()
     {
         if (_rulesPanel?.IsVisible != true || _refreshingRules) return;
@@ -239,6 +285,7 @@ internal sealed partial class GraphEditorWindow
                 :selectedOwner is Guid selectedId?T("RuleOwnerNoRules")+": "+OwnerName(selectedId,true)
                 :selectedRoot!=Guid.Empty?T("RuleOwnerUnowned"):T("RuleNone");
             RefreshRuleOwnerPreview(contextOwner??selectedOwner);
+            RefreshRuleCatalogShortcuts((contextOwner??selectedOwner) is Guid catalogOwner&&entities.ContainsKey(catalogOwner)?catalogOwner:null,document);
             if (selectedRoot != Guid.Empty)
                 foreach (var step in GraphRuleProjection.Read(document, selectedRoot))
                 {

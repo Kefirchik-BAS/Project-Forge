@@ -259,6 +259,24 @@ public partial class MainWindow
             await Until(()=>Find<ListBox>(objectScripts,"ObjectScriptsObjects").SelectedItem?.ToString()?.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal)==true,
                 "Empty owner scope did not open the exact selected object.");
             objectScripts.Close();await Until(()=>!objectScripts.IsVisible,"Object scripts shortcut did not close.");
+            // Both direct catalogues use the exact object even when it has no authored events.
+            var readyRules=Find<Button>(editor,"OpenRuleRecipes");var readyMechanics=Find<Button>(editor,"OpenRuleMechanics");
+            await Until(()=>readyRules.IsEnabled&&readyMechanics.IsEnabled,"Compatible template shortcuts unavailable for empty owner.");
+            async Task CheckCatalogue(Button button,string name)
+            {
+                Click(button);
+                await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow"),"Direct catalogue owner form unavailable.");
+                var form=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name==name),"Direct catalogue did not open.");
+                if(Find<ListBox>(form,"ObjectScriptsObjects").SelectedItem?.ToString()?.Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal)!=true)
+                    throw new Exception("Direct catalogue selected the wrong same-name object.");
+                var catalogue=form.OwnedWindows.Single(w=>w.IsVisible&&w.Name==name);
+                catalogue.Close();await Until(()=>!catalogue.IsVisible,"Catalogue cancellation failed.");
+                form.Close();await Until(()=>!form.IsVisible,"Catalogue owner form did not close.");
+                if(!ReferenceEquals(original,editor.ObjectScriptDocumentForSmoke))throw new Exception("Catalogue navigation changed the graph.");
+            }
+            await CheckCatalogue(readyRules,"RuleRecipesWindow");
+            await CheckCatalogue(readyMechanics,"MechanicRecipesWindow");
             filterOwner.SelectedItem=Owner(a.Id);
             await Until(()=>rootPicker.Items.Count==1&&rootPicker.SelectedItem?.ToString()?.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)==true&&
                 ownerContext.Text!.Contains(a.Id.ToString("D"))&&ownerPreview.Source is not null&&!ReferenceEquals(ownerPreview.Source,emptyOwnerImage),
@@ -266,6 +284,7 @@ public partial class MainWindow
             filterOwner.SelectedIndex=1;
             await Until(()=>rootPicker.Items.Count>=2&&!ownerPreview.IsVisible&&ownerPreview.Source is null&&!rootPicker.Items.Cast<object>().Any(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)),
                 "Unowned scope included an object-owned rule.");
+            if(readyRules.IsEnabled||readyMechanics.IsEnabled)throw new Exception("Shared rule context offered an arbitrary object's catalogue.");
             filterOwner.SelectedIndex=0;
             await Until(()=>rootPicker.Items.Cast<object>().Any(o=>o.ToString()!.Contains(entry.ToString("N")[..8],StringComparison.Ordinal)),"All-owner scope did not restore event.");
             if(!ReferenceEquals(original,editor.ObjectScriptDocumentForSmoke))throw new Exception("Owner scope changed graph.");

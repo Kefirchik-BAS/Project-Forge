@@ -48,10 +48,13 @@ internal sealed partial class GraphEditorWindow
                 pair.Value.TryGetGuid(out var id)) yield return id;
     }
 
-    /// <summary>Browse direct references and owning events, including unsaved edits.</summary>
-    private async Task ObjectScriptsAsync(Guid? initial)
+    private enum ObjectScriptStart { Browse, Recipes, Mechanics }
+
+    /// <summary>Browse direct references and owning events, including unsaved edits, or enter a catalogue directly.</summary>
+    private async Task ObjectScriptsAsync(Guid? initial,ObjectScriptStart start=ObjectScriptStart.Browse)
     {
-        if (_saving) return;
+        if (_saving || start!=ObjectScriptStart.Browse&&
+            (initial is not Guid exact||!_scene.Entities.Any(e=>e.Id==exact))) return;
         var dialog = new Window { Name="ObjectScriptsWindow", Title = T("ObjScripts"), Width = 900, Height = 650,
             MinHeight = 440, MinWidth = 630, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
@@ -658,7 +661,8 @@ internal sealed partial class GraphEditorWindow
             ShowKeys();
             DescribeRule();
         }
-        recipes.Click+=async(_,_)=>{
+        async Task OpenRecipesAsync()
+        {
             if(objects.SelectedItem is not Choice target||!recipes.IsEnabled)return;
             var original=_draft.Document;
             recipes.IsEnabled=false;
@@ -707,8 +711,9 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception error){status.Text=error.Message;}
             finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id,allowNewParameter:true).Length>0;}
-        };
-        mechanics.Click+=async(_,_)=>
+        }
+        recipes.Click+=async(_,_)=>await OpenRecipesAsync();
+        async Task OpenMechanicsAsync()
         {
             if(!mechanics.IsEnabled||objects.SelectedItem is not Choice target)return;
             var original=_draft.Document;
@@ -724,7 +729,8 @@ internal sealed partial class GraphEditorWindow
             catch(GraphDiagnosticException error){status.Text=DiagnosticText(error);}
             catch(Exception error){status.Text=error.Message;}
             finally{mechanics.IsEnabled=objects.SelectedItem is Choice selected&&GraphMechanicRecipeCatalog.Compatible(_draft,selected.Id).Length>0;}
-        };
+        }
+        mechanics.Click+=async(_,_)=>await OpenMechanicsAsync();
         void Filter()
         {
             Guid? keep = (objects.SelectedItem as Choice)?.Id ?? initial;
@@ -740,6 +746,13 @@ internal sealed partial class GraphEditorWindow
         objects.SelectionChanged += (_,_) => ShowObject();
         search.TextChanged += (_,_) => Filter();
         Filter();UpdateFileActions();
+        if(start!=ObjectScriptStart.Browse)
+            dialog.Opened+=async(_,_) =>
+            {
+                if(objects.SelectedItem is not Choice target||target.Id!=initial)return;
+                if(start==ObjectScriptStart.Recipes)await OpenRecipesAsync();
+                else await OpenMechanicsAsync();
+            };
         if (await dialog.ShowDialog<Guid?>(this) is Guid selected)
         {
             _armed = null;
