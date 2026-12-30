@@ -103,5 +103,6 @@
     <Compile Include="../../editor/ProjectForge.Editor/StandaloneRuntimeManifest.cs" Link="StandaloneRuntimeManifest.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/SceneAudioPlayback.cs" Link="SceneAudioPlayback.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/ProjectAudioAssets.cs" Link="ProjectAudioAssets.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/BuiltInSoundCatalog.cs" Link="BuiltInSoundCatalog.cs" />
   </ItemGroup>
 </Project>

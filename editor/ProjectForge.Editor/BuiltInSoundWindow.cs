@@ -15,7 +15,7 @@ internal sealed class BuiltInSoundWindow : Window
     }
     private sealed record SoundRow(BuiltInSoundCatalog.Entry Entry)
     {
-        public override string ToString()=>BuiltInSoundCatalog.Name(Entry);
+        public override string ToString()=>T(BuiltInSoundCatalog.NameKey(Entry));
     }
     private readonly ComboBox _category=new(){Name="ReadySoundCategory",MinWidth=155};
     private readonly TextBox _search=new(){Name="ReadySoundSearch",MaxLength=128};
@@ -39,7 +39,7 @@ internal sealed class BuiltInSoundWindow : Window
         Name="BuiltInSoundWindow";Title=T("ReadySoundTitle");Width=760;Height=495;MinWidth=580;MinHeight=375;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _category.ItemsSource=new[]{new CategoryRow(null,T("PrototypeGalleryAll"))}.Concat(
-            Enum.GetValues<BuiltInSoundCatalog.Category>().Select(c=>new CategoryRow(c,BuiltInSoundCatalog.CategoryName(c)))).ToArray();
+            Enum.GetValues<BuiltInSoundCatalog.Category>().Select(c=>new CategoryRow(c,T(BuiltInSoundCatalog.CategoryKey(c))))).ToArray();
         _category.SelectedIndex=0;
         _search.PlaceholderText=T("ReadySoundSearch");
         var filters=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=8};
@@ -77,7 +77,7 @@ internal sealed class BuiltInSoundWindow : Window
         var category=(_category.SelectedItem as CategoryRow)?.Value;
         var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
         var rows=BuiltInSoundCatalog.Entries.Where(e=>(category is null||e.Group==category)&&words.All(word=>
-            BuiltInSoundCatalog.Name(e).Contains(word,StringComparison.OrdinalIgnoreCase)||e.Id.Contains(word,StringComparison.OrdinalIgnoreCase)))
+            T(BuiltInSoundCatalog.NameKey(e)).Contains(word,StringComparison.OrdinalIgnoreCase)||e.Id.Contains(word,StringComparison.OrdinalIgnoreCase)))
             .Select(e=>new SoundRow(e)).ToArray();
         _list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();
         _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
@@ -93,8 +93,8 @@ internal sealed class BuiltInSoundWindow : Window
             _title.Text=T("PrototypeGalleryNoResults");_details.Text="";_play.IsEnabled=_import.IsEnabled=false;return;
         }
         _pcm=BuiltInSoundCatalog.Create(row.Entry);
-        _title.Text=BuiltInSoundCatalog.Name(row.Entry);
-        _details.Text=EditorLocalization.Format("ReadySoundDetails",BuiltInSoundCatalog.CategoryName(row.Entry.Group),
+        _title.Text=T(BuiltInSoundCatalog.NameKey(row.Entry));
+        _details.Text=EditorLocalization.Format("ReadySoundDetails",T(BuiltInSoundCatalog.CategoryKey(row.Entry.Group)),
             row.Entry.Milliseconds,_pcm.SampleRate);
         var samples=_pcm.Samples;
         const int bars=36;

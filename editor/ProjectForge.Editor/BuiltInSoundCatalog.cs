@@ -20,8 +20,8 @@ internal static class BuiltInSoundCatalog
         new("Water",Category.Environment,420,59,12),new("Wind",Category.Environment,900,61,13),
         new("Metal",Category.Environment,510,67,14),new("Wood",Category.Environment,210,71,15)
     });
-    internal static string Name(Entry entry)=>EditorLocalization.Get("ReadySound"+entry.Id);
-    internal static string CategoryName(Category value)=>EditorLocalization.Get("ReadySoundCategory"+value);
+    internal static string NameKey(Entry entry)=>"ReadySound"+entry.Id;
+    internal static string CategoryKey(Category value)=>"ReadySoundCategory"+value;
     /// <summary>Produce deterministic mono PCM with short fades and bounded amplitude; useful for preview and export.</summary>
     internal static PcmClip Create(Entry entry)
     {
