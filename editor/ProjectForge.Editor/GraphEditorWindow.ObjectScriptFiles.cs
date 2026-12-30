@@ -123,40 +123,51 @@ internal sealed partial class GraphEditorWindow
         string? reviewedName=null;
         var confirm=MakeButton("ObjScriptSave",()=>{});
         confirm.Name="ObjectScriptExportConfirm";actions.Children.Add(confirm);
+        var libraryConfirm=MakeButton("ObjScriptLibrarySave",()=>{});
+        libraryConfirm.Name="ObjectScriptLibrarySave";actions.Children.Add(libraryConfirm);
         var cancel=MakeButton("Cancel",()=>dialog.Close());actions.Children.Add(cancel);
         bool busy=false;
         string? published=null;
         void Review()
         {
-            reviewed=null;reviewedName=null;confirm.IsEnabled=false;details.Text="";
+            reviewed=null;reviewedName=null;confirm.IsEnabled=libraryConfirm.IsEnabled=false;details.Text="";
             if(busy||!ReferenceEquals(source,_draft.Document))return;
             try
             {
                 var value=(name.Text??"").Trim();
                 reviewed=_draft.ExportObjectScript(entry,entity.Id,value, extras.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray(),animationCaptions);
                 reviewedName=value;details.Text=ObjectScriptSummary(reviewed);
-                status.Text=T("ObjScriptExportReview");confirm.IsEnabled=true;
+                status.Text=T("ObjScriptExportReview");confirm.IsEnabled=libraryConfirm.IsEnabled=true;
             }
             catch(Exception error){status.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
         }
         name.TextChanged+=(_,_)=>Review();
         foreach (var box in extras.Values) box.IsCheckedChanged += (_,_) => Review();
-        confirm.Click+=async(_,_)=>
+        async Task Publish(bool library)
         {
             if(busy||reviewed is not {} package||reviewedName!=(name.Text??"").Trim()||
                 !ReferenceEquals(source,_draft.Document))return;
-            busy=true;eventList.IsEnabled=false;confirm.IsEnabled=false;name.IsEnabled=false;cancel.IsEnabled=false;
+            busy=true;eventList.IsEnabled=false;confirm.IsEnabled=libraryConfirm.IsEnabled=false;name.IsEnabled=false;cancel.IsEnabled=false;
             try
             {
-                var path=await ChooseObjectScriptPathAsync(dialog,true);
-                if(path is null||!dialog.IsVisible||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return;
-                await GraphObjectScriptPackageFile.SaveNewAsync(path,package);
-                if(dialog.IsVisible){published=Path.GetFileName(path);busy=false;dialog.Close();}
+                if(!dialog.IsVisible||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return;
+                string result;
+                if(library)result=await ProjectObjectScriptLibrary.SaveNewAsync(_project,package);
+                else
+                {
+                    var path=await ChooseObjectScriptPathAsync(dialog,true);
+                    if(path is null||!dialog.IsVisible||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return;
+                    await GraphObjectScriptPackageFile.SaveNewAsync(path,package);
+                    result=Path.GetFileName(path);
+                }
+                if(dialog.IsVisible){published=result;busy=false;dialog.Close();}
             }
             catch(Exception error){if(dialog.IsVisible)status.Text=error.Message;}
             finally{busy=false;eventList.IsEnabled=true;name.IsEnabled=true;cancel.IsEnabled=true;
-                if(dialog.IsVisible)confirm.IsEnabled=reviewed is not null;}
-        };
+                if(dialog.IsVisible)confirm.IsEnabled=libraryConfirm.IsEnabled=reviewed is not null;}
+        }
+        confirm.Click+=async(_,_)=>await Publish(false);
+        libraryConfirm.Click+=async(_,_)=>await Publish(true);
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
         // Permit the successful close while retaining cancellation safety during the picker/IO.
         Review();
@@ -165,18 +176,19 @@ internal sealed partial class GraphEditorWindow
     }
 
     /// <summary>Read one chosen local package, present exact target and event/key, and attach one validated copy.</summary>
-    private async Task<Guid?> AttachObjectScriptFileAsync(Window owner,ForgeSceneEntity entity)
+    private async Task<Guid?> AttachObjectScriptFileAsync(Window owner,ForgeSceneEntity entity,ProjectObjectScriptLibrary.Entry? libraryEntry=null)
     {
         var source=_draft.Document;
-        var path=await ChooseObjectScriptPathAsync(owner,false);
+        var path=libraryEntry is null?await ChooseObjectScriptPathAsync(owner,false):ProjectObjectScriptLibrary.RelativeFolder+"/"+libraryEntry.File;
         if(path is null||!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
-        var package=await GraphObjectScriptPackageFile.ReadAsync(path);
+        var package=libraryEntry is null?await GraphObjectScriptPackageFile.ReadAsync(path):
+            await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,libraryEntry);
         if(!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return null;
 
         var dialog=ObjectScriptReviewWindow("ObjectScriptAttachReview",T("ObjScriptAttach"),out var body,out var actions);
         body.Children.Add(Label(entity.Name+" · "+entity.Id.ToString("D"),true));
         body.Children.Add(ObjectCard(entity));
-        body.Children.Add(Label(Path.GetFileName(path)));
+        body.Children.Add(Label(libraryEntry is null?Path.GetFileName(path):path));
         body.Children.Add(Label(T("ObjScriptIndependent")));
         var summary=Label(ObjectScriptSummary(package));summary.Name="ObjectScriptAttachSummary";
         var track = new CheckBox { Name="ObjectScriptTrack", Content=Label(T("ObjTrack")), IsChecked=true };
@@ -297,12 +309,14 @@ internal sealed partial class GraphEditorWindow
     }
 
     /// <summary>Preview the chosen revision across tracked instances in this scene. Never resolve paths from metadata.</summary>
-    private async Task<bool> ReviewScriptFileAsync(Window owner)
+    private async Task<bool> ReviewScriptFileAsync(Window owner,ProjectObjectScriptLibrary.Entry? libraryEntry=null)
     {
         var source = _draft.Document;
-        var path = await ChooseObjectScriptPathAsync(owner,false);
-        if (path is null || !owner.IsVisible) return false;
-        var package = await GraphObjectScriptPackageFile.ReadAsync(path);
+        var path = libraryEntry is null?await ChooseObjectScriptPathAsync(owner,false):
+            ProjectObjectScriptLibrary.RelativeFolder+"/"+libraryEntry.File;
+        if (path is null || !owner.IsVisible||!ReferenceEquals(source,_draft.Document)) return false;
+        var package = libraryEntry is null?await GraphObjectScriptPackageFile.ReadAsync(path):
+            await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,libraryEntry);
         if (!owner.IsVisible || !ReferenceEquals(source,_draft.Document)) return false;
         var review = _draft.CompareScriptFile(package);
         var dialog = ObjectScriptReviewWindow("ObjectScriptUpdateReview",T("ObjUpdateFile"),out var body,out var actions);

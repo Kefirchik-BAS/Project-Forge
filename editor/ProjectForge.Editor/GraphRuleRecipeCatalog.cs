@@ -18,6 +18,35 @@ internal static class GraphRuleRecipeCatalog
         IReadOnlyList<SceneGraphDraft.RuleAction> Otherwise,SceneGraphDraft.RuleCondition? Condition=null,
         Guid? WatchVariable=null,int WatchDirection=0,Guid? AnimationEvent=null);
 
+    // A recipe can appear in several useful categories, e.g. a light reaction to a parameter.
+    internal enum Category { All, Appearance, Motion, Physics, Animation, Effects, Parameters }
+    internal enum EventCategory { All, Keyboard, Area, Timer, Movement, Animation, Parameter }
+    internal static string CategoryLabel(Category category)=>EditorLocalization.Get("RuleRecipeCategory"+category);
+    internal static string EventCategoryLabel(EventCategory category)=>EditorLocalization.Get("RuleRecipeEventCategory"+category);
+    /// <summary>Classify categories from the actual typed actions and selected event, never translated titles.</summary>
+    internal static bool Matches(Recipe recipe,Category category)=>category switch
+    {
+        Category.All=>true,
+        Category.Appearance=>recipe.Actions.Any(a=>a.Type is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror),
+        Category.Motion=>recipe.Actions.Any(a=>GraphNodeTypes.IsTransformCommand(a.Type)||a.Type==GraphNodeTypes.FollowCamera),
+        Category.Physics=>recipe.Actions.Any(a=>GraphNodeTypes.IsPhysics2DCommand(a.Type)),
+        Category.Animation=>recipe.Animation!=AnimationUse.None||recipe.Actions.Any(a=>a.Type is GraphNodeTypes.ControlAnimation or GraphNodeTypes.SelectAnimation),
+        Category.Effects=>recipe.Actions.Any(a=>a.Type is GraphNodeTypes.ParticleBurst or GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint),
+        Category.Parameters=>recipe.Parameter!=ParameterUse.None,
+        _=>false
+    };
+    internal static bool Matches(Recipe recipe,EventCategory category)=>category switch
+    {
+        EventCategory.All=>true,
+        EventCategory.Keyboard=>SceneGraphDraft.IsKeyEvent(recipe.Event),
+        EventCategory.Area=>SceneGraphDraft.IsTrigger(recipe.Event),
+        EventCategory.Timer=>recipe.Event==GraphNodeTypes.Timer&&!IsWatch(recipe),
+        EventCategory.Movement=>SceneGraphDraft.IsMovementEvent(recipe.Event),
+        EventCategory.Animation=>recipe.Event is GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker,
+        EventCategory.Parameter=>IsWatch(recipe),
+        _=>false
+    };
+
     /// <summary>Return a fresh catalogue; numbers are only initial, editable settings.</summary>
     internal static IReadOnlyList<Recipe> All()=>
     [
@@ -51,7 +80,19 @@ internal static class GraphRuleRecipeCatalog
         new("FinishNext",GraphNodeTypes.AnimationCompleted,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Event|AnimationUse.Clip),
         new("MarkerSound",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.PlayMaterialAudio)],Animation:AnimationUse.Event),
         new("MarkerBurst",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.ParticleBurst,16)],Animation:AnimationUse.Event),
-        new("MarkerLight",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.SetLightIntensity,100)],Animation:AnimationUse.Event)
+        new("MarkerLight",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.SetLightIntensity,100)],Animation:AnimationUse.Event),
+        new("KeyHide",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetVisible,Visible:false)]),
+        new("KeyGhost",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetOpacity,40)]),
+        new("ReleaseOpaque",GraphNodeTypes.KeyUp,60,false,[new(GraphNodeTypes.SetOpacity,100)]),
+        new("KeyMirror",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetMirror,1)]),
+        new("KeyFocus",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.FollowCamera)]),
+        new("RevealSound",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.SetVisible,Visible:true),new(GraphNodeTypes.SetOpacity,100),new(GraphNodeTypes.PlayMaterialAudio)]),
+        new("ExitFade",GraphNodeTypes.TriggerExit,60,false,[new(GraphNodeTypes.SetOpacity,0)]),
+        new("EnterLight",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.SetLightRadius,160),new(GraphNodeTypes.SetLightIntensity,100)]),
+        new("ExitLight",GraphNodeTypes.TriggerExit,60,false,[new(GraphNodeTypes.SetLightIntensity,0)]),
+        new("KeyShift",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.Translate2D,16,SecondaryAmount:0)]),
+        new("ReleaseBrake",GraphNodeTypes.KeyUp,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
+        new("KeyImpulse",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)])
     ];
 
     /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>
