@@ -8,6 +8,12 @@ public partial class MainWindow
     /// <summary>Show the actual authored selection, not the uncommitted text in a lower inspector field.</summary>
     private void RefreshInspectorHeader(ForgeSceneEntity[] selected)
     {
+        // Keep component discovery and filtering above the scroll region, but never offer an
+        // object-specific component action when there is no unique authoring target.
+        InspectorNoSelectionText.IsVisible = selected.Length == 0;
+        InspectorSearchBar.IsVisible = InspectorComponentBar.IsVisible = selected.Length > 0;
+        AddParameter.IsVisible = selected.Length == 1;
+        if (selected.Length == 0) InspectorSectionToolsToggle.IsChecked = false;
         if (selected.Length != 1)
         {
             InspectorHeaderName.Text = selected.Length > 1

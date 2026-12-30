@@ -663,9 +663,19 @@
 
       <Grid x:Name="ForgeInspectorDock" ClipToBounds="True" Grid.Column="4" Grid.Row="0" RowDefinitions="Auto,*" Background="{StaticResource ForgeRail}">
         <StackPanel Spacing="4" Margin="0,6,10,0">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"><TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
-          <TextBlock x:Name="InspectorHeaderName" Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="#FFC070" VerticalAlignment="Center"/>
-          <Button Grid.Column="2" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTitle}"/></Grid>
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5">
+            <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
+            <TextBlock x:Name="InspectorHeaderName" Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="#FFC070" VerticalAlignment="Center"/>
+            <Button Grid.Column="2" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" Padding="6,3" ToolTip.Tip="{DynamicResource HelpTitle}"/>
+            <Border x:Name="InspectorDockGrip" Grid.Column="3" Background="#303947" CornerRadius="3" MinWidth="22"
+                    Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
+                    AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
+                    PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
+                    PointerReleased="OnWorkspaceSideGripReleased" PointerCaptureLost="OnWorkspaceSideGripCaptureLost">
+              <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
+            </Border>
+          </Grid>
+          <TextBlock x:Name="InspectorNoSelectionText" Text="{DynamicResource StudioInspectorNoSelection}" Foreground="#B4C1D2" TextWrapping="Wrap" Margin="4,8"/>
           <Grid x:Name="InspectorHeaderActions" IsVisible="False" ColumnDefinitions="*,*,*" ColumnSpacing="4">
             <CheckBox x:Name="InspectorHeaderEnabled" Content="{DynamicResource InspectorHeaderInGame}" FontSize="11" MinWidth="0" Padding="2,3" IsEnabled="False"
                       ToolTip.Tip="{DynamicResource InspectorHeaderRuntimeHelp}" Click="OnInspectorHeaderEnabledClick"/>
@@ -680,23 +690,24 @@
             <Button x:Name="InspectorLogicAdd" Grid.Column="1" Content="{DynamicResource InspectorLogicAddLabel}" FontSize="11" Padding="5,3"
                     IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource InspectorLogicAddHelp}" Click="OnInspectorLogicAddClick"/>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
+          <Grid x:Name="InspectorSearchBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
             <TextBox x:Name="InspectorSearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
             <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Grid.Column="2" Content="★" Padding="6,3" MinWidth="26" HorizontalContentAlignment="Center" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
             <Button x:Name="InspectorFavoritesConfigure" Grid.Column="3" Content="⋯" Padding="5,3" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
-          <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3" Margin="0,0,4,5">
+          <Grid x:Name="InspectorComponentBar" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <Button Classes="primary" x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" FontSize="12" Padding="7,4"
+                    HorizontalContentAlignment="Center" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"
+                    ToolTip.Tip="{DynamicResource StudioComponentHelp}"/>
+            <ToggleButton Grid.Column="1" x:Name="InspectorSectionToolsToggle" Classes="studio-mode"
+                          Content="⋯" Padding="8,3" IsChecked="False" ToolTip.Tip="{DynamicResource StudioInspectorTools}"
+                          AutomationProperties.Name="{DynamicResource StudioInspectorTools}"/>
+          </Grid>
+          <Grid x:Name="InspectorSectionCommands" IsVisible="{Binding IsChecked,ElementName=InspectorSectionToolsToggle}" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="3" Margin="0,0,4,5">
             <Button Content="{DynamicResource ForgeJumpSection}" HorizontalAlignment="Stretch" Click="OnSectionJump" Tag="Right" ToolTip.Tip="{DynamicResource ForgeJumpTip}"/>
             <Button Grid.Column="1" Content="＋" Tag="Right" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
             <Button Grid.Column="2" Content="−" Tag="Right" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
-            <Border x:Name="InspectorDockGrip" Grid.Column="3" Background="#303947" CornerRadius="3" MinWidth="22"
-                    Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
-                    AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
-                    PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
-                    PointerReleased="OnWorkspaceSideGripReleased" PointerCaptureLost="OnWorkspaceSideGripCaptureLost">
-              <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
-            </Border>
           </Grid>
         </StackPanel>
         <ScrollViewer x:Name="InspectorScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,4,10,12">
@@ -704,41 +715,51 @@
           <Expander x:Name="OwnedParameterInspector" IsVisible="False" IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
             <StackPanel x:Name="OwnedParameterRows" Spacing="4" />
           </Expander>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingTransform" ToolTip.Tip="{DynamicResource HelpHeadingTransform}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M12,2 L12,22 M2,12 L22,12 M8,6 L12,2 16,6 M18,8 L22,12 18,16"/>
-                <TextBlock Grid.Column="1" Text="{DynamicResource HeadingTransform}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource StudioTransformTitle}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 <Button Grid.Column="2" Content="?" Padding="4,1" MinWidth="21" MinHeight="22" Tag="HeadingTransform" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingTransform}" AutomationProperties.Name="{DynamicResource HelpTitle}"/>
               </Grid>
             </Expander.Header><StackPanel Spacing="4">
-          <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto">
-            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
-              <TextBlock x:Name="ScrubX" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformXInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="1" Margin="4,0,0,3" Spacing="1">
-              <TextBlock x:Name="ScrubY" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformYInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
-              <TextBlock x:Name="ScrubRotation" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelRotation}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformRotationInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="1" Grid.Column="1" Margin="4,0,0,3" Spacing="1">
-              <TextBlock x:Name="ScrubScaleX" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelScaleX}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleXInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,4,3" Spacing="1">
-              <TextBlock x:Name="ScrubScaleY" Background="Transparent" Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource ForgeScrubHint}" Text="{DynamicResource LabelScaleY}" FontSize="11" Foreground="#D1D5DF" />
-              <TextBox x:Name="TransformScaleYInput" MinHeight="26" Padding="6,3" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False" />
-            </StackPanel>
-            <Button x:Name="ApplyTransformButton" Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Bottom" Margin="4,0,0,3" Padding="3,4" Content="{DynamicResource ForgeApplyShort}" ToolTip.Tip="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick" />
+          <Grid x:Name="StudioTransformFields" ColumnDefinitions="56,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="4">
+            <TextBlock Text="{DynamicResource StudioPositionLabel}" VerticalAlignment="Center" FontSize="11" Foreground="#D1D5DF"/>
+            <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="2">
+              <TextBlock x:Name="ScrubX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+                         AutomationProperties.Name="{DynamicResource LabelX}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
+              <TextBox x:Name="TransformXInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
+                       AutomationProperties.Name="{DynamicResource LabelX}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
+            </Grid>
+            <Grid Grid.Row="0" Grid.Column="2" ColumnDefinitions="Auto,*" ColumnSpacing="2">
+              <TextBlock x:Name="ScrubY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+                         AutomationProperties.Name="{DynamicResource LabelY}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
+              <TextBox x:Name="TransformYInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
+                       AutomationProperties.Name="{DynamicResource LabelY}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
+            </Grid>
+            <TextBlock Grid.Row="1" Text="{DynamicResource StudioScaleLabel}" VerticalAlignment="Center" FontSize="11" Foreground="#D1D5DF"/>
+            <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="2">
+              <TextBlock x:Name="ScrubScaleX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+                         AutomationProperties.Name="{DynamicResource LabelScaleX}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
+              <TextBox x:Name="TransformScaleXInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
+                       AutomationProperties.Name="{DynamicResource LabelScaleX}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False"/>
+            </Grid>
+            <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="Auto,*" ColumnSpacing="2">
+              <TextBlock x:Name="ScrubScaleY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+                         AutomationProperties.Name="{DynamicResource LabelScaleY}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
+              <TextBox x:Name="TransformScaleYInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
+                       AutomationProperties.Name="{DynamicResource LabelScaleY}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False"/>
+            </Grid>
+            <TextBlock Grid.Row="2" x:Name="ScrubRotation" Text="{DynamicResource LabelRotation}" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+                       AutomationProperties.Name="{DynamicResource LabelRotation}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
+            <TextBox x:Name="TransformRotationInput" Grid.Row="2" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
+                     AutomationProperties.Name="{DynamicResource LabelRotation}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
+            <Button x:Name="ApplyTransformButton" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" Padding="4,3" FontSize="11" Content="{DynamicResource ForgeApplyShort}" ToolTip.Tip="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick"/>
           </Grid>
-          <WrapPanel Orientation="Horizontal">
-            <Button x:Name="TransformCopyButton" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnCopyInspectorTransformClick"/>
-            <Button x:Name="TransformPasteButton" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnPasteInspectorTransformClick"/>
-            <Button x:Name="TransformResetButton" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Margin="0,0,4,4" Click="OnResetInspectorTransformClick"/>
-          </WrapPanel>
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="3">
+            <Button x:Name="TransformCopyButton" MinWidth="0" FontSize="11" Padding="3,4" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Click="OnCopyInspectorTransformClick"/>
+            <Button x:Name="TransformPasteButton" Grid.Column="1" MinWidth="0" FontSize="11" Padding="3,4" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Click="OnPasteInspectorTransformClick"/>
+            <Button x:Name="TransformResetButton" Grid.Column="2" MinWidth="0" FontSize="11" Padding="3,4" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorTransformReset}" ToolTip.Tip="{DynamicResource InspectorTransformResetHelp}" IsEnabled="False" Click="OnResetInspectorTransformClick"/>
+          </Grid>
           <Expander x:Name="SpriteWorldSizeExpander" IsVisible="False" IsExpanded="False"
               HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Header="{DynamicResource SpriteWorldSizeTitle}"
               ToolTip.Tip="{DynamicResource SpriteWorldSizeHelp}" Expanded="OnSpriteWorldSizeExpanded">
@@ -761,7 +782,7 @@
             </StackPanel>
           </Expander>
           </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="SpritePresentationHeading" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="SpritePresentationHeading" ToolTip.Tip="{DynamicResource HelpSpritePresentationHeading}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M3,4 L21,4 21,20 3,20 Z M5,17 L10,10 14,15 18,11 21,17"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource SpritePresentationHeading}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -803,7 +824,6 @@
               </Grid>
             </StackPanel>
           </Expander></Border>
-          <Button x:Name="PinCurrentInspectorButton" Content="{DynamicResource PinCurrentInspector}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnPinCurrentInspectorClick" ToolTip.Tip="{DynamicResource PinnedInspectorHelp}"/>
           <Border x:Name="PinnedInspectorPanel" Classes="card" Padding="8" IsVisible="False">
             <StackPanel Spacing="6">
               <TextBlock Text="{DynamicResource PinnedInspectorHeading}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#B7A1FF"/>
@@ -838,28 +858,7 @@
             </Grid>
           </StackPanel>
           <TextBlock x:Name="InspectorSearchStatus" IsVisible="False" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
-          <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
-          <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
-          <Border x:Name="CSharpBindingPanel" Classes="card" Padding="8" IsVisible="False">
-            <StackPanel Spacing="6">
-              <TextBlock Text="{DynamicResource BoundInspectorHeading}" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#B7A1FF"/>
-              <SelectableTextBlock x:Name="CSharpBindingClass" FontSize="12" TextWrapping="Wrap"/>
-              <TextBlock x:Name="CSharpBindingState" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
-              <Button x:Name="AttachCSharpScript" Content="{DynamicResource BoundAssign}" Click="OnAttachCSharpClick"
-                      ToolTip.Tip="{DynamicResource BoundAssignHelp}" HorizontalAlignment="Stretch" IsEnabled="False"/>
-              <TextBlock x:Name="CSharpBindingParameters" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
-              <Button x:Name="ToggleCSharpGraphBridge" Content="{DynamicResource BoundGraphBridgeOff}" Click="OnToggleCSharpGraphBridgeClick"
-                      ToolTip.Tip="{DynamicResource BoundGraphBridgeHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
-              <Button x:Name="EditCSharpParameters" Content="{DynamicResource BoundParametersEdit}" Click="OnEditCSharpParametersClick"
-                      HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
-              <Button x:Name="OpenBoundCSharpSource" Content="{DynamicResource BoundOpenSource}" Click="OnOpenBoundCSharpSourceClick"
-                      ToolTip.Tip="{DynamicResource BoundSourceNavigationHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
-              <Button x:Name="FindBoundCSharpUsages" Content="{DynamicResource BoundUsageButton}" Click="OnCSharpBindingUsagesClick"
-                      ToolTip.Tip="{DynamicResource BoundUsageHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
-            </StackPanel>
-          </Border>
-          <Button x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"/>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="True" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingObject" ToolTip.Tip="{DynamicResource HelpHeadingObject}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingObject" ToolTip.Tip="{DynamicResource HelpHeadingObject}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M3,5 L19,5 19,19 3,19 Z M6,9 L16,9 M6,13 L14,13"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource HeadingObject}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -870,6 +869,9 @@
           <TextBlock Text="{DynamicResource LabelName}" FontSize="12" Foreground="#D1D5DF" />
           <TextBox x:Name="SelectedObjectNameInput" IsEnabled="False" />
           <Button x:Name="ApplyObjectNameButton" Content="{DynamicResource ButtonApplyName}" IsEnabled="False" Click="OnApplyObjectNameClick" />
+          <Button x:Name="PinCurrentInspectorButton" Content="{DynamicResource PinCurrentInspector}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnPinCurrentInspectorClick" ToolTip.Tip="{DynamicResource PinnedInspectorHelp}"/>
+          <Button x:Name="EditObjectLayersButton" Content="{DynamicResource EditObjectLayers}" HorizontalAlignment="Stretch" IsEnabled="False" Click="OnEditObjectLayersButton"/>
+          <Button x:Name="AttachVisualScript" Content="{DynamicResource AttachScript}" Click="OnAttachVisualScriptClick" ToolTip.Tip="{DynamicResource ScriptHelp}"/>
           <TextBlock x:Name="SelectedObjectIdText" Text="{DynamicResource NothingSelected}" FontSize="10" Foreground="#B3BAC9" TextWrapping="Wrap" />
           <Border x:Name="LinkedPrefabPanel" Classes="card" Padding="8" IsVisible="False">
             <StackPanel Spacing="6">
@@ -889,7 +891,7 @@
               <Button x:Name="MaterialOpenInspector" Content="{DynamicResource MaterialsTitle}" Click="OnMaterialsClick" ToolTip.Tip="{DynamicResource MaterialHelp}"/>
             </StackPanel>
           </Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="DecorHeading" ToolTip.Tip="{DynamicResource HelpDecorHeading}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="DecorHeading" ToolTip.Tip="{DynamicResource HelpDecorHeading}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M12,3 A9,9 0 1 1 12,21 A9,9 0 1 1 12,3 M12,6 L12,12 17,15"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource DecorHeading}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -1042,7 +1044,20 @@
               </Grid>
             </StackPanel>
           </Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="ColliderHeader" ToolTip.Tip="{DynamicResource HelpColliderHeader}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSpriteAssets" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}"><Expander.Header>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
+                <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M3,4 L21,4 21,20 3,20 Z M4,17 L10,10 14,15 17,12 21,17"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource HeadingSpriteAssets}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <Button Grid.Column="2" Content="?" Padding="4,1" MinWidth="21" MinHeight="22" Tag="HeadingSpriteAssets" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}" AutomationProperties.Name="{DynamicResource HelpTitle}"/>
+              </Grid>
+            </Expander.Header><StackPanel Spacing="7">
+          <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
+          <Button x:Name="ReadySpriteButton" Content="{DynamicResource ReadySpriteTitle}" ToolTip.Tip="{DynamicResource ReadySpriteHelp}" IsEnabled="False" Click="OnReadySpriteClick" />
+          <Button x:Name="SelectSpriteRegionButton" Content="{DynamicResource SpriteRegionSelect}" IsEnabled="False" Click="OnSpriteRegionClick" />
+          <Button x:Name="ClearSpriteRegionButton" Content="{DynamicResource SpriteRegionClear}" IsEnabled="False" Click="OnSpriteRegionClick" />
+          <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
+          </StackPanel></Expander></Border>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="ColliderHeader" ToolTip.Tip="{DynamicResource HelpColliderHeader}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M4,4 L20,4 20,20 4,20 Z M8,8 L16,8 16,16 8,16 Z"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource ColliderHeader}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -1187,20 +1202,7 @@
               <Button x:Name="DistanceJointButton" Content="{DynamicResource JointHeader}" Click="OnDistanceJointClick" HorizontalAlignment="Stretch"/>
             </StackPanel>
           </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingSpriteAssets" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}"><Expander.Header>
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
-                <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M3,4 L21,4 21,20 3,20 Z M4,17 L10,10 14,15 17,12 21,17"/>
-                <TextBlock Grid.Column="1" Text="{DynamicResource HeadingSpriteAssets}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <Button Grid.Column="2" Content="?" Padding="4,1" MinWidth="21" MinHeight="22" Tag="HeadingSpriteAssets" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpHeadingSpriteAssets}" AutomationProperties.Name="{DynamicResource HelpTitle}"/>
-              </Grid>
-            </Expander.Header><StackPanel Spacing="7">
-          <TextBlock x:Name="SelectedSpriteAssetText" Text="{DynamicResource NoSpriteAssigned}" TextWrapping="Wrap" FontSize="11" Foreground="#B3BAC9"/>
-          <Button x:Name="ReadySpriteButton" Content="{DynamicResource ReadySpriteTitle}" ToolTip.Tip="{DynamicResource ReadySpriteHelp}" IsEnabled="False" Click="OnReadySpriteClick" />
-          <Button x:Name="SelectSpriteRegionButton" Content="{DynamicResource SpriteRegionSelect}" IsEnabled="False" Click="OnSpriteRegionClick" />
-          <Button x:Name="ClearSpriteRegionButton" Content="{DynamicResource SpriteRegionClear}" IsEnabled="False" Click="OnSpriteRegionClick" />
-          <Button x:Name="RemoveSpriteButton" Content="{DynamicResource RemoveSprite}" IsEnabled="False" Click="OnRemoveSpriteClick" />
-          </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="LightHeading" ToolTip.Tip="{DynamicResource HelpLightHeading}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="LightHeading" ToolTip.Tip="{DynamicResource HelpLightHeading}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M12,3 L12,6 M3,12 L6,12 M18,12 L21,12 M12,8 A4,4 0 1 1 12,16 A4,4 0 1 1 12,8"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource LightHeading}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -1258,7 +1260,7 @@
               </Grid>
             </StackPanel>
           </Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="ParticleHeading" ToolTip.Tip="{DynamicResource HelpParticleHeading}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="ParticleHeading" ToolTip.Tip="{DynamicResource HelpParticleHeading}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M12,2 L14,9 21,12 14,14 12,22 9,14 2,12 9,9 Z"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource ParticleHeading}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -1269,7 +1271,7 @@
           <Button x:Name="EditParticleEmitter" Content="{DynamicResource ParticleEdit}" Click="OnParticleEmitterClick" IsEnabled="False"/>
           <Button x:Name="RemoveParticleEmitter" Content="{DynamicResource ParticleRemove}" Click="OnParticleEmitterClick" IsEnabled="False"/>
           </StackPanel></Expander></Border>
-          <Border Classes="card" Padding="4"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingAnimation" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}"><Expander.Header>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="HeadingAnimation" ToolTip.Tip="{DynamicResource HelpHeadingAnimation}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M4,4 L20,4 20,20 4,20 Z M9,8 L16,12 9,16 Z"/>
                 <TextBlock Grid.Column="1" Text="{DynamicResource HeadingAnimation}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
@@ -1328,6 +1330,26 @@
           <Button x:Name="ApplyAnimation" Content="{DynamicResource ApplyAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           <Button x:Name="ClearAnimation" Content="{DynamicResource ClearAnimation}" IsEnabled="False" Click="OnAnimationClick" />
           </StackPanel></Expander></Border>
+          <Expander Header="{DynamicResource BoundInspectorHeading}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                    IsVisible="{Binding IsVisible, ElementName=CSharpBindingPanel}" IsExpanded="False">
+          <Border x:Name="CSharpBindingPanel" Classes="card" Padding="8" IsVisible="False">
+            <StackPanel Spacing="6">
+              <SelectableTextBlock x:Name="CSharpBindingClass" FontSize="12" TextWrapping="Wrap"/>
+              <TextBlock x:Name="CSharpBindingState" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
+              <Button x:Name="AttachCSharpScript" Content="{DynamicResource BoundAssign}" Click="OnAttachCSharpClick"
+                      ToolTip.Tip="{DynamicResource BoundAssignHelp}" HorizontalAlignment="Stretch" IsEnabled="False"/>
+              <TextBlock x:Name="CSharpBindingParameters" FontSize="11" Foreground="#AAB4C8" TextWrapping="Wrap"/>
+              <Button x:Name="ToggleCSharpGraphBridge" Content="{DynamicResource BoundGraphBridgeOff}" Click="OnToggleCSharpGraphBridgeClick"
+                      ToolTip.Tip="{DynamicResource BoundGraphBridgeHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
+              <Button x:Name="EditCSharpParameters" Content="{DynamicResource BoundParametersEdit}" Click="OnEditCSharpParametersClick"
+                      HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
+              <Button x:Name="OpenBoundCSharpSource" Content="{DynamicResource BoundOpenSource}" Click="OnOpenBoundCSharpSourceClick"
+                      ToolTip.Tip="{DynamicResource BoundSourceNavigationHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
+              <Button x:Name="FindBoundCSharpUsages" Content="{DynamicResource BoundUsageButton}" Click="OnCSharpBindingUsagesClick"
+                      ToolTip.Tip="{DynamicResource BoundUsageHelp}" HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False"/>
+            </StackPanel>
+          </Border>
+          </Expander>
         </StackPanel>
       </Border></ScrollViewer></Grid>
 

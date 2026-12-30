@@ -1,4 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 
@@ -46,6 +49,33 @@ public partial class MainWindow
                 !InspectorLogicAdd.IsVisible || !InspectorLogicAdd.IsEnabled || InspectorLogicActions.Bounds.Width<=0 ||
                 InspectorLogicAdd.Bounds.Right>InspectorLogicActions.Bounds.Width+1)
                 throw new Exception("Inspector header selection controls or responsive dock layout.");
+            // The sticky component action is reachable at the minimum inspector width and reuses the real catalog.
+            if (!AddParameter.IsEffectivelyVisible || !AddParameter.IsEnabled || InspectorNoSelectionText.IsVisible ||
+                InspectorSectionCommands.IsEffectivelyVisible ||
+                AddParameter.TranslatePoint(new Point(AddParameter.Bounds.Width/2, AddParameter.Bounds.Height/2), this) is not Point center ||
+                this.InputHitTest(center) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(AddParameter))
+                throw new Exception("Sticky component catalog is not actually reachable.");
+            foreach (var field in new[]{TransformXInput,TransformYInput,TransformScaleXInput,TransformScaleYInput,TransformRotationInput})
+            {
+                if (!field.IsEffectivelyVisible || !field.IsEnabled || field.Bounds.Width < 30 ||
+                    field.TranslatePoint(new Point(0,0), StudioTransformFields) is not Point top ||
+                    field.TranslatePoint(new Point(field.Bounds.Width,field.Bounds.Height), StudioTransformFields) is not Point bottom ||
+                    top.X < -1 || top.Y < -1 || bottom.X > StudioTransformFields.Bounds.Width + 1 ||
+                    bottom.Y > StudioTransformFields.Bounds.Height + 1)
+                    throw new Exception("Compact transform fields are clipped.");
+            }
+            InspectorSectionToolsToggle.IsChecked = true;
+            await Task.Delay(60);
+            if (!InspectorSectionCommands.IsEffectivelyVisible)
+                throw new Exception("Inspector section commands cannot be revealed.");
+            InspectorSectionToolsToggle.IsChecked = false;
+            Click(AddParameter);
+            for (int i=0;i<80 && InspectorScrollViewer.ContextMenu is not {IsOpen:true};i++) await Task.Delay(25);
+            if (InspectorScrollViewer.ContextMenu is not {IsOpen:true} componentMenu ||
+                !componentMenu.Items.OfType<MenuItem>().Any(item=>Equals(item.Header,EditorLocalization.Get("LightHeading"))))
+                throw new Exception("Component menu did not offer actual unused inspector sections.");
+            componentMenu.Close();
+            Unchanged();
             // The object action uses the ordinary graph session and selects B, not the first row A.
             RefreshHierarchy(b.Id);
             if (!InspectorObjectScripts.IsVisible || !InspectorObjectScripts.IsEnabled)
@@ -182,13 +212,13 @@ public partial class MainWindow
                 throw new Exception("Original activity control failed to synchronize.");
 
             RefreshHierarchy(selectionIds: [a.Id, b.Id]);
-            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || AddParameter.IsVisible || InspectorHeaderName.Text != EditorLocalization.Format("InspectorHeaderGroupCount", 2))
                 throw new Exception("Group selection header incorrect.");
             var groupBefore = _currentScene;
             InspectorHeaderEnabled.IsChecked = false; Click(InspectorHeaderEnabled);
             if (!ReferenceEquals(groupBefore, _currentScene)) throw new Exception("Hidden single-object header edited group.");
             RefreshHierarchy();
-            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
+            if (InspectorHeaderActions.IsVisible || InspectorObjectScripts.IsVisible || InspectorLogicAdd.IsVisible || InspectorLogicActions.IsVisible || AddParameter.IsEffectivelyVisible || !InspectorNoSelectionText.IsVisible || !string.IsNullOrEmpty(InspectorHeaderName.Text))
                 throw new Exception("Empty selection exposed stale header state.");
             if (!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
                 throw new Exception("Inspector activity wrote files before explicit save.");
