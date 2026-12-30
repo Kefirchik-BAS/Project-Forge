@@ -183,6 +183,33 @@ public partial class MainWindow
         MoveHistory(false);
         if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2||!File.Exists(saved)||!File.Exists(coin))
             throw new Exception("Gallery Undo removed reusable assets or did not restore the scene.");
+        // Each ready placement role uses the same previously imported neutral PNG and one reversible object transaction.
+        foreach(var role in Enum.GetValues<PrototypeSpriteGalleryWindow.PlacementKind>().Where(r=>r!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))
+        {
+            gallery=await Open();
+            Find<TextBox>(gallery,"PrototypeGallerySearch").Text="coin";
+            await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==1,"Role placement image unavailable.");
+            var placement=Find<ComboBox>(gallery,"PrototypeGalleryPlacement");
+            placement.SelectedItem=placement.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypePlacement"+role));
+            await Until(()=>Find<Button>(gallery,"PrototypeGalleryPlace").IsEnabled,"Role placement unavailable: "+role);
+            Click(Find<Button>(gallery,"PrototypeGalleryPlace"));
+            await Until(()=>!gallery.IsVisible&&_currentScene!.Entities.Length==1,"Role object placement failed: "+role);
+            var ready=_currentScene!.Entities.Single();
+            var box=SceneBox2D.Read(ready);
+            var localSize=SpritePreviewGeometry.BaseSize(new PixelSize(PrototypeShapeAsset.Size,PrototypeShapeAsset.Size));
+            bool collider=role is PrototypeSpriteGalleryWindow.PlacementKind.Solid or PrototypeSpriteGalleryWindow.PlacementKind.Dynamic or PrototypeSpriteGalleryWindow.PlacementKind.Trigger;
+            if(ForgeSceneSprite2D.ReadAssetPath(ready)!=coinAsset||Images().Length!=original.Length+2||
+                collider!=box.HasValue||(box is {} actual&&(actual.Dynamic!=(role==PrototypeSpriteGalleryWindow.PlacementKind.Dynamic)||
+                    actual.IsTrigger!=(role==PrototypeSpriteGalleryWindow.PlacementKind.Trigger)||actual.TriggerAction!=0||
+                    actual.Width!=localSize.Width||actual.Height!=localSize.Height))||
+                (SceneLighting2D.Read(ready).HasValue!=(role==PrototypeSpriteGalleryWindow.PlacementKind.Light))||
+                (SceneParticleEmitter.Read(ready).HasValue!=(role==PrototypeSpriteGalleryWindow.PlacementKind.Particles))||
+                !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene))
+                throw new Exception("Role placement components, identity or resource reuse incorrect: "+role);
+            MoveHistory(false);
+            if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2)
+                throw new Exception("Role placement was not a single reversible object operation.");
+        }
         // Import each exact category through the same real gallery without creating scene snapshots.
         foreach(var (set,count) in new[]{(PrototypeSpriteCategory.World,8),(PrototypeSpriteCategory.Interactive,12),(PrototypeSpriteCategory.Widgets,8),(PrototypeSpriteCategory.Terrain,12)})
         {

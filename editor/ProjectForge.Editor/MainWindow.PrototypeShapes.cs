@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
@@ -118,7 +119,7 @@ public partial class MainWindow
                 if(placement is not {} pose)return;
                 if(choice.ScalePercent!=100)pose=pose with{ScaleX=pose.ScaleX*(choice.ScalePercent/100.0),ScaleY=pose.ScaleY*(choice.ScalePercent/100.0)};
                 if(!InspectorTransformRules.IsValid(pose)){SetStatus(EditorLocalization.Get("PrototypeGalleryConfigInvalid"),warning:true);return;}
-                CreatePrototypeShape(choice.Shape,project,scene,pose,galleryTint:choice.TintRgb);
+                CreatePrototypeShape(choice.Shape,project,scene,pose,galleryTint:choice.TintRgb,galleryKind:choice.Placement);
                 return;
             }
             // Importing alone does not create an object, change a scene or take an Undo snapshot.
@@ -172,18 +173,31 @@ public partial class MainWindow
 
     /// <summary>Publish one new original PNG only on explicit creation, then add one ordinary Sprite2D at the reviewed pose.</summary>
     private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose,
-        bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null,int galleryTint=0xFFFFFF)
+        bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null,int galleryTint=0xFFFFFF,
+        PrototypeSpriteGalleryWindow.PlacementKind? galleryKind=null)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
             !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||galleryTint is <0 or >0xFFFFFF||
             (galleryTint!=0xFFFFFF&&(firstPlayer||obstacle.HasValue||goal.HasValue))||
+            (galleryKind is {} role&&(!Enum.IsDefined(role)||firstPlayer||obstacle.HasValue||goal.HasValue))||
             (firstPlayer&&(!FirstPlayerCandidate(scene)||SceneTileMap.Read(scene).Cells.Count!=0||shape!=PrototypeShape.Circle||obstacle.HasValue||goal.HasValue))||
             (obstacle is {} obstacleKind&&(!Enum.IsDefined(obstacleKind)||shape!=PrototypeShape.Square||goal.HasValue))||
             (goal is {} goalKind&&(!Enum.IsDefined(goalKind)||shape!=PrototypeGoalShape(goalKind)||!CanCreatePrototypeGoal(scene))))return;
         string? path=null;
         try
         {
-            path=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,shape);
+            // Reject unavailable component capacity before creating a reusable resource.
+            if(galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Light&&scene.Entities.Count(e=>SceneLighting2D.Read(e).HasValue)>=SceneLighting2D.Limit)
+            {SetStatus(EditorLocalization.Get("LightLimit"),warning:true);return;}
+            if(galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Particles&&scene.Entities.Count(e=>SceneParticleEmitter.Read(e).HasValue)>=ParticleSimulation.EmitterLimit)
+            {SetStatus(EditorLocalization.Get("ParticleLimit"),warning:true);return;}
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            if(galleryKind.HasValue)
+            {
+                using var png=PrototypeShapeAsset.Encode(shape);
+                path=GeneratedSpriteFile.FindOrCreate(directory,_allSpriteAssets.Select(asset=>asset.AssetPath),"Prototype-"+shape,png);
+            }
+            else path=PrototypeShapeAsset.Create(directory,shape);
             // The local resource is deliberately independent of scene history; don't delete it if later placement fails.
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
                 !IsUsableSpriteAsset(path)||SceneSpriteRegion.Pixels(GetSpriteBitmap(path),null) is not {} pixels)
@@ -199,7 +213,8 @@ public partial class MainWindow
             var entity=ForgeSceneTransform2D.Write(WithLibrarySprite(CreateSceneEntity(name),path,null),pose);
             // Gallery color is an ordinary editable presentation component; the reusable PNG always stays neutral.
             if(galleryTint!=0xFFFFFF)entity=(SceneSpritePresentation.Default with{TintRgb=galleryTint}).Write(entity);
-            if(firstPlayer||obstacle.HasValue||goal.HasValue)
+            bool galleryCollider=galleryKind is PrototypeSpriteGalleryWindow.PlacementKind.Solid or PrototypeSpriteGalleryWindow.PlacementKind.Dynamic or PrototypeSpriteGalleryWindow.PlacementKind.Trigger;
+            if(firstPlayer||obstacle.HasValue||goal.HasValue||galleryCollider)
             {
                 // All explicit playable presets share the same exact rectangle geometry. Preset world
                 // dimensions are represented by ordinary object scale, never multiplied into the local box.
@@ -217,26 +232,34 @@ public partial class MainWindow
                 }
                 var box=goal is {} triggerPreset?
                     new SceneBox2D(size.Width,size.Height,IsTrigger:true,TriggerAction:PrototypeGoalAction(triggerPreset)):
-                    new SceneBox2D(size.Width,size.Height);
+                    new SceneBox2D(size.Width,size.Height,IsTrigger:galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Trigger,
+                        Dynamic:galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Dynamic);
                 entity=SceneBox2D.Write(entity,box);
                 if(SceneBox2D.Read(entity)!=box)throw new InvalidDataException(EditorLocalization.Get("ColliderFitUnavailable"));
                 if(goal is {} colorPreset)
                     entity=(SceneSpritePresentation.Default with{TintRgb=PrototypeGoalTint(colorPreset)}).Write(entity);
             }
+            if(galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Light)
+                entity=SceneLighting2D.Write(entity,PointLight2D.Default);
+            if(galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Particles)
+                entity=SceneParticleEmitter.Write(entity,ParticleEmitterSettings.Default);
             var next=scene with{Entities=scene.Entities.Append(entity).ToArray()};
             if(firstPlayer)
             {
                 next=new ScenePlayer(entity.Id,ScenePlayer.DefaultSpeed).Write(next);
                 next=new SceneCamera(entity.Id,1).Write(next);
             }
-            if(firstPlayer||obstacle.HasValue||goal.HasValue)ProjectService.ValidateLinkedPrefabScene(next.Entities);
+            if(firstPlayer||obstacle.HasValue||goal.HasValue||(galleryKind.HasValue&&galleryKind.Value!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))
+                ProjectService.ValidateLinkedPrefabScene(next.Entities);
             RememberScene();_currentScene=next;
             // Select the reusable resource, but keep the new object and hierarchy controls in view.
             // RefreshSpriteAssets already clears a filename filter when necessary.
             RefreshSpriteAssets(path, revealSelection:false);RefreshHierarchy(entity.Id);
             if(_resourceDock is {} dock)_=dock.RefreshAsync();
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
-            SetStatus(EditorLocalization.Format(firstPlayer?"FirstPlayerCreated":
+            if(galleryKind is {} chosen&&chosen!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration)
+                SetStatus(EditorLocalization.Format("PrototypeGalleryRoleCreated",EditorLocalization.Get("PrototypePlacement"+chosen),path));
+            else SetStatus(EditorLocalization.Format(firstPlayer?"FirstPlayerCreated":
                 obstacle.HasValue?"PrototypeObstacleCreated":goal.HasValue?"PrototypeGoalCreated":"PrototypeShapeCreated",path));
         }
         catch(Exception error)

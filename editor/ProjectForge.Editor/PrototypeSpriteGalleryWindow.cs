@@ -10,7 +10,10 @@ namespace ProjectForge.Editor;
 /// <summary>Choose an original built-in sprite visually; until confirmation all images exist only in memory.</summary>
 internal sealed class PrototypeSpriteGalleryWindow : Window
 {
-    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100,PrototypeShape[]? Batch=null,bool TerrainAtlas=false);
+    internal enum PlacementKind { Decoration,Solid,Dynamic,Trigger,Light,Particles }
+    internal sealed record Result(PrototypeShape Shape,bool Place,int TintRgb=0xFFFFFF,int ScalePercent=100,PrototypeShape[]? Batch=null,bool TerrainAtlas=false,PlacementKind Placement=PlacementKind.Decoration);
+    private sealed record PlacementOption(PlacementKind Kind,string Title)
+    {public override string ToString()=>Title;}
     private sealed record Entry(PrototypeShape Shape,PrototypeSpriteCategory Category,string Title,Bitmap Image);
     private sealed record CategoryOption(PrototypeSpriteCategory? Category,string Title)
     {
@@ -28,6 +31,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private readonly TextBox _tint=new(){Name="PrototypeGalleryTint",Text="#FFFFFF",MaxLength=7,MinWidth=120};
     private readonly TextBox _scale=new(){Name="PrototypeGalleryScale",Text="100",MaxLength=4,MinWidth=100};
     private readonly TextBlock _configStatus=new(){Name="PrototypeGalleryConfigStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
+    private readonly ComboBox _placement=new(){Name="PrototypeGalleryPlacement",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly TextBlock _placementHelp=new(){Name="PrototypeGalleryPlacementHelp",TextWrapping=TextWrapping.Wrap,FontSize=12,Opacity=.85};
     private readonly Button _terrainAtlas=new(){Name="PrototypeGalleryTerrainAtlas",IsVisible=false};
     private Bitmap? _coloredPreview;
     private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=105,IsEnabled=false};
@@ -101,10 +106,14 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         var scaleFields=new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryScaleLabel")},_scale}};
         if(!_assignmentOnly){Grid.SetColumn(scaleFields,1);config.Children.Add(scaleFields);}
         config.IsVisible=colors.IsVisible=_configStatus.IsVisible=!terrainBrushOnly;
+        _placement.ItemsSource=Enum.GetValues<PlacementKind>().Select(kind=>new PlacementOption(kind,T("PrototypePlacement"+kind))).ToArray();
+        _placement.SelectedIndex=0;
+        var placementFields=new StackPanel{Spacing=4,IsVisible=!terrainBrushOnly&&!_assignmentOnly,Children=
+            {new TextBlock{Text=T("PrototypePlacementLabel")},_placement,_placementHelp}};
         var details=new Border{Background=new SolidColorBrush(Color.Parse("#252C3B")),CornerRadius=new CornerRadius(8),Padding=new Thickness(14),
             Child=new ScrollViewer{Content=new StackPanel{Spacing=10,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
             {
-                _title,_preview,config,colors,_configStatus,_description,_terrainAtlas
+                _title,_preview,config,colors,placementFields,_configStatus,_description,_terrainAtlas
             }}}};
         var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};body.Children.Add(_list);
         Grid.SetColumn(details,1);body.Children.Add(details);
@@ -115,6 +124,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _search.TextChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
+        _placement.SelectionChanged+=(_,_)=>RefreshConfiguration();
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
         _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&PrototypeShapeAsset.IsTerrain(row.Shape))
             Close(new Result(row.Shape,false,TerrainAtlas:true));};
@@ -179,7 +189,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     {
         bool available=_list.SelectedItem is Entry;
         bool valid=ReadConfiguration(out _,out _);
-        _place.IsEnabled=available&&valid;_import.IsEnabled=available&&(!_assignmentOnly||valid);
+        _place.IsEnabled=available&&valid&&_placement.SelectedItem is PlacementOption;_import.IsEnabled=available&&(!_assignmentOnly||valid);
+        _placementHelp.Text=_placement.SelectedItem is PlacementOption option?T("PrototypePlacementHelp"+option.Kind):"";
         _configStatus.Text=T(_assignmentOnly?valid?"ReadySpriteTintHint":"ReadySpriteTintInvalid":valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
         _configStatus.Foreground=valid?Brush.Parse("#B8C3D0"):Brush.Parse("#FFA08C");
     }
@@ -197,6 +208,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         if(_list.SelectedItem is not Entry selected||!CurrentRows().Any(e=>e.Shape==selected.Shape))return;
         if(_assignmentOnly){if(ReadConfiguration(out int selectedTint,out _))Close(new Result(selected.Shape,false,selectedTint));return;}
         if(!place){Close(new Result(selected.Shape,false));return;}
-        if(ReadConfiguration(out int tint,out int scale))Close(new Result(selected.Shape,true,tint,scale));
+        if(ReadConfiguration(out int tint,out int scale)&&_placement.SelectedItem is PlacementOption option)
+            Close(new Result(selected.Shape,true,tint,scale,Placement:option.Kind));
     }
 }
