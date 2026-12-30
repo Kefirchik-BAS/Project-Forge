@@ -17,7 +17,7 @@ internal sealed partial class SceneGraphDraft
         var ids = new HashSet<Guid>();
         foreach (var evt in events)
         {
-            if (!GraphObjectScriptPackageFile.EventType(evt.EventTypeId)) throw GraphObjectScriptPackageFile.Invalid();
+            if (!GraphObjectScriptPackageFile.PortableEvent(Document.Nodes.Single(n=>n.Id==evt.EntryNodeId))) throw GraphObjectScriptPackageFile.Invalid();
             ids.UnionWith(GraphObjectScriptPackageFile.Reachable(Document, evt.EntryNodeId));
         }
         if(Document.Events.Any(e=>!requested.Contains(e.EntryNodeId)&&ids.Contains(e.EntryNodeId))||
@@ -80,6 +80,13 @@ internal sealed partial class SceneGraphDraft
     private (GraphDocument Document,Guid Entry) PrepareObjectScriptAttachment(GraphDocument package,Guid target,string? key)
     {
         GraphObjectScriptPackageFile.Validate(package);
+        var components=GraphObjectScriptPackageFile.RequiredComponents(package);
+        var missing=components&~((_sceneAnimations.Contains(target)?GraphObjectScriptPackageFile.Components.Animation:0)|
+            (_sceneEmitters.Contains(target)?GraphObjectScriptPackageFile.Components.Particles:0)|
+            (_sceneLights.Contains(target)?GraphObjectScriptPackageFile.Components.Light:0)|
+            (_transformTargets.Contains(target)?GraphObjectScriptPackageFile.Components.FreeTransform:0));
+        if(missing!=GraphObjectScriptPackageFile.Components.None)
+            throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
         if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
             Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes||GraphNodeNotes.Read(Document) is not {} notes)
@@ -153,7 +160,7 @@ internal sealed partial class SceneGraphDraft
     {
         var result = new BranchReview(Document, entry, new());
         var nodes = Document.Nodes.ToDictionary(n => n.Id);
-        if (!nodes.TryGetValue(entry,out var root) || !GraphObjectScriptPackageFile.EventType(root.NodeTypeId) ||
+        if (!nodes.TryGetValue(entry,out var root) || !GraphObjectScriptPackageFile.PortableEvent(root) ||
             !Document.Events.Any(e => e.EntryNodeId == entry)) return result;
         var outgoing = Document.Connections.ToLookup(e => e.FromNodeId);
         var incoming = Document.Connections.ToLookup(e => e.ToNodeId);
