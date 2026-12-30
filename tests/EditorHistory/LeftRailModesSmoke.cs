@@ -78,12 +78,19 @@ public partial class MainWindow
             SelectedIds().SequenceEqual(selection),"Collapsing tools changed selection.");
         LeftProjectSection.IsExpanded=false;
         LeftSpritesSection.IsExpanded=true;
-        // Scroll the ordinary rail away from the top; returning must restore this independently of focus.
-        ForgeLeftScroll.Offset=new Vector(0,Math.Min(120,ForgeLeftScroll.Extent.Height-ForgeLeftScroll.Viewport.Height));
-        await Task.Delay(100);
-        var allOffset=ForgeLeftScroll.Offset;
-        if(allOffset.Y<20 || _leftRailMode!=LeftRailMode.All || SceneHierarchyList.Height!=DefaultHierarchyHeight)
-            throw new Exception("Ordinary left rail did not have independently scrollable sections.");
+        // The compact header gives the rail more vertical space. Explicitly expand the other
+        // real sections to guarantee a scrollable fixture, and wait for native layout before scrolling.
+        LeftScenesSection.IsExpanded = true;
+        LeftPrefabsSection.IsExpanded = true;
+        LeftFilesSection.IsExpanded = true;
+        LeftSettingsSection.IsExpanded = true;
+        await Until(() => _leftRailMode == LeftRailMode.All && SceneHierarchyList.Height == DefaultHierarchyHeight &&
+            ForgeLeftScroll.Extent.Height - ForgeLeftScroll.Viewport.Height >= 20,
+            "Ordinary left rail did not have independently scrollable sections.");
+        await Task.Delay(120); // allow selection reveal and asynchronous expander layout to settle
+        ForgeLeftScroll.Offset = new Vector(0, Math.Min(120, ForgeLeftScroll.Extent.Height - ForgeLeftScroll.Viewport.Height));
+        await Until(() => ForgeLeftScroll.Offset.Y >= 20, "Ordinary left rail could not scroll away from its header.");
+        var allOffset = ForgeLeftScroll.Offset;
         void Unchanged()
         {
             if(!ReferenceEquals(baseline,_currentScene)||!SelectedIds().SequenceEqual(selection)||HasChanges||UndoMenu.IsEnabled||
