@@ -235,6 +235,21 @@ public partial class MainWindow
             var ruleRows=Find<ListBox>("GraphRuleRows");
             var ruleFilter=Find<TextBox>("GraphRuleFilter");
             var condition=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchIntGe);
+            async Task NavigateRule(Guid targetNode)
+            {
+                Click(Find<Button>("OpenRuleLookup"));
+                await Until(()=>editor.OwnedWindows.Any(w=>w.Name=="RuleLookup"&&w.IsVisible),"Missing rule lookup");
+                var lookupWindow=editor.OwnedWindows.Single(w=>w.Name=="RuleLookup"&&w.IsVisible);
+                var input=lookupWindow.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="RuleLookupText");
+                var choices=lookupWindow.GetVisualDescendants().OfType<ListBox>().Single(t=>t.Name=="RuleLookupResults");
+                input.Text=targetNode.ToString();
+                await Until(()=>choices.ItemCount==1 && choices.SelectedIndex==0,"Exact rule lookup failed");
+                Click(lookupWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="OpenFoundRule"));
+                await Until(()=>editor.StructureSelectedNodeForSmoke==targetNode,"Lookup did not navigate");
+                if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Lookup mutated the graph");
+            }
+            await NavigateRule(second);
+            await NavigateRule(condition.Id);
             ruleFilter.Text=condition.Id.ToString("D");
             await Until(()=>ruleRows.Items.Count==1 && ruleRows.Items[0] is ListBoxItem {Tag:GraphRuleProjection.Step},"Rule search did not find exact condition.");
             ruleRows.SelectedIndex=0;

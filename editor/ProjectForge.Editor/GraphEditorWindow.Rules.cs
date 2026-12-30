@@ -34,6 +34,13 @@ internal sealed partial class GraphEditorWindow
         var actions = new WrapPanel();
         var openGraph = MakeButton("RuleOpenGraph", () => ShowRules(false));
         actions.Children.Add(openGraph);
+        var lookup=MakeButton("RuleLookup",async ()=>{
+            try { await FindAcrossRulesAsync(); }
+            catch(Exception error){_status.Text=error.Message;}
+        });
+        lookup.Name="OpenRuleLookup";
+        ToolTip.SetTip(lookup,T("RuleLookupHint"));
+        actions.Children.Add(lookup);
         actions.Children.Add(MakeButton("ObjScripts", async () =>
         {
             try { await ObjectScriptsAsync(null); }
