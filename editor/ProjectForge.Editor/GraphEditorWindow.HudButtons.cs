@@ -44,7 +44,7 @@ internal sealed partial class GraphEditorWindow
             var variants=Enum.GetValues<HudButtonAction>();
             var actionPicker=new ComboBox{Name="GraphHudButtonAction",ItemsSource=variants.Select(action=>T("GraphHudAction"+action)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
             var targetPicker=new ComboBox{Name="GraphHudButtonTarget",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
-            var message=new TextBox{Name="GraphHudButtonMessage",Watermark=T("GraphHudActionMessage"),MaxLength=300,IsVisible=false};
+            var message=new TextBox{Name="GraphHudButtonMessage",PlaceholderText=T("GraphHudActionMessage"),MaxLength=300,IsVisible=false};
             var actionPanel=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("GraphHudActionPrompt")},actionPicker,targetPicker,message}};
             HudButtonAction SelectedAction()=>actionPicker.SelectedIndex>=0?variants[actionPicker.SelectedIndex]:HudButtonAction.Empty;
             Guid? SelectedTarget()=>(targetPicker.SelectedItem as HudActionTarget)?.Id;
