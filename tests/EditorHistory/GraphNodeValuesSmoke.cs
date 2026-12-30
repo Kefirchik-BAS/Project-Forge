@@ -3439,14 +3439,21 @@ public partial class MainWindow
             show.Commands.Any(c=>c.Kind!=GraphGameCommandKind.SetVisible||!c.Visible)||
             SceneGraphDraft.ParameterOwners(group.Document).Values.Select(v=>v.Entity).Distinct().Count()!=2)
             throw new Exception("Ready group visibility script did not preserve independent state.");
-        // The recharge package updates a genuinely owned parameter, with the authored bound.
-        var recharge=SceneGraphDraft.Create("Recharge",[],sceneEntities:[a]);
-        recharge.AttachObjectScript(entries.Single(e=>e.File=="resource-recharge").Package!,a);
-        var resource=SceneGraphDraft.ParameterOwners(recharge.Document).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResource")).Key;
-        var world=recharge.Compile().Instantiate();world.Start();
-        if(world.ReadInt(resource)!=0)throw new Exception("Ready recharge fired on attach.");
-        for(int tick=0;tick<21*60;tick++)foreach(var timer in world.AdvanceTimerTick())world.FireTimer(timer,GraphCompiler.MaxNodes);
-        if(world.ReadInt(resource)!=100)throw new Exception("Ready recharge did not respect its bound.");
+        // Both directions use bounded ordinary graph functions, with a non-divisible step to test partial changes.
+        foreach(bool restore in new[]{true,false})
+        {
+            var graph=SceneGraphDraft.Create("Resource",[],sceneEntities:[a]);
+            graph.AttachObjectScript(entries.Single(e=>e.File==(restore?"resource-recharge":"resource-drain")).Package!,a);
+            var owners=SceneGraphDraft.ParameterOwners(graph.Document);
+            var resource=owners.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResource")).Key;
+            var step=owners.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptResourceStep")).Key;
+            graph.SaveObjectParameter(a,"",owners[step].Label,7,existing:step,minimum:1,maximum:100);
+            var world=graph.Compile().Instantiate();world.Start();
+            if(world.ReadInt(resource)!=(restore?0:100))throw new Exception("Ready resource script fired on attach.");
+            for(int tick=0;tick<21*60;tick++)
+                foreach(var timer in world.AdvanceTimerTick())world.FireTimer(timer,GraphCompiler.MaxNodes);
+            if(world.ReadInt(resource)!=(restore?100:0))throw new Exception("Ready resource did not respect its bound.");
+        }
     }
 
     /// <summary>Transfer selected literals across independent branches and retain per-object state.</summary>

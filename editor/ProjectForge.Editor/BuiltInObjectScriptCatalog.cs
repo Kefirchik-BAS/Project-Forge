@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -27,6 +28,22 @@ internal static class BuiltInObjectScriptCatalog
         internal Guid Rule(string key,string type,SceneGraphDraft.RuleAction[] actions,
             SceneGraphDraft.RuleAction[]? otherwise=null,Guid? condition=null,string compare="",int threshold=0,int ticks=60)=>
             Draft.CreateObjectRule(Owner,T(key),type,"K",actions,otherwise??[],condition,compare,threshold,timerTicks:ticks);
+    }
+
+    /// <summary>Reuse the bounded inventory arithmetic; parameter limits alone only validate authoring defaults.</summary>
+    private static SceneGraphDraft.RuleAction ResourceStep(Guid resource,Guid step,bool restore)
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateGameplay();
+        var function=new SceneGraphDraft(catalog,[]).LocalFunctions().Single(f=>
+            f.Name==T(restore?"GraphRecipeCollect":"GraphRecipeLoss"));
+        var package=GraphFunctionPackage.Capture(catalog,function.Id);
+        var inputs=new Dictionary<Guid,JsonElement>{
+            [function.Inputs[0].Id]=JsonSerializer.SerializeToElement(resource),
+            [function.Inputs[1].Id]=JsonSerializer.SerializeToElement(step)};
+        if(restore)inputs[function.Inputs[2].Id]=JsonSerializer.SerializeToElement(100);
+        var bindings=new ReadyFunctionBindings(inputs,new Dictionary<Guid,Guid>{[function.Outputs[0].Id]=resource},
+            new Dictionary<Guid,string>());
+        return new(GraphNodeTypes.CallFunction,Ready:package,Bindings:bindings);
     }
 
     /// <summary>All packages pass the same export, detached closure validation and serialized digest path as local scripts.</summary>
@@ -100,12 +117,12 @@ internal static class BuiltInObjectScriptCatalog
         Add("resource-recharge","BuiltinScriptRecharge",b=>
         {
             var resource=b.Number("BuiltinScriptResource",0,0,100);var step=b.Number("BuiltinScriptResourceStep",5,1,100);
-            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.AddInt,Destination:resource,Operand:step)])];
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[ResourceStep(resource,step,true)])];
         });
         Add("resource-drain","BuiltinScriptDrain",b=>
         {
             var resource=b.Number("BuiltinScriptResource",100,0,100);var step=b.Number("BuiltinScriptResourceStep",5,1,100);
-            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.SubtractInt,Destination:resource,Operand:step)])];
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[ResourceStep(resource,step,false)])];
         });
         Add("light-pulse","BuiltinScriptPulseLight",b=>
         {
