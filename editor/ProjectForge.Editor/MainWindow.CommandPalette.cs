@@ -57,10 +57,13 @@ public partial class MainWindow
         yield return Bound("HudEditor", keys.Hud, "интерфейс игры hud ui", OnSceneHudClick);
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         if(CanCreatePrototypeShape()&&_currentProject is {} prototypeProject&&_currentScene is {} prototypeScene)
-            foreach(var shape in Enum.GetValues<PrototypeShape>())
+        {
+            yield return Tool("PrototypeGalleryTitle","готовые ассеты изображения иконки спрайты sprite gallery assets icons",OnPrototypeGalleryClick);
+            foreach(var shape in PrototypeShapeAsset.QuickShapes())
                 yield return new PaletteEntry(EditorLocalization.Get(PrototypeShapeAsset.ActionKey(shape)),
                     "создать фигура спрайт прототип create prototype shape sprite "+shape,
                     ()=>CreatePrototypeShape(shape,prototypeProject,prototypeScene));
+        }
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialAudit", "проверка материалов ссылки material usage audit", OnMaterialAuditClick);
         yield return Tool("DependencyTitle", "зависимости ссылки ресурсы поиск dependencies references usage", OnDependencySearchClick);
