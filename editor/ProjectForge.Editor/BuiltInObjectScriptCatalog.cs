@@ -17,7 +17,8 @@ internal static class BuiltInObjectScriptCatalog
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>components.HasFlag(flag) ? [Owner] : [];
             Draft=SceneGraphDraft.Create(title,trigger ? [Owner] : [],sceneEntities:[Owner],sceneTargets:[Owner],
                 sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                dynamicBodies:components.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[Owner]:If(GraphObjectScriptPackageFile.Components.DynamicBody),
+                angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
                 sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
         }

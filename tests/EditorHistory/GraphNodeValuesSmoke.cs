@@ -3427,7 +3427,7 @@ public partial class MainWindow
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag) ? [target] : [];
             var graph=SceneGraphDraft.Create("Built-in",package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)) ? [target] : [],
                 sceneEntities:[target],sceneTargets:[target],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                dynamicBodies:required.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[target]:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
                 sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
             var before=graph.Document;
@@ -3475,7 +3475,7 @@ public partial class MainWindow
             HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag)?[a]:[];
             draft=SceneGraphDraft.Create("Interaction",package.Events.Any(e=>SceneGraphDraft.IsTrigger(e.EventTypeId))?[a]:[],
                 sceneEntities:[a],sceneTargets:[a],sceneAnimations:If(GraphObjectScriptPackageFile.Components.Animation),
-                dynamicBodies:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                dynamicBodies:required.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody)?[a]:If(GraphObjectScriptPackageFile.Components.DynamicBody),angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
                 transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),sceneLights:If(GraphObjectScriptPackageFile.Components.Light),
                 sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
             draft.AttachObjectScript(package,a);
