@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 
 namespace ProjectForge.Editor;
@@ -60,16 +61,23 @@ internal sealed class ProjectTemplateBrowserWindow : Window
             new TextBlock { Text = T("TemplateCatalogHelp"), TextWrapping = TextWrapping.Wrap, Opacity = .85 },
             filters, _count
         }};
+        _choose.Classes.Add("primary");
         var details = new Border
         {
-            Background = new SolidColorBrush(Color.Parse("#2A3144")), CornerRadius = new CornerRadius(8),
+            Background = new SolidColorBrush(Color.Parse("#202732")), CornerRadius = new CornerRadius(8),
             Padding = new Thickness(16), Child = new ScrollViewer
             {
                 Content = new StackPanel { Spacing = 14, Children = { _title, _group, _description, _firstSteps, _availability } }
             }
         };
-        var body = new Grid { ColumnDefinitions = new("1.1*,*"), ColumnSpacing = 12 };
-        body.Children.Add(_list); Grid.SetColumn(details, 1); body.Children.Add(details);
+        var body = new Grid { ColumnDefinitions = new("1.1*,6,*"), ColumnSpacing = 4 };
+        body.ColumnDefinitions[0].MinWidth=215; body.ColumnDefinitions[2].MinWidth=245;
+        StudioDialog.Divider(body,1,0,"TemplateStudioDivider");
+        body.Children.Add(_list); Grid.SetColumn(details, 2); body.Children.Add(details);
+        KeyDown+=(_,e)=>{
+            if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control)
+            { _search.Focus(); _search.SelectAll(); e.Handled=true; }
+        };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { cancel, _choose } };
         var root = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(16) };
