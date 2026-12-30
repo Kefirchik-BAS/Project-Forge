@@ -8,6 +8,11 @@ internal sealed partial class SceneGraphDraft
     internal const string ParameterOwnersKey="forge_parameter_owners_v1";
     internal sealed record ParameterOwner(Guid Entity,string Label,int? Minimum=null,int? Maximum=null,bool Toggle=false);
 
+    /// <summary>Color presentation is derived from the exact authored RGB operand and matching domain; no names or new metadata.</summary>
+    internal static bool IsColorParameter(GraphDocument graph,Guid id,ParameterOwner? binding)=>
+        binding is {Toggle:false,Minimum:0,Maximum:GraphNodeTypes.MaxSpriteTint}&&
+        graph.Nodes.Any(n=>(n.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor)&&ReadId(n,"operand_variable_id")==id);
+
     /// <summary>Ownership is authored by ID. Old, unbound graph variables remain shared.</summary>
     internal static Dictionary<Guid,ParameterOwner> ParameterOwners(GraphDocument graph)
     {

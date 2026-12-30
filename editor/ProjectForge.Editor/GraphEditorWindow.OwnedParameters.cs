@@ -7,6 +7,30 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Show the same RGB preview and swatches in both script attachment and saved parameter editing.</summary>
+    private static StackPanel ParameterColorPanel(TextBox field,Func<int?> read,string previewName)
+    {
+        var preview=new Border{Name=previewName,Width=24,Height=24,CornerRadius=new CornerRadius(4),
+            BorderBrush=Brush.Parse("#768493"),BorderThickness=new Thickness(1)};
+        void Preview()
+        {
+            int? value=read();
+            preview.Background=value is int exact&&exact is >=0 and <=ProjectForge.VisualLogic.GraphNodeTypes.MaxSpriteTint
+                ?new SolidColorBrush(Color.FromRgb((byte)(exact>>16),(byte)(exact>>8),(byte)exact)):Brushes.Transparent;
+        }
+        field.TextChanged+=(_,_)=>Preview();Preview();
+        var colorRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
+        colorRow.Children.Add(field);Grid.SetColumn(preview,1);colorRow.Children.Add(preview);
+        var palette=new WrapPanel();
+        foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA"})
+        {
+            var swatch=new Button{Width=22,Height=22,Padding=new Thickness(2),
+                Content=new Border{Width=14,Height=14,CornerRadius=new CornerRadius(2),Background=Brush.Parse("#"+hex)}};
+            ToolTip.SetTip(swatch,"#"+hex);swatch.Click+=(_,_)=>field.Text="#"+hex;palette.Children.Add(swatch);
+        }
+        return new StackPanel{Spacing=4,Children={colorRow,palette}};
+    }
+
     /// <summary>Edit one declaration in the graph draft. Cancelling leaves its history untouched.</summary>
     private async Task<Guid?> EditOwnedIntegerAsync(Window owner,ForgeSceneEntity entity,Guid? variableId)
     {
@@ -16,11 +40,20 @@ internal sealed partial class GraphEditorWindow
         var body=new StackPanel {Spacing=8,Margin=new Thickness(16)};
         var name=new TextBox { Name="OwnedIntegerLabel", MaxLength=80,PlaceholderText=T("ObjInlineName"),
             Text=current is null?"":SceneGraphDraft.ParameterOwners(_draft.Document)[current.Id].Label };
-        var value=new TextBox {Name="OwnedIntegerValue",MaxLength=11,Text=current?.DefaultValue?.ToString()??"0"};
+        var binding=current is null?null:SceneGraphDraft.ParameterOwners(_draft.Document)[current.Id];
+        bool color=current is not null&&SceneGraphDraft.IsColorParameter(_draft.Document,current.Id,binding);
+        string initialText=current?.DefaultValue?.ToString()??"0";
+        if(color&&int.TryParse(initialText,out int rgb))initialText="#"+rgb.ToString("X6");
+        var value=new TextBox {Name="OwnedIntegerValue",MaxLength=11,Text=initialText};
+        int? ReadValue()
+        {
+            string text=value.Text?.Trim()??"";
+            if(color&&text.StartsWith('#'))return SceneSpritePresentation.TryParseTint(text,out int tint)?tint:null;
+            return int.TryParse(text,out int n)?n:null;
+        }
         body.Children.Add(Label(T("OwnName"),true));
         body.Children.Add(name);
         body.Children.Add(Label(T("ObjInlineInitial")));
-        var binding=current is null?null:SceneGraphDraft.ParameterOwners(_draft.Document)[current.Id];
         var mode=new ComboBox {Name="ParameterInputMode",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=new[]{T("OwnNumber"),T("OwnRange"),T("OwnToggle")},
             SelectedIndex=binding?.Toggle==true?2:binding?.Minimum is null?0:1 };
@@ -31,7 +64,8 @@ internal sealed partial class GraphEditorWindow
         bounds.Children.Add(Label(T("OwnMin")));bounds.Children.Add(min);
         bounds.Children.Add(Label(T("OwnMax")));bounds.Children.Add(max);
         body.Children.Add(bounds);
-        body.Children.Add(value);
+        Control valueInput=color?ParameterColorPanel(value,ReadValue,"OwnedIntegerColorPreview"):value;
+        body.Children.Add(valueInput);
         var slider=new Slider {TickFrequency=1,IsSnapToTickEnabled=true};
         var flag=new CheckBox { Content=T("OwnEnabled") };
         body.Children.Add(slider);body.Children.Add(flag);
@@ -44,11 +78,11 @@ internal sealed partial class GraphEditorWindow
             {
                 bounds.IsVisible=mode.SelectedIndex==1;
                 flag.IsVisible=mode.SelectedIndex==2;
-                value.IsVisible=!flag.IsVisible;
+                valueInput.IsVisible=!flag.IsVisible;
                 slider.IsVisible=false;
-                if(!int.TryParse(value.Text,out int n))return;
+                if(ReadValue() is not int n)return;
                 if(flag.IsVisible){flag.IsChecked=n!=0;return;}
-                if(!bounds.IsVisible||!int.TryParse(min.Text,out int low)||!int.TryParse(max.Text,out int high)||low>=high)return;
+                if(!bounds.IsVisible||!int.TryParse(min.Text,out int low)||!int.TryParse(max.Text,out int high)||low>=high||color)return;
                 if(low>=slider.Maximum)slider.Maximum=high;
                 slider.Minimum=low;slider.Maximum=high;
                 slider.Value=Math.Clamp(n,low,high);
@@ -69,7 +103,11 @@ internal sealed partial class GraphEditorWindow
         var buttons=new WrapPanel();
         var apply=MakeButton("OwnApply",()=>{
             int initial=flag.IsChecked==true?1:0;
-            if(mode.SelectedIndex!=2 && !int.TryParse(value.Text,out initial)){status.Text=T("ObjInlineError");return;}
+            if(mode.SelectedIndex!=2)
+            {
+                if(ReadValue() is not int exact){status.Text=color?EditorLocalization.Format("ObjScriptInvalidColor",name.Text??""):T("ObjInlineError");return;}
+                initial=exact;
+            }
             int low=0,high=0;
             bool ranged=mode.SelectedIndex==1;
             if(ranged && (!int.TryParse(min.Text,out low)||!int.TryParse(max.Text,out high)))
