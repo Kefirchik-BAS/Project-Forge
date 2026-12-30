@@ -235,7 +235,7 @@ internal sealed partial class GraphEditorWindow
             var rows = new List<ListBoxItem>();
             var owners = SceneGraphDraft.ParameterOwners(document);
             Guid? contextOwner=selectedRoot!=Guid.Empty&&ruleOwners.TryGetValue(selectedRoot,out var explicitOwner)?explicitOwner:null;
-            _ruleContext.Text=contextOwner is Guid ownerId?T("GraphDependencyKindOwner")+": "+OwnerName(ownerId,true)
+            _ruleContext.Text=contextOwner is Guid contextId?T("GraphDependencyKindOwner")+": "+OwnerName(contextId,true)
                 :selectedOwner is Guid selectedId?T("RuleOwnerNoRules")+": "+OwnerName(selectedId,true)
                 :selectedRoot!=Guid.Empty?T("RuleOwnerUnowned"):T("RuleNone");
             RefreshRuleOwnerPreview(contextOwner??selectedOwner);
