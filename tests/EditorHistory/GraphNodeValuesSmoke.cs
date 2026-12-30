@@ -1156,17 +1156,17 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==66,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==78,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
-            await Until(()=>libraryList.Items.Count==12,"Animation purpose did not include combined scripts.");
+            await Until(()=>libraryList.Items.Count==14,"Animation purpose did not include combined scripts.");
             if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
                 throw new Exception("Wrong ready script purpose.");
             var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==66,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==78,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3487,7 +3487,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=66||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=66||
+        if(entries.Length!=78||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=78||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
@@ -3582,6 +3582,23 @@ public partial class MainWindow
             graph.Undo(false);
             if(!ReferenceEquals(before,graph.Document))throw new Exception("Built-in attachment was not one Undo.");
         }
+        // An input-gated area ignores unrelated triggers and does not activate before entry or after exit.
+        var areaOwner=Guid.NewGuid();
+        var areaGraph=SceneGraphDraft.Create("Interaction area",[areaOwner],sceneEntities:[areaOwner],sceneTargets:[areaOwner],sceneLights:[areaOwner]);
+        areaGraph.AttachObjectScript(entries.Single(e=>e.File=="area-key-light").Package!,areaOwner);
+        var areaRuntime=areaGraph.Compile().Instantiate();areaRuntime.Start();
+        GraphGameCommand[] PressArea()
+        {
+            var commands=areaRuntime.KeyChanged("E",true,GraphCompiler.MaxNodes).Commands;
+            areaRuntime.KeyChanged("E",false,GraphCompiler.MaxNodes);
+            return commands;
+        }
+        if(PressArea().Length!=0||areaRuntime.Enter(Guid.NewGuid()).Commands.Length!=0||PressArea().Length!=0)
+            throw new Exception("Ready area interaction fired outside the exact zone.");
+        if(areaRuntime.Enter(areaOwner).Commands.Length!=0||
+            PressArea().Single() is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:100,EntityId:var activeOwner}||activeOwner!=areaOwner||
+            areaRuntime.Exit(areaOwner).Commands.Single() is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:0,EntityId:var restOwner}||restOwner!=areaOwner||
+            PressArea().Length!=0)throw new Exception("Ready area interaction did not apply exact entry/exit behaviour.");
         // Threshold feedback follows the actual bounded private counter; unrelated parameter names never bind.
         var counterOwner=Guid.NewGuid();
         var thresholdGraph=SceneGraphDraft.Create("Counter feedback",[],sceneEntities:[counterOwner]);

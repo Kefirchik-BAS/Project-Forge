@@ -173,7 +173,8 @@ public partial class MainWindow
     /// <summary>Ready animated artwork is exact, selected visually, preserved as a reusable local atlas and appended with one scene Undo.</summary>
     private async Task VerifyReadyAnimationClipAsync(DirectoryInfo root)
     {
-        // Both ready asset galleries share the canonical authoring gate, not separate native backend runs.
+        // Ready asset galleries share one canonical authoring gate, not separate native backend runs.
+        await TraceSmokeStageAsync(nameof(VerifyReadyObjectRolesAsync),()=>VerifyReadyObjectRolesAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyReadyHudArtAsync),()=>VerifyReadyHudArtAsync(root));
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent,string name) where T:Control=>
