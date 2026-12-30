@@ -223,12 +223,10 @@ internal sealed partial class GraphEditorWindow
                 {
                     configuredRecipe=recipe?.Id;pairSearch.Text="";
                     libraryName.Text=GraphNodeNotes.Preview(recipe?.Title??"",72);libraryStatus.Text="";
-                    bool toggle=recipe?.Parameter==GraphRuleRecipeCatalog.ParameterUse.Toggle;
-                    newName.Text=T(toggle?"RuleRecipeNewToggleName":recipe?.Id=="TriggerCount"?"RuleRecipeNewCounterName":
-                        recipe?.Id is "ParameterOpacity" or "ParameterLight"?"RuleRecipeNewValueName":"RuleRecipeNewResourceName");
-                    minimum.Text="0";maximum.Text=toggle?"1":"100";
-                    initial.Text=recipe?.Id is "Countdown" or "Spend" or "ParameterOpacity" or "ParameterLight"?"100":
-                        recipe?.Id=="ParameterVisibility"?"1":"0";
+                    newName.Text=recipe is null?T("RuleRecipeNewResourceName"):GraphRuleRecipeCatalog.ParameterName(recipe);
+                    var defaults=recipe is null?(Minimum:0,Maximum:100,Initial:0):GraphRuleRecipeCatalog.ParameterDefaults(recipe);
+                    minimum.Text=defaults.Minimum.ToString();maximum.Text=defaults.Maximum.ToString();
+                    initial.Text=defaults.Initial.ToString();
                     ticks.Text=(recipe?.Ticks??60).ToString();repeat.IsChecked=recipe?.Repeat??true;
                     var free=recipe is null?Array.Empty<string>():GraphInputKeys.All.Where(k=>!snapshot.Nodes.Any(n=>n.NodeTypeId==recipe.Event&&SceneGraphDraft.ReadValue(n,"key")==k)).ToArray();
                     newKey.ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray();newKey.SelectedIndex=free.Length>0?0:-1;
