@@ -266,6 +266,8 @@ internal sealed partial class GraphEditorWindow : Window
         };
         InstallGraphGestures();
         var root = new Grid { Margin = new Thickness(8), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 5 };
+        var creation = new WrapPanel { Name="StudioCreationBar", IsVisible=_workspace.ShowCreationBar };
+        var advanced = new WrapPanel { Name="StudioCanvasBar", IsVisible=_workspace.ShowCanvasBar };
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
         var palette = new WrapPanel { Orientation = Orientation.Horizontal };
         var category = new ComboBox { Name="GraphPaletteCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
@@ -346,13 +348,32 @@ internal sealed partial class GraphEditorWindow : Window
         add.Classes.Add("primary");
         palette.Children.Add(category); palette.Children.Add(paletteSearch); palette.Children.Add(choice);
         palette.Children.Add(add); palette.Children.Add(passport); palette.Children.Add(insert); palette.Children.Add(paletteCount);
-        toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
+        var paletteSurface=StudioSurface(palette);
+        paletteSurface.Name="StudioPaletteBar";
+        paletteSurface.IsVisible=_workspace.ShowPaletteBar;
+        var paletteToggle=StudioBarToggle("StudioPalette",paletteSurface);
+        var creationToggle=StudioBarToggle("StudioCreation",creation);
+        var toolsToggle=StudioBarToggle("GraphMoreTools",advanced);
+        toolbar.Children.Add(paletteToggle);
+        toolbar.Children.Add(creationToggle);
+        toolbar.Children.Add(toolsToggle);
+        var studioSettings=MakeButton("StudioConfigure", async () =>
         {
-            var updated = await EditWorkspaceAsync();
+            var updated = await EditWorkspaceAsync(paletteSurface.IsVisible,creation.IsVisible,advanced.IsVisible);
             if (updated is null) return;
-            try { updated.Save(); _workspace = updated; RefreshPalette(); Refresh(); }
+            try
+            {
+                updated.Save();
+                _workspace = updated;
+                paletteToggle.IsChecked=updated.ShowPaletteBar;
+                creationToggle.IsChecked=updated.ShowCreationBar;
+                toolsToggle.IsChecked=updated.ShowCanvasBar;
+                RefreshPalette(); Refresh();
+            }
             catch (Exception e) { _status.Text = e.Message; }
-        }));
+        });
+        studioSettings.Name="StudioConfigure";
+        ToolTip.SetTip(studioSettings,T("GraphWorkspaceSettings"));
         toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
         {
             var recipeSource=_draft.Document;
@@ -392,20 +413,19 @@ internal sealed partial class GraphEditorWindow : Window
                 _armed = null; Refresh(); if (_selected is Guid id) FocusNode(id);
             });
         }));
+        // Existing mechanics expose contextual editors even with the creation shelf closed.
         AddDialogueTextButton(toolbar);
         var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(()=>AddLocalFunction()));
-        addFunction.Name="GraphAddFunction"; toolbar.Children.Add(addFunction);
+        addFunction.Name="GraphAddFunction"; creation.Children.Add(addFunction);
         var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());
-        library.Name="GraphFunctionLibrary";toolbar.Children.Add(library);
+        library.Name="GraphFunctionLibrary";creation.Children.Add(library);
         var hudEventsButton=MakeButton("GraphHudButtons",async ()=>await ShowHudButtonEventsAsync());
-        hudEventsButton.Name="GraphHudButtons";ToolTip.SetTip(hudEventsButton,T("GraphHudButtonsHelp"));toolbar.Children.Add(hudEventsButton);
+        hudEventsButton.Name="GraphHudButtons";ToolTip.SetTip(hudEventsButton,T("GraphHudButtonsHelp"));creation.Children.Add(hudEventsButton);
         var advisor=MakeButton("LocalAiGraphButton",ShowLocalAdvisorAsync);
         advisor.Name="GraphLocalAiButton";
         ToolTip.SetTip(advisor,T("LocalAiGraphHelp"));
-        toolbar.Children.Add(advisor);
-        var advanced = new WrapPanel { Orientation = Orientation.Horizontal, IsVisible = false };
-        var showTools = MakeButton("GraphMoreTools", () => { advanced.IsVisible = !advanced.IsVisible; });
-        toolbar.Children.Add(showTools);
+        creation.Children.Add(advisor);
+
         var scripts = MakeButton("GraphScripts", () => { });
         scripts.Name = "GraphScriptsButton";
         var scriptMenu = new ContextMenu();
@@ -497,6 +517,7 @@ internal sealed partial class GraphEditorWindow : Window
         scripts.ContextMenu = scriptMenu;
         scripts.Click += (_, _) => scriptMenu.Open(scripts);
         toolbar.Children.Add(scripts);
+        toolbar.Children.Add(studioSettings);
         _delete = MakeButton("GraphDeleteNode", DeleteSelectedNodes);
         _delete.Name = "GraphDeleteSelectionButton";
         advanced.Children.Add(_delete);
@@ -548,14 +569,14 @@ internal sealed partial class GraphEditorWindow : Window
         curveToggle.IsCheckedChanged += (_, _) => { _curvedWires = curveToggle.IsChecked == true; DrawEdges(); };
         advanced.Children.Add(curveToggle);
         var regionsButton = MakeButton("GraphRegions", async () => await ShowCommentRegionsAsync()); regionsButton.Name = "GraphRegionsButton";
-        toolbar.Children.Add(regionsButton);
+        creation.Children.Add(regionsButton);
         var toolArea = new StackPanel { Spacing = 4 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
-        toolArea.Children.Add(BuildStudioModeBar());
-        toolArea.Children.Add(StudioSurface(palette));
-        toolArea.Children.Add(StudioSurface(toolbar));
-        toolArea.Children.Add(advanced);
+        toolArea.Children.Add(BuildStudioModeBar(toolbar));
+        var shelves=new StackPanel {Spacing=3, Children={paletteSurface,creation,advanced}};
+        toolArea.Children.Add(new ScrollViewer {Content=shelves, MaxHeight=155,
+            HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
         root.Children.Add(toolArea);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,280"), ColumnSpacing = 3 };

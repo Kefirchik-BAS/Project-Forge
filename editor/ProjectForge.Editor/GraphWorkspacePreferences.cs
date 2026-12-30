@@ -10,6 +10,18 @@ internal sealed record GraphWorkspacePreferences
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ProjectForge", "graph-workspace.json");
 
+    public bool ShowPaletteBar { get; init; } = true;
+    public bool ShowCreationBar { get; init; }
+    public bool ShowCanvasBar { get; init; }
+
+    /// <summary>Apply only controls owned by the palette dialog, preserving all node appearance settings.</summary>
+    internal GraphWorkspacePreferences WithPalette(bool palette, bool creation, bool canvas, int[] hidden,
+        string[] favorites, Dictionary<string,string[]> layouts) => this with
+    {
+        ShowPaletteBar=palette, ShowCreationBar=creation, ShowCanvasBar=canvas,
+        HiddenCategories=hidden, Favorites=favorites, PortLayouts=layouts
+    };
+
     public Dictionary<Guid, NodeAppearance> NodeOverrides { get; init; } = new();
     public Dictionary<string, NodeAppearance> NodeStyles { get; init; } = new();
 
