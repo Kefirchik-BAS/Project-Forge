@@ -244,6 +244,15 @@ public partial class MainWindow
                 var choices=lookupWindow.GetVisualDescendants().OfType<ListBox>().Single(t=>t.Name=="RuleLookupResults");
                 input.Text=targetNode.ToString();
                 await Until(()=>choices.ItemCount==1 && choices.SelectedIndex==0,"Exact rule lookup failed");
+                var usage=lookupWindow.GetVisualDescendants().OfType<ComboBox>().Single(box=>box.Name=="RuleLookupLink");
+                usage.SelectedItem=usage.Items.OfType<string>().Single(label=>label.Contains("Counter"));
+                await Until(()=>choices.ItemCount==(targetNode==second?0:1),"Variable usage filter mismatch");
+                input.Text="";
+                usage.SelectedItem=usage.Items.OfType<string>().Single(label=>label.Contains("Independent function"));
+                await Until(()=>choices.ItemCount==1,"Function filter must isolate its definition");
+                usage.SelectedIndex=0;
+                input.Text=targetNode.ToString();
+                await Until(()=>choices.ItemCount==1 && choices.SelectedIndex==0,"Reset link filter failed");
                 var objectScope=lookupWindow.GetVisualDescendants().OfType<ComboBox>().Single(box=>box.Name=="RuleLookupObject");
                 var otherId=targetNode==second?a.Id:b.Id;
                 objectScope.SelectedItem=objectScope.Items.OfType<string>().Single(label=>label.EndsWith("["+otherId.ToString("N")[..8]+"]"));
