@@ -75,6 +75,7 @@
     <Compile Remove="LeftRailModesSmoke.cs" />
     <Compile Remove="GraphNodeValuesSmoke.cs" />
     <Compile Remove="InspectorHeaderSmoke.cs" />
+    <Compile Remove="StudioGraphRuleStripSmoke.cs" />
     <Compile Remove="ObjectResourceSourcesSmoke.cs" />
     <Compile Remove="PrototypeShapeSmoke.cs" />
     <Compile Remove="LiveResourceUsageSmoke.cs" />
