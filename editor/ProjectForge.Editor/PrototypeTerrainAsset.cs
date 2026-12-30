@@ -146,6 +146,86 @@ internal static class PrototypeTerrainAsset
         return bitmap.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Terrain atlas encoding failed.");
     }
 
+    /// <summary>Map the stable built-in tile order to an ordinary source region of the four-by-three atlas.</summary>
+    internal static TileSourceRect Region(PrototypeShape shape)
+    {
+        if(!PrototypeShapeAsset.IsTerrain(shape))throw new ArgumentOutOfRangeException(nameof(shape));
+        int index=(int)shape-(int)PrototypeShape.TerrainGrass;
+        return new(index%4*Size,index/4*Size,Size,Size);
+    }
+
+    /// <summary>Original four-way path shape. Arms cross cell edges at identical widths for each matching connection.</summary>
+    private static bool Inside(int mask,int x,int y,int inset)
+    {
+        int low=10+inset,high=Size-10-inset;
+        bool row=y>=low&&y<high,col=x>=low&&x<high;
+        return row&&col||col&&((mask&1)!=0&&y<low||(mask&4)!=0&&y>=high)||
+            row&&((mask&8)!=0&&x<low||(mask&2)!=0&&x>=high);
+    }
+
+    /// <summary>Sample one exact transparent variant pixel, including a subtle two-pixel border.</summary>
+    private static SKColor ConnectedPixel(PrototypeShape shape,int mask,int x,int y)
+    {
+        if(!Inside(mask,x,y,0))return SKColors.Transparent;
+        SKColor color=Pixel(shape,x,y);
+        return Inside(mask,x,y,2)?color:new SKColor((byte)(color.Red*3/4),(byte)(color.Green*3/4),(byte)(color.Blue*3/4));
+    }
+
+    /// <summary>Display the exact four-way intersection as a small visual preview before importing.</summary>
+    internal static SKData EncodeConnectedPreview(PrototypeShape shape)
+    {
+        if(!PrototypeShapeAsset.IsTerrain(shape))throw new ArgumentOutOfRangeException(nameof(shape));
+        using var bitmap=new SKBitmap(Size,Size,SKColorType.Rgba8888,SKAlphaType.Premul);
+        for(int y=0;y<Size;y++)for(int x=0;x<Size;x++)bitmap.SetPixel(x,y,ConnectedPixel(shape,15,x,y));
+        return bitmap.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Connected terrain preview encoding failed.");
+    }
+
+    /// <summary>Generate sixteen cardinally connected transparent variants of the selected original surface.</summary>
+    internal static SKData EncodeConnected(PrototypeShape shape)
+    {
+        if(!PrototypeShapeAsset.IsTerrain(shape))throw new ArgumentOutOfRangeException(nameof(shape));
+        using var bitmap=new SKBitmap(Size*4,Size*4,SKColorType.Rgba8888,SKAlphaType.Premul);
+        for(int mask=0;mask<16;mask++)
+            for(int y=0;y<Size;y++)for(int x=0;x<Size;x++)
+                bitmap.SetPixel(mask%4*Size+x,mask/4*Size+y,ConnectedPixel(shape,mask,x,y));
+        return bitmap.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Connected terrain atlas encoding failed.");
+    }
+
+    /// <summary>Reuse only exact original atlas bytes from the known project asset list; otherwise publish a new file without overwriting.</summary>
+    private static string FindOrCreate(string directory,IEnumerable<string> paths,string stem,SKData png)
+    {
+        byte[] expected=png.ToArray();
+        string prefix="Assets/Sprites/"+stem+"-";
+        foreach(string path in paths.Where(p=>p.StartsWith(prefix,StringComparison.Ordinal)&&p.EndsWith(".png",StringComparison.Ordinal)).Take(64))
+        {
+            string? full=ProjectSpritePath.Resolve(directory,path);
+            if(full is null)continue;
+            try
+            {
+                using var input=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read);
+                if(input.Length!=expected.Length)continue;
+                var actual=new byte[expected.Length];input.ReadExactly(actual);
+                if(actual.AsSpan().SequenceEqual(expected))return path;
+            }
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException){ }
+        }
+        return GeneratedSpriteFile.Create(directory,stem,png);
+    }
+
+    /// <summary>All twelve ordinary brush tiles share one project-local atlas.</summary>
+    internal static string FindOrCreateAtlas(string directory,IEnumerable<string> paths)
+    {
+        using var png=EncodeAtlas();
+        return FindOrCreate(directory,paths,"Prototype-Terrain-Atlas",png);
+    }
+
+    /// <summary>One independent source atlas per connected surface; the runtime's existing neighbor mask chooses the region.</summary>
+    internal static string FindOrCreateConnectedAtlas(string directory,IEnumerable<string> paths,PrototypeShape shape)
+    {
+        using var png=EncodeConnected(shape);
+        return FindOrCreate(directory,paths,"Prototype-Connected-"+shape,png);
+    }
+
     /// <summary>Publish the atlas as an ordinary sprite asset without changing scene history.</summary>
     internal static string CreateAtlas(string directory)
     {

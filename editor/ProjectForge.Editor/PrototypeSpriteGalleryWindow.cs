@@ -17,6 +17,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         public override string ToString()=>Title;
     }
     private readonly Entry[] _entries;
+    private readonly bool _terrainBrushOnly,_connectedTerrain;
     private readonly ComboBox _category=new(){Name="PrototypeGalleryCategory",MinWidth=155};
     private readonly TextBox _search=new(){Name="PrototypeGallerySearch",MaxLength=128};
     private readonly ListBox _list=new(){Name="PrototypeGalleryList"};
@@ -35,16 +36,17 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private static string T(string key)=>EditorLocalization.Get(key);
 
     /// <summary>Build a compact categorized thumbnail list and a larger exact-image preview.</summary>
-    internal PrototypeSpriteGalleryWindow()
+    internal PrototypeSpriteGalleryWindow(bool terrainBrushOnly=false,bool connectedTerrain=false)
     {
-        Title=T("PrototypeGalleryTitle");Width=850;Height=690;MinWidth=620;MinHeight=465;
+        _terrainBrushOnly=terrainBrushOnly;_connectedTerrain=terrainBrushOnly&&connectedTerrain;
+        Title=T(_connectedTerrain?"TileReadyAutoTerrainTitle":terrainBrushOnly?"TileReadyTerrainTitle":"PrototypeGalleryTitle");Width=850;Height=690;MinWidth=620;MinHeight=465;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var entries=new List<Entry>();
         try
         {
-            foreach(var shape in Enum.GetValues<PrototypeShape>())
+            foreach(var shape in Enum.GetValues<PrototypeShape>().Where(s=>!terrainBrushOnly||PrototypeShapeAsset.IsTerrain(s)))
             {
-                using var png=PrototypeShapeAsset.Encode(shape);
+                using var png=_connectedTerrain?PrototypeTerrainAsset.EncodeConnectedPreview(shape):PrototypeShapeAsset.Encode(shape);
                 using var stream=new MemoryStream(png.ToArray());
                 entries.Add(new(shape,PrototypeShapeAsset.Category(shape),T(PrototypeShapeAsset.NameKey(shape)),new Bitmap(stream)));
             }
@@ -58,8 +60,11 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _category.ItemsSource=new[]{new CategoryOption(null,T("PrototypeGalleryAll"))}.Concat(
             Enum.GetValues<PrototypeSpriteCategory>().Select(c=>new CategoryOption(c,T(PrototypeShapeAsset.CategoryKey(c))))).ToArray();
         _category.SelectedIndex=0;
+        _category.IsVisible=!terrainBrushOnly;
         _search.PlaceholderText=T("PrototypeGallerySearch");
-        _import.Content=T("PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
+        _import.Content=T(terrainBrushOnly?"TileReadyTerrainSelect":"PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
+        _place.IsVisible=_importSet.IsVisible=!terrainBrushOnly;
+        _place.IsDefault=!terrainBrushOnly;_import.IsDefault=terrainBrushOnly;
         _terrainAtlas.Content=T("PrototypeGalleryTerrainAtlas");ToolTip.SetTip(_terrainAtlas,T("PrototypeGalleryTerrainAtlasHelp"));
         var cancel=new Button{Name="PrototypeGalleryCancel",Content=T("Cancel"),IsCancel=true,MinWidth=80};
         _list.ItemTemplate=new FuncDataTemplate<Entry>((entry,_)=>entry is null?null:new StackPanel
@@ -81,7 +86,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         var header=new StackPanel{Spacing=8,Children=
         {
             new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text=T("PrototypeGalleryHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count
+            new TextBlock{Text=T(_connectedTerrain?"TileReadyAutoTerrainHelp":terrainBrushOnly?"TileReadyTerrainHelp":"PrototypeGalleryHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count
         }};
         var colors=new WrapPanel{ItemWidth=38,ItemHeight=34};
         foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA","22272F"})
@@ -94,6 +99,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         config.Children.Add(new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryTintLabel")},_tint}});
         var scaleFields=new StackPanel{Spacing=4,Children={new TextBlock{Text=T("PrototypeGalleryScaleLabel")},_scale}};
         Grid.SetColumn(scaleFields,1);config.Children.Add(scaleFields);
+        config.IsVisible=colors.IsVisible=_configStatus.IsVisible=!terrainBrushOnly;
         var details=new Border{Background=new SolidColorBrush(Color.Parse("#252C3B")),CornerRadius=new CornerRadius(8),Padding=new Thickness(14),
             Child=new ScrollViewer{Content=new StackPanel{Spacing=10,HorizontalAlignment=HorizontalAlignment.Stretch,Children=
             {
@@ -112,7 +118,7 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&PrototypeShapeAsset.IsTerrain(row.Shape))
             Close(new Result(row.Shape,false,TerrainAtlas:true));};
         _importSet.Click+=(_,_)=>ConfirmSet();ToolTip.SetTip(_importSet,T("PrototypeGalleryImportSetHelp"));
-        _list.DoubleTapped+=(_,_)=>Confirm(true);
+        _list.DoubleTapped+=(_,_)=>Confirm(!terrainBrushOnly);
         cancel.Click+=(_,_)=>Close();
         Opened+=(_,_)=>_search.Focus();
         Closed+=(_,_)=>{_preview.Source=null;_list.ItemsSource=null;_coloredPreview?.Dispose();_coloredPreview=null;foreach(var entry in _entries)entry.Image.Dispose();};
@@ -153,8 +159,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             _preview.Source=_coloredPreview??selected.Image;
         }
         _title.Text=selected?.Title??T("PrototypeGalleryNoResults");
-        _terrainAtlas.IsVisible=selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
-        _description.Text=T(_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
+        _terrainAtlas.IsVisible=!_terrainBrushOnly&&selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
+        _description.Text=T(_connectedTerrain?"TileReadyAutoTerrainDetails":_terrainBrushOnly?"TileReadyTerrainDetails":_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
         RefreshConfiguration();
     }
 

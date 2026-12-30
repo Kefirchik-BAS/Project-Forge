@@ -479,6 +479,113 @@ public partial class MainWindow
         finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
     }
 
+    /// <summary>Use the actual ready-surface chooser, keep cancellation read-only, paint two exact crops from one atlas.</summary>
+    private async Task VerifyReadyTerrainBrushAsync(DirectoryInfo root)
+    {
+        string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"ReadyTerrainBrush")).FullName;
+        string folder=Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites")).FullName;
+        var dialog=new TileMapEditorWindow(SceneTileMap.Empty,directory,[]);
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        try
+        {
+            async Task Until(Func<bool> done,string error)
+            {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+            T Find<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+            await Until(()=>dialog.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="TileReadyTerrain"&&b.IsVisible),"Ready terrain button unavailable.");
+            var ready=Find<Button>(dialog,"TileReadyTerrain");
+            async Task<PrototypeSpriteGalleryWindow> Open()
+            {
+                ready.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>dialog.OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Ready terrain did not open.");
+                return dialog.OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+            }
+            var gallery=await Open();
+            await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").Items.Count==12,"Ready terrain picker should have exactly twelve tiles.");
+            Find<Button>(gallery,"PrototypeGalleryCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!gallery.IsVisible,"Ready terrain did not cancel.");
+            if(Directory.GetFiles(folder).Length!=0||dialog.LastImportedAsset is not null||Find<Button>(dialog,"TileMapUndo").IsEnabled)
+                throw new Exception("Cancelling ready terrain changed files or map history.");
+            async Task Choose(string name)
+            {
+                var picker=await Open();
+                Find<TextBox>(picker,"PrototypeGallerySearch").Text=name;
+                await Until(()=>Find<ListBox>(picker,"PrototypeGalleryList").Items.Count==1&&Find<Button>(picker,"PrototypeGalleryImport").IsEnabled,"Ready terrain search unavailable.");
+                Find<Button>(picker,"PrototypeGalleryImport").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!picker.IsVisible&&dialog.LastImportedAsset is not null&&
+                    Find<TextBlock>(dialog,"TileMapStatus").Text==EditorLocalization.Format("TileReadyTerrainSelected",EditorLocalization.Get("PrototypeName"+name)),
+                    "Ready terrain not selected.");
+            }
+            var layer=Find<ComboBox>(dialog,"TileMapVisualLayer");
+            layer.SelectedIndex=2;
+            await Choose("TerrainWater");
+            string atlas=dialog.LastImportedAsset!;
+            using var png=PrototypeTerrainAsset.EncodeAtlas();
+            if(Directory.GetFiles(folder).Length!=1||!File.ReadAllBytes(Path.Combine(directory,atlas)).SequenceEqual(png.ToArray())||
+                Find<Button>(dialog,"TileMapUndo").IsEnabled||!Find<Button>(dialog,"TileMapNextRegion").IsEnabled||layer.SelectedIndex!=2)
+                throw new Exception("Ready terrain did not select the original neutral atlas without changing the map.");
+            var surface=Find<Control>(dialog,"TileMapSurface");var pointer=new Pointer(76,PointerType.Mouse,true);
+            await Until(()=>surface.Bounds.Width>20,"Ready terrain map layout unavailable.");
+            void Paint(int x)
+            {
+                var point=surface.TranslatePoint(new Point((12.5+x)*TileMapEditorWindow.PixelCell,9.5*TileMapEditorWindow.PixelCell),dialog)??throw new Exception("Ready terrain brush layout");
+                surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,point,1,new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,point,2,new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            }
+            Paint(0);
+            await Choose("TerrainBrick");
+            if(dialog.LastImportedAsset!=atlas||Directory.GetFiles(folder).Length!=1)throw new Exception("Identical terrain atlas was duplicated.");
+            Paint(1);
+            // The same chooser in AutoTerrain mode creates a material-specific sixteen-variant atlas.
+            Find<ComboBox>(dialog,"TileMapPaintMode").SelectedIndex=(int)TileMapPaintMode.AutoTerrain;
+            await Choose("TerrainGrass");
+            string connected=dialog.LastImportedAsset!;
+            using var connectedPng=PrototypeTerrainAsset.EncodeConnected(PrototypeShape.TerrainGrass);
+            using var connectedImage=SKBitmap.Decode(connectedPng);
+            if(connected==atlas||Directory.GetFiles(folder).Length!=2||
+                !File.ReadAllBytes(Path.Combine(directory,connected)).SequenceEqual(connectedPng.ToArray())||
+                connectedImage.Width!=256||connectedImage.Height!=256)
+                throw new Exception("Connected surface atlas did not use independent original artwork.");
+            using(var previewBytes=PrototypeTerrainAsset.EncodeConnectedPreview(PrototypeShape.TerrainGrass))
+            using(var previewImage=SKBitmap.Decode(previewBytes))
+                for(int y=0;y<64;y++)for(int x=0;x<64;x++)
+                    if(previewImage.GetPixel(x,y)!=connectedImage.GetPixel(192+x,192+y))
+                        throw new Exception("Connected gallery preview does not match the actual intersection.");
+            // Every arm meeting a neighbor must have precisely the same alpha profile.
+            for(int mask=0;mask<16;mask++)
+            {
+                int x=mask%4*64,y=mask/4*64;
+                for(int offset=0;offset<64;offset++)
+                {
+                    bool span=offset>=10&&offset<54;
+                    foreach(var (dx,dy,flag) in new[]{(offset,0,1),(63,offset,2),(offset,63,4),(0,offset,8)})
+                        if((connectedImage.GetPixel(x+dx,y+dy).Alpha==255)!=(span&&(mask&flag)!=0))
+                            throw new Exception("Connected surface cardinal border mismatch.");
+                }
+            }
+            Paint(2);Paint(3);
+            await Choose("TerrainGrass");
+            if(dialog.LastImportedAsset!=connected||Directory.GetFiles(folder).Length!=2)
+                throw new Exception("Identical connected surface atlas was duplicated.");
+            Find<Button>(dialog,"TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||saved.Cells.Count!=4||
+                saved.Cells.Any(c=>c.Layer!=2)||saved.InvalidRegionAssets(directory).Any())
+                throw new Exception("Ready terrain brushes did not save four valid cells.");
+            var water=saved.Cells.Single(c=>c.X==0);var brick=saved.Cells.Single(c=>c.X==1);
+            var east=saved.Cells.Single(c=>c.X==2);var west=saved.Cells.Single(c=>c.X==3);
+            if(water.AutoTerrain||water.AssetPath!=atlas||water.Region!=PrototypeTerrainAsset.Region(PrototypeShape.TerrainWater)||
+                brick.AutoTerrain||brick.AssetPath!=atlas||brick.Region!=PrototypeTerrainAsset.Region(PrototypeShape.TerrainBrick)||
+                !east.AutoTerrain||east.AssetPath!=connected||east.Region!=new TileSourceRect(128,0,64,64)||
+                !west.AutoTerrain||west.AssetPath!=connected||west.Region!=new TileSourceRect(0,128,64,64))
+                throw new Exception("Ready terrain brushes did not paint independent exact crops and connected variants.");
+            // A user-modified file must not be overwritten or mistaken for the original atlas.
+            string full=Path.Combine(directory,atlas);File.WriteAllBytes(full,new byte[]{1,2,3});
+            string replacement=PrototypeTerrainAsset.FindOrCreateAtlas(directory,[atlas]);
+            if(replacement==atlas||!File.ReadAllBytes(full).SequenceEqual(new byte[]{1,2,3})||!File.ReadAllBytes(Path.Combine(directory,replacement)).SequenceEqual(png.ToArray()))
+                throw new Exception("Modified atlas was overwritten or reused.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
+    }
+
     /// <summary>Route mode is read-only, sees solid tiles in every layer and respects the displayed page boundary.</summary>
     private async Task VerifyTileRoutePreviewAsync(DirectoryInfo root)
     {
