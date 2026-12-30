@@ -191,39 +191,18 @@ internal static class PrototypeTerrainAsset
         return bitmap.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Connected terrain atlas encoding failed.");
     }
 
-    /// <summary>Reuse only exact original atlas bytes from the known project asset list; otherwise publish a new file without overwriting.</summary>
-    private static string FindOrCreate(string directory,IEnumerable<string> paths,string stem,SKData png)
-    {
-        byte[] expected=png.ToArray();
-        string prefix="Assets/Sprites/"+stem+"-";
-        foreach(string path in paths.Where(p=>p.StartsWith(prefix,StringComparison.Ordinal)&&p.EndsWith(".png",StringComparison.Ordinal)).Take(64))
-        {
-            string? full=ProjectSpritePath.Resolve(directory,path);
-            if(full is null)continue;
-            try
-            {
-                using var input=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read);
-                if(input.Length!=expected.Length)continue;
-                var actual=new byte[expected.Length];input.ReadExactly(actual);
-                if(actual.AsSpan().SequenceEqual(expected))return path;
-            }
-            catch(Exception error) when(error is IOException or UnauthorizedAccessException){ }
-        }
-        return GeneratedSpriteFile.Create(directory,stem,png);
-    }
-
     /// <summary>All twelve ordinary brush tiles share one project-local atlas.</summary>
     internal static string FindOrCreateAtlas(string directory,IEnumerable<string> paths)
     {
         using var png=EncodeAtlas();
-        return FindOrCreate(directory,paths,"Prototype-Terrain-Atlas",png);
+        return GeneratedSpriteFile.FindOrCreate(directory,paths,"Prototype-Terrain-Atlas",png);
     }
 
     /// <summary>One independent source atlas per connected surface; the runtime's existing neighbor mask chooses the region.</summary>
     internal static string FindOrCreateConnectedAtlas(string directory,IEnumerable<string> paths,PrototypeShape shape)
     {
         using var png=EncodeConnected(shape);
-        return FindOrCreate(directory,paths,"Prototype-Connected-"+shape,png);
+        return GeneratedSpriteFile.FindOrCreate(directory,paths,"Prototype-Connected-"+shape,png);
     }
 
     /// <summary>Publish the atlas as an ordinary sprite asset without changing scene history.</summary>
