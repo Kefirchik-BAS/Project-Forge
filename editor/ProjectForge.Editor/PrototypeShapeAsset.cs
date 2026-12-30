@@ -7,8 +7,9 @@ internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring,
     PushButton, Lever, PressurePlate, Chest, Portal, Lamp, Battery, Gear, Clock, Terminal, Lift, Ladder,
     Panel, InventorySlot, ProgressTrack, ProgressFill, ToggleOn, ToggleOff, Pointer, SpeechBubble,
     TerrainGrass, TerrainDirt, TerrainSand, TerrainSnow, TerrainWater, TerrainStone, TerrainBrick, TerrainWood,
-    TerrainMetal, TerrainCobble, TerrainAsphalt, TerrainChecker }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain }
+    TerrainMetal, TerrainCobble, TerrainAsphalt, TerrainChecker,
+    CraftPotion, CraftHerb, CraftMushroom, CraftLog, CraftOre, CraftIngot, CraftCrystal, CraftFabric, CraftRope, CraftScroll, CraftBook, CraftBread, CraftApple, CraftWaterFlask, CraftLantern, CraftCompass }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting }
 
 /// <summary>Original tintable silhouettes and terrain tiles, immediately usable as ordinary Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
@@ -28,6 +29,8 @@ internal static class PrototypeShapeAsset
             PrototypeShape.Battery or PrototypeShape.Gear or PrototypeShape.Clock or PrototypeShape.Terminal or PrototypeShape.Lift or PrototypeShape.Ladder=>PrototypeSpriteCategory.Interactive,
         PrototypeShape.Panel or PrototypeShape.InventorySlot or PrototypeShape.ProgressTrack or PrototypeShape.ProgressFill or PrototypeShape.ToggleOn or PrototypeShape.ToggleOff or
             PrototypeShape.Pointer or PrototypeShape.SpeechBubble=>PrototypeSpriteCategory.Widgets,
+        PrototypeShape.CraftPotion or PrototypeShape.CraftHerb or PrototypeShape.CraftMushroom or PrototypeShape.CraftLog or PrototypeShape.CraftOre or PrototypeShape.CraftIngot or PrototypeShape.CraftCrystal or PrototypeShape.CraftFabric or
+            PrototypeShape.CraftRope or PrototypeShape.CraftScroll or PrototypeShape.CraftBook or PrototypeShape.CraftBread or PrototypeShape.CraftApple or PrototypeShape.CraftWaterFlask or PrototypeShape.CraftLantern or PrototypeShape.CraftCompass=>PrototypeSpriteCategory.Crafting,
         _ when IsTerrain(shape)=>PrototypeSpriteCategory.Terrain,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
@@ -221,6 +224,76 @@ internal static class PrototypeShapeAsset
                 canvas.DrawRoundRect(new SKRect(5,9,59,45),11,11,paint);Polygon(12,38,12,57,33,43);
                 HoleRoundRect(10,14,54,40,7);
                 for(int dot=20;dot<=44;dot+=12)canvas.DrawCircle(dot,27,3,paint);break;
+            case PrototypeShape.CraftPotion:
+                canvas.DrawRoundRect(new SKRect(24,5,40,12),2,2,paint);canvas.DrawRect(new SKRect(27,12,37,24),paint);
+                canvas.DrawOval(new SKRect(13,20,51,59),paint);HoleOval(19,26,45,53);
+                canvas.DrawOval(new SKRect(21,37,43,51),paint);HoleCircle(27,41,2);break;
+            case PrototypeShape.CraftHerb:
+                ThinStroke(5,32,58,32,20);ThinStroke(4,32,39,14,24);ThinStroke(4,32,33,50,18);
+                canvas.DrawOval(new SKRect(22,5,42,29),paint);
+                Polygon(8,15,21,17,28,30,17,34,8,27);Polygon(56,9,43,12,36,25,48,29,56,22);break;
+            case PrototypeShape.CraftMushroom:
+                canvas.DrawRoundRect(new SKRect(24,33,40,57),6,6,paint);
+                canvas.DrawOval(new SKRect(7,8,57,39),paint);HoleRect(7,32,57,34);
+                HoleCircle(23,21,4);HoleCircle(40,18,3);HoleCircle(38,28,2);break;
+            case PrototypeShape.CraftLog:
+                Polygon(13,26,40,8,57,20,55,36,30,55,13,44);
+                canvas.DrawOval(new SKRect(7,24,34,56),paint);HoleOval(11,28,30,52);
+                canvas.DrawOval(new SKRect(15,32,26,48),paint);HoleOval(18,36,23,44);
+                HolePolygon(33,28,48,16,50,19,35,31);HolePolygon(37,36,51,25,53,28,39,39);break;
+            case PrototypeShape.CraftOre:
+                Polygon(5,42,13,21,27,17,37,7,50,16,58,38,53,53,27,59);
+                HolePolygon(13,39,21,26,30,31,24,43);HolePolygon(36,16,46,19,50,30,39,27);
+                HolePolygon(39,44,47,38,52,45,45,51);break;
+            case PrototypeShape.CraftIngot:
+                Polygon(7,25,18,10,46,10,57,25,53,51,11,51);
+                HolePolygon(13,25,20,16,44,16,51,25,47,29,17,29);
+                HoleRect(12,35,52,38);break;
+            case PrototypeShape.CraftCrystal:
+                Polygon(6,43,16,19,24,34,32,5,43,27,52,17,59,46,44,58,17,58);
+                HolePolygon(28,27,32,14,35,28,32,47);HolePolygon(16,31,20,39,17,49,12,43);
+                HolePolygon(49,31,53,43,46,49,43,43);break;
+            case PrototypeShape.CraftFabric:
+                Polygon(5,12,45,8,58,20,58,47,19,55,7,43);
+                HolePolygon(10,18,41,14,49,21,18,26);HolePolygon(17,30,53,24,53,28,17,34);
+                HolePolygon(18,42,55,36,55,40,18,46);break;
+            case PrototypeShape.CraftRope:
+                canvas.DrawOval(new SKRect(6,5,58,51),paint);HoleOval(14,12,50,44);
+                canvas.DrawOval(new SKRect(18,16,46,40),paint);HoleOval(24,20,40,35);
+                ThinStroke(7,46,45,52,51,47,58,36,57);break;
+            case PrototypeShape.CraftScroll:
+                canvas.DrawRoundRect(new SKRect(8,7,54,18),5,5,paint);
+                canvas.DrawRect(new SKRect(14,15,48,47),paint);
+                canvas.DrawRoundRect(new SKRect(10,46,56,57),5,5,paint);
+                HoleRect(20,25,42,28);HoleRect(20,32,42,35);HoleRect(20,39,33,42);break;
+            case PrototypeShape.CraftBook:
+                canvas.DrawRoundRect(new SKRect(9,5,55,59),4,4,paint);
+                HoleRect(15,10,18,54);HoleRoundRect(23,13,49,31,2);
+                HoleRect(25,40,47,43);HoleRect(25,47,42,50);break;
+            case PrototypeShape.CraftBread:
+                canvas.DrawRoundRect(new SKRect(5,17,59,53),17,17,paint);
+                HolePolygon(16,20,22,20,14,43,9,43);HolePolygon(32,18,38,18,27,46,21,46);
+                HolePolygon(48,20,54,22,42,45,36,45);break;
+            case PrototypeShape.CraftApple:
+                canvas.DrawOval(new SKRect(7,18,35,57),paint);canvas.DrawOval(new SKRect(29,18,57,57),paint);
+                ThinStroke(5,32,20,34,7);Polygon(35,12,41,5,55,6,49,15,36,16);
+                HoleOval(14,26,21,37);break;
+            case PrototypeShape.CraftWaterFlask:
+                canvas.DrawRoundRect(new SKRect(22,5,42,13),2,2,paint);canvas.DrawRect(new SKRect(25,13,39,20),paint);
+                canvas.DrawRoundRect(new SKRect(12,19,52,59),13,13,paint);
+                HoleRoundRect(17,25,47,52,9);canvas.DrawRect(new SKRect(20,39,44,46),paint);
+                HoleRect(24,42,40,44);break;
+            case PrototypeShape.CraftLantern:
+                ThinStroke(4,18,14,18,8,24,4,40,4,46,8,46,14);
+                canvas.DrawRoundRect(new SKRect(15,12,49,20),4,4,paint);
+                Polygon(18,19,46,19,52,50,12,50);HolePolygon(23,24,41,24,46,44,18,44);
+                canvas.DrawRoundRect(new SKRect(9,49,55,58),4,4,paint);
+                Polygon(32,25,38,35,35,43,28,43,26,36);break;
+            case PrototypeShape.CraftCompass:
+                canvas.DrawCircle(32,34,25,paint);HoleCircle(32,34,20);
+                canvas.DrawRoundRect(new SKRect(25,4,39,12),3,3,paint);
+                Polygon(32,14,43,43,32,39,21,43);HolePolygon(32,22,32,35,25,39);
+                canvas.DrawCircle(32,34,3,paint);break;
         }
         // Shared path and knockout helpers leave genuinely transparent pixels, including holes.
         void Polygon(params float[] points)=>DrawPolygon(paint,points);

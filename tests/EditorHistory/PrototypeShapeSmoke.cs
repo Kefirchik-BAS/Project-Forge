@@ -100,7 +100,7 @@ public partial class MainWindow
                 image.Pixels.Any(p=>p.Alpha==255&&p!=SKColors.White))
                 throw new Exception("Gallery silhouette is not transparent and neutral: "+shape);
         }
-        if(hashes.Count!=65||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
+        if(hashes.Count!=81||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Crafting)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Characters)!=6||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Interactive)!=12||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Widgets)!=8)
@@ -132,6 +132,11 @@ public partial class MainWindow
         var search=Find<TextBox>(gallery,"PrototypeGallerySearch");
         var group=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
         await Until(()=>list.Items.Count==hashes.Count&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Gallery initial previews missing.");
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryCrafting"));
+        await Until(()=>list.Items.Count==16&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"Crafting category incorrect.");
+        search.Text="CraftPotion";
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNameCraftPotion"),"Crafting asset exact search missing.");
+        search.Text="";
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWorld"));
         await Until(()=>list.Items.Count==8,"World category incorrect.");
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryCharacters"));

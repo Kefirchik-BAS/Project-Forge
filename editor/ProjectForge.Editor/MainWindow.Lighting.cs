@@ -23,6 +23,7 @@ public partial class MainWindow
         LightConeInput.Text = light.ConeDegrees.ToString(CultureInfo.InvariantCulture);
         LightRadiusInput.IsEnabled = LightIntensityInput.IsEnabled = LightColorInput.IsEnabled =
             LightTintInput.IsEnabled = LightConeInput.IsEnabled = ApplyPointLight.IsEnabled = entity is not null;
+        ReadyPointLightButton.IsEnabled=entity is not null&&_groupSelection.Length<=1&&!ProtectedSelection();
         RemovePointLight.IsEnabled = value.HasValue;
         LightStatus.Text = value.HasValue ? EditorLocalization.Get("LightConfigured") : EditorLocalization.Get("LightNone");
         RefreshShadowBox(entity);
@@ -39,6 +40,24 @@ public partial class MainWindow
         _currentScene = SceneLighting2D.WriteAmbient(scene, ambient);
         RefreshLighting(scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         SetStatus(EditorLocalization.Get("LightUpdated"));
+    }
+
+    /// <summary>Choose a ready effect for the exact object, then use the normal validated one-Undo inspector apply.</summary>
+    private async void OnPointLightPresetClick(object? sender,RoutedEventArgs e)
+    {
+        if(_currentScene is not {} scene||_dragEntityId.HasValue||_switching||_confirming||_saving||
+            _groupSelection.Length>1||ProtectedSelection()||scene.Entities.FirstOrDefault(e=>e.Id==_selectedEntityId) is not {} entity)return;
+        var pose=ForgeSceneTransform2D.Read(entity);
+        var dialog=new PointLightPresetWindow(SceneLighting2D.Ambient(scene),pose.RotationDegrees);
+        var selected=await dialog.ShowDialog<PointLight2D?>(this);
+        if(selected is not {} light||!ReferenceEquals(_currentScene,scene)||_selectedEntityId!=entity.Id||
+            _dragEntityId.HasValue||_switching||_confirming||_saving||_groupSelection.Length>1||ProtectedSelection())return;
+        LightRadiusInput.Text=light.Radius.ToString(CultureInfo.InvariantCulture);
+        LightIntensityInput.Text=light.Intensity.ToString(CultureInfo.InvariantCulture);
+        LightColorInput.Text=light.Rgb.ToString("X6",CultureInfo.InvariantCulture);
+        LightTintInput.Text=light.Tint.ToString(CultureInfo.InvariantCulture);
+        LightConeInput.Text=light.ConeDegrees.ToString(CultureInfo.InvariantCulture);
+        OnPointLightClick(ApplyPointLight,new RoutedEventArgs());
     }
 
     /// <summary>Validates an independent light component, protecting groups, fixed objects and scene budget.</summary>
