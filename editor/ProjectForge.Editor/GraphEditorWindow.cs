@@ -330,7 +330,11 @@ internal sealed partial class GraphEditorWindow : Window
         }
         category.SelectionChanged+=(_,_)=>RefreshPalette();
         paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
-        choice.SelectionChanged+=(_,_)=>{add.IsEnabled=passport.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();};
+        choice.SelectionChanged+=(_,_)=>{
+            add.IsEnabled=passport.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();
+            ToolTip.SetTip(choice,choice.SelectedItem is PaletteChoice selected?
+                (selected.Function?.Description??GraphNodePurposeCatalog.Describe(selected.Type))+"\n"+FlowPurpose(selected.Type):null);
+        };
         RefreshPalette(SceneGraphDraft.Types[2]);
         var paletteFunctions=_draft.Document.Functions;
         _refreshFunctionPalette=()=>

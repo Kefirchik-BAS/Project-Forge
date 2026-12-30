@@ -23,7 +23,18 @@ internal sealed partial class GraphEditorWindow
             .Select(f => new PaletteChoice(GraphNodeTypes.CallFunction, EditorLocalization.Format("GraphNamedCall", f.Name), f))
             : Enumerable.Empty<PaletteChoice>();
         return standard.Concat(custom).Where(item => query.All(term => ContainsPaletteTerm(item.Label, term) ||
-            ContainsPaletteTerm(item.Type, term) || item.Function is { } function && FunctionMatchesTerm(function, term))).ToArray();
+            ContainsPaletteTerm(item.Type, term) || (item.Function is null && ContainsPaletteTerm(GraphNodePurposeCatalog.Describe(item.Type),term)) ||
+            item.Function is { } function && FunctionMatchesTerm(function, term))).ToArray();
+    }
+
+    /// <summary>Show real compiler flow ports in ordinary language instead of guessing execution routes.</summary>
+    private static string FlowPurpose(string type)
+    {
+        var ports=GraphNodeTypes.Ports(type);
+        var inputs=ports.Where(p=>p.Direction=="input").Select(p=>PortLabel(p.Id)).ToArray();
+        var outputs=ports.Where(p=>p.Direction!="input").Select(p=>PortLabel(p.Id)).ToArray();
+        return T("GraphPassportInput")+": "+(inputs.Length==0?"—":string.Join(", ",inputs))+" · "+
+            T("GraphPassportOutput")+": "+(outputs.Length==0?"—":string.Join(", ",outputs));
     }
 
     /// <summary>Use the shared insertion and function-skeleton transaction at a reviewed document position.</summary>
@@ -119,7 +130,7 @@ internal sealed partial class GraphEditorWindow
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
                 details.Text = selected is null ? T("GraphQuickAddEmpty") : selected.Function is { } function
                     ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
-                    : selected.Label + " · " + selected.Type;
+                    : GraphNodePurposeCatalog.Describe(selected.Type)+"\n"+FlowPurpose(selected.Type)+"\n"+selected.Label + " · " + selected.Type;
             }
             void Rebuild()
             {

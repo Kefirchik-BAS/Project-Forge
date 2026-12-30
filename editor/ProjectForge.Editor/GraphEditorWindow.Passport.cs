@@ -25,6 +25,7 @@ internal sealed partial class GraphEditorWindow
         }
         Add("GraphPassportName", selected.Label, true);
         Add("GraphPassportCategory", T(PaletteCategories[PaletteCategory(selected.Type)]));
+        Add("GraphPassportPurpose",GraphNodePurposeCatalog.Describe(selected.Type));
         Add("GraphPassportType", selected.Type);
         Add("GraphPassportFlowHeading", T("GraphPassportFlow"), true);
         foreach (var port in GraphNodeTypes.Ports(selected.Type))

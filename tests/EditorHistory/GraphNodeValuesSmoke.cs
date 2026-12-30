@@ -455,6 +455,15 @@ public partial class MainWindow
             await Until(()=>palette!.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="GraphQuickAddConnect"),"Rule palette layout missing.");
             var connect=P<CheckBox>("GraphQuickAddConnect");
             if(connect.IsEnabled||connect.IsChecked!=true)throw new Exception("Rule palette allowed detached insertion.");
+            // The description is searchable in ordinary language even if the exact technical type is unknown.
+            if(SceneGraphDraft.Types.Any(t=>GraphNodePurposeCatalog.Key(t)=="GraphPurposeUnknown"||
+                string.IsNullOrWhiteSpace(GraphNodePurposeCatalog.Describe(t))||GraphNodePurposeCatalog.Describe(t)==GraphNodePurposeCatalog.Key(t)))
+                throw new Exception("A supported graph node has no localized purpose.");
+            P<TextBox>("GraphQuickAddSearch").Text=GraphNodePurposeCatalog.Describe(GraphNodeTypes.Message);
+            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count==1&&
+                P<TextBlock>("GraphQuickAddDetails").Text?.Contains(GraphNodePurposeCatalog.Describe(GraphNodeTypes.Message))==true&&
+                P<TextBlock>("GraphQuickAddDetails").Text?.Contains(EditorLocalization.Get("GraphPassportOutput"))==true,
+                "Plain-language node search or exact flow preview unavailable.");
             P<TextBox>("GraphQuickAddSearch").Text=GraphNodeTypes.Message;
             await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
             // Select exact Message (not MessageInt or ClearMessage) by the catalogue's detail/type.
@@ -1211,17 +1220,17 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==78,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==90,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
-            await Until(()=>libraryList.Items.Count==14,"Animation purpose did not include combined scripts.");
+            await Until(()=>libraryList.Items.Count==16,"Animation purpose did not include combined scripts.");
             if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
                 throw new Exception("Wrong ready script purpose.");
             var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==78,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==90,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3551,7 +3560,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=78||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=78||
+        if(entries.Length!=90||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=90||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
@@ -3626,7 +3635,7 @@ public partial class MainWindow
                 var enter=bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands;
                 if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
                 var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
-                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity")
+                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius")
                     if(exit.Length!=1||exit[0].EntityId!=target)throw new Exception("Ready pair exit did not restore Self.");
                 if(entry.File=="sensor-zone-sound-once"&&bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands.Length!=0)
                     throw new Exception("Ready zone one-shot fired again.");
@@ -3663,6 +3672,18 @@ public partial class MainWindow
             PressArea().Single() is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:100,EntityId:var activeOwner}||activeOwner!=areaOwner||
             areaRuntime.Exit(areaOwner).Commands.Single() is not {Kind:GraphGameCommandKind.SetLightIntensity,Value:0,EntityId:var restOwner}||restOwner!=areaOwner||
             PressArea().Length!=0)throw new Exception("Ready area interaction did not apply exact entry/exit behaviour.");
+        // Two independent configured light states are preserved as ordinary graph values, including exact color.
+        var colorOwner=Guid.NewGuid();
+        var colorGraph=SceneGraphDraft.Create("Light state",[],sceneEntities:[colorOwner],sceneLights:[colorOwner]);
+        colorGraph.AttachObjectScript(entries.Single(e=>e.File=="key-light-color").Package!,colorOwner);
+        var colorRuntime=colorGraph.Compile().Instantiate();colorRuntime.Start();
+        var firstColor=colorRuntime.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single();
+        colorRuntime.KeyChanged("K",false,GraphCompiler.MaxNodes);
+        var secondColor=colorRuntime.KeyChanged("K",true,GraphCompiler.MaxNodes).Commands.Single();
+        if(firstColor is not {Kind:GraphGameCommandKind.SetLightColor,Value:0xFF7040}||
+            secondColor is not {Kind:GraphGameCommandKind.SetLightColor,Value:0xFFE2AC}||
+            firstColor.EntityId!=colorOwner||secondColor.EntityId!=colorOwner)
+            throw new Exception("Ready light color switch lost exact values or owner.");
         // Threshold feedback follows the actual bounded private counter; unrelated parameter names never bind.
         var counterOwner=Guid.NewGuid();
         var thresholdGraph=SceneGraphDraft.Create("Counter feedback",[],sceneEntities:[counterOwner]);
