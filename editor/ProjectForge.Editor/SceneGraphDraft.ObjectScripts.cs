@@ -8,13 +8,40 @@ internal sealed partial class SceneGraphDraft
     internal bool ObjectEventAvailable(Guid id, string type) =>
         _sceneEntities.Contains(id) && (IsKeyEvent(type)
             ? GraphInputKeys.All.Any(key => !Document.Nodes.Any(n => n.NodeTypeId == type && ReadValue(n, "key") == key))
-            : IsTrigger(type) && _triggers.Contains(id) &&
+            : type==GraphNodeTypes.Timer || IsTrigger(type) && _triggers.Contains(id) &&
               !Document.Nodes.Any(n => n.NodeTypeId == type && ReadId(n, "entity_id") == id));
 
     /// <summary>A single ordered effect; values and references belong to the exact selected object.</summary>
     internal sealed record RuleAction(string Type,int Amount=0,bool Visible=true,Guid? Destination=null,
-        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null);
+        Guid? Operand=null,bool Toggle=false,Guid? Function=null,GraphFunctionPackage? Ready=null,ReadyFunctionBindings? Bindings=null,string? Text=null,int SecondaryAmount=0,Guid? SecondaryOperand=null);
     internal const int MaxRuleActions=8;
+
+    /// <summary>Visual actions applicable to the exact selected object; no implicit component creation.</summary>
+    internal string[] ObjectRuleVisualActions(Guid owner)
+    {
+        if(!_sceneEntities.Contains(owner))return [];
+        var actions=new List<string>{GraphNodeTypes.SetVisible,GraphNodeTypes.SetOpacity,GraphNodeTypes.SetTint,GraphNodeTypes.FollowCamera,GraphNodeTypes.SetMirror};
+        if(_transformTargets.Contains(owner))actions.AddRange([GraphNodeTypes.SetPosition2D,GraphNodeTypes.Translate2D,GraphNodeTypes.SetRotation2D,GraphNodeTypes.Rotate2D,GraphNodeTypes.SetScale2D]);
+        if(_sceneAnimations.Contains(owner))actions.Add(GraphNodeTypes.ControlAnimation);
+        if(_sceneEmitters.Contains(owner))actions.Add(GraphNodeTypes.ParticleBurst);
+        if(_sceneLights.Contains(owner))actions.AddRange([GraphNodeTypes.SetLightIntensity,GraphNodeTypes.SetLightCone,GraphNodeTypes.SetLightRadius,GraphNodeTypes.SetLightColor,GraphNodeTypes.SetLightTint]);
+        return actions.ToArray();
+    }
+
+    /// <summary>Actions with a single bounded integer value; their existing graph nodes also accept a variable.</summary>
+    internal static bool RuleVisualNumber(string type)=>type is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror or
+        GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint;
+
+    /// <summary>Use the exact same literal limits enforced by the runtime and graph inspector.</summary>
+    internal static (int Minimum,int Maximum) RuleVisualRange(string type)=>type switch
+    {
+        GraphNodeTypes.SetMirror=>(0,3),
+        GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor=>(0,GraphNodeTypes.MaxSpriteTint),
+        GraphNodeTypes.ParticleBurst=>(0,GraphNodeTypes.MaxParticleBurst),
+        GraphNodeTypes.SetLightCone=>(10,360),
+        GraphNodeTypes.SetLightRadius=>(16,2000),
+        _=>(0,100)
+    };
 
     /// <summary>Compatibility entry point for a single effect followed by an optional call.</summary>
     internal Guid CreateObjectBranch(Guid owner, string title, string trigger, string key,
@@ -30,7 +57,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid CreateObjectRule(Guid owner,string title,string trigger,string key,
         IReadOnlyList<RuleAction> actions,IReadOnlyList<RuleAction> otherwise,Guid? variable,string comparison,int threshold,
         string? parameterName=null,int initialValue=0,string? parameterOwnerName=null,Guid? watchVariable=null,
-        int watchDirection=0,int? watchThreshold=null)
+        int watchDirection=0,int? watchThreshold=null,int timerTicks=60,bool timerRepeat=true)
     {
         var owners=ParameterOwners(Document);
         bool allowed=watchVariable is Guid watched
@@ -41,24 +68,45 @@ internal sealed partial class SceneGraphDraft
         if(!allowed || string.IsNullOrWhiteSpace(title) || actions.Count is < 1 or > MaxRuleActions ||
             otherwise.Count>MaxRuleActions || otherwise.Count>0 && !variable.HasValue && parameterName is null)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+        if(trigger==GraphNodeTypes.Timer&&!watchVariable.HasValue&&timerTicks is <1 or >GraphCompiler.MaxTimerTicks)
+            throw new InvalidOperationException(EditorLocalization.Get("GraphTimerInvalid"));
         if(variable is Guid conditionId && owners.TryGetValue(conditionId,out var conditionOwner) && conditionOwner.Entity!=owner)
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        var visualActions=ObjectRuleVisualActions(owner).ToHashSet();
         foreach(var step in actions.Concat(otherwise))
         {
             bool arithmetic=step.Type is GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt;
+            if(step.Operand is Guid rhs&&owners.TryGetValue(rhs,out var input)&&input.Entity!=owner)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            if(step.SecondaryOperand is Guid rhs2&&owners.TryGetValue(rhs2,out var input2)&&input2.Entity!=owner)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            bool transform=GraphNodeTypes.IsTransformCommand(step.Type),pair=GraphNodeTypes.IsPairTransformCommand(step.Type);
+            if(!pair&&(step.SecondaryOperand.HasValue||step.SecondaryAmount!=0)||
+                transform&&!GraphNodeTypes.ValidTransformConstants(step.Type,step.Operand.HasValue?null:step.Amount,
+                    !pair||step.SecondaryOperand.HasValue?null:step.SecondaryAmount))
+                throw new InvalidOperationException(EditorLocalization.Get("ObjInvalid"));
+            if(step.Type!=GraphNodeTypes.ControlAnimation&&step.Text is not null)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
             if(arithmetic)
             {
                 if(step.Destination is not Guid output || !owners.TryGetValue(output,out var property) || property.Entity!=owner ||
-                    step.Operand is Guid rhs && (!owners.TryGetValue(rhs,out var input)||input.Entity!=owner) ||
                     step.Toggle && !property.Toggle ||
                     property.Toggle && (step.Type!=GraphNodeTypes.SetInt || step.Operand.HasValue || step.Amount is not (0 or 1)))
                     throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
                 if(watchVariable==step.Destination)
                     throw new InvalidOperationException(EditorLocalization.Get("RuleSelfWrite"));
             }
-            else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue ||
-                step.Type is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.FollowCamera or GraphNodeTypes.CallFunction))
+            else if(step.Toggle || step.Destination.HasValue || step.Operand.HasValue&&!RuleVisualNumber(step.Type)&&!transform ||
+                !visualActions.Contains(step.Type)&&step.Type!=GraphNodeTypes.CallFunction)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
+            if(step.Type==GraphNodeTypes.ControlAnimation&&!GraphNodeTypes.TryAnimationAction(step.Text,out _))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphAnimationInvalid"));
+            if(RuleVisualNumber(step.Type)&&!step.Operand.HasValue)
+            {
+                var range=RuleVisualRange(step.Type);
+                if(step.Amount<range.Minimum||step.Amount>range.Maximum)
+                    throw new InvalidOperationException(EditorLocalization.Get("ObjInvalid"));
+            }
             bool call=step.Type==GraphNodeTypes.CallFunction;
             if(call?(step.Function.HasValue==(step.Ready is not null)):(step.Function.HasValue||step.Ready is not null||step.Bindings is not null))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
@@ -90,12 +138,17 @@ internal sealed partial class SceneGraphDraft
         {
             var available=new HashSet<Guid>(existing);
             foreach(var step in path)
+            {
+                if(step.Operand is Guid operand&&!available.Contains(operand)||
+                    step.SecondaryOperand is Guid second&&!available.Contains(second))
+                    throw new InvalidOperationException(EditorLocalization.Get("RulePendingUnavailable"));
                 if(step.Bindings is { } binding)
                 {
                     if(binding.References().Any(id=>!available.Contains(id)))
                         throw new InvalidOperationException(EditorLocalization.Get("RulePendingUnavailable"));
                     if(binding.NewOutputIds is { } ids)available.UnionWith(ids.Values);
                 }
+            }
         }
         CheckPath(actions);CheckPath(otherwise);
         if(watchVariable is Guid sourceId)
@@ -145,7 +198,7 @@ internal sealed partial class SceneGraphDraft
             variable=next.SaveObjectParameter(owner,parameterOwnerName??"",parameterName,initialValue);
         }
         var entry = Append(trigger);
-        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:0,
+        next.SetProperties(entry, key, IsTrigger(trigger) ? owner : null, watchVariable.HasValue?1:trigger==GraphNodeTypes.Timer?timerTicks:0,repeat:watchVariable.HasValue||timerRepeat,
             watchVariable:watchVariable,watchDirection:watchDirection,watchThreshold:watchThreshold);
         next.SetNodeNote(entry, title.Trim());
         // Converging toggle arms both join the next step, so actions never execute twice.
@@ -157,8 +210,8 @@ internal sealed partial class SceneGraphDraft
                 var function=step.Type==GraphNodeTypes.CallFunction?FunctionFor(step):null;
                 var node=Append(step.Toggle?GraphNodeTypes.BranchIntEq:step.Type,function?.Id);
                 if(step.Type!=GraphNodeTypes.CallFunction)
-                    next.SetProperties(node,"",step.Destination??owner,step.Toggle?0:step.Amount,
-                        operandVariable:step.Operand,visible:step.Visible);
+                    next.SetProperties(node,step.Text??"",step.Destination??owner,step.Toggle?0:step.Amount,
+                        operandVariable:step.Operand,visible:step.Visible,secondaryValue:step.SecondaryAmount,secondaryOperandVariable:step.SecondaryOperand);
                 foreach(var tail in tails)next.Connect(tail.Id,tail.Port,node);
                 if(function is not null&&step.Bindings is { } reviewed)
                     BindConfiguredCall(next,node,step.Ready?.Root??function,function,reviewed);

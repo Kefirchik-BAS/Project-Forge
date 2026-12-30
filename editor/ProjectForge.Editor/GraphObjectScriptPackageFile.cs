@@ -10,13 +10,40 @@ internal static class GraphObjectScriptPackageFile
     internal const string Extension=".forgeObjectScript";
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer;
+    /// <summary>Ordinary timers are portable; parameter watchers retain their scene-specific ownership contract.</summary>
+    internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId)&&
+        (node.NodeTypeId!=GraphNodeTypes.Timer||!node.Properties.ContainsKey("variable_id"));
     internal static bool VariableProperty(string name)=>name is "variable_id" or "operand_variable_id" or "secondary_operand_variable_id" or "tertiary_operand_variable_id";
     internal static bool Allowed(string type)=>EventType(type)||type is GraphNodeTypes.End or GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage
         or GraphNodeTypes.SetInt or GraphNodeTypes.AddInt or GraphNodeTypes.SubtractInt or GraphNodeTypes.MultiplyInt or GraphNodeTypes.DivideInt or GraphNodeTypes.ModuloInt
         or GraphNodeTypes.BranchIntGe or GraphNodeTypes.BranchIntGt or GraphNodeTypes.BranchIntLe or GraphNodeTypes.BranchIntLt or GraphNodeTypes.BranchIntEq or GraphNodeTypes.BranchIntNe
-        or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror
+        or GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetTint or GraphNodeTypes.SetMirror or GraphNodeTypes.FollowCamera
+        or GraphNodeTypes.ControlAnimation or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
+        or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint
         or GraphNodeTypes.SetPosition2D or GraphNodeTypes.Translate2D or GraphNodeTypes.SetRotation2D or GraphNodeTypes.Rotate2D or GraphNodeTypes.SetScale2D or GraphNodeTypes.ReadTransform2D;
+
+    [Flags] internal enum Components { None=0,Animation=1,Particles=2,Light=4,FreeTransform=8 }
+    /// <summary>Derive required components directly from the validated nodes; no external asset is inferred.</summary>
+    internal static Components RequiredComponents(GraphDocument graph)
+    {
+        Components result=Components.None;
+        foreach(var node in graph.Nodes)
+            result|=node.NodeTypeId switch
+            {
+                GraphNodeTypes.ControlAnimation=>Components.Animation,
+                GraphNodeTypes.ParticleBurst=>Components.Particles,
+                GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint=>Components.Light,
+                _ when GraphNodeTypes.IsTransformCommand(node.NodeTypeId)=>Components.FreeTransform,
+                _=>Components.None
+            };
+        return result;
+    }
+
+    /// <summary>Human-readable component requirements shared by attachment validation and the preview.</summary>
+    internal static string ComponentNames(Components components)=>string.Join(", ",new[]{
+        (Components.Animation,"ObjScriptAnimationComponent"),(Components.Particles,"GraphParticleTarget"),(Components.Light,"GraphLightTarget"),(Components.FreeTransform,"ObjScriptFreeTransform")}
+        .Where(pair=>(components&pair.Item1)!=0).Select(pair=>EditorLocalization.Get(pair.Item2)));
 
     internal static InvalidDataException Invalid()=>new(EditorLocalization.Get("ObjectScriptFileInvalid"));
 
@@ -38,10 +65,11 @@ internal static class GraphObjectScriptPackageFile
             throw Invalid();
         // The entire candidate is compiled before following calls; no unknown properties or malformed argument maps survive.
         var onlySelf=new HashSet<Guid>{Self};
-        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf);
+        _=GraphCompiler.Compile(graph,sceneTriggers:onlySelf,sceneEntities:onlySelf,transformTargets:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf);
         var reached=new HashSet<Guid>();
         foreach(var evt in graph.Events)
         {
+            if(!PortableEvent(graph.Nodes.Single(n=>n.Id==evt.EntryNodeId)))throw Invalid();
             var branch=Reachable(graph,evt.EntryNodeId);
             if(!graph.Nodes.Any(n=>branch.Contains(n.Id)&&SceneGraphDraft.ReadId(n,"entity_id")==Self))
                 throw Invalid();

@@ -106,7 +106,7 @@ internal sealed partial class GraphEditorWindow
         {
             jump.IsEnabled = refs.SelectedItem is Choice;
             copy.IsEnabled = refs.SelectedItem is Choice row && nodes.TryGetValue(row.Id, out var selectedNode) &&
-                (SceneGraphDraft.IsKeyEvent(selectedNode.NodeTypeId) || SceneGraphDraft.IsTrigger(selectedNode.NodeTypeId));
+                GraphObjectScriptPackageFile.PortableEvent(selectedNode);
         };
         var ownedPanel=new StackPanel {Spacing=4};
         right.Children.Add(ownedPanel);
@@ -158,7 +158,7 @@ internal sealed partial class GraphEditorWindow
         void UpdateFileActions()
         {
             saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice&&refs.SelectedItem is Choice row&&
-                nodes.TryGetValue(row.Id,out var node)&&(SceneGraphDraft.IsKeyEvent(node.NodeTypeId)||SceneGraphDraft.IsTrigger(node.NodeTypeId));
+                nodes.TryGetValue(row.Id,out var node)&&GraphObjectScriptPackageFile.PortableEvent(node);
             sync.IsEnabled=saveFile.IsEnabled;
             updateFile.IsEnabled=!fileBusy;
             attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
@@ -202,12 +202,16 @@ internal sealed partial class GraphEditorWindow
             right.Children.Add(box);
             return box;
         }
-        var events = Pick(T("ObjEvent"), []);
+        var events = Pick(T("ObjEvent"), [],"RuleEvent");
         var keys = Pick(T("ObjKey"), []);
         var boundaryInput=new TextBox { Name="ObjectEventThreshold",Text="0",MaxLength=11,IsVisible=false,
             PlaceholderText=T("ParamThreshold") };
         ToolTip.SetTip(boundaryInput,T("ParamThreshold"));
         right.Children.Add(boundaryInput);
+        var timerFields=new StackPanel{Spacing=5,IsVisible=false};
+        var timerTicks=new TextBox{Name="RuleTimerTicks",Text="60",MaxLength=5,PlaceholderText=T("GraphTimerTicks")};
+        var timerRepeat=new CheckBox{Name="RuleTimerRepeat",Content=T("GraphTimerRepeat"),IsChecked=true};
+        timerFields.Children.Add(Label(T("GraphTimerTicks")));timerFields.Children.Add(timerTicks);timerFields.Children.Add(timerRepeat);right.Children.Add(timerFields);
         var variables = _draft.Document.Variables;
 
         var variable = Pick(T("ObjIf"), new[] { T("ObjAlways") }.Concat(variables.Select(v => v.Name)).Append(T("ObjInlineNew")).ToArray(),"RuleCondition");
@@ -259,7 +263,7 @@ internal sealed partial class GraphEditorWindow
                 (CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+threshold.Text : "";
             string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>{row.RefreshContext();return row.Describe();}));
             sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
-                (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+test+
+                (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+(timerFields.IsVisible?" · "+EditorLocalization.Format("GraphTimerSummary",timerTicks.Text??"",T(timerRepeat.IsChecked==true?"GraphTimerRepeat":"GraphTimerOnce")):"")+test+
                 "\n"+T("RuleThen")+": "+Chain(thenRows)+
                 (elseRows.Count>0?"\n"+T("RuleElse")+": "+Chain(elseRows):"");
             elseSection.IsVisible=variable.SelectedIndex>0 || elseRows.Count>0;
@@ -313,8 +317,9 @@ internal sealed partial class GraphEditorWindow
         addElse.Click+=(_,_)=>AddStep(elseRows);
         foreach(var picker in new[]{events,keys,variable,compare})
             picker.SelectionChanged+=(_,_)=>DescribeRule();
-        foreach(var fieldBox in new[]{threshold,parameterName,boundaryInput})
+        foreach(var fieldBox in new[]{threshold,parameterName,boundaryInput,timerTicks})
             fieldBox.TextChanged+=(_,_)=>DescribeRule();
+        timerRepeat.IsCheckedChanged+=(_,_)=>DescribeRule();
         var status = Label(T("ObjHint"));
         right.Children.Add(status);
         string[] available = [];
@@ -330,6 +335,9 @@ internal sealed partial class GraphEditorWindow
             {
                 var type = available[events.SelectedIndex];
                 Guid? watchedId=watches.TryGetValue(events.SelectedIndex,out var watch)?watch.Variable:null;
+                int ticks=60;
+                if(type==GraphNodeTypes.Timer&&!watchedId.HasValue&&(!int.TryParse(timerTicks.Text,out ticks)||ticks is <1 or >GraphCompiler.MaxTimerTicks))
+                {status.Text=T("GraphTimerInvalid");return;}
                 int boundary=0;
                 if(watch.Direction is 3 or -3 && !int.TryParse(boundaryInput.Text,out boundary))
                 {status.Text=T("ParamThreshold");return;}
@@ -352,7 +360,7 @@ internal sealed partial class GraphEditorWindow
                     thenRows.Select(row=>row.Read()).ToArray(),elseRows.Select(row=>row.Read()).ToArray(),
                     variable.SelectedIndex>0&&!CreatingParameter()?variables[variable.SelectedIndex-1].Id:null,
                     comparisons[compare.SelectedIndex],limit,qualified,starting,
-                    _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary);
+                    _scene.Entities.First(e=>e.Id==owner.Id).Name,watchedId,watch.Direction,boundary,ticks,timerRepeat.IsChecked==true);
                 dialog.Close(entry);
             }
             catch (GraphDiagnosticException error) { status.Text = DiagnosticText(error); }
@@ -366,7 +374,9 @@ internal sealed partial class GraphEditorWindow
         void ShowKeys()
         {
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
-            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T("ParamTick"):T("ObjEvent"));
+            bool watch=watches.ContainsKey(events.SelectedIndex);
+            timerFields.IsVisible=type==GraphNodeTypes.Timer&&!watch;
+            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):T("ObjEvent"));
             boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
@@ -457,7 +467,7 @@ internal sealed partial class GraphEditorWindow
             refs.ItemsSource = choices;
             refs.SelectedIndex = choices.Length == 0 ? -1 : 0;
             jump.IsEnabled = choices.Length > 0;
-            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp }
+            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
             watches.Clear();
             var eventNames=available.Select(type=>NodeLabel(type)).ToList();
@@ -579,7 +589,7 @@ internal sealed partial class GraphEditorWindow
                 GraphNodeNotes.Preview(_draft.NodeNote(id) ?? "", 48) + " [" + id.ToString("N")[..8] + "]";
         }
         var entries = source.Events.Where(e => related.Contains(e.EntryNodeId) && nodes.ContainsKey(e.EntryNodeId) &&
-            GraphObjectScriptPackageFile.EventType(e.EventTypeId)).Select(e => e.EntryNodeId).ToArray();
+            GraphObjectScriptPackageFile.PortableEvent(nodes[e.EntryNodeId])).Select(e => e.EntryNodeId).ToArray();
         if (!entries.Contains(entry)) return false;
         body.Children.Add(Label(T("ObjSyncSource") + " · " + entities[sourceId].Name + " [" + sourceId.ToString("N")[..8] + "]",true));
         var picker = new ComboBox { Name="ObjectSyncEvent", ItemsSource=entries.Select(Caption).ToArray(),
