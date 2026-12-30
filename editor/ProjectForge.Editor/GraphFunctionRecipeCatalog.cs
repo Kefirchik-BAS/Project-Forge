@@ -593,22 +593,22 @@ internal static class GraphFunctionRecipeCatalog
             {
                 double y=1300;
                 var count=Param("GraphRecipeCount",12);var size=Param("GraphRecipePageSize",5);var requested=Param("GraphRecipeRequestedPage");
-                var page=Param("GraphRecipePage");var first=Param("GraphRecipeFirstIndex");var end=Param("GraphRecipeEndIndex");var valid=Param("GraphRecipeValid");
-                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePageRange","GraphRecipePageRangeHelp",entry,[count,size,requested],[page,first,end,valid]);
+                var page=Param("GraphRecipePage");var first=Param("GraphRecipeFirstIndex");var endIndex=Param("GraphRecipeEndIndex");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePageRange","GraphRecipePageRangeHelp",entry,[count,size,requested],[page,first,endIndex,valid]);
                 var countOk=CompareValue(GraphNodeTypes.BranchIntGe,count.Id,0,1,y);var sizeOk=CompareValue(GraphNodeTypes.BranchIntGt,size.Id,0,2,y);
                 var ok=Value(valid.Id,1,3,y);var nonempty=CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,4,y);
                 var maxPage=Set(page.Id,count.Id,5,y);var last=ArithmeticValue(GraphNodeTypes.SubtractInt,page.Id,1,6,y);
                 var divide=Arithmetic(GraphNodeTypes.DivideInt,page.Id,size.Id,7,y);
                 var negative=CompareValue(GraphNodeTypes.BranchIntLt,requested.Id,0,8,y);var zero=Value(page.Id,0,9,y+250);
                 var over=Compare(GraphNodeTypes.BranchIntGt,requested.Id,page.Id,9,y);var choose=Set(page.Id,requested.Id,10,y+500);
-                var start=Set(first.Id,page.Id,11,y);var multiply=Arithmetic(GraphNodeTypes.MultiplyInt,first.Id,size.Id,12,y);
-                var remaining=Set(end.Id,count.Id,13,y);var subtract=Arithmetic(GraphNodeTypes.SubtractInt,end.Id,first.Id,14,y);
-                var tooMany=Compare(GraphNodeTypes.BranchIntGt,end.Id,size.Id,15,y);var shorten=Set(end.Id,size.Id,16,y+250);
-                var add=Arithmetic(GraphNodeTypes.AddInt,end.Id,first.Id,17,y);var exit=Node(GraphNodeTypes.ReturnFunction,5980,y+250);
+                var firstIndexNode=Set(first.Id,page.Id,11,y);var multiply=Arithmetic(GraphNodeTypes.MultiplyInt,first.Id,size.Id,12,y);
+                var remaining=Set(endIndex.Id,count.Id,13,y);var subtract=Arithmetic(GraphNodeTypes.SubtractInt,endIndex.Id,first.Id,14,y);
+                var tooMany=Compare(GraphNodeTypes.BranchIntGt,endIndex.Id,size.Id,15,y);var shorten=Set(endIndex.Id,size.Id,16,y+250);
+                var add=Arithmetic(GraphNodeTypes.AddInt,endIndex.Id,first.Id,17,y);var exit=Node(GraphNodeTypes.ReturnFunction,5980,y+250);
                 Link(entry,countOk);Link(countOk,sizeOk,"true");Link(countOk,exit,"false");Link(sizeOk,ok,"true");Link(sizeOk,exit,"false");
                 Chain(ok,nonempty);Link(nonempty,maxPage,"true");Link(nonempty,exit,"false");Chain(maxPage,last,divide,negative);
-                Link(negative,zero,"true");Chain(zero,start);Link(negative,over,"false");Link(over,start,"true");Link(over,choose,"false");Chain(choose,start);
-                Chain(start,multiply,remaining,subtract,tooMany);Link(tooMany,shorten,"true");Link(tooMany,add,"false");Chain(shorten,add,exit);
+                Link(negative,zero,"true");Chain(zero,firstIndexNode);Link(negative,over,"false");Link(over,firstIndexNode,"true");Link(over,choose,"false");Chain(choose,firstIndexNode);
+                Chain(firstIndexNode,multiply,remaining,subtract,tooMany);Link(tooMany,shorten,"true");Link(tooMany,add,"false");Chain(shorten,add,exit);
             }
             // Clicking an already selected valid item clears selection; invalid clicks never alter the previous index.
             {
