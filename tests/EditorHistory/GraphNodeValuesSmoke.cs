@@ -903,6 +903,16 @@ public partial class MainWindow
             var libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");
             var libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
+            var eventFilter=Find<ComboBox>(library,"ObjectScriptLibraryEvent");
+            var compatibleOnly=Find<CheckBox>(library,"ObjectScriptLibraryCompatible");
+            eventFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Animation;
+            await Until(()=>libraryList.Items.Count==0&&!libraryConfirm.IsEnabled,"Animation filter accepted keyboard packages.");
+            eventFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Keyboard;
+            compatibleOnly.IsChecked=true;
+            await Until(()=>libraryList.Items.Count==2&&libraryConfirm.IsEnabled,"Keyboard availability filter lost valid packages.");
+            eventFilter.SelectedIndex=0;
+            compatibleOnly.IsChecked=false;
+            await Until(()=>libraryList.Items.Count==3,"Reset lost invalid catalog row.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="bad";
             await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Corrupt source selectable.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="Independent library toggle";
