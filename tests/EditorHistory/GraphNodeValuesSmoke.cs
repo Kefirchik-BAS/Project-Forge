@@ -981,8 +981,8 @@ public partial class MainWindow
             await Until(()=>recipeList.Items.Count==2&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>()
                 .All(r=>r.Id is "DelayedHide" or "DelayedShow"),"Combined category/event filters incorrect.");
             eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Parameter;
-            await Until(()=>recipeList.Items.Count==2&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>().All(r=>
-                r.Id is "ParameterOpacity" or "ParameterVisibility"),"New parameter recipes not discoverable.");
+            await Until(()=>recipeList.Items.Count==4&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>().All(r=>
+                r.Id is "ParameterOpacity" or "ParameterVisibility" or "ParameterMirror" or "ParameterTint"),"New parameter recipes not discoverable.");
             category.SelectedIndex=(int)GraphRuleRecipeCatalog.Category.Physics;
             await Until(()=>recipeList.Items.Count==0&&!Find<Button>(recipes,"RuleRecipeFill").IsEnabled,
                 "Empty category/event intersection not reflected.");
@@ -1497,7 +1497,7 @@ public partial class MainWindow
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
         var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None&&!SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
-        if(catalogue.Length!=38||GraphRuleRecipeCatalog.All().Count!=67||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
+        if(catalogue.Length!=38||GraphRuleRecipeCatalog.All().Count!=76||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus" or "KeyTint" or "ReleaseTint" or "MoveCamera")))
             throw new Exception("Recipe compatibility catalogue differs.");
@@ -1636,10 +1636,10 @@ public partial class MainWindow
     {
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
         var recipes=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter!=GraphRuleRecipeCatalog.ParameterUse.None).ToArray();
-        if(recipes.Length!=8)throw new Exception("Parameter recipe catalogue size.");
+        if(recipes.Length!=17)throw new Exception("Parameter recipe catalogue size.");
         foreach(var recipe in recipes)
         {
-            var graph=SceneGraphDraft.Create("Parameter recipes",[a],sceneEntities:[a,b],sceneLights:[a]);
+            var graph=SceneGraphDraft.Create("Parameter recipes",[a],sceneEntities:[a,b],sceneLights:[a],sceneAnimations:[a],sceneEmitters:[a]);
             var num=graph.SaveObjectParameter(a,"A","Charge",3,minimum:2,maximum:4);
             var flag=graph.SaveObjectParameter(a,"A","Active",0,toggle:true);
             var other=graph.SaveObjectParameter(b,"B","Charge",3,minimum:2,maximum:4);
@@ -1648,7 +1648,7 @@ public partial class MainWindow
             var before=graph.Document;
             if(!GraphRuleRecipeCatalog.Compatible(graph,a).Any(r=>r.Id==recipe.Id)||
                 GraphRuleRecipeCatalog.Parameters(graph,a,recipe).Single().Key!=chosen||
-                GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "ParameterLight" or "SwitchVisibility"))
+                GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "ParameterLight" or "ParameterLightRadius" or "ParameterLightCone" or "ParameterLightColor" or "ParameterLightTint" or "ParameterLightSwitch" or "ParameterAnimation" or "ParameterParticles" or "SwitchVisibility"))
                 throw new Exception("Exact parameter compatibility broken for "+recipe.Id);
             foreach(var bad in new[]{other,shared})
             {
@@ -1656,6 +1656,18 @@ public partial class MainWindow
                 catch(InvalidOperationException){}
             }
             var filled=GraphRuleRecipeCatalog.Bind(graph,a,recipe,chosen);
+            if(recipe.Watch)
+            {
+                var defaults=GraphRuleRecipeCatalog.ParameterDefaults(recipe);
+                if(defaults.Initial<defaults.Minimum||defaults.Initial>defaults.Maximum)
+                    throw new Exception("Invalid suggested parameter bounds: "+recipe.Id);
+                var prepared=graph.PrepareParameterRecipe(a,"A",recipe,new("New value",defaults.Initial,defaults.Minimum,defaults.Maximum,"",1,true));
+                if(prepared.Prepared is not { } exact||!ReferenceEquals(before,graph.Document)||
+                    SceneGraphDraft.ParameterOwners(exact.Candidate)[exact.Parameter] is not { } parameter||
+                    parameter.Minimum!=defaults.Minimum||parameter.Maximum!=defaults.Maximum||
+                    graph.ExportPreparedParameterRecipe(exact,recipe.Title).Events.Length!=1)
+                    throw new Exception("Suggested watcher is not independently reusable: "+recipe.Id);
+            }
             if(!ReferenceEquals(before,graph.Document))throw new Exception("Recipe preview mutated graph.");
             var entry=graph.CreateObjectRule(a,recipe.Title,recipe.Event,"K",filled.Actions,filled.Otherwise,
                 filled.Condition?.Variable,filled.Condition?.Comparison??"",filled.Condition?.Value??0,
@@ -1663,7 +1675,7 @@ public partial class MainWindow
             var authored=graph.Document;
             if(filled.WatchVariable.HasValue)
                 graph.CreateObjectRule(a,"Change watched parameter",GraphNodeTypes.KeyDown,"J",
-                    [new(GraphNodeTypes.SetInt,chosen==flag?1:4,Destination:chosen)],[],null,"",0);
+                    [new(GraphNodeTypes.SetInt,chosen==flag?1:4,Destination:chosen,Toggle:chosen==flag)],[],null,"",0);
             var instance=graph.Compile().Instantiate();instance.Start();
             GraphGameCommand[] Tick()=>instance.AdvanceTimerTick().SelectMany(id=>instance.FireTimer(id,GraphCompiler.MaxNodes).Commands).ToArray();
             if(filled.WatchVariable.HasValue)
@@ -1671,11 +1683,33 @@ public partial class MainWindow
                 if(Tick().Length!=0)throw new Exception("Initial watcher value incorrectly fired.");
                 instance.KeyChanged("J",true,GraphCompiler.MaxNodes);
                 var command=Tick().Single();
-                var expected=recipe.Id switch {"ParameterOpacity"=>GraphGameCommandKind.SetOpacity,
-                    "ParameterLight"=>GraphGameCommandKind.SetLightIntensity,_=>GraphGameCommandKind.SetVisible};
+                var (expected,value)=recipe.Id switch
+                {
+                    "ParameterOpacity"=>(GraphGameCommandKind.SetOpacity,4),
+                    "ParameterLight"=>(GraphGameCommandKind.SetLightIntensity,4),
+                    "ParameterMirror"=>(GraphGameCommandKind.SetMirror,3),
+                    "ParameterTint"=>(GraphGameCommandKind.SetTint,4),
+                    "ParameterLightRadius"=>(GraphGameCommandKind.SetLightRadius,16),
+                    "ParameterLightCone"=>(GraphGameCommandKind.SetLightCone,10),
+                    "ParameterLightColor"=>(GraphGameCommandKind.SetLightColor,4),
+                    "ParameterLightTint"=>(GraphGameCommandKind.SetLightTint,4),
+                    "ParameterParticles"=>(GraphGameCommandKind.ParticleBurst,4),
+                    "ParameterAnimation"=>(GraphGameCommandKind.ControlAnimation,(int)GraphAnimationAction.Resume),
+                    "ParameterLightSwitch"=>(GraphGameCommandKind.SetLightIntensity,100),
+                    "ParameterVisibility"=>(GraphGameCommandKind.SetVisible,0),
+                    _=>throw new Exception("Unexpected watcher: "+recipe.Id)
+                };
                 if(command.Kind!=expected||command.EntityId!=a||
-                    (expected==GraphGameCommandKind.SetVisible?!command.Visible:command.Value!=4)||
+                    (expected==GraphGameCommandKind.SetVisible?!command.Visible:command.Value!=value)||
                     Tick().Length!=0)throw new Exception("Parameter watcher did not dispatch once to exact owner.");
+                if(chosen==flag)
+                {
+                    instance.KeyChanged("J",true,GraphCompiler.MaxNodes);
+                    var off=Tick().Single();
+                    if(off.Kind!=expected||off.EntityId!=a||
+                        (expected==GraphGameCommandKind.SetVisible?off.Visible:off.Value!=0)||Tick().Length!=0)
+                        throw new Exception("Toggle watcher lost its off branch: "+recipe.Id);
+                }
                 graph.Undo(false);if(!ReferenceEquals(authored,graph.Document))throw new Exception("Fixture watcher writer undo.");
             }
             else if(recipe.Id=="SwitchVisibility")

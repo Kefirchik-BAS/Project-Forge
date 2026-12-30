@@ -8,7 +8,7 @@ internal static class GraphRuleRecipeCatalog
     internal enum ParameterUse { None, Number, Toggle }
     [Flags] internal enum AnimationUse { None=0, Event=1, Clip=2 }
     internal sealed record Recipe(string Id,string Event,int Ticks,bool Repeat,
-        IReadOnlyList<SceneGraphDraft.RuleAction> Actions,ParameterUse Parameter=ParameterUse.None,AnimationUse Animation=AnimationUse.None)
+        IReadOnlyList<SceneGraphDraft.RuleAction> Actions,ParameterUse Parameter=ParameterUse.None,AnimationUse Animation=AnimationUse.None,bool Watch=false)
     {
         internal string Title=>EditorLocalization.Get("RuleRecipe"+Id);
         internal string Description=>EditorLocalization.Get("RuleRecipe"+Id+"Help");
@@ -71,9 +71,18 @@ internal static class GraphRuleRecipeCatalog
         new("Spend",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SubtractInt,1)],ParameterUse.Number),
         new("TriggerCount",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.AddInt,1)],ParameterUse.Number),
         new("SwitchVisibility",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetInt,1),new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle),
-        new("ParameterOpacity",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetOpacity)],ParameterUse.Number),
-        new("ParameterLight",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightIntensity)],ParameterUse.Number),
-        new("ParameterVisibility",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle),
+        new("ParameterOpacity",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetOpacity)],ParameterUse.Number,Watch:true),
+        new("ParameterLight",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightIntensity)],ParameterUse.Number,Watch:true),
+        new("ParameterVisibility",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetVisible)],ParameterUse.Toggle,Watch:true),
+        new("ParameterMirror",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetMirror)],ParameterUse.Number,Watch:true),
+        new("ParameterTint",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetTint)],ParameterUse.Number,Watch:true),
+        new("ParameterLightRadius",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightRadius)],ParameterUse.Number,Watch:true),
+        new("ParameterLightCone",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightCone)],ParameterUse.Number,Watch:true),
+        new("ParameterLightColor",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightColor)],ParameterUse.Number,Watch:true),
+        new("ParameterLightTint",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightTint)],ParameterUse.Number,Watch:true),
+        new("ParameterParticles",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.ParticleBurst)],ParameterUse.Number,Watch:true),
+        new("ParameterAnimation",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.ControlAnimation,Text:"resume")],ParameterUse.Toggle,Watch:true),
+        new("ParameterLightSwitch",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetLightIntensity,100)],ParameterUse.Toggle,Watch:true),
         new("KeyClip",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
         new("TriggerClip",GraphNodeTypes.TriggerEnter,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
         new("MoveClip",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.SelectAnimation)],Animation:AnimationUse.Clip),
@@ -128,7 +137,37 @@ internal static class GraphRuleRecipeCatalog
             .OrderBy(p=>p.Value.Label,StringComparer.CurrentCultureIgnoreCase).ThenBy(p=>p.Key).ToArray();
 
     /// <summary>Watch recipes are regular scene-local parameter change events, not elapsed timers.</summary>
-    internal static bool IsWatch(Recipe recipe)=>recipe.Id is "ParameterOpacity" or "ParameterLight" or "ParameterVisibility";
+    internal static bool IsWatch(Recipe recipe)=>recipe.Watch;
+
+    /// <summary>Each reactive preset has a meaningful distinct suggested parameter label.</summary>
+    internal static string ParameterName(Recipe recipe)=>EditorLocalization.Get(recipe.Id switch
+    {
+        "ParameterMirror" or "ParameterTint" or "ParameterLightRadius" or "ParameterLightCone" or
+        "ParameterLightColor" or "ParameterLightTint" or "ParameterParticles" or
+        "ParameterAnimation" or "ParameterLightSwitch"=>"RuleRecipe"+recipe.Id+"Name",
+        "TriggerCount"=>"RuleRecipeNewCounterName",
+        _ when recipe.Parameter==ParameterUse.Toggle=>"RuleRecipeNewToggleName",
+        _ when recipe.Watch=>"RuleRecipeNewValueName",
+        _=>"RuleRecipeNewResourceName"
+    });
+
+    /// <summary>Suggested owned-parameter values match the action's actual runtime units and limits.</summary>
+    internal static (int Minimum,int Maximum,int Initial) ParameterDefaults(Recipe recipe)
+    {
+        if(recipe.Parameter==ParameterUse.Toggle)return (0,1,IsWatch(recipe)?1:0);
+        if(recipe.Watch&&SceneGraphDraft.RuleVisualNumber(recipe.Actions[0].Type))
+        {
+            var (minimum,maximum)=SceneGraphDraft.RuleVisualRange(recipe.Actions[0].Type);
+            int initial=recipe.Id switch
+            {
+                "ParameterMirror" or "ParameterParticles"=>0,
+                "ParameterLightRadius"=>160,
+                _=>maximum
+            };
+            return (minimum,maximum,initial);
+        }
+        return (0,100,recipe.Id is "Countdown" or "Spend"?100:0);
+    }
 
     /// <summary>Animation recipe slots have exact scene-local candidates, separately for event and selected action clip.</summary>
     internal static Guid[] AnimationEvents(SceneGraphDraft draft,Guid owner,Recipe recipe)=>
@@ -185,9 +224,14 @@ internal static class GraphRuleRecipeCatalog
                 new(id,GraphNodeTypes.BranchIntGt,lower)),
             "SwitchVisibility"=>new(current,[new(GraphNodeTypes.SetInt,1,Destination:id),new(GraphNodeTypes.SetVisible,Visible:true)],
                 [new(GraphNodeTypes.SetInt,0,Destination:id),new(GraphNodeTypes.SetVisible,Visible:false)],new(id,GraphNodeTypes.BranchIntEq,0)),
-            "ParameterOpacity" or "ParameterLight"=>new(current,[new(current.Actions[0].Type,Operand:id)],[],WatchVariable:id),
+            _ when current.Watch&&current.Parameter==ParameterUse.Number&&SceneGraphDraft.RuleVisualNumber(current.Actions[0].Type)
+                =>new(current,[new(current.Actions[0].Type,Operand:id)],[],WatchVariable:id),
             "ParameterVisibility"=>new(current,[new(GraphNodeTypes.SetVisible,Visible:true)],
                 [new(GraphNodeTypes.SetVisible,Visible:false)],new(id,GraphNodeTypes.BranchIntEq,1),WatchVariable:id),
+            "ParameterAnimation"=>new(current,[new(GraphNodeTypes.ControlAnimation,Text:"resume")],
+                [new(GraphNodeTypes.ControlAnimation,Text:"pause")],new(id,GraphNodeTypes.BranchIntEq,1),WatchVariable:id),
+            "ParameterLightSwitch"=>new(current,[new(GraphNodeTypes.SetLightIntensity,100)],
+                [new(GraphNodeTypes.SetLightIntensity,0)],new(id,GraphNodeTypes.BranchIntEq,1),WatchVariable:id),
             _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
         };
     }
