@@ -11,7 +11,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>One quiet, bordered surface for the command bars, rule filters and shared inspector.</summary>
     private static Border StudioSurface(Control child) => new()
     {
-        Child = child, Background = Brush.Parse("#232A35"), BorderBrush = Brush.Parse("#353F4E"),
+        Child = child, Background = Brush.Parse("#1D2330"), BorderBrush = Brush.Parse("#303947"),
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(5), Padding = new Thickness(6,4)
     };
 

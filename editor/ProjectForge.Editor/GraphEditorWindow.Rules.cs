@@ -43,7 +43,7 @@ internal sealed partial class GraphEditorWindow
     private Control BuildRuleWorkspace()
     {
         var host = new Grid();
-        host.Children.Add(_scroll);
+        host.Children.Add(BuildStudioGraphWithRule());
         _ruleFilter.PlaceholderText = T("RuleFind");
         var ownerContext=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=6};
         ownerContext.Children.Add(_ruleOwnerPreview);Grid.SetColumn(_ruleContext,1);ownerContext.Children.Add(_ruleContext);
@@ -162,6 +162,8 @@ internal sealed partial class GraphEditorWindow
         if (!changed) return;
         _rulesPanel.IsVisible = visible;
         _scroll.IsVisible = !visible;
+        if (_studioGraphWithRule is not null) _studioGraphWithRule.IsVisible = !visible;
+        if (!visible) RefreshStudioRuleStrip();
         if (visible)
         {
             RefreshRules();

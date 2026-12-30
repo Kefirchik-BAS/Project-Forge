@@ -24819,6 +24819,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync), () => VerifyStudioGraphRuleStripAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectResourceSourcesAsync), () => VerifyObjectResourceSourcesAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyDragAsync), () => VerifyHierarchyDragAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));
