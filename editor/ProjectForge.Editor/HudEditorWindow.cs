@@ -127,6 +127,9 @@ internal sealed partial class HudEditorWindow : Window
         listButtons.Children.Add(Button("HudAddButton", AddButton));
         listButtons.Children.Add(Button("HudAddMeter", AddMeter));
         listButtons.Children.Add(Button("HudAddImage", AddImage));
+        var readyArt=Button("HudArtTitle",async ()=>await AddReadyArtAsync());readyArt.Name="HudAddReadyArt";
+        readyArt.IsEnabled=projectDirectory is not null;
+        ToolTip.SetTip(readyArt,T("HudArtHelp"));listButtons.Children.Add(readyArt);
         var frameButton=Button("HudAddFrame",AddFrame);frameButton.Name="HudAddFrame";
         frameButton.IsEnabled=projectDirectory is not null;
         ToolTip.SetTip(frameButton,T("HudAddFrameHint"));
@@ -483,6 +486,31 @@ internal sealed partial class HudEditorWindow : Window
             Anchor = HudAnchor.TopLeft, OffsetX = 12, OffsetY = 60, Width = 96, Height = 96, FontSize = 14, Color = "#FFFFFF" };
         _draft = _draft with { Images = _draft.Images.Append(item).ToArray() };
         Refresh(_draft.Texts.Length + _draft.Images.Length - 1);
+    }
+
+    /// <summary>Add one ready image with exact preview, original local source and independent HUD identity.</summary>
+    private async Task AddReadyArtAsync()
+    {
+        if(_draft.Images.Length>=HudLayout.MaxImages){_status.Text=T("HudImageLimit");return;}
+        if(_projectDirectory is not {} directory)return;
+        try
+        {
+            var result=await new ReadyHudArtWindow().ShowDialog<ReadyHudArtWindow.Result?>(this);
+            if(result is null||_draft.Images.Length>=HudLayout.MaxImages||!Apply())return;
+            var choice=result.Entry;
+            string path=ReadyHudArtCatalog.Publish(directory,_assetPaths,choice,result.Tint);
+            _assetPaths=_assetPaths.Append(path).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ThenBy(p=>p,StringComparer.Ordinal).ToArray();
+            _asset.ItemsSource=_assetPaths.Select(p=>p["Assets/Sprites/".Length..]).ToArray();
+            var item=new HudImage{Id=Guid.NewGuid(),Text=T(choice.NameKey),AssetPath=path,
+                Anchor=choice.IsFrame?HudAnchor.Center:HudAnchor.TopLeft,
+                OffsetX=choice.IsFrame?0:12,OffsetY=choice.IsFrame?0:60,Width=choice.IsFrame?300:64,Height=choice.IsFrame?180:64,
+                FontSize=14,Color="#FFFFFF",NineSlice=choice.IsFrame?ReadyHudArtCatalog.Margins:null};
+            _draft=_draft with{Images=_draft.Images.Append(item).ToArray()};
+            Refresh(_draft.Texts.Length+_draft.Images.Length-1);
+            _status.Text=EditorLocalization.Format("HudArtAdded",path);
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or NotSupportedException)
+        {_status.Text=error.Message;}
     }
 
     /// <summary>Add a project-local sample frame and its nine-slice element in one explicit action.</summary>
