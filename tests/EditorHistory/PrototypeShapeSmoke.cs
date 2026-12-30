@@ -100,13 +100,14 @@ public partial class MainWindow
                 image.Pixels.Any(p=>p.Alpha==255&&p!=SKColors.White))
                 throw new Exception("Gallery silhouette is not transparent and neutral: "+shape);
         }
-        if(hashes.Count!=97||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Controls)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Crafting)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
+        if(hashes.Count!=113||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Status)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Controls)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Crafting)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Characters)!=6||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Interactive)!=12||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Widgets)!=8)
             throw new Exception("Expanded asset catalogue category counts differ.");
         var hudArt=ReadyHudArtCatalog.Entries();
-        if(hudArt.Count(e=>e.IsFrame)!=8||hudArt.Count(e=>!e.IsFrame)!=85||
+        if(hudArt.Count(e=>e.IsFrame)!=12||hudArt.Count(e=>!e.IsFrame)!=101||
+            hudArt.Count(e=>e.Shape is PrototypeShape statusShape&&PrototypeShapeAsset.Category(statusShape)==PrototypeSpriteCategory.Status)!=16||
             hudArt.Count(e=>e.Shape is PrototypeShape shape&&PrototypeShapeAsset.Category(shape)==PrototypeSpriteCategory.Controls)!=16)
             throw new Exception("HUD control artwork not available in the shared catalog.");
         using(var pn=PrototypeShapeAsset.Encode(PrototypeShape.Tree,0x21CD85))
@@ -136,6 +137,11 @@ public partial class MainWindow
         var search=Find<TextBox>(gallery,"PrototypeGallerySearch");
         var group=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
         await Until(()=>list.Items.Count==hashes.Count&&Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Gallery initial previews missing.");
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryStatus"));
+        await Until(()=>list.Items.Count==16&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"Status category incorrect.");
+        search.Text="StatusFrost";
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNameStatusFrost"),"Status icon exact search missing.");
+        search.Text="";
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryControls"));
         await Until(()=>list.Items.Count==16&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"Controls category incorrect.");
         search.Text="ControlPause";

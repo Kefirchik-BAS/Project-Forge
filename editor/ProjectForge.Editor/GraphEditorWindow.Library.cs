@@ -101,9 +101,9 @@ internal sealed partial class GraphEditorWindow
         var body=new StackPanel{Margin=new Thickness(14),Spacing=8};
         var layout=new Grid{RowDefinitions=new RowDefinitions("*,Auto"),RowSpacing=5};
         layout.Children.Add(new ScrollViewer{Content=body});dialog.Content=layout;
-        Guid gameplayId=Guid.NewGuid(),statesId=Guid.NewGuid(),motionId=Guid.NewGuid(),progressionId=Guid.NewGuid(),interfaceId=Guid.NewGuid(),characterId=Guid.NewGuid(),commerceId=Guid.NewGuid(),decisionsId=Guid.NewGuid();
+        Guid gameplayId=Guid.NewGuid(),statesId=Guid.NewGuid(),motionId=Guid.NewGuid(),progressionId=Guid.NewGuid(),interfaceId=Guid.NewGuid(),characterId=Guid.NewGuid(),commerceId=Guid.NewGuid(),decisionsId=Guid.NewGuid(),spatialId=Guid.NewGuid();
         var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}
-            .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).Append(new Choice(gameplayId,T("GraphFunctionLibraryGameplay"))).Append(new Choice(statesId,T("GraphFunctionLibraryStates"))).Append(new Choice(motionId,T("GraphFunctionLibraryMotion"))).Append(new Choice(progressionId,T("GraphFunctionLibraryProgression"))).Append(new Choice(interfaceId,T("GraphFunctionLibraryInterface"))).Append(new Choice(characterId,T("GraphFunctionLibraryCharacter"))).Append(new Choice(commerceId,T("GraphFunctionLibraryCommerce"))).Append(new Choice(decisionsId,T("GraphFunctionLibraryDecisions"))).ToArray();
+            .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).Append(new Choice(gameplayId,T("GraphFunctionLibraryGameplay"))).Append(new Choice(statesId,T("GraphFunctionLibraryStates"))).Append(new Choice(motionId,T("GraphFunctionLibraryMotion"))).Append(new Choice(progressionId,T("GraphFunctionLibraryProgression"))).Append(new Choice(interfaceId,T("GraphFunctionLibraryInterface"))).Append(new Choice(characterId,T("GraphFunctionLibraryCharacter"))).Append(new Choice(commerceId,T("GraphFunctionLibraryCommerce"))).Append(new Choice(decisionsId,T("GraphFunctionLibraryDecisions"))).Append(new Choice(spatialId,T("GraphFunctionLibrarySpatial"))).ToArray();
         var sourcePicker=new ComboBox{Name="GraphFunctionLibrarySource",ItemsSource=sources,SelectedIndex=_draft.Document.Functions.Length==0?1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var load=new Button{Name="GraphFunctionLibraryLoad",Content=T("GraphFunctionLibraryLoad")};
         var openFile=new Button{Name="GraphFunctionFileOpen",Content=T("GraphFunctionFileOpen"),IsEnabled=dialog.StorageProvider.CanOpen};
@@ -187,6 +187,7 @@ internal sealed partial class GraphEditorWindow
                     else if(choice.Id==characterId)Show(GraphFunctionRecipeCatalog.CreateCharacter());
                     else if(choice.Id==commerceId)Show(GraphFunctionRecipeCatalog.CreateCommerce());
                     else if(choice.Id==decisionsId)Show(GraphFunctionRecipeCatalog.CreateDecisions());
+                    else if(choice.Id==spatialId)Show(GraphFunctionRecipeCatalog.CreateSpatial());
                     else if(choice.Id==_scene.SceneId)Show(_draft.Document);
                 }
                 catch(Exception error){info.Text=error.Message;}
@@ -200,7 +201,7 @@ internal sealed partial class GraphEditorWindow
             flow.Children.Clear();flow.IsVisible=false;
             try
             {
-                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():source.Id==gameplayId?GraphFunctionRecipeCatalog.CreateGameplay():source.Id==statesId?GraphFunctionRecipeCatalog.CreateStates():source.Id==motionId?GraphFunctionRecipeCatalog.CreateMotion():source.Id==progressionId?GraphFunctionRecipeCatalog.CreateProgression():source.Id==interfaceId?GraphFunctionRecipeCatalog.CreateInterface():source.Id==characterId?GraphFunctionRecipeCatalog.CreateCharacter():source.Id==commerceId?GraphFunctionRecipeCatalog.CreateCommerce():source.Id==decisionsId?GraphFunctionRecipeCatalog.CreateDecisions():
+                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():source.Id==gameplayId?GraphFunctionRecipeCatalog.CreateGameplay():source.Id==statesId?GraphFunctionRecipeCatalog.CreateStates():source.Id==motionId?GraphFunctionRecipeCatalog.CreateMotion():source.Id==progressionId?GraphFunctionRecipeCatalog.CreateProgression():source.Id==interfaceId?GraphFunctionRecipeCatalog.CreateInterface():source.Id==characterId?GraphFunctionRecipeCatalog.CreateCharacter():source.Id==commerceId?GraphFunctionRecipeCatalog.CreateCommerce():source.Id==decisionsId?GraphFunctionRecipeCatalog.CreateDecisions():source.Id==spatialId?GraphFunctionRecipeCatalog.CreateSpatial():
                     (await ProjectService.ReadSceneGraphSourceAsync(_project,_targets.Single(s=>s.SceneId==source.Id)))?.Document;
                 if(dialog.IsVisible)Show(document);
             }

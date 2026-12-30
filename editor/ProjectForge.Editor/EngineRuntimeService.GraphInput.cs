@@ -52,8 +52,8 @@ internal sealed partial class EngineRuntimeService
             while (!GameEnded && PendingScene is null && _graphKeyQueue.TryDequeue(out var edge))
                 if (edge.Key is { } key)
                     ApplyLogicResult(graph.KeyChanged(key, edge.Pressed, _logicBudget, CaptureGraphGameSnapshot()), edge.Pressed ? "GraphKeyDown" : "GraphKeyUp", null, key);
-                // An earlier event may have disabled this button after its click was queued.
-                else if (IsHudButtonEnabled(edge.Button))
+                // An earlier event may have hidden or disabled this button after its click was queued.
+                else if (IsHudVisible(edge.Button) && IsHudButtonEnabled(edge.Button))
                     ApplyLogicResult(graph.ClickUi(edge.Button, _logicBudget, CaptureGraphGameSnapshot()), "GraphUiClick", edge.Button);
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }

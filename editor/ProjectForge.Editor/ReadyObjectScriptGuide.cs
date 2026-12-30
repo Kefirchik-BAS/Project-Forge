@@ -108,6 +108,16 @@ internal static class ReadyObjectScriptGuide
         ["area-resource-drain"]=new(Purpose.State,"ReadyScriptGuide-area-resource-drain"),
         ["movement-opacity"]=new(Purpose.Movement|Purpose.Appearance,"ReadyScriptGuide-movement-opacity"),
         ["sensor-zone-light"]=new(Purpose.Lighting,"ReadyScriptGuide-sensor-zone-light"),
+        ["parameter-mirror"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-parameter-mirror"),
+        ["parameter-scale"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-parameter-scale"),
+        ["parameter-light-radius"]=new(Purpose.State|Purpose.Lighting,"ReadyScriptGuide-parameter-light-radius"),
+        ["parameter-light-color"]=new(Purpose.State|Purpose.Lighting,"ReadyScriptGuide-parameter-light-color"),
+        ["parameter-animation"]=new(Purpose.State|Purpose.Animation,"ReadyScriptGuide-parameter-animation"),
+        ["resource-low-opacity"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-resource-low-opacity"),
+        ["counter-particles"]=new(Purpose.State|Purpose.Particles,"ReadyScriptGuide-counter-particles"),
+        ["area-key-tint"]=new(Purpose.Appearance,"ReadyScriptGuide-area-key-tint"),
+        ["contact-visibility"]=new(Purpose.Appearance,"ReadyScriptGuide-contact-visibility"),
+        ["sensor-zone-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-sensor-zone-opacity"),
     };
 
     /// <summary>Stable built-in identity, independent of translated names.</summary>

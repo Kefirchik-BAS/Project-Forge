@@ -35,6 +35,10 @@ public partial class MainWindow
         var original = HudDocument.Empty with { Texts = [a, independent], Buttons = [b], Meters = [c] };
         // Ready button layouts are ordinary independent HUD elements with collision and capacity checks.
         var menuTemplate=ReadyHudControlsCatalog.Templates().Single(t=>t.NameKey=="HudReadyMainMenu");
+        var frameKeys=ReadyHudArtCatalog.Entries().Where(e=>e.IsFrame).Select(e=>e.NameKey).ToHashSet();
+        var themes=ReadyHudControlsCatalog.Themes();
+        if(themes.Length!=8||themes.Select(t=>t.NameKey).Distinct().Count()!=8||themes.Any(t=>!frameKeys.Contains(t.NameKey)))
+            throw new Exception("HUD button themes do not have matching frame artwork.");
         var amberTheme=ReadyHudControlsCatalog.Themes().Single(t=>t.NameKey=="HudArtAmber");
         var menu=ReadyHudControlsCatalog.Create(HudDocument.Empty,menuTemplate,amberTheme,HudAnchor.Center);
         if(menu.Overlap||menu.Added.Length!=4||menu.Added.Distinct().Count()!=4||

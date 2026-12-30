@@ -294,7 +294,7 @@ public partial class MainWindow
         string directory=Directory.CreateDirectory(Path.Combine(root.FullName,"ReadyHudArt")).FullName;
         string folder=Directory.CreateDirectory(Path.Combine(directory,"Assets","Sprites")).FullName;
         var entries=ReadyHudArtCatalog.Entries();
-        if(entries.Count(e=>e.IsFrame)!=8||entries.Select(e=>e.Id).Distinct().Count()!=entries.Length)
+        if(entries.Count(e=>e.IsFrame)!=12||entries.Select(e=>e.Id).Distinct().Count()!=entries.Length)
             throw new Exception("Ready HUD catalog identities");
         foreach(var entry in entries)
         {

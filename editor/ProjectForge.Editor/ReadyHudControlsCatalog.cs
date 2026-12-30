@@ -34,7 +34,11 @@ internal static class ReadyHudControlsCatalog
         new("HudArtSlate","#354A66","#557CA2","#FFFFFF","#913B45"),
         new("HudArtAmber","#393B48","#F2B84E","#18202C","#8C3542"),
         new("HudArtForest","#314D45","#3B8067","#FFFFFF","#8F3944"),
-        new("HudArtViolet","#47395F","#7656AE","#FFFFFF","#943C50")
+        new("HudArtViolet","#47395F","#7656AE","#FFFFFF","#943C50"),
+        new("HudArtGraphite","#343A43","#C6D0DB","#20242A","#813C48"),
+        new("HudArtOcean","#244853","#71D5CF","#102C32","#8C4050"),
+        new("HudArtRose","#56364A","#EBA4C1","#35232E","#983C56"),
+        new("HudArtIvory","#5B544E","#EDE1C7","#332D27","#864C42")
     ];
 
     /// <summary>Generate fresh identities and exact layout; check button conflicts at representative aspects before applying.</summary>
