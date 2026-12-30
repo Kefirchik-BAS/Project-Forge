@@ -1233,6 +1233,15 @@ public partial class MainWindow
             // Exercise the new field controls once in the canonical package gate, not on every native backend.
             if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
             {
+                var flow=Find<StackPanel>(library,"ObjectScriptLibraryFlow");
+                var flowSteps=flow.Children.OfType<Border>().SelectMany(card=>((StackPanel)card.Child!).Children.OfType<TextBlock>())
+                    .Select(label=>label.Text??"").ToArray();
+                if(!flow.IsVisible||Find<Expander>(library,"ObjectScriptLibraryTechnical").IsExpanded||
+                    !flowSteps.Any(row=>row.StartsWith(EditorLocalization.Get("RuleThen")) )||
+                    !flowSteps.Any(row=>row.StartsWith(EditorLocalization.Get("RuleElse")) )||
+                    !flowSteps.Any(row=>row.Contains(EditorLocalization.Get("ObjScriptPreviewShow")))||
+                    !flowSteps.Any(row=>row.Contains(EditorLocalization.Get("ObjScriptPreviewHide"))))
+                    throw new Exception("Read-only rule preview lost its actual branches or visibility values.");
                 var favorite=Find<Button>(library,"ObjectScriptLibraryFavorite");
                 var favoritesOnly=Find<CheckBox>(library,"ObjectScriptLibraryFavoritesOnly");
                 if(!favorite.IsEnabled||!Equals(favorite.Content,EditorLocalization.Get("ObjScriptFavoriteAdd")))

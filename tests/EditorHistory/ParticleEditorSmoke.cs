@@ -9,6 +9,43 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Check the actual preset dialog, custom editing and isolated preview without a native backend.</summary>
+    private async Task VerifyReadyParticlePresetsAsync()
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+        if(ParticleEmitterPresets.All.Count!=12||ParticleEmitterPresets.All.Any(p=>!p.Settings.IsValid)||
+            ParticleEmitterPresets.All.Select(p=>p.Id).Distinct().Count()!=12||
+            ParticleEmitterPresets.All.Select(p=>p.Settings).Distinct().Count()!=12)
+            throw new Exception("Invalid or duplicated particle preset.");
+        var original=ParticleEmitterSettings.Default with{Rate=17,Shape=ParticleShape.Circle,EndSize=9,EndRgb=0xE2B8A0};
+        var dialog=new ParticleEmitterWindow(original);
+        var task=dialog.ShowDialog<ParticleEmitterSettings?>(this);
+        await Until(()=>dialog.IsVisible,"Preset dialog unavailable.");
+        var select=Find<ComboBox>(dialog,"ParticlePresetSelect");
+        var chosen=ParticleEmitterPresets.All.Single(p=>p.Id=="impact");
+        int chosenIndex=Array.IndexOf(ParticleEmitterPresets.All.ToArray(),chosen)+1;
+        select.SelectedIndex=chosenIndex;
+        var rate=Find<TextBox>(dialog,"ParticleRate");var end=Find<TextBox>(dialog,"ParticleEndColor");
+        var preview=Find<ParticleCanvas>(dialog,"ParticlePresetPreview");
+        await Until(()=>preview.Count>0&&rate.Text=="0"&&end.Text=="#F5A45C"&&select.SelectedIndex==chosenIndex,"Burst preset or live preview missing.");
+        rate.Text="18";
+        await Until(()=>select.SelectedIndex==0,"Manual edit retained a misleading preset label.");
+        Click(Find<Button>(dialog,"ParticlePresetRestore"));
+        if(rate.Text!="17"||end.Text!="#E2B8A0"||Find<ComboBox>(dialog,"ParticleShapeInput").SelectedIndex!=(int)original.Shape)
+            throw new Exception("Original particle parameters were not restored.");
+        select.SelectedIndex=chosenIndex;
+        Click(Find<Button>(dialog,"ParticleApply"));
+        if(await task!=chosen.Settings)throw new Exception("Preset did not return exact ordinary particle settings.");
+        dialog=new ParticleEmitterWindow(original);task=dialog.ShowDialog<ParticleEmitterSettings?>(this);
+        await Until(()=>dialog.IsVisible,"Particle cancel dialog unavailable.");
+        Find<ComboBox>(dialog,"ParticlePresetSelect").SelectedIndex=2;
+        Click(Find<Button>(dialog,"ParticleCancel"));
+        if(await task is not null)throw new Exception("Cancelled particle preset returned a value.");
+    }
+
     /// <summary>Real native fixed-step particles, software F5 preparation, exact selected samples and actual Skia canvas pixels.</summary>
     private static void BenchmarkParticleSnapshotF5()
     {

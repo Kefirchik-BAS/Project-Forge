@@ -175,6 +175,7 @@ public partial class MainWindow
     {
         // Ready asset galleries share one canonical authoring gate, not separate native backend runs.
         await TraceSmokeStageAsync(nameof(VerifyReadyObjectRolesAsync),()=>VerifyReadyObjectRolesAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyReadyParticlePresetsAsync),VerifyReadyParticlePresetsAsync);
         await TraceSmokeStageAsync(nameof(VerifyReadyHudArtAsync),()=>VerifyReadyHudArtAsync(root));
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent,string name) where T:Control=>
