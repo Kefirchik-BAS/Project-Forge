@@ -571,8 +571,12 @@ public partial class MainWindow
             await Until(()=>recipeList.Items.Count==2&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>()
                 .All(r=>r.Id is "DelayedHide" or "DelayedShow"),"Combined category/event filters incorrect.");
             eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Parameter;
+            await Until(()=>recipeList.Items.Count==2&&recipeList.Items.Cast<GraphRuleRecipeCatalog.Recipe>().All(r=>
+                r.Id is "ParameterOpacity" or "ParameterVisibility"),"New parameter recipes not discoverable.");
+            category.SelectedIndex=(int)GraphRuleRecipeCatalog.Category.Physics;
             await Until(()=>recipeList.Items.Count==0&&!Find<Button>(recipes,"RuleRecipeFill").IsEnabled,
                 "Empty category/event intersection not reflected.");
+            category.SelectedIndex=(int)GraphRuleRecipeCatalog.Category.Appearance;
             eventCategory.SelectedIndex=(int)GraphRuleRecipeCatalog.EventCategory.Timer;
             Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeDelayedShow");
             await Until(()=>recipeList.Items.Count==1&&Find<Button>(recipes,"RuleRecipeFill").IsEnabled,"Delayed show recipe not found.");
@@ -596,6 +600,34 @@ public partial class MainWindow
                 throw new Exception("Recipe settings, order or target lost.");
             Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Filled recipe was not one Undo.");
+            objects=await OpenObjects();Select(objects,b.Id);
+            recipes=await OpenRecipes();
+            Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeRecharge");
+            await Until(()=>Find<ListBox>(recipes,"RuleRecipeList").Items.Count==1&&
+                Find<TextBox>(recipes,"RuleRecipeNewName").IsEffectivelyVisible,"Recipe requiring an absent parameter is hidden.");
+            Find<TextBox>(recipes,"RuleRecipeNewName").Text="Energy";
+            Find<TextBox>(recipes,"RuleRecipeNewMinimum").Text="2";
+            Find<TextBox>(recipes,"RuleRecipeNewMaximum").Text="5";
+            Find<TextBox>(recipes,"RuleRecipeNewInitial").Text="6";
+            var createParameter=Find<Button>(recipes,"RuleRecipeFill");
+            await Until(()=>!createParameter.IsEnabled,"Out-of-range initial value accepted.");
+            Find<TextBox>(recipes,"RuleRecipeNewInitial").Text="2";
+            Find<TextBox>(recipes,"RuleRecipeNewTicks").Text="1";
+            await Until(()=>createParameter.IsEnabled&&Equals(createParameter.Content,EditorLocalization.Get("RuleRecipeCreateParameter")),
+                "Reviewed parameter-plus-rule creation unavailable.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Parameter preview changed source graph.");
+            Click(createParameter);
+            await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Parameter and rule were not created.");
+            var created=editor.ObjectScriptDocumentForSmoke;
+            var energy=SceneGraphDraft.ParameterOwners(created).Single(p=>p.Value.Label=="Energy");
+            if(energy.Value.Entity!=b.Id||energy.Value.Minimum!=2||energy.Value.Maximum!=5||
+                created.Variables.Length!=baseline.Variables.Length+1||created.Events.Length!=baseline.Events.Length+1)
+                throw new Exception("Created parameter or rule has wrong owner, limits or cardinality.");
+            var energyWorld=new SceneGraphDraft(created,[],sceneEntities:[a.Id,b.Id,body.Id]).Compile().Instantiate();energyWorld.Start();
+            for(int i=0;i<5;i++)foreach(var fired in energyWorld.AdvanceTimerTick())energyWorld.FireTimer(fired,GraphCompiler.MaxNodes);
+            if(energyWorld.ReadInt(energy.Key)!=5)throw new Exception("Created recharge rule exceeded or missed bound.");
+            Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+            await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Parameter and rule were not one Undo.");
             objects=await OpenObjects();Select(objects,a.Id);
             refs=Find<ListBox>(objects,"ObjectScriptsReferences");
             await Until(()=>refs.Items.Count==4,"Expected both actions and their events.");
@@ -1233,7 +1265,7 @@ public partial class MainWindow
             var baseline=editor.ObjectScriptDocumentForSmoke;
             var (objects,recipes)=await Open("SwitchVisibility");
             var parameter=Find<ComboBox>(recipes,"RuleRecipeParameter");
-            if(parameter.Items.Count!=2||parameter.Items.Cast<object>().Any(o=>o.ToString()!.Contains(foreign.ToString("N")[..8])))
+            if(parameter.Items.Count!=3||parameter.Items.Cast<object>().Any(o=>o.ToString()!.Contains(foreign.ToString("N")[..8])))
                 throw new Exception("Recipe picker exposed non-owner or incompatible parameter.");
             parameter.SelectedItem=parameter.Items.Cast<object>().Single(o=>o.ToString()!.Contains(second.ToString("N")[..8]));
             Find<TextBox>(recipes,"RuleRecipeSearch").Text=EditorLocalization.Get("RuleRecipeSwitchVisibility")+" ";
@@ -1257,7 +1289,7 @@ public partial class MainWindow
             await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Switch recipe not one Undo.");
             (objects,recipes)=await Open("ParameterOpacity");
             parameter=Find<ComboBox>(recipes,"RuleRecipeParameter");
-            if(parameter.Items.Count!=2)throw new Exception("Numeric parameter filter differs.");
+            if(parameter.Items.Count!=3)throw new Exception("Numeric parameter filter differs.");
             parameter.SelectedItem=parameter.Items.Cast<object>().Single(o=>o.ToString()!.Contains(opacity.ToString("N")[..8]));
             Click(Find<Button>(recipes,"RuleRecipeFill"));
             await Until(()=>!recipes.IsVisible&&Find<ComboBox>(objects,"RuleEvent").SelectedItem?.ToString()?.Contains(EditorLocalization.Get("ParamChanged"))==true,

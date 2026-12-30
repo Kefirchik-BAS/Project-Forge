@@ -598,7 +598,7 @@ internal sealed partial class GraphEditorWindow
             events.ItemsSource=eventNames.ToArray();
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
-            recipes.IsEnabled=GraphRuleRecipeCatalog.Compatible(_draft,owner.Id).Length>0;
+            recipes.IsEnabled=GraphRuleRecipeCatalog.Compatible(_draft,owner.Id,allowNewParameter:true).Length>0;
             ShowKeys();
             DescribeRule();
         }
@@ -612,6 +612,13 @@ internal sealed partial class GraphEditorWindow
                 var filled=await ChooseRuleRecipeAsync(dialog,entity);
                 if(filled is null||!dialog.IsVisible||!ReferenceEquals(original,_draft.Document)||
                     objects.SelectedItem is not Choice current||current.Id!=target.Id)return;
+                if(filled.Prepared is {} prepared)
+                {
+                    if(prepared.Owner!=target.Id)return;
+                    var created=_draft.ApplyPreparedParameterRecipe(prepared);
+                    dialog.Close(created);
+                    return;
+                }
                 var recipe=filled.Recipe;
                 int index=filled.WatchVariable is Guid watched
                     ?watches.Where(p=>p.Value.Variable==watched&&p.Value.Direction==filled.WatchDirection).Select(p=>p.Key).DefaultIfEmpty(-1).First()
@@ -638,7 +645,7 @@ internal sealed partial class GraphEditorWindow
                 RenderSteps(elseRows);status.Text=T("RuleRecipeFilled");DescribeRule();
             }
             catch(Exception error){status.Text=error.Message;}
-            finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id).Length>0;}
+            finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id,allowNewParameter:true).Length>0;}
         };
         void Filter()
         {
