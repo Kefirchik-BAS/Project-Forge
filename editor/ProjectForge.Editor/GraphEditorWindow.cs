@@ -265,8 +265,9 @@ internal sealed partial class GraphEditorWindow : Window
             VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
         };
         InstallGraphGestures();
-        var root = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
+        var root = new Grid { Margin = new Thickness(8), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 5 };
         var toolbar = new WrapPanel { Orientation = Orientation.Horizontal };
+        var palette = new WrapPanel { Orientation = Orientation.Horizontal };
         var category = new ComboBox { Name="GraphPaletteCategory", ItemsSource = PaletteCategories.Select(T).ToArray(),
             SelectedIndex = 0, MinWidth=130, Margin=new Thickness(0,0,8,3) };
         var paletteSearch = new TextBox { Name="GraphPaletteSearch", PlaceholderText=T("GraphPaletteSearch"),
@@ -342,8 +343,9 @@ internal sealed partial class GraphEditorWindow : Window
             if(ReferenceEquals(paletteFunctions,_draft.Document.Functions))return;
             paletteFunctions=_draft.Document.Functions;RefreshPalette();
         };
-        toolbar.Children.Add(category); toolbar.Children.Add(paletteSearch); toolbar.Children.Add(choice);
-        toolbar.Children.Add(add); toolbar.Children.Add(passport); toolbar.Children.Add(insert); toolbar.Children.Add(paletteCount);
+        add.Classes.Add("primary");
+        palette.Children.Add(category); palette.Children.Add(paletteSearch); palette.Children.Add(choice);
+        palette.Children.Add(add); palette.Children.Add(passport); palette.Children.Add(insert); palette.Children.Add(paletteCount);
         toolbar.Children.Add(MakeButton("GraphWorkspaceSettings", async () =>
         {
             var updated = await EditWorkspaceAsync();
@@ -510,8 +512,8 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(_disconnect);
         _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _groupNodes.Clear(); _armed = null; Refresh(); });
         _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _groupNodes.Clear(); _armed = null; Refresh(); });
-        advanced.Children.Add(_undo); advanced.Children.Add(_redo);
-        advanced.Children.Add(MakeButton("GraphCheck", Validate));
+        toolbar.Children.Insert(0, _redo); toolbar.Children.Insert(0, _undo);
+        toolbar.Children.Insert(2, MakeButton("GraphCheck", Validate));
         var connectionAudit = MakeButton("GraphAuditTitle", async () => await ShowConnectionAuditAsync());
         connectionAudit.Name = "GraphConnectionAuditButton";
         ToolTip.SetTip(connectionAudit, T("GraphAuditHint"));
@@ -547,15 +549,25 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(curveToggle);
         var regionsButton = MakeButton("GraphRegions", async () => await ShowCommentRegionsAsync()); regionsButton.Name = "GraphRegionsButton";
         toolbar.Children.Add(regionsButton);
-        toolbar.Children.Add(_rulesToggle);
-        var toolArea = new StackPanel { Spacing = 3 };
+        var toolArea = new StackPanel { Spacing = 4 };
         if (session is not null)
             toolArea.Children.Add(BuildGraphTabs(session));
-        toolArea.Children.Add(toolbar); toolArea.Children.Add(advanced);
+        toolArea.Children.Add(BuildStudioModeBar());
+        toolArea.Children.Add(StudioSurface(palette));
+        toolArea.Children.Add(StudioSurface(toolbar));
+        toolArea.Children.Add(advanced);
         root.Children.Add(toolArea);
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,255"), ColumnSpacing = 10 };
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,280"), ColumnSpacing = 3 };
+        body.ColumnDefinitions[0].MinWidth = 240;
+        body.ColumnDefinitions[2].MinWidth = 220;
+        body.ColumnDefinitions[2].MaxWidth = 500;
         body.Children.Add(BuildRuleWorkspace());
+        var divider = new GridSplitter { Name = "GraphStudioInspectorDivider", ResizeDirection = GridResizeDirection.Columns,
+            ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch, Background = Brush.Parse("#353F4E") };
+        ToolTip.SetTip(divider, T("GraphStudioResizeInspector"));
+        Grid.SetColumn(divider, 1); body.Children.Add(divider);
         var side = new StackPanel { Spacing = 6 };
         var navigationPanel = side;
         var miniMap = CreateMiniMap();
@@ -671,13 +683,15 @@ internal sealed partial class GraphEditorWindow : Window
         })));
         side.Children.Add(MakeButton("HelpTitle", () => EditorHelp.Create("GraphEditor").Show(this)));
         var sidebar = BuildGraphSidebar(navigationPanel, side);
-        Grid.SetColumn(sidebar, 1); body.Children.Add(sidebar);
+        var sidebarSurface = StudioSurface(sidebar);
+        Grid.SetColumn(sidebarSurface, 2); body.Children.Add(sidebarSurface);
         Grid.SetRow(body, 1); root.Children.Add(body);
 
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         footer.Children.Add(_status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
+        _save.Classes.Add("primary");
         _save.Click += async (_, _) => await SaveAsync();
         buttons.Children.Add(_save);
         var cancel = new Button { Name = "GraphCloseButton", Content = T("GraphClose"), IsCancel = true };
