@@ -192,6 +192,8 @@ internal sealed partial class GraphEditorWindow
         right.Children.Add(saveFile);right.Children.Add(attachFile);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
+        var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
+        right.Children.Add(recipes);
         var title = new TextBox { Name="RuleTitle",PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
         ComboBox Pick(string label, string[] values,string? name=null)
@@ -203,6 +205,7 @@ internal sealed partial class GraphEditorWindow
             return box;
         }
         var events = Pick(T("ObjEvent"), [],"RuleEvent");
+        var movementHelp=Label(T("RulePlayerMovementHelp"));movementHelp.IsVisible=false;right.Children.Add(movementHelp);
         var keys = Pick(T("ObjKey"), []);
         var boundaryInput=new TextBox { Name="ObjectEventThreshold",Text="0",MaxLength=11,IsVisible=false,
             PlaceholderText=T("ParamThreshold") };
@@ -319,7 +322,7 @@ internal sealed partial class GraphEditorWindow
             DescribeRule();
         }
 
-        void AddStep(List<RuleActionCard> rows)
+        void AddStep(List<RuleActionCard> rows,SceneGraphDraft.RuleAction? preset=null)
         {
             if(rows.Count>=SceneGraphDraft.MaxRuleActions)return;
             if(objects.SelectedItem is not Choice owner)return;
@@ -341,6 +344,7 @@ internal sealed partial class GraphEditorWindow
                 if(i<0||j<0||j>=rows.Count)return;
                 (rows[i],rows[j])=(rows[j],rows[i]);RenderSteps(rows);
             }
+            if(preset is not null)card.FillPreset(preset);
             RenderSteps(rows);
         }
 
@@ -413,7 +417,9 @@ internal sealed partial class GraphEditorWindow
             var type = events.SelectedIndex >= 0 && events.SelectedIndex < available.Length ? available[events.SelectedIndex] : "";
             bool watch=watches.ContainsKey(events.SelectedIndex);
             timerFields.IsVisible=type==GraphNodeTypes.Timer&&!watch;
-            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):T("ObjEvent"));
+            movementHelp.IsVisible=SceneGraphDraft.IsMovementEvent(type);
+            ToolTip.SetTip(events,type==GraphNodeTypes.Timer?T(watch?"ParamTick":"GraphTimerTicks"):
+                SceneGraphDraft.IsMovementEvent(type)?T("RulePlayerMovementHelp"):T("ObjEvent"));
             boundaryInput.IsVisible=watches.TryGetValue(events.SelectedIndex,out var choice) && choice.Direction is 3 or -3;
             keys.IsVisible = SceneGraphDraft.IsKeyEvent(type);
             right.Children[right.Children.IndexOf(keys) - 1].IsVisible = keys.IsVisible;
@@ -455,7 +461,7 @@ internal sealed partial class GraphEditorWindow
             {
                 refs.ItemsSource = null;
                 events.ItemsSource = null;
-                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = false;
+                jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = false;
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
@@ -506,7 +512,7 @@ internal sealed partial class GraphEditorWindow
             refs.ItemsSource = choices;
             refs.SelectedIndex = choices.Length == 0 ? -1 : 0;
             jump.IsEnabled = choices.Length > 0;
-            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer }
+            available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
             watches.Clear();
             var eventNames=available.Select(type=>NodeLabel(type)).ToList();
@@ -529,9 +535,46 @@ internal sealed partial class GraphEditorWindow
             events.ItemsSource=eventNames.ToArray();
             events.SelectedIndex = available.Length == 0 ? -1 : 0;
             status.Text = T(available.Length == 0 ? "ObjUnavailable" : "ObjHint");
+            recipes.IsEnabled=GraphRuleRecipeCatalog.Compatible(_draft,owner.Id).Length>0;
             ShowKeys();
             DescribeRule();
         }
+        recipes.Click+=async(_,_)=>{
+            if(objects.SelectedItem is not Choice target||!recipes.IsEnabled)return;
+            var original=_draft.Document;
+            recipes.IsEnabled=false;
+            try
+            {
+                var entity=_scene.Entities.Single(e=>e.Id==target.Id);
+                var filled=await ChooseRuleRecipeAsync(dialog,entity);
+                if(filled is null||!dialog.IsVisible||!ReferenceEquals(original,_draft.Document)||
+                    objects.SelectedItem is not Choice current||current.Id!=target.Id)return;
+                var recipe=filled.Recipe;
+                int index=filled.WatchVariable is Guid watched
+                    ?watches.Where(p=>p.Value.Variable==watched&&p.Value.Direction==filled.WatchDirection).Select(p=>p.Key).DefaultIfEmpty(-1).First()
+                    :Array.FindIndex(available,type=>type==recipe.Event);
+                if(index<0||filled.WatchVariable is null&&watches.ContainsKey(index)||
+                    !GraphRuleRecipeCatalog.Compatible(_draft,target.Id).Any(r=>r.Id==recipe.Id))return;
+                // The explicit fill button replaces only the unsaved form, never the source graph.
+                thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();
+                conditionRows.Clear();extraPanel.Children.Clear();join.SelectedIndex=0;
+                variable.SelectedIndex=0;compare.SelectedIndex=0;conditionOperand.SelectedIndex=0;threshold.Text="0";
+                parameterName.Text="";parameterInitial.Text="0";boundaryInput.Text="0";
+                title.Text=recipe.Title;events.SelectedIndex=index;
+                timerTicks.Text=recipe.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                timerRepeat.IsChecked=recipe.Repeat;
+                if(filled.Condition is {} predicate)
+                {
+                    variable.SelectedIndex=Array.FindIndex(variables,v=>v.Id==predicate.Variable)+1;
+                    compare.SelectedIndex=Array.IndexOf(comparisons,predicate.Comparison);threshold.Text=predicate.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+                foreach(var step in filled.Actions)AddStep(thenRows,step);
+                foreach(var step in filled.Otherwise)AddStep(elseRows,step);
+                RenderSteps(elseRows);status.Text=T("RuleRecipeFilled");DescribeRule();
+            }
+            catch(Exception error){status.Text=error.Message;}
+            finally{recipes.IsEnabled=objects.SelectedItem is Choice selected&&GraphRuleRecipeCatalog.Compatible(_draft,selected.Id).Length>0;}
+        };
         void Filter()
         {
             Guid? keep = (objects.SelectedItem as Choice)?.Id ?? initial;

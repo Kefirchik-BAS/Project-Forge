@@ -10,7 +10,7 @@ internal static class GraphObjectScriptPackageFile
     internal const string Extension=".forgeObjectScript";
     internal const string VersionKey="forge_object_script_version";
     internal static readonly Guid Self=new("ffffffff-ffff-4fff-8fff-ffffffffffff");
-    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer;
+    internal static bool EventType(string type)=>type is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.Timer or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
     /// <summary>Ordinary timers are portable; parameter watchers retain their scene-specific ownership contract.</summary>
     internal static bool PortableEvent(GraphNode node)=>EventType(node.NodeTypeId)&&
         (node.NodeTypeId!=GraphNodeTypes.Timer||!node.Properties.ContainsKey("variable_id"));
