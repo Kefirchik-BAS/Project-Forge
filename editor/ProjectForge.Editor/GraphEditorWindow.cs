@@ -1950,7 +1950,8 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
-        foreach (var linkedId in LinkedEntities(node).Distinct())
+        var ruleOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
+        foreach (var linkedId in LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ruleOwner)?new[]{ruleOwner}:Array.Empty<Guid>()).Distinct())
         {
             var linkedEntity = _scene.Entities.FirstOrDefault(e => e.Id == linkedId);
             if (linkedEntity is null) continue;

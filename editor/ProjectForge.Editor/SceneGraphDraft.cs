@@ -1554,7 +1554,7 @@ internal sealed partial class SceneGraphDraft
             notes.Remove(id);
             next=GraphNodeNotes.Write(next,notes);
         }
-        return next;
+        return WithObjectRuleOwners(next,[]);
     }
 
     /// <summary>Only a uniquely connected ordinary Flow node can be bypassed without choosing a branch.</summary>
