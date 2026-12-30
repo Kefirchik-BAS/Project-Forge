@@ -47,6 +47,13 @@ public partial class MainWindow
         HierarchyTreeToggle.IsChecked=true;
         RefreshHierarchy(selectionIds:[items[0].Id,items[1].Id]);
         var selection=SelectedIds();
+        if(ChangeHierarchyParentButton.Content is not string parentLabel || string.IsNullOrWhiteSpace(parentLabel) ||
+            HierarchyTransformButton.Content is not string branchLabel || string.IsNullOrWhiteSpace(branchLabel))
+            throw new Exception("Hierarchy command captions missing");
+        SceneHierarchySearch.Text="temporary filter";
+        SceneHierarchySearch.RaiseEvent(new Avalonia.Input.KeyEventArgs {
+            RoutedEvent=Avalonia.Input.InputElement.KeyDownEvent,Key=Avalonia.Input.Key.Escape });
+        if(!string.IsNullOrEmpty(SceneHierarchySearch.Text))throw new Exception("Escape did not clear the hierarchy filter");
         SceneHierarchySearch.Text="Panel object";
         await Until(()=>SceneHierarchyList.ItemCount==36 && SelectedIds().SequenceEqual(selection) &&
             SceneHierarchyList.Bounds.Height>=175,"Left rail hierarchy fixture did not settle.");

@@ -6,6 +6,15 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Clear the focused sidebar filter without passing Escape to scene tools.</summary>
+    private void OnStudioFilterKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if(e.Handled || e.Key!=Avalonia.Input.Key.Escape || sender is not TextBox field ||
+            string.IsNullOrEmpty(field.Text))return;
+        e.Handled=true;
+        field.Text="";
+    }
+
     /// <summary>Use top-level sections only and respect inspector visibility and search filters.</summary>
     private Expander[] DockSections(Button source)
     {
