@@ -148,7 +148,8 @@ internal sealed partial class GraphEditorWindow
                 if (!CurrentResults()) { Rebuild(); return; }
                 if (add.IsEnabled && list.SelectedItem is QuickPaletteRow row) dialog.Close(row.Choice);
             }
-            search.TextChanged += (_, _) => Rebuild();
+            // Use the synchronous text property notification; a fast confirmation must not observe the previous result set.
+            search.PropertyChanged += (_, change) => { if(change.Property==TextBox.TextProperty)Rebuild(); };
             category.SelectionChanged += (_, _) => Rebuild();
             connect.IsCheckedChanged += (_,_)=>Rebuild();
             list.SelectionChanged += (_, _) => UpdateDetails();

@@ -465,8 +465,10 @@ public partial class MainWindow
                 P<TextBlock>("GraphQuickAddDetails").Text?.Contains(GraphNodePurposeCatalog.Describe(GraphNodeTypes.Message))==true&&
                 P<TextBlock>("GraphQuickAddDetails").Text?.Contains(EditorLocalization.Get("GraphPassportOutput"))==true,
                 "Plain-language node search or exact flow preview unavailable.");
+            var oldResults=P<ListBox>("GraphQuickAddResults").ItemsSource;
             P<TextBox>("GraphQuickAddSearch").Text=GraphNodeTypes.Message;
-            await Until(()=>P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
+            await Until(()=>!ReferenceEquals(oldResults,P<ListBox>("GraphQuickAddResults").ItemsSource)&&
+                P<ListBox>("GraphQuickAddResults").Items.Count is >0 and <=3&&P<Button>("GraphQuickAddConfirm").IsEnabled,"Rule action search unavailable.");
             // Select exact Message (not MessageInt or ClearMessage) by the catalogue's detail/type.
             var results=P<ListBox>("GraphQuickAddResults");
             foreach(var item in results.Items){results.SelectedItem=item;if(P<TextBlock>("GraphQuickAddDetails").Text?.EndsWith(" · "+GraphNodeTypes.Message,StringComparison.Ordinal)==true)break;}
