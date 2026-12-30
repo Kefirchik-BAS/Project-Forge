@@ -496,7 +496,10 @@ public partial class MainWindow
         MenuItem Choice(ContextMenu menu,PrototypeShape shape)
         {
             var group=menu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere");
-            if(group.Items.OfType<MenuItem>().Count()!=3)throw new Exception("Blank-canvas shape choices incomplete.");
+            var choices=group.Items.OfType<MenuItem>().Select(item=>item.Name).ToArray();
+            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere");
+            if(choices.Length!=4||!choices.ToHashSet().SetEquals(expectedChoices))
+                throw new Exception("Blank-canvas shape choices or asset gallery incomplete.");
             return group.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere"+shape);
         }
         ContextMenu OpenHere()=>ShowLayerMenu(point,temporarySnap:true)??throw new Exception("Blank-canvas context menu unavailable.");
