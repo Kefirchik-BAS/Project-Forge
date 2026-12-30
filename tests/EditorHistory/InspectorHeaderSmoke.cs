@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
-using Avalonia.VisualTree;
 
 namespace ProjectForge.Editor;
 
@@ -116,50 +115,8 @@ public partial class MainWindow
                             if(source.IsVisible||source.SelectedIndex!=1||rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!e.IsBuiltIn)||
                                 !rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>e.File=="visibility-toggle"))
                                 throw new Exception("Direct ready catalogue offered local scripts or lost purpose filter.");
-                            var originalGraph=graph.ObjectScriptDocumentForSmoke;
-                            static T Find<T>(Control owner,string name) where T:Control=>
-                                owner.GetLogicalDescendants().OfType<T>().Single(c=>c.Name==name);
-                            async Task<Window> Review(Window picker,string id)
-                            {
-                                Find<TextBox>(picker,"ObjectScriptLibrarySearch").Text=id;
-                                await Until(()=>Find<ListBox>(picker,"ObjectScriptLibraryList").Items.Count==1&&
-                                    Find<Button>(picker,"ObjectScriptLibraryConfirm").IsEnabled,"Ready script not selectable: "+id);
-                                Click(Find<Button>(picker,"ObjectScriptLibraryConfirm"));
-                                await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),
-                                    "Ready script review did not open.");
-                                return form.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
-                            }
-                            var review=await Review(nested,"visibility-toggle");
-                            var toggle=Find<CheckBox>(review,"ObjectScriptValue0");
-                            if(toggle.IsChecked!=true)throw new Exception("Ready boolean parameter did not preserve default.");
-                            toggle.IsChecked=false;
-                            await Until(()=>Find<Button>(review,"ObjectScriptAttachConfirm").IsEnabled,"Ready boolean value invalid.");
-                            Click(review.GetLogicalDescendants().OfType<Button>().Single(btn=>Equals(btn.Content,EditorLocalization.Get("ObjScriptDefaults"))));
-                            if(toggle.IsChecked!=true)throw new Exception("Ready boolean reset failed.");
-                            review.Close(null);
-                            await Until(()=>Find<Button>(form,"ObjectScriptReadyAttach").IsEnabled,"Ready review cancellation did not return.");
-                            if(!ReferenceEquals(originalGraph,graph.ObjectScriptDocumentForSmoke))throw new Exception("Ready parameter review changed graph before confirmation.");
-                            Click(Find<Button>(form,"ObjectScriptReadyAttach"));
-                            await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Ready script shortcut did not reopen.");
-                            nested=form.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
-                            review=await Review(nested,"movement-color");
-                            var color=review.GetLogicalDescendants().OfType<TextBox>().Single(c=>c.Name?.StartsWith("ObjectScriptValue")==true&&c.Text=="#6CE3AD");
-                            var preview=Find<Border>(review,color.Name+"Preview");
-                            color.Text="#BAD";
-                            await Until(()=>!Find<Button>(review,"ObjectScriptAttachConfirm").IsEnabled,"Invalid tint accepted.");
-                            color.Text="#F45959";
-                            await Until(()=>Find<Button>(review,"ObjectScriptAttachConfirm").IsEnabled&&
-                                preview.Background is Avalonia.Media.ISolidColorBrush brush&&brush.Color==Avalonia.Media.Color.Parse("#F45959"),
-                                "Valid tint or exact preview rejected.");
-                            Click(Find<Button>(review,"ObjectScriptAttachConfirm"));
-                            await Until(()=>!form.IsVisible&&!ReferenceEquals(originalGraph,graph.ObjectScriptDocumentForSmoke),"Ready color script did not attach.");
-                            if(!graph.ObjectScriptDocumentForSmoke.Variables.Any(v=>v.DefaultValue?.GetInt32()==0xF45959)||
-                                !graph.ObjectScriptDocumentForSmoke.Variables.Any(v=>v.DefaultValue?.GetInt32()==0xFFFFFF))
-                                throw new Exception("Ready color input lost exact numeric values.");
-                            Click(graph.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
-                            await Until(()=>ReferenceEquals(originalGraph,graph.ObjectScriptDocumentForSmoke),"Ready color attachment was not one Undo.");
                         }
-                        else nested.Close(null);
+                        nested.Close(null);
                     }
                     else
                     {
@@ -170,7 +127,7 @@ public partial class MainWindow
                 finally
                 {
                     foreach(var nested in form.OwnedWindows.Where(w=>w.IsVisible).ToArray())nested.Close(null);
-                    if(form.IsVisible)form.Close(null);graph.Close(false);
+                    form.Close(null);graph.Close(false);
                 }
                 await Until(()=>!_confirming,"Inspector direct logic session did not finish.");
                 Unchanged();

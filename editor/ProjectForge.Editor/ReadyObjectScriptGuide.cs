@@ -62,6 +62,18 @@ internal static class ReadyObjectScriptGuide
         ["marker-sound"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-marker-sound"),
         ["marker-particles"]=new(Purpose.Animation|Purpose.Particles,"ReadyScriptGuide-marker-particles"),
         ["marker-light"]=new(Purpose.Animation|Purpose.Lighting,"ReadyScriptGuide-marker-light"),
+        ["counter-keys"]=new(Purpose.State,"ReadyScriptGuide-counter-keys"),
+        ["counter-visibility"]=new(Purpose.State|Purpose.Appearance,"ReadyScriptGuide-counter-visibility"),
+        ["resource-low-light"]=new(Purpose.State|Purpose.Lighting,"ReadyScriptGuide-resource-low-light"),
+        ["timed-hide"]=new(Purpose.Appearance|Purpose.State,"ReadyScriptGuide-timed-hide"),
+        ["held-sound"]=new(Purpose.Sound,"ReadyScriptGuide-held-sound"),
+        ["timed-burst"]=new(Purpose.Particles|Purpose.State,"ReadyScriptGuide-timed-burst"),
+        ["key-tint-toggle"]=new(Purpose.Appearance,"ReadyScriptGuide-key-tint-toggle"),
+        ["key-mirror-toggle"]=new(Purpose.Appearance,"ReadyScriptGuide-key-mirror-toggle"),
+        ["contact-impulse"]=new(Purpose.Movement,"ReadyScriptGuide-contact-impulse"),
+        ["contact-particles"]=new(Purpose.Particles,"ReadyScriptGuide-contact-particles"),
+        ["clip-sound"]=new(Purpose.Animation|Purpose.Sound,"ReadyScriptGuide-clip-sound"),
+        ["marker-tint"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-marker-tint"),
     };
 
     internal static Guide? Find(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn?Guides.GetValueOrDefault(entry.File):null;

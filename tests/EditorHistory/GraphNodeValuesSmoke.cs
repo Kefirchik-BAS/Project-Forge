@@ -1156,17 +1156,17 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==54,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==66,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
-            await Until(()=>libraryList.Items.Count==10,"Animation purpose did not include combined scripts.");
+            await Until(()=>libraryList.Items.Count==12,"Animation purpose did not include combined scripts.");
             if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
                 throw new Exception("Wrong ready script purpose.");
             var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==54,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==66,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -1175,6 +1175,58 @@ public partial class MainWindow
                 !Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(EditorLocalization.Get("ObjScriptBuiltInCopy"))||
                 !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
                 throw new Exception("Ready built-in preview did not preserve the current graph.");
+            // Exercise the new field controls once in the canonical package gate, not on every native backend.
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
+            {
+                async Task<Window> ReviewReady(Window picker)
+                {
+                    Click(Find<Button>(picker,"ObjectScriptLibraryConfirm"));
+                    await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview"),
+                        "Ready script review did not open.");
+                    return objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptAttachReview");
+                }
+                var readyReview=await ReviewReady(library);
+                var toggle=Find<CheckBox>(readyReview,"ObjectScriptValue0");
+                if(toggle.IsChecked!=true)throw new Exception("Ready boolean parameter did not preserve default.");
+                toggle.IsChecked=false;
+                await Until(()=>Find<Button>(readyReview,"ObjectScriptAttachConfirm").IsEnabled,"Ready boolean value invalid.");
+                Click(readyReview.GetVisualDescendants().OfType<Button>().Single(btn=>Equals(btn.Content,EditorLocalization.Get("ObjScriptDefaults"))));
+                if(toggle.IsChecked!=true)throw new Exception("Ready boolean reset failed.");
+                readyReview.Close(null);
+                var readyButton=Find<Button>(objects,"ObjectScriptReadyAttach");
+                await Until(()=>readyButton.IsEnabled,"Ready review cancellation did not return.");
+                if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Ready parameter review changed graph before confirmation.");
+                Click(readyButton);
+                await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Direct ready script shortcut did not reopen.");
+                var direct=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+                Find<TextBox>(direct,"ObjectScriptLibrarySearch").Text="movement-color";
+                await Until(()=>Find<ListBox>(direct,"ObjectScriptLibraryList").Items.Count==1&&
+                    Find<Button>(direct,"ObjectScriptLibraryConfirm").IsEnabled,"Ready color script unavailable.");
+                readyReview=await ReviewReady(direct);
+                var color=readyReview.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name?.StartsWith("ObjectScriptValue")==true&&c.Text=="#6CE3AD");
+                var preview=Find<Border>(readyReview,color.Name+"Preview");
+                color.Text="#BAD";
+                await Until(()=>!Find<Button>(readyReview,"ObjectScriptAttachConfirm").IsEnabled,"Invalid tint accepted.");
+                color.Text="#F45959";
+                await Until(()=>Find<Button>(readyReview,"ObjectScriptAttachConfirm").IsEnabled&&
+                    preview.Background is Avalonia.Media.ISolidColorBrush brush&&brush.Color==Avalonia.Media.Color.Parse("#F45959"),
+                    "Valid tint or exact preview rejected.");
+                Click(Find<Button>(readyReview,"ObjectScriptAttachConfirm"));
+                await Until(()=>!objects.IsVisible&&!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Ready color script did not attach.");
+                if(!editor.ObjectScriptDocumentForSmoke.Variables.Any(v=>v.DefaultValue?.GetInt32()==0xF45959)||
+                    !editor.ObjectScriptDocumentForSmoke.Variables.Any(v=>v.DefaultValue?.GetInt32()==0xFFFFFF))
+                    throw new Exception("Ready color input lost exact numeric values.");
+                Click(editor.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("GraphUndo"))));
+                await Until(()=>ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke),"Ready color attachment was not one Undo.");
+                objects=await OpenObjects();Select(objects,b.Id);
+                var localButton=Find<Button>(objects,"ObjectScriptLibraryAttach");
+                await Until(()=>localButton.IsEnabled,"Local library shortcut unavailable.");
+                Click(localButton);
+                await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Local library did not reopen.");
+                library=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow");
+                libraryList=Find<ListBox>(library,"ObjectScriptLibraryList");libraryConfirm=Find<Button>(library,"ObjectScriptLibraryConfirm");
+                sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
+            }
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text="";
             sourceFilter.SelectedIndex=0;
             await Until(()=>libraryList.Items.Count==3,"Local files lost after browsing built-ins.");
@@ -3416,7 +3468,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=54||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=54||
+        if(entries.Length!=66||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=66||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         foreach(var entry in entries)
@@ -3493,6 +3545,28 @@ public partial class MainWindow
             graph.Undo(false);
             if(!ReferenceEquals(before,graph.Document))throw new Exception("Built-in attachment was not one Undo.");
         }
+        // Threshold feedback follows the actual bounded private counter; unrelated parameter names never bind.
+        var counterOwner=Guid.NewGuid();
+        var thresholdGraph=SceneGraphDraft.Create("Counter feedback",[],sceneEntities:[counterOwner]);
+        thresholdGraph.AttachObjectScript(entries.Single(e=>e.File=="counter-visibility").Package!,counterOwner);
+        var counterParameters=SceneGraphDraft.ParameterOwners(thresholdGraph.Document);
+        var counterId=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterValue")).Key;
+        var counterStep=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterStep")).Key;
+        var limit=counterParameters.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptThreshold")).Key;
+        thresholdGraph.SaveObjectParameter(counterOwner,"",counterParameters[counterStep].Label,4,existing:counterStep,minimum:1,maximum:100);
+        thresholdGraph.SaveObjectParameter(counterOwner,"",counterParameters[limit].Label,5,existing:limit,minimum:0,maximum:100);
+        var thresholdRuntime=thresholdGraph.Compile().Instantiate();thresholdRuntime.Start();
+        GraphGameCommand[] PressCounter(string key)
+        {
+            var commands=thresholdRuntime.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands.ToList();
+            commands.AddRange(thresholdRuntime.KeyChanged(key,false,GraphCompiler.MaxNodes).Commands);
+            foreach(var due in thresholdRuntime.AdvanceTimerTick())commands.AddRange(thresholdRuntime.FireTimer(due,GraphCompiler.MaxNodes).Commands);
+            return commands.ToArray();
+        }
+        var under=PressCounter("K");var above=PressCounter("K");var below=PressCounter("J");
+        if(thresholdRuntime.ReadInt(counterId)!=4||under.Length!=1||above.Length!=1||below.Length!=1||under[0].Visible||!above[0].Visible||below[0].Visible||
+            under.Concat(above).Concat(below).Any(c=>c.EntityId!=counterOwner||c.Kind!=GraphGameCommandKind.SetVisible))
+            throw new Exception("Ready threshold feedback did not follow bounded private counter.");
         // A ready package attaches to several exact objects without sharing private state.
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
         var group=SceneGraphDraft.Create("Built-in copies",[],sceneEntities:[a,b]);
