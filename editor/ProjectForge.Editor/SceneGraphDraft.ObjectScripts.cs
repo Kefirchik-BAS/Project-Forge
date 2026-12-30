@@ -70,7 +70,7 @@ internal sealed partial class SceneGraphDraft
                 {
                     ValidateConfiguredBindings(function,reviewed);
                     // Object rules may reference unowned graph variables or the exact owner's parameters.
-                    var refs=reviewed.Inputs.Values.Where(v=>v.ValueKind==System.Text.Json.JsonValueKind.String&&v.TryGetGuid(out _)).Select(v=>v.GetGuid()).Concat(reviewed.Outputs.Values);
+                    var refs=reviewed.References();
                     if(refs.Any(id=>owners.TryGetValue(id,out var target)&&target.Entity!=owner))
                         throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
                     if(watchVariable is Guid watchedParameter&&reviewed.Outputs.Values.Contains(watchedParameter))
@@ -78,6 +78,26 @@ internal sealed partial class SceneGraphDraft
                 }
             }
         }
+        // A new result can only be referenced by a subsequent action in the same path.
+        // Validate provisional identities before constructing either path, so a reordered or deleted card cannot bind accidentally.
+        var existing=Document.Variables.Select(v=>v.Id).ToHashSet();
+        var declarations=new HashSet<Guid>(existing);
+        foreach(var step in actions.Concat(otherwise))
+            if(step.Bindings?.NewOutputIds is { } ids)
+                foreach(var id in ids.Values)
+                    if(!declarations.Add(id))throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
+        void CheckPath(IReadOnlyList<RuleAction> path)
+        {
+            var available=new HashSet<Guid>(existing);
+            foreach(var step in path)
+                if(step.Bindings is { } binding)
+                {
+                    if(binding.References().Any(id=>!available.Contains(id)))
+                        throw new InvalidOperationException(EditorLocalization.Get("RulePendingUnavailable"));
+                    if(binding.NewOutputIds is { } ids)available.UnionWith(ids.Values);
+                }
+        }
+        CheckPath(actions);CheckPath(otherwise);
         if(watchVariable is Guid sourceId)
         {
             var ownerInfo=ParameterOwners(Document)[sourceId];

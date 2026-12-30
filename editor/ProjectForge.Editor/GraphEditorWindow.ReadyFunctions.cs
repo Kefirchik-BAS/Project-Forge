@@ -38,14 +38,14 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Review literal or exact-variable inputs and result destinations for an imported or existing function.</summary>
     private async Task<ReadyFunctionBindings?> ConfigureFunctionAsync(GraphFunction root,Guid source,GraphDocument original,
         Func<bool> canInsert,bool importing,GraphNode? existingCall=null,Window? dialogOwner=null,Guid? ownerFilter=null,
-        ReadyFunctionBindings? pending=null,IReadOnlyCollection<string>? reservedNames=null)
+        ReadyFunctionBindings? pending=null,IReadOnlyCollection<string>? reservedNames=null,IReadOnlyList<Choice>? earlierResults=null)
     {
         if(!ReferenceEquals(original,_draft.Document)||!canInsert())return null;
         var owners=SceneGraphDraft.ParameterOwners(original);
         var choices=(source==Guid.Empty?original.Variables:_draft.VariablesForNode(source))
             .Where(v=>ownerFilter is null||!owners.TryGetValue(v.Id,out var binding)||binding.Entity==ownerFilter).Select(v=>new Choice(v.Id,
             (owners.TryGetValue(v.Id,out var own)?((_scene.Entities.FirstOrDefault(e=>e.Id==own.Entity)?.Name??T("GraphMissing"))+" · "+own.Label):v.Name)+
-            " ["+v.Id.ToString("N")[..8]+"]")).ToArray();
+            " ["+v.Id.ToString("N")[..8]+"]")).Concat(earlierResults??Array.Empty<Choice>()).ToArray();
         var dialog=new Window {Name="GraphReadyFunctionWindow",Title=T("GraphReadyConfigure"),Width=640,Height=580,
             MinWidth=420,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var fields=new StackPanel{Spacing=8};
@@ -54,6 +54,9 @@ internal sealed partial class GraphEditorWindow
         fields.Children.Add(Label(T(dialogOwner is not null?"GraphRuleFunctionReviewHelp":existingCall is not null?"GraphEditCallHelp":importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
         var inputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Literal,Guid DefaultId)>();
         var outputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Name)>();
+        // The identity belongs to the reviewed card, not to the result name. Renaming a result retains later bindings.
+        var plannedIds=dialogOwner is null?null:root.Outputs.ToDictionary(p=>p.Id,p=>
+            pending?.NewOutputIds?.TryGetValue(p.Id,out var id)==true?id:Guid.NewGuid());
         var literal=new Choice(Guid.Empty,T("GraphFunctionLiteral"));
         var discard=new Choice(Guid.Empty,T("GraphFunctionDiscard"));
         var create=new Choice(Guid.NewGuid(),T("GraphReadyNewVariable"));
@@ -142,7 +145,7 @@ internal sealed partial class GraphEditorWindow
                 else if(mode.Id!=Guid.Empty)outputs.Add(field.Parameter.Id,mode.Id);
             }
             if(original.Variables.Length+added.Count+(reservedNames?.Count??0)>32||outputs.Values.Distinct().Count()!=outputs.Count)return null;
-            return new(inputs,outputs,added);
+            return new(inputs,outputs,added,plannedIds is null?null:added.Keys.ToDictionary(id=>id,id=>plannedIds[id]));
         }
         void Update()
         {

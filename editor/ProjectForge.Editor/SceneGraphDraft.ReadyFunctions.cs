@@ -5,7 +5,13 @@ namespace ProjectForge.Editor;
 
 /// <summary>Bindings reviewed against the original portable function's parameter identities.</summary>
 internal sealed record ReadyFunctionBindings(IReadOnlyDictionary<Guid,JsonElement> Inputs,
-    IReadOnlyDictionary<Guid,Guid> Outputs,IReadOnlyDictionary<Guid,string> NewOutputs);
+    IReadOnlyDictionary<Guid,Guid> Outputs,IReadOnlyDictionary<Guid,string> NewOutputs,
+    IReadOnlyDictionary<Guid,Guid>? NewOutputIds=null)
+{
+    /// <summary>Exact graph variable references, excluding literal input values and new declarations.</summary>
+    internal IEnumerable<Guid> References()=>Inputs.Values.Where(v=>v.ValueKind==JsonValueKind.String&&v.TryGetGuid(out _))
+        .Select(v=>v.GetGuid()).Concat(Outputs.Values);
+}
 
 internal sealed partial class SceneGraphDraft
 {
@@ -69,7 +75,9 @@ internal sealed partial class SceneGraphDraft
     {
         if(bindings.Inputs.Keys.Any(id=>!root.Inputs.Any(p=>p.Id==id))||
             bindings.Outputs.Keys.Concat(bindings.NewOutputs.Keys).Any(id=>!root.Outputs.Any(p=>p.Id==id))||
-            bindings.Outputs.Keys.Intersect(bindings.NewOutputs.Keys).Any())
+            bindings.Outputs.Keys.Intersect(bindings.NewOutputs.Keys).Any()||
+            bindings.NewOutputIds is { } ids&&(!ids.Keys.ToHashSet().SetEquals(bindings.NewOutputs.Keys)||
+                ids.Values.Any(id=>id==Guid.Empty)||ids.Values.Distinct().Count()!=ids.Count))
             throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionBindingInvalid"));
     }
 
@@ -113,7 +121,8 @@ internal sealed partial class SceneGraphDraft
             var parameter=root.Outputs[i];
             if(bindings.Outputs.TryGetValue(parameter.Id,out var output))outputs.Add(function.Outputs[i].Id,output);
             else if(bindings.NewOutputs.TryGetValue(parameter.Id,out var name))
-                outputs.Add(function.Outputs[i].Id,next.AddVariable(name,parameter.DefaultValue));
+                outputs.Add(function.Outputs[i].Id,bindings.NewOutputIds?.TryGetValue(parameter.Id,out var identity)==true
+                    ?next.AddVariableWithIdentity(name,parameter.DefaultValue,identity):next.AddVariable(name,parameter.DefaultValue));
         }
         // A direct result binding must not write the watched parameter of an event whose path reaches this call.
         if(outputs.Count>0&&next.Document.Events.Any(evt=>next.Find(evt.EntryNodeId) is {NodeTypeId:GraphNodeTypes.Timer} entry&&

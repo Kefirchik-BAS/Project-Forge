@@ -257,7 +257,7 @@ internal sealed partial class GraphEditorWindow
             var subject=_scene.Entities.First(e=>e.Id==target.Id).Name;
             string test=variable.SelectedIndex>0 ? " · "+T("ObjRuleIf")+" "+
                 (CreatingParameter()?parameterName.Text:variable.SelectedItem?.ToString())+" "+compare.SelectedItem+" "+threshold.Text : "";
-            string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>row.Describe()));
+            string Chain(IEnumerable<RuleActionCard> rows)=>string.Join(" → ",rows.Select(row=>{row.RefreshContext();return row.Describe();}));
             sentence.Text=subject+" · "+events.SelectedItem+(keys.IsVisible?" "+keys.SelectedItem:"")+
                 (boundaryInput.IsVisible?" "+boundaryInput.Text:"")+test+
                 "\n"+T("RuleThen")+": "+Chain(thenRows)+
@@ -290,7 +290,9 @@ internal sealed partial class GraphEditorWindow
             if(objects.SelectedItem is not Choice owner)return;
             RuleActionCard? card=null;
             card=MakeRuleActionCard(writable,ownership,DescribeRule,dialog,owner.Id,_draft.Document,catalog,
-                ()=>thenRows.Concat(elseRows).Where(r=>!ReferenceEquals(r,card)).SelectMany(r=>r.ResultNames()).ToArray());
+                ()=>thenRows.Concat(elseRows).Where(r=>!ReferenceEquals(r,card)).SelectMany(r=>r.ResultNames()).ToArray(),
+                ()=>rows.TakeWhile(r=>!ReferenceEquals(r,card)).SelectMany((r,index)=>r.Results().Select(result=>
+                    new Choice(result.Id,EditorLocalization.Format("RulePreviousResult",index+1,result.Name)+" ["+result.Id.ToString("N")[..8]+"]"))).ToArray());
             rows.Add(card);
             card.Up.Click+=(_,_)=>Move(-1);
             card.Down.Click+=(_,_)=>Move(1);
