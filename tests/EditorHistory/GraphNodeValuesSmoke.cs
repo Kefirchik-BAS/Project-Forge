@@ -3685,8 +3685,8 @@ public partial class MainWindow
                 var enter=bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands;
                 if(entry.File=="contact-counter")
                 {
-                    var counter=SceneGraphDraft.ParameterOwners(authored).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterValue")).Key;
-                    if(enter.Length!=0||bound.ReadInt(counter)!=1)throw new Exception("Ready contact count did not follow exact counterpart.");
+                    var contactCounterId=SceneGraphDraft.ParameterOwners(authored).Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptCounterValue")).Key;
+                    if(enter.Length!=0||bound.ReadInt(contactCounterId)!=1)throw new Exception("Ready contact count did not follow exact counterpart.");
                 }
                 else if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
                 var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
