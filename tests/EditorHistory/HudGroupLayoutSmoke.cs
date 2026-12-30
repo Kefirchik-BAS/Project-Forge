@@ -33,6 +33,25 @@ public partial class MainWindow
         var independent = a with { Id = Guid.NewGuid(), Text = "Unrelated", Anchor = HudAnchor.BottomLeft,
             OffsetX = 20, OffsetY = 20 };
         var original = HudDocument.Empty with { Texts = [a, independent], Buttons = [b], Meters = [c] };
+        // Ready button layouts are ordinary independent HUD elements with collision and capacity checks.
+        var menuTemplate=ReadyHudControlsCatalog.Templates().Single(t=>t.NameKey=="HudReadyMainMenu");
+        var amberTheme=ReadyHudControlsCatalog.Themes().Single(t=>t.NameKey=="HudArtAmber");
+        var menu=ReadyHudControlsCatalog.Create(HudDocument.Empty,menuTemplate,amberTheme,HudAnchor.Center);
+        if(menu.Overlap||menu.Added.Length!=4||menu.Added.Distinct().Count()!=4||
+            !menu.Candidate.Buttons.Select(v=>v.Id).SequenceEqual(menu.Added)||
+            menu.Candidate.Buttons[0].Background!=amberTheme.Primary||menu.Candidate.Buttons[0].Color!=amberTheme.PrimaryText||
+            menu.Candidate.Buttons[3].Background!=amberTheme.Danger)
+            throw new Exception("Ready HUD menu lost exact independent styled controls.");
+        if(!ReadyHudControlsCatalog.Create(menu.Candidate,menuTemplate,amberTheme,HudAnchor.Center).Overlap)
+            throw new Exception("Ready HUD menu accepted overlapping buttons.");
+        var movedMenu=ReadyHudControlsCatalog.Create(menu.Candidate,menuTemplate,amberTheme,HudAnchor.TopLeft);
+        if(movedMenu.Overlap||movedMenu.Candidate.Buttons.Length!=8||
+            !movedMenu.Candidate.Buttons.Take(4).SequenceEqual(menu.Candidate.Buttons)||
+            movedMenu.Added.Intersect(menu.Added).Any())
+            throw new Exception("Ready HUD menu altered existing buttons.");
+        var full=HudDocument.Empty with {Buttons=Enumerable.Range(0,HudLayout.MaxButtons).Select(i=>b with{Id=Guid.NewGuid()}).ToArray()};
+        try{ReadyHudControlsCatalog.Create(full,menuTemplate,amberTheme,HudAnchor.Center);throw new Exception("Ready HUD accepted a full button catalog.");}
+        catch(InvalidDataException){}
         HashSet<Guid> group = [a.Id, b.Id, c.Id];
         static HudText[] Elements(HudDocument doc) => doc.Texts.Concat(doc.Images).Concat(doc.Meters).Concat(doc.Buttons).ToArray();
         // Dimension modes use only the exact leading UUID, preserving anchors, insets and all subtype data.
