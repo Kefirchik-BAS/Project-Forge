@@ -593,6 +593,23 @@ public partial class MainWindow
             legacy.Variables.Single().DefaultValue?.GetInt32()!=0)
             throw new Exception("Group initial values shared state or modified the portable file");
         valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeValues))throw new Exception("Group variable overrides not one Undo");
+        // Tracked group defaults distinguish safe file changes from explicit local overrides.
+        valuesDraft.AttachReviewedObjectScriptGroup(legacy,[new(b.Id),Initial(thirdTarget,18)],track:true,sourceFile:legacy);
+        var beforeSync=valuesDraft.Document;
+        var revision=SceneGraphDraft.ReviewObjectScriptValues(legacy,new Dictionary<Guid,int>{{valueId,3}});
+        var fileReview=valuesDraft.CompareScriptFile(revision);
+        var safe=fileReview.Edits.Single(edit=>edit.Owner==b.Id&&edit.IsVariable);
+        var local=fileReview.Edits.Single(edit=>edit.Owner==thirdTarget&&edit.IsVariable);
+        if(fileReview.Matched!=2||fileReview.Skipped!=0||!safe.SafeForAutomaticSelection||local.SafeForAutomaticSelection||
+            !local.Conflict||(safe with{Removed=[Guid.NewGuid()]}).SafeForAutomaticSelection||
+            (safe with{AddedEvents=new Dictionary<Guid,GraphEvent>{{legacy.Events[0].EntryNodeId,legacy.Events[0]}}}).SafeForAutomaticSelection)
+            throw new Exception("File review misclassified local overrides or structural changes");
+        valuesDraft.ApplyScriptFile(fileReview,[safe]);
+        var updatedValues=valuesDraft.Compile().Instantiate();updatedValues.Start();
+        if(updatedValues.Enter(b.Id).Message!="Visits: 4"||updatedValues.Enter(thirdTarget).Message!="Visits: 19")
+            throw new Exception("Selective safe update overwrote another tracked copy");
+        valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeSync))throw new Exception("File update not one Undo");
+
         // Actual attachment review: searching other objects retains the hidden selection and its exact custom field.
         var searchTarget=Object("Third search target",180,true);
         var groupWindow=new GraphEditorWindow(project,scene with{Entities=[..scene.Entities,searchTarget]},null)
