@@ -113,6 +113,7 @@ public partial class MainWindow
         if (GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick);
         if (GroupBindingMenu.IsEnabled) yield return Tool("GroupBindingTitle", "назначить скрипт C# группе объектов group assign script class", OnGroupBindingClick);
         if (GroupParameterMenu.IsEnabled) yield return Tool("GroupParameterTitle", "группа копировать параметры C# настройка экземпляров group copy C# parameters instances", OnGroupParameterClick);
+        if (GroupEffectEditMenu.IsEnabled) yield return Tool("GroupEffectEditTitle", "группа создать настроить компоненты свет тень частицы group configure add effects shadow light particle", OnGroupEffectEditClick);
         if (GroupEffectMenu.IsEnabled) yield return Tool("GroupEffectTitle", "группа копировать свет частицы эффекты group copy light particles effect", OnGroupEffectClick);
         if (GroupColliderCopyMenu.IsEnabled) yield return Tool("GroupColliderCopyTitle", "группа копировать форма коллайдер маска смещение group copy collider geometry mask offset", OnGroupColliderCopyClick);
         if (GroupPhysicsMenu.IsEnabled) yield return Tool("GroupPhysicsTitle", "группа коллизия фильтр физика плотность трение group physics collider collision filter density friction", OnGroupPhysicsClick);

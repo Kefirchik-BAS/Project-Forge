@@ -101,6 +101,7 @@
           <MenuItem x:Name="GroupAnimationMenu" Header="{DynamicResource GroupAnimationTitle}" IsEnabled="False" Click="OnGroupAnimationClick"/>
           <MenuItem x:Name="GroupColliderMenu" Header="{DynamicResource GroupColliderTitle}" IsEnabled="False" Click="OnGroupColliderClick"/>
           <MenuItem x:Name="GroupColliderCopyMenu" Header="{DynamicResource GroupColliderCopyTitle}" IsEnabled="False" Click="OnGroupColliderCopyClick"/>
+          <MenuItem x:Name="GroupEffectEditMenu" Header="{DynamicResource GroupEffectEditTitle}" IsEnabled="False" Click="OnGroupEffectEditClick"/>
           <MenuItem x:Name="GroupEffectMenu" Header="{DynamicResource GroupEffectTitle}" IsEnabled="False" Click="OnGroupEffectClick"/>
           <MenuItem x:Name="GroupBindingMenu" Header="{DynamicResource GroupBindingTitle}" IsEnabled="False" Click="OnGroupBindingClick"/>
           <MenuItem x:Name="GroupParameterMenu" Header="{DynamicResource GroupParameterTitle}" IsEnabled="False" Click="OnGroupParameterClick"/>
@@ -925,6 +926,7 @@
           <Button x:Name="GroupColliderButton" Content="{DynamicResource GroupColliderTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupColliderHelp}"/>
           <Button x:Name="GroupBindingButton" Content="{DynamicResource GroupBindingTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupBindingClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupBindingHelp}"/>
           <Button x:Name="GroupParameterButton" Content="{DynamicResource GroupParameterTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupParameterClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupParameterHelp}"/>
+          <Button x:Name="GroupEffectEditButton" Content="{DynamicResource GroupEffectEditTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupEffectEditClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupEffectEditHelp}"/>
           <Button x:Name="GroupEffectButton" Content="{DynamicResource GroupEffectTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupEffectClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupEffectHelp}"/>
           <Button x:Name="GroupColliderCopyButton" Content="{DynamicResource GroupColliderCopyTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderCopyClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupColliderCopyHelp}"/>
           <Button x:Name="GroupPhysicsButton" Content="{DynamicResource GroupPhysicsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPhysicsClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource GroupPhysicsHelp}"/>

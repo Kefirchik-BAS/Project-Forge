@@ -66,6 +66,26 @@ public partial class MainWindow
             await Until(()=>!w.IsVisible&&!_confirming&&IsEnabled,"Effect dialog did not close.");
         }
 
+        // Direct group creation and selective editing use existing writers without touching the live scene.
+        var targets=before.Entities.Where(e=>ids.Contains(e.Id)).ToArray();
+        var request=new GroupEffectEditRequest(GroupEffectMode.AddMissing,sourceLight,
+            GroupEffectMode.ExistingOnly,sourceParticles,GroupEffectMode.AddMissing,new ShadowBox2D(77,31,2,4),false);
+        var edit=GroupEffectEditPlan.Review(before,targets,request,new HashSet<Guid>(),new HashSet<Guid>());
+        var edited=edit.Scene.Entities.Single(e=>e.Id==addition.Id);
+        if(!edit.CanApply||edit.Lights!=SceneLighting2D.Limit||SceneLighting2D.Read(edited)!=sourceLight||
+            SceneParticleEmitter.Read(edited).HasValue||SceneShadow2D.Read(edited)!=request.Shadow||
+            SceneShadow2D.Read(edit.Scene.Entities.Single(e=>e.Id==replacement.Id))!=new ShadowBox2D(24,62,3,-7)||
+            !ReferenceEquals(before.Entities.Single(e=>e.Id==overflow.Id),edit.Scene.Entities.Single(e=>e.Id==overflow.Id)))
+            throw new Exception("Direct group effect edit did not preserve existing data or scene scope.");
+        var blockedShadow=GroupEffectEditPlan.Review(before,targets,request with{ShadowFromCollider=true},new HashSet<Guid>(),new HashSet<Guid>());
+        if(blockedShadow.CanApply||!ReferenceEquals(blockedShadow.Scene,before)||
+            !blockedShadow.Rows.Any(r=>r.Blocked=="GroupEffectEditNoCollider"))
+            throw new Exception("Direct group effect edit did not block missing collider geometry.");
+        var protectedEdit=GroupEffectEditPlan.Review(before,targets,request,new HashSet<Guid>{addition.Id},new HashSet<Guid>());
+        if(protectedEdit.CanApply||!ReferenceEquals(protectedEdit.Scene,before))
+            throw new Exception("Direct group effect edit changed protected entities.");
+        Unchanged();
+
         // Two additional emitters exceed both authored limits, even though all budget fixtures are disabled.
         Select(source.Id,replacement.Id,addition.Id,overflow.Id);
         var window=await Open();
