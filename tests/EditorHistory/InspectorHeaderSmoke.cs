@@ -324,6 +324,93 @@ public partial class MainWindow
         }
         await VerifyStudioGroupBindingRemovalAsync(root);
         await VerifyStudioRoomLayoutAsync(root);
+        await VerifyStudioSpriteBatchLayoutAsync(root);
+    }
+
+    /// <summary>Review real sprite thumbnails, ordered basket and exact colliders in the actual resource creation workflow.</summary>
+    private async Task VerifyStudioSpriteBatchLayoutAsync(DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task Until(Func<bool> done,string error){for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}throw new Exception(error);}
+        var project=await _projectService.CreateAsync(root.FullName,"Размещение спрайтов");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string square=PrototypeShapeAsset.Create(directory,PrototypeShape.Square),circle=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle),
+            diamond=PrototypeShapeAsset.Create(directory,PrototypeShape.Diamond);
+        var assets=new[]{square,diamond,circle};
+        byte[][] sourceBytes=assets.Select(path=>File.ReadAllBytes(Path.Combine(directory,path.Replace('/',Path.DirectorySeparatorChar)))).ToArray();
+        var existing=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(-300,0,0,1,1));
+        await _projectService.SaveSceneAsync(project,scene with{Entities=[existing]});await ShowProjectAsync(project);
+        var before=_currentScene!;byte[] saved=File.ReadAllBytes(before.SceneFilePath);
+        OnFloatingResourceBrowserClick(this,new RoutedEventArgs());
+        await Until(()=>_floatingResourceBrowser is {IsVisible:true},"Sprite batch resource browser unavailable.");
+        var browser=_floatingResourceBrowser!;
+        Task? operation=null;SpriteBatchLayoutWindow? dialog=null;SpriteBatchRow[] reviewed=[];
+        try
+        {
+            await browser.Browser.LocateAsync(ProjectResourceKind.Sprite,square);
+            await Until(()=>browser.Browser.Selected?.RelativePath==square,"Sprite batch exact source missing after catalog load.");
+            var entry=browser.Browser.Selected!;
+            var thin=new SpriteBatchAsset(entry,"fixture",new PixelSize(8192,1));
+            try
+            {
+                _=SpriteBatchLayout.Build(before,new SpriteBatchRequest([entry],1,0,0,0,true),[thin]);
+                throw new Exception("Invalid thin sprite collider was accepted.");
+            }
+            catch(InvalidDataException){}
+            operation=browser.Browser.CreateSpriteBatch!(entry);
+            await Until(()=>browser.OwnedWindows.OfType<SpriteBatchLayoutWindow>().Any(w=>w.IsVisible),"Sprite batch dialog missing.");
+            dialog=browser.OwnedWindows.OfType<SpriteBatchLayoutWindow>().Single(w=>w.IsVisible);
+            var search=Field<TextBox>(dialog,"BatchSpriteSearch");
+            var addAll=Field<Button>(dialog,"BatchSpriteAddAll");
+            search.Text=Path.GetFileName(circle);await Task.Delay(50);Click(addAll);
+            search.Text=Path.GetFileName(diamond);await Task.Delay(50);Click(addAll);
+            var basket=Field<ListBox>(dialog,"BatchSpriteBasket");
+            var diamondEntry=basket.Items.OfType<ProjectResourceEntry>().Single(e=>e.RelativePath==diamond);
+            basket.SelectedItems!.Clear();basket.SelectedItems.Add(diamondEntry);Click(Field<Button>(dialog,"BatchSpriteUp"));
+            if(!basket.Items.OfType<ProjectResourceEntry>().Select(e=>e.RelativePath).SequenceEqual(assets))
+                throw new Exception("Sprite batch move changed exact ordered basket.");
+            search.Text="Нет такого файла";await Task.Delay(35);
+            if(!basket.Items.OfType<ProjectResourceEntry>().Select(e=>e.RelativePath).SequenceEqual(assets))
+                throw new Exception("Sprite batch filtering lost chosen paths.");
+            Field<TextBox>(dialog,"BatchSpriteColumns").Text="2";Field<TextBox>(dialog,"BatchSpriteGap").Text="12";
+            Field<TextBox>(dialog,"BatchSpriteX").Text="0";Field<TextBox>(dialog,"BatchSpriteY").Text="0";
+            Field<CheckBox>(dialog,"BatchSpriteCollider").IsChecked=true;
+            var apply=Field<Button>(dialog,"BatchSpriteApply");
+            Click(Field<Button>(dialog,"BatchSpriteReview"));
+            await Until(()=>apply.IsEnabled,"Sprite batch reviewed plan unavailable.");
+            var rows=Field<ListBox>(dialog,"BatchSpriteRows");reviewed=rows.Items.OfType<SpriteBatchRow>().ToArray();
+            var canvas=Field<Canvas>(dialog,"BatchSpriteScheme");rows.SelectedIndex=1;
+            var markers=canvas.Children.OfType<Border>().ToArray();
+            if(!reviewed.Select(r=>r.Asset.Entry.RelativePath).SequenceEqual(assets)||markers.Length!=3||markers[1].BorderThickness!=new Thickness(2)||
+                markers.Any(m=>m.Child is not Grid g||g.Children.OfType<Image>().Single().Source is not Avalonia.Media.Imaging.Bitmap image||
+                    image.PixelSize.Width>128||image.PixelSize.Height>128))
+                throw new Exception("Sprite batch preview lost real image, exact order or selection.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-sprite-batch-layout");
+            Click(apply);await operation;
+        }
+        finally
+        {
+            if(dialog?.IsVisible==true)dialog.Close(null);
+            if(operation is not null)await operation;
+            if(browser.IsVisible)browser.Close();
+        }
+        var after=_currentScene!;
+        if(reviewed.Length!=3||after.Entities.Length!=4||!ReferenceEquals(after.Entities[0],before.Entities[0])||
+            !after.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets)||
+            !after.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(reviewed.Select(r=>r.Transform))||
+            !after.Entities.Skip(1).Select(SceneBox2D.Read).SequenceEqual(reviewed.Select(r=>(SceneBox2D?)new SceneBox2D(r.Marker.Width,r.Marker.Height)))||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!UndoMenu.IsEnabled||!HasChanges)
+            throw new Exception("Sprite batch changed existing objects, reviewed data or history.");
+        for(int i=0;i<assets.Length;i++)if(!File.ReadAllBytes(Path.Combine(directory,assets[i].Replace('/',Path.DirectorySeparatorChar))).SequenceEqual(sourceBytes[i]))
+            throw new Exception("Sprite batch modified source sprites.");
+        MoveHistory(false);if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Sprite batch was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Sprite batch redo/save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets)||
+            !_currentScene.Entities.Skip(1).Select(SceneBox2D.Read).SequenceEqual(reviewed.Select(r=>(SceneBox2D?)new SceneBox2D(r.Marker.Width,r.Marker.Height))))
+            throw new Exception("Sprite batch exact sprite and collider data changed after reopening.");
     }
 
     /// <summary>Create an adjustable room from the actual scene menu and keep the exact walls through Undo/Redo and reopen.</summary>

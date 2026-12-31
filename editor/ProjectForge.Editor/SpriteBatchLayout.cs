@@ -1,22 +1,49 @@
 using Avalonia;
+using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Exact basket and user-authored grid settings, in world units.</summary>
-internal sealed record SpriteBatchRequest(ProjectResourceEntry[] Entries, int Columns, int Gap, double CenterX, double CenterY)
+internal sealed record SpriteBatchRequest(ProjectResourceEntry[] Entries, int Columns, int Gap, double CenterX, double CenterY, bool Collider=false)
 {
     internal bool Same(SpriteBatchRequest other) => Columns == other.Columns && Gap == other.Gap &&
-        CenterX == other.CenterX && CenterY == other.CenterY && Entries.SequenceEqual(other.Entries);
+        CenterX == other.CenterX && CenterY == other.CenterY && Collider==other.Collider && Entries.SequenceEqual(other.Entries);
 }
 
 internal sealed record SpriteBatchAsset(ProjectResourceEntry Entry, string Digest, PixelSize Size);
 internal sealed record SpriteBatchRow(SpriteBatchAsset Asset, string Name, ForgeTransform2D Transform, Size Marker);
 internal sealed record SpriteBatchReview(SpriteBatchRequest Request, SpriteBatchRow[] Rows);
 
+/// <summary>UI-owned, bounded thumbnails from the same validated snapshots as the exact placement plan.</summary>
+internal sealed class SpriteBatchVisualReview(SpriteBatchReview plan,Bitmap[] thumbnails):IDisposable
+{
+    internal SpriteBatchReview Plan{get;}=plan;
+    internal Bitmap[] Thumbnails{get;}=thumbnails;
+    private bool _disposed;
+    public void Dispose()
+    {
+        if(_disposed)return;_disposed=true;
+        foreach(var bitmap in Thumbnails)bitmap.Dispose();
+    }
+
+    /// <summary>Decode at most 128 pixels along the long side; never keep full-sized source bitmaps in the dialog.</summary>
+    internal static Bitmap DecodeThumbnail(byte[] bytes,PixelSize size)
+    {
+        const int limit=128;
+        using var stream=new MemoryStream(bytes,writable:false);
+        var bitmap=Math.Max(size.Width,size.Height)<=limit?new Bitmap(stream):
+            size.Width>=size.Height?Bitmap.DecodeToWidth(stream,limit):Bitmap.DecodeToHeight(stream,limit);
+        if(bitmap.PixelSize.Width<=0||bitmap.PixelSize.Height<=0||Math.Max(bitmap.PixelSize.Width,bitmap.PixelSize.Height)>limit)
+        {bitmap.Dispose();throw new InvalidDataException(EditorLocalization.Get("BatchSpritePreviewInvalid"));}
+        return bitmap;
+    }
+}
+
 /// <summary>Plan a deterministic nonoverlapping gallery of independent sprite objects, without creating anything.</summary>
 internal static class SpriteBatchLayout
 {
     internal const int Limit = 32;
+    internal const int MaximumSceneObjects=2048;
     internal const long ByteLimit = 64L * 1024 * 1024;
 
     /// <summary>Check grid settings before decoding assets; the entire arrangement must fit world bounds.</summary>
@@ -32,7 +59,11 @@ internal static class SpriteBatchLayout
     {
         if (!Valid(request) || !request.Entries.SequenceEqual(assets.Select(asset => asset.Entry)))
             throw new InvalidDataException(EditorLocalization.Get("BatchSpriteInvalid"));
+        if(scene.Entities.Length>MaximumSceneObjects-assets.Length)
+            throw new InvalidDataException(EditorLocalization.Get("BatchSpriteSceneLimit"));
         var sizes = assets.Select(asset => SpritePreviewGeometry.BaseSize(asset.Size)).ToArray();
+        if(request.Collider&&sizes.Any(size=>size.Width<0.1||size.Height<0.1))
+            throw new InvalidDataException(EditorLocalization.Get("BatchSpriteColliderInvalid"));
         int columns = Math.Min(assets.Length, request.Columns), rows = (assets.Length + columns - 1) / columns;
         double pitchX = sizes.Max(size => size.Width) + request.Gap, pitchY = sizes.Max(size => size.Height) + request.Gap;
         var used = scene.Entities.Select(entity => entity.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -58,8 +89,11 @@ internal static class SpriteBatchLayout
         return new(request, result);
     }
 
-    /// <summary>Create fresh root UUIDs and only sprite/transform components from the exact reviewed plan.</summary>
+    /// <summary>Create fresh roots from the exact plan, optionally with a rectangular collider matching sprite bounds.</summary>
     internal static ForgeSceneEntity[] Create(SpriteBatchReview review) => review.Rows.Select(row =>
-        ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = row.Name },
-            row.Transform), row.Asset.Entry.RelativePath)).ToArray();
+    {
+        var entity=ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=row.Name},
+            row.Transform),row.Asset.Entry.RelativePath);
+        return review.Request.Collider?SceneBox2D.Write(entity,new SceneBox2D(row.Marker.Width,row.Marker.Height)):entity;
+    }).ToArray();
 }

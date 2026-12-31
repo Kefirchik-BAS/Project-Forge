@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
 
@@ -9,9 +10,9 @@ public partial class MainWindow
     private async Task CreateSpriteBatchAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
     {
         if (entry.Kind != ProjectResourceKind.Sprite || view.Selected != entry || resolve() is not { } project ||
-            _currentScene is not { } scene || TopLevel.GetTopLevel(view) is not Window owner ||
+            _currentScene is not { } scene || ScenePrimitives3D.Read(scene).Length!=0 || TopLevel.GetTopLevel(view) is not Window owner ||
             _confirming || _switching || _saving || _dragEntityId.HasValue || _marquee is not null || _hierarchyDrag is not null ||
-            _isPanning || _placementAsset is not null || _spritePickerMode || _eraseOperation is not null || _dockPointer is not null ||
+            _isPanning || _placementAsset is not null || _prefabPlacement is not null || _spritePickerMode || _brushStroke is not null || _stampStart is not null || _eraseOperation is not null || _dockPointer is not null ||
             _runtimeService is not null || _boundPreviewBusy || _bindingBusy || _importingSprites ||
             OwnedWindows.Any(w => w.IsVisible && w.IsDialog && w != owner)) return;
         var center = PlacementTransform(new Point(SceneCanvas.Bounds.Width / 2, SceneCanvas.Bounds.Height / 2), false);
@@ -21,25 +22,36 @@ public partial class MainWindow
         bool ScopeValid() => ReferenceEquals(resolve(), project) && ReferenceEquals(project, _currentProject) &&
             ReferenceEquals(scene, _currentScene) && view.Selected == entry && priorIds.SetEquals(SelectedIds()) &&
             !_saving && !_switching && !_dragEntityId.HasValue && _marquee is null && _hierarchyDrag is null &&
-            !_isPanning && _placementAsset is null && !_spritePickerMode && _eraseOperation is null && _dockPointer is null &&
+            !_isPanning && _placementAsset is null && _prefabPlacement is null && !_spritePickerMode && _brushStroke is null && _stampStart is null && _eraseOperation is null && _dockPointer is null &&
             _runtimeService is null && !_boundPreviewBusy && !_bindingBusy && !_importingSprites;
-        async Task<SpriteBatchReview> Inspect(SpriteBatchRequest request, CancellationToken token)
+        async Task<SpriteBatchVisualReview> Inspect(SpriteBatchRequest request,CancellationToken token,bool visuals)
         {
-            if (!ScopeValid() || !SpriteBatchLayout.Valid(request))
+            if(!ScopeValid()||!SpriteBatchLayout.Valid(request))
                 throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
-            var assets = new List<SpriteBatchAsset>();
-            long bytes = 0;
-            foreach (var resource in request.Entries)
+            if(scene.Entities.Length>SpriteBatchLayout.MaximumSceneObjects-request.Entries.Length)
+                throw new InvalidDataException(EditorLocalization.Get("BatchSpriteSceneLimit"));
+            var assets=new List<SpriteBatchAsset>();var thumbnails=new List<Bitmap>();
+            long bytes=0;
+            try
             {
+                foreach(var resource in request.Entries)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var data=await SceneSpriteSwap.ReadTargetAsync(root,resource);
+                    if((bytes+=data.Bytes.Length)>SpriteBatchLayout.ByteLimit)
+                        throw new InvalidDataException(EditorLocalization.Get("BatchSpriteBytes"));
+                    if(!ScopeValid())throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
+                    assets.Add(new(resource,data.Digest,data.Size));
+                    if(visuals)thumbnails.Add(SpriteBatchVisualReview.DecodeThumbnail(data.Bytes,data.Size));
+                }
                 token.ThrowIfCancellationRequested();
-                var data = await SceneSpriteSwap.ReadTargetAsync(root, resource);
-                if ((bytes += data.Bytes.Length) > SpriteBatchLayout.ByteLimit)
-                    throw new InvalidDataException(EditorLocalization.Get("BatchSpriteBytes"));
-                if (!ScopeValid()) throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
-                assets.Add(new(resource, data.Digest, data.Size));
+                return new(SpriteBatchLayout.Build(scene,request,assets.ToArray()),thumbnails.ToArray());
             }
-            token.ThrowIfCancellationRequested();
-            return SpriteBatchLayout.Build(scene, request, assets.ToArray());
+            catch
+            {
+                foreach(var bitmap in thumbnails)bitmap.Dispose();
+                throw;
+            }
         }
         _confirming = true;
         bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
@@ -48,16 +60,18 @@ public partial class MainWindow
         {
             var entries = await Task.Run(() => ProjectResourceCatalog.Scan(root).Entries.Where(e => e.Kind == ProjectResourceKind.Sprite).ToArray());
             if (!ScopeValid()) return;
-            var review = await new SpriteBatchLayoutWindow(entry, entries, center.Value.PositionX, center.Value.PositionY, Inspect)
+            var review = await new SpriteBatchLayoutWindow(entry,entries,center.Value.PositionX,center.Value.PositionY,(request,token)=>Inspect(request,token,true))
                 .ShowDialog<SpriteBatchReview?>(owner);
             if (review is null) return;
-            var current = await Inspect(review.Request, CancellationToken.None);
-            if (!ScopeValid() || !review.Rows.SequenceEqual(current.Rows))
+            using var current=await Inspect(review.Request,CancellationToken.None,false);
+            if(!ScopeValid()||!review.Rows.SequenceEqual(current.Plan.Rows))
             { SetStatus(EditorLocalization.Get("BatchSpriteChanged"), warning: true); return; }
-            var created = SpriteBatchLayout.Create(current);
+            var created=SpriteBatchLayout.Create(current.Plan);
             if (created.Length == 0) return;
+            var all=scene.Entities.Concat(created).ToArray();
+            ProjectService.ValidateLinkedPrefabScene(all);
             RememberScene();
-            _currentScene = scene with { Entities = scene.Entities.Concat(created).ToArray() };
+            _currentScene=scene with{Entities=all};
             // Revalidate the actual images before rendering new roots, never reuse stale cached bytes.
             SceneCanvas.Children.Clear(); ClearSpriteCache();
             RefreshHierarchy(selectionIds: created.Select(entity => entity.Id).ToArray());
