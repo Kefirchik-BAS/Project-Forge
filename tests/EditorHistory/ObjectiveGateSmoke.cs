@@ -593,6 +593,54 @@ public partial class MainWindow
             legacy.Variables.Single().DefaultValue?.GetInt32()!=0)
             throw new Exception("Group initial values shared state or modified the portable file");
         valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeValues))throw new Exception("Group variable overrides not one Undo");
+        // Actual attachment review: searching other objects retains the hidden selection and its exact custom field.
+        var searchTarget=Object("Third search target",180,true);
+        var groupWindow=new GraphEditorWindow(project,scene with{Entities=[..scene.Entities,searchTarget]},null)
+            {ObjectScriptPackagePathForSmoke=file};
+        var groupOpened=groupWindow.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(60);
+            var prior=groupWindow.ObjectScriptDocumentForSmoke;
+            var reviewing=groupWindow.ReviewObjectScriptAttachmentForSmoke(a);
+            Window? reviewWindow=null;
+            try
+            {
+                var lifetime=(Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Avalonia.Application.Current!.ApplicationLifetime!;
+                for(int i=0;i<100&&reviewWindow is null;i++)
+                {
+                    reviewWindow=lifetime.Windows.SingleOrDefault(w=>w.Name=="ObjectScriptAttachReview");
+                    if(reviewWindow is null)await Task.Delay(20);
+                }
+                var review=reviewWindow??throw new Exception("Object script attachment review missing");
+                Find<Expander>(review,"ObjectScriptAttachGroupExpander").IsExpanded=true;await Task.Delay(60);
+                var groupPicker=Find<ListBox>(review,"ObjectScriptAttachGroup");
+                groupPicker.SelectedItems!.Add(groupPicker.Items.Cast<object>().Single(item=>item.ToString()!.Contains(b.Id.ToString("D"))));
+                await Task.Delay(60);
+                string prefix="ObjectScriptGroup"+b.Id.ToString("N");
+                Find<CheckBox>(review,prefix+"OverrideValues").IsChecked=true;await Task.Delay(60);
+                Find<TextBox>(review,prefix+"Value0").Text="7";
+                var search=Find<TextBox>(review,"ObjectScriptAttachGroupSearch");
+                search.Text=searchTarget.Id.ToString("D");await Task.Delay(60);
+                if(groupPicker.Items.Count!=1||groupPicker.SelectedItems!.Count!=0||
+                    Find<TextBox>(review,prefix+"Value0").Text!="7")throw new Exception("Search removed hidden reviewed object");
+                groupPicker.SelectedItems!.Add(groupPicker.Items.Cast<object>().Single());await Task.Delay(60);
+                search.Text="";await Task.Delay(60);
+                if(groupPicker.SelectedItems!.Count!=2||Find<TextBox>(review,prefix+"Value0").Text!="7"||
+                    !Find<Button>(review,"ObjectScriptAttachConfirm").IsEnabled)
+                    throw new Exception("Search did not restore exact selected objects and reviewed values");
+                Find<Button>(review,"ObjectScriptGroupRemove"+searchTarget.Id.ToString("N")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Task.Delay(60);
+                if(groupPicker.SelectedItems!.Count!=1)throw new Exception("Removing a selected review did not update picker");
+            }
+            finally
+            {
+                if(reviewWindow is not null){reviewWindow.Close(null);await reviewing;}
+                else if(reviewing.IsCompleted)await reviewing;
+            }
+            if(!ReferenceEquals(groupWindow.ObjectScriptDocumentForSmoke,prior))throw new Exception("Cancelled group review mutated graph");
+        }
+        finally{groupWindow.Close(false);await groupOpened;}
         Guid innerEntry=draft.AddFunction("Increment",40,900,740);
         var inner=draft.LocalFunctions().Single(f=>f.EntryNodeId==innerEntry);
         Guid innerReturn=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
