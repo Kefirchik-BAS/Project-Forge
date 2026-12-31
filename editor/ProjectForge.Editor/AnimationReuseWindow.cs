@@ -9,6 +9,11 @@ namespace ProjectForge.Editor;
 /// <summary>Choose a saved scene and exact object, then explicitly review and import its whole animation library.</summary>
 internal sealed class AnimationReuseWindow : Window
 {
+    private readonly AnimationReuseScene[] _allScenes;
+    private readonly TextBox _sceneSearch=new(){Name="AnimationReuseSceneSearch",MaxLength=128};
+    private readonly TextBox _objectSearch=new(){Name="AnimationReuseObjectSearch",MaxLength=128};
+    private readonly TextBlock _sceneCount=new(){Name="AnimationReuseSceneCount",FontSize=11,Opacity=.8};
+    private readonly TextBlock _objectCount=new(){Name="AnimationReuseObjectCount",FontSize=11,Opacity=.8};
     private readonly ListBox _scenes = new() { Name = "AnimationReuseScenes" };
     private readonly ListBox _objects = new() { Name = "AnimationReuseObjects" };
     private readonly string? _directory;
@@ -27,14 +32,15 @@ internal sealed class AnimationReuseWindow : Window
     private AnimationReuseSources? _reviewingList;
     private AnimationReuseSource? _reviewingSource;
     private int _loadVersion;
-    private bool _closed;
+    private bool _closed,_filteringScenes,_filteringSources;
     private static string T(string key) => EditorLocalization.Get(key);
 
     internal AnimationReuseWindow(AnimationReuseScene[] scenes, ForgeSceneEntity target,
         Func<AnimationReuseScene, Task<AnimationReuseSources>> list,
         Func<AnimationReuseSources, AnimationReuseSource, CancellationToken, Task<AnimationReuseReview>> inspect,string? directory=null)
     {
-        _list = list; _inspect = inspect;_directory=directory;
+        _list = list; _inspect = inspect;_directory=directory;_allScenes=scenes;
+        _sceneSearch.PlaceholderText=T("AnimationReuseSceneSearch");_objectSearch.PlaceholderText=T("AnimationReuseObjectSearch");
         Title = T("AnimationReuseTitle"); Width = 1000; Height = 680; MinWidth = 680; MinHeight = 450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
@@ -47,10 +53,13 @@ internal sealed class AnimationReuseWindow : Window
         columns.ColumnDefinitions[0].MinWidth=220;columns.ColumnDefinitions[2].MinWidth=250;
         var selectors = new Grid { RowDefinitions = new("*,*"), RowSpacing = 6 };
         _scenes.ItemTemplate = new FuncDataTemplate<AnimationReuseScene>((row, _) => Row(row?.ToString() ?? ""));
-        _scenes.ItemsSource = scenes;
-        var sceneSection=StudioDialog.Section(T("AnimationReuseSceneLabel"),_scenes);selectors.Children.Add(sceneSection);
+        var sceneRows=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5,Children={_sceneSearch}};
+        Grid.SetRow(_scenes,1);sceneRows.Children.Add(_scenes);Grid.SetRow(_sceneCount,2);sceneRows.Children.Add(_sceneCount);
+        var sceneSection=StudioDialog.Section(T("AnimationReuseSceneLabel"),sceneRows);selectors.Children.Add(sceneSection);
         _objects.ItemTemplate = new FuncDataTemplate<AnimationReuseSource>((row, _) => Row(row?.ToString() ?? ""));
-        var objectSection=StudioDialog.Section(T("AnimationReuseObjectLabel"),_objects);Grid.SetRow(objectSection,1);selectors.Children.Add(objectSection);
+        var objectRows=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5,Children={_objectSearch}};
+        Grid.SetRow(_objects,1);objectRows.Children.Add(_objects);Grid.SetRow(_objectCount,2);objectRows.Children.Add(_objectCount);
+        var objectSection=StudioDialog.Section(T("AnimationReuseObjectLabel"),objectRows);Grid.SetRow(objectSection,1);selectors.Children.Add(objectSection);
         columns.Children.Add(selectors);
         StudioDialog.Divider(columns,1,0,"StudioAnimationReuseDivider");
         var detail = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 5 };
@@ -76,8 +85,10 @@ internal sealed class AnimationReuseWindow : Window
                 _clipChoice.SelectedItem is NamedSpriteClip picked&&reviewed.Library.Find(picked.Id) is {} clip)
                 await new AnimationPreviewWindow(_directory,clip.Clip).ShowDialog(this);
         };
-        _scenes.SelectionChanged += async (_, _) => await LoadSceneAsync();
-        _objects.SelectionChanged += (_, _) => RefreshSource();
+        _scenes.SelectionChanged += async (_, _) => {if(!_filteringScenes)await LoadSceneAsync();};
+        _objects.SelectionChanged += (_, _) => {if(!_filteringSources)RefreshSource();};
+        _sceneSearch.TextChanged+=async(_,_)=>await FilterScenesAsync();
+        _objectSearch.TextChanged+=(_,_)=>FilterSources();
         _reviewButton.Click += async (_, _) => await ReviewAsync();
         _apply.Click += (_, _) =>
         {
@@ -86,6 +97,34 @@ internal sealed class AnimationReuseWindow : Window
         };
         Closed += (_, _) => { _closed = true; _inspection?.Cancel(); };
         _status.Text = scenes.Length == 0 ? T("AnimationReuseEmptyScenes") : T("AnimationReuseChooseScene");
+        _=FilterScenesAsync();FilterSources();
+    }
+
+    /// <summary>Search exact scene and object identities, not merely names. Search never implicitly selects a new source.</summary>
+    private bool SceneMatches(AnimationReuseScene scene)=>scene.ToString().Contains(_sceneSearch.Text?.Trim()??"",StringComparison.OrdinalIgnoreCase);
+    /// <summary>Check the raw object search against the exact displayed identity.</summary>
+    private bool SourceMatches(AnimationReuseSource source)=>source.ToString().Contains(_objectSearch.Text?.Trim()??"",StringComparison.OrdinalIgnoreCase);
+    /// <summary>Retain an eligible scene and avoid reloading when the exact selection is unchanged.</summary>
+    private async Task FilterScenesAsync()
+    {
+        var selected=_scenes.SelectedItem as AnimationReuseScene;
+        var rows=_allScenes.Where(SceneMatches).ToArray();
+        _filteringScenes=true;
+        try{_scenes.ItemsSource=rows;_scenes.SelectedItem=rows.FirstOrDefault(row=>row==selected);}
+        finally{_filteringScenes=false;}
+        _sceneCount.Text=EditorLocalization.Format("AnimationReuseShown",rows.Length,_allScenes.Length);
+        await LoadSceneAsync();
+    }
+    /// <summary>Filter the already loaded scene snapshot and retain only an explicitly chosen matching object.</summary>
+    private void FilterSources()
+    {
+        var selected=_objects.SelectedItem as AnimationReuseSource;
+        var all=_listed?.Sources??[];var rows=all.Where(SourceMatches).ToArray();
+        _filteringSources=true;
+        try{_objects.ItemsSource=rows;_objects.SelectedItem=rows.FirstOrDefault(row=>row==selected);}
+        finally{_filteringSources=false;}
+        _objectCount.Text=EditorLocalization.Format("AnimationReuseShown",rows.Length,all.Length);
+        RefreshSource();
     }
 
     /// <summary>Wrap names and exact identities in the narrow side column rather than hiding them by truncation.</summary>
@@ -98,7 +137,7 @@ internal sealed class AnimationReuseWindow : Window
         if (scene == _requestedScene) return;
         int version = ++_loadVersion;
         _requestedScene = scene; _listed = null; InvalidateReview();
-        _objects.ItemsSource = Array.Empty<AnimationReuseSource>();
+        FilterSources();
         _status.Text = T("AnimationReuseChooseScene");
         if (scene is null) return;
         _status.Text = T("ResourceLoading");
@@ -106,7 +145,7 @@ internal sealed class AnimationReuseWindow : Window
         {
             var listed = await _list(scene);
             if (_closed || _loadVersion != version || _requestedScene != scene) return;
-            _listed = listed; _objects.ItemsSource = listed.Sources;
+            _listed = listed; FilterSources();
             _status.Text = listed.Sources.Length == 0 ? T("AnimationReuseEmptyObjects") : T("AnimationReuseChooseObject");
             RefreshSource();
         }
@@ -118,8 +157,8 @@ internal sealed class AnimationReuseWindow : Window
 
     /// <summary>Only the exact selected scene revision and object can authorize the reviewed result.</summary>
     private bool ExactSelection(AnimationReuseReview reviewed) => _listed is { } listed &&
-        _scenes.SelectedItem is AnimationReuseScene scene && scene == listed.Scene && scene == reviewed.Scene &&
-        listed.Revision == reviewed.Revision && _objects.SelectedItem is AnimationReuseSource source && source == reviewed.Source;
+        _scenes.SelectedItem is AnimationReuseScene scene && scene == listed.Scene && scene == reviewed.Scene && SceneMatches(scene) &&
+        listed.Revision == reviewed.Revision && _objects.SelectedItem is AnimationReuseSource source && source == reviewed.Source && SourceMatches(source);
 
     /// <summary>Clear old approval and cancel outstanding image validation; do not alter any source or target.</summary>
     private void InvalidateReview()
@@ -139,15 +178,15 @@ internal sealed class AnimationReuseWindow : Window
             _objects.SelectedItem is AnimationReuseSource selected && selected == _reviewingSource) return;
         InvalidateReview();
         _reviewButton.IsEnabled = _listed is { } listed && _scenes.SelectedItem is AnimationReuseScene scene &&
-            scene == listed.Scene && _objects.SelectedItem is AnimationReuseSource source && listed.Sources.Contains(source);
+            scene == listed.Scene && SceneMatches(scene) && _objects.SelectedItem is AnimationReuseSource source && listed.Sources.Contains(source) && SourceMatches(source);
         if (_reviewButton.IsEnabled) _status.Text = T("AnimationReuseNeedReview");
     }
 
     /// <summary>Publish complete clip metadata and verified asset paths; never authorize partially checked input.</summary>
     private async Task ReviewAsync()
     {
-        if (_listed is not { } listed || _scenes.SelectedItem is not AnimationReuseScene scene || scene != listed.Scene ||
-            _objects.SelectedItem is not AnimationReuseSource source || !listed.Sources.Contains(source)) return;
+        if (_listed is not { } listed || _scenes.SelectedItem is not AnimationReuseScene scene || scene != listed.Scene || !SceneMatches(scene) ||
+            _objects.SelectedItem is not AnimationReuseSource source || !listed.Sources.Contains(source) || !SourceMatches(source)) return;
         InvalidateReview();
         var token = new CancellationTokenSource(); _inspection = token;
         _reviewingList = listed; _reviewingSource = source; _status.Text = T("ResourceLoading");

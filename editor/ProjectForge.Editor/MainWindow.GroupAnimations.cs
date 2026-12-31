@@ -70,7 +70,7 @@ public partial class MainWindow
         _confirming = true;
         try
         {
-            var review = await new GroupAnimationCopyWindow(selected, Inspect).ShowDialog<GroupAnimationCopyReview?>(this);
+            var review = await new GroupAnimationCopyWindow(selected, Inspect,root).ShowDialog<GroupAnimationCopyReview?>(this);
             if (review is null) return;
             var current = await Inspect(review.Request, CancellationToken.None);
             if (!ScopeValid() || !current.CanApply || !review.Rows.SequenceEqual(current.Rows) || !review.Frames.SequenceEqual(current.Frames))

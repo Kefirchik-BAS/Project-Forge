@@ -255,6 +255,7 @@ public partial class MainWindow
             await VerifyStudioStampLibraryManagementAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioReadySettingsCatalogsAsync(baseline,a,b.Id,c.Id);
             await VerifyStudioResourceReviewAsync(Path.GetDirectoryName(project.ProjectFilePath)!,a);
+            await VerifyStudioAnimationSourceCatalogsAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
         }
         finally
         {
@@ -262,6 +263,86 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Exercise animation source searches and exact read-only clip preview before any copy can be accepted.</summary>
+    private async Task VerifyStudioAnimationSourceCatalogsAsync(string directory)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        string frame=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle),second=PrototypeShapeAsset.Create(directory,PrototypeShape.Square);
+        var idle=new NamedSpriteClip(Guid.NewGuid(),"Простой",new SceneSpriteAnimation([frame],8,true));
+        var run=new NamedSpriteClip(Guid.NewGuid(),"Движение",new SceneSpriteAnimation([frame,second],12,true));
+        var library=new SceneAnimationLibrary(idle.Id,[idle,run],run.Id);
+        ForgeSceneEntity Sprite(string name)=>ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},frame);
+        var source=library.Write(Sprite("Герой"));var other=library.Write(Sprite("Герой"));var target=Sprite("Цель");
+        var a=new AnimationReuseScene("world-a.json",Guid.NewGuid(),"Мир");
+        var b=new AnimationReuseScene("world-b.json",Guid.NewGuid(),"Мир");
+        var one=new AnimationReuseSource(source.Id,source.Name,2);var two=new AnimationReuseSource(other.Id,other.Name,2);
+        GroupAnimationCopyFrame ReadFrame(string path)
+        {
+            byte[] data=File.ReadAllBytes(Path.Combine(directory,path));
+            using var stream=new MemoryStream(data,writable:false);
+            using var image=new Avalonia.Media.Imaging.Bitmap(stream);
+            return new(path,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)),image.PixelSize);
+        }
+        var assets=new[]{ReadFrame(frame),ReadFrame(second)};
+        var reuse=new AnimationReuseWindow([a,b],target,
+            row=>Task.FromResult(new AnimationReuseSources(row,"revision",[one,two])),
+            (listed,picked,token)=>Task.FromResult(new AnimationReuseReview(listed.Scene,listed.Revision,picked,library,assets)),directory);
+        var reused=reuse.ShowDialog<AnimationReuseReview?>(this);
+        try
+        {
+            var scenes=Field<ListBox>(reuse,"AnimationReuseScenes");var objects=Field<ListBox>(reuse,"AnimationReuseObjects");
+            var apply=Field<Button>(reuse,"AnimationReuseApply");
+            Field<TextBox>(reuse,"AnimationReuseSceneSearch").Text=b.Id.ToString("D");await Task.Delay(100);
+            if(scenes.Items.OfType<AnimationReuseScene>().Single()!=b||scenes.SelectedItem is not null)
+                throw new Exception("Animation scene search selected an unintended source.");
+            scenes.SelectedItem=b;await Task.Delay(100);
+            Field<TextBox>(reuse,"AnimationReuseObjectSearch").Text=one.Id.ToString("D");await Task.Delay(100);
+            if(objects.Items.OfType<AnimationReuseSource>().Single()!=one||objects.SelectedItem is not null)
+                throw new Exception("Animation object search implicitly selected a duplicate name.");
+            objects.SelectedItem=one;Click(Field<Button>(reuse,"AnimationReuseReview"));
+            for(int i=0;i<100&&!apply.IsEnabled;i++)await Task.Delay(25);
+            if(!apply.IsEnabled)throw new Exception("Exact animation review unavailable.");
+            Field<TextBox>(reuse,"AnimationReuseObjectSearch").Text="Герой";await Task.Delay(100);
+            if(!apply.IsEnabled||(objects.SelectedItem as AnimationReuseSource)!=one)
+                throw new Exception("Unchanged animation source lost completed review.");
+            CaptureTestWindow(reuse,"studio-group-dashboard-animation-source-reuse");
+            Field<TextBox>(reuse,"AnimationReuseObjectSearch").Text=two.Id.ToString("D");await Task.Delay(100);
+            if(apply.IsEnabled||objects.SelectedItem is not null)
+                throw new Exception("Different animation source reused old approval.");
+            Click(Field<Button>(reuse,"AnimationReuseCancel"));if(await reused is not null)throw new Exception("Animation reuse applied without confirmation.");
+        }
+        finally{if(reuse.IsVisible)reuse.Close(null);await reused;}
+        ForgeSceneEntity[] selected=[source,other,target];
+        var copy=new GroupAnimationCopyWindow(selected,(request,token)=>GroupAnimationCopyPlan.InspectAsync(directory,selected,request,
+            new HashSet<Guid>(),new HashSet<Guid>(),token),directory);
+        var copied=copy.ShowDialog<GroupAnimationCopyReview?>(this);
+        try
+        {
+            Field<TextBox>(copy,"GroupAnimationSourceSearch").Text=source.Id.ToString("D");await Task.Delay(100);
+            var choices=Field<ComboBox>(copy,"GroupAnimationSource");
+            if(choices.Items.Count!=1||!choices.SelectedItem!.ToString()!.Contains(source.Id.ToString("D")))
+                throw new Exception("Group animation source search chose wrong duplicate name.");
+            Click(Field<Button>(copy,"GroupAnimationReview"));
+            var preview=Field<Button>(copy,"GroupAnimationPreview");
+            for(int i=0;i<250&&!preview.IsEnabled;i++)await Task.Delay(25);
+            if(!preview.IsEnabled)throw new Exception("Reviewed group animation cannot be previewed.");
+            await Task.Delay(150);
+            if(Field<ComboBox>(copy,"GroupAnimationPreviewClip").SelectedItem is null)throw new Exception("Reviewed preview clip selection was lost.");
+            CaptureTestWindow(copy,"studio-group-dashboard-animation-source-copy");
+            Click(preview);
+            for(int i=0;i<100&&!copy.OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var sample=copy.OwnedWindows.OfType<AnimationPreviewWindow>().Single(w=>w.IsVisible);
+            await Task.Delay(100);CaptureTestWindow(sample,"studio-group-dashboard-animation-source-preview");sample.Close();
+            for(int i=0;i<100&&(sample.IsVisible||!copy.IsEnabled);i++)await Task.Delay(25);
+            Field<TextBox>(copy,"GroupAnimationSourceSearch").Text=other.Id.ToString("D");await Task.Delay(100);
+            if(preview.IsEnabled||Field<Button>(copy,"GroupAnimationApply").IsEnabled)
+                throw new Exception("Changed animation source retained preview or copy approval.");
+            Click(Field<Button>(copy,"GroupAnimationCancel"));if(await copied is not null)throw new Exception("Animation copy unexpectedly applied.");
+        }
+        finally{if(copy.IsVisible)copy.Close(null);await copied;}
     }
 
     /// <summary>Review authored resource roles, assignment blockers and precise destination paths without modifying any files.</summary>
