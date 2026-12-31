@@ -30,7 +30,7 @@ public partial class MainWindow
             var events=source.Document.Events.ToLookup(item=>item.EntryNodeId);
             var captions=entries.Select(entry=>{
                 string type=GraphEditorWindow.NodeLabel(entry.NodeTypeId);
-                string? title=notes.GetValueOrDefault(entry.Id);
+                string? title=notes?.GetValueOrDefault(entry.Id);
                 if(string.IsNullOrWhiteSpace(title))title=events[entry.Id].FirstOrDefault()?.Name;
                 string fullName=string.IsNullOrWhiteSpace(title)?type:title;
                 return (Entry:entry.Id,Type:type,Title:fullName,Caption:GraphNodeNotes.Preview(fullName,48));
