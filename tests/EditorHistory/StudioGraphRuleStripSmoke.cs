@@ -206,6 +206,16 @@ public partial class MainWindow
             if(!PhraseCardVisible(Steps()[0])||phraseScroll.Offset.X>1)
                 throw new Exception("Returning from Rules clipped the first authored event in the phrase.");
             CaptureTestWindow(window, "studio-graph-rule");
+            var frameSelection=Find<Button>(window,"GraphFrameSelectionButton");
+            if(!frameSelection.IsEffectivelyVisible||!frameSelection.IsEnabled||!zoomBar.Children.Contains(frameSelection))
+                throw new Exception("Studio selected-node zoom is not directly available.");
+            Click(frameSelection);
+            await Task.Delay(80);
+            if(zoomValue.Text!="100%"||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Studio selected-node frame did not restore readable zoom or changed graph.");
+            CaptureTestWindow(window,"studio-graph-selection-zoom");
+            Click(fit);
+            await FitChecked(timer, branch, yes, end);
             Find<ToggleButton>(window, "GraphSidebarNavigationTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(50);
             Find<TextBox>(window, "FindGraphNodeText").Text = loose.ToString("D");
@@ -576,5 +586,7 @@ public partial class MainWindow
             "ReadySoundImport",BuiltInSoundCatalog.Entries.First().Id,"studio-ready-sound");
         await Catalog(new ReadyAnimationClipWindow(64,[],"Дверь 01"),"StudioReadyAnimation","ReadyAnimationSearch","ReadyAnimationList",
             "ReadyAnimationApply",ReadyAnimationCatalog.Entries.First().Id,"studio-ready-animation");
+        await Catalog(new ReadyHudArtWindow(),"StudioHudArt","ReadyHudArtSearch","ReadyHudArtList",
+            "ReadyHudArtAdd",ReadyHudArtCatalog.Entries().First().Id,"studio-ready-hud-art");
     }
 }

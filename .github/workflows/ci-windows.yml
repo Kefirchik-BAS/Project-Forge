@@ -80,6 +80,8 @@ jobs:
     steps:
       - name: Получение исходного кода
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Установка .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -119,6 +121,8 @@ jobs:
 
       - name: Проверка правки и сохранения сцены в окне редактора
         shell: pwsh
+        env:
+          FORGE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # Release JIT для полной оконной проверки; отдельные промежуточные файлы
           # не смешивают тестовый редактор с последующей упаковкой обычной сборки.
@@ -128,6 +132,26 @@ jobs:
           # В автоматическом каноническом прогоне тот же сквозной C# экспорт выполнится ниже с настоящим пакетом.
           if ($env:GITHUB_EVENT_NAME -in @('pull_request', 'push')) { $env:FORGE_TEST_PACKAGED_EXPORT_FOLLOWS = '1' }
           $env:FORGE_WINDOW_PART = 'core'
+          # Точный список путей из merge-коммита: дополнительные оконные сценарии выполняются
+          # только для затронутых подсистем. Неопределённая база/список всегда означает полный прогон.
+          $env:FORGE_UI_CHANGED_PATHS = '*'
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:FORGE_PR_BASE_SHA -match '^[0-9a-f]{40}$') {
+            try {
+              $parent = git rev-parse HEAD^1
+              if ($LASTEXITCODE -eq 0 -and $parent -eq $env:FORGE_PR_BASE_SHA) {
+                $paths = @(git diff --name-only HEAD^1 HEAD)
+                if ($LASTEXITCODE -eq 0 -and $paths.Count -gt 0 -and $paths.Count -le 400 -and
+                    -not ($paths | Where-Object { $_ -match '[;"]' })) {
+                  $joined = $paths -join ';'
+                  if ($joined.Length -lt 12000) { $env:FORGE_UI_CHANGED_PATHS = $joined }
+                }
+              }
+            } catch {
+              Write-Host 'Список изменённых путей недоступен: выполняются все целевые сценарии.'
+            }
+            $global:LASTEXITCODE = 0
+          }
+          Write-Host "Профиль целевых оконных сценариев: $($env:FORGE_UI_CHANGED_PATHS)"
           $timer = [Diagnostics.Stopwatch]::StartNew()
           $p = Start-Process out/test-window/ProjectForge.Editor.exe -PassThru -RedirectStandardError "$env:RUNNER_TEMP/window.err" -RedirectStandardOutput "$env:RUNNER_TEMP/window.out"
           # Полная проверка дважды дошла до разных поздних стадий при 600 с. Конечный предел

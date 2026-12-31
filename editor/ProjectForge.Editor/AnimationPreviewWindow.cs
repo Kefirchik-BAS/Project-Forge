@@ -145,7 +145,8 @@ internal sealed class AnimationPreviewWindow : Window
                 Grid.SetColumn(input,1);row.Children.Add(input);return row;
             }
             playbackControls.Children.Add(NumberRow("AnimationRate",_draftFps));
-            playbackControls.Children.Add(new WrapPanel{Children={_draftLoop,_draftMotion,_draftPingPong,_draftReverse}});
+            // Keep long localized option labels and the following checkbox from touching at narrow inspector widths.
+            playbackControls.Children.Add(new StackPanel{Spacing=3,Children={_draftLoop,_draftMotion,_draftPingPong,_draftReverse}});
             frameControls.Children.Add(NumberRow("AnimationTimelineHold",_draftHold));
             ToolTip.SetTip(_draftHold, EditorLocalization.Get("AnimationTimelineHoldHelp"));
             _draftHold.ValueChanged += (_, _) => ChangeDraftHold();

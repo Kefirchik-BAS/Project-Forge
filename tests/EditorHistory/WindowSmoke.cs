@@ -4197,6 +4197,7 @@ public partial class MainWindow
         await Task.Delay(30);
         if (list.Items.Count != 1 || !dialog.GetVisualDescendants().OfType<TextBox>().Single(control => control.Name == "AssetAuditDetail").Text!.Contains(branch))
             throw new Exception("Material audit report search");
+        CaptureTestWindow(dialog,"studio-material-audit");
         dialog.Close();
         await ShowProjectAsync(project);
         _currentScene = active; RefreshHierarchy();
@@ -25965,10 +25966,34 @@ public partial class MainWindow
                     await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
-                    // The focused animation authoring path supplies its actual Studio window on the canonical PR gate; main still runs it in the full profile.
-                    await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineEditAsync), () => VerifyAnimationTimelineEditAsync(root));
-                    await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
-                    await TraceSmokeStageAsync(nameof(VerifyNewAnimationClipAsync), () => VerifyNewAnimationClipAsync(root));
+                    // Limit newly added, focused UI scenarios to their changed source families.
+                    // An absent or uncertain path list, changes to shared UI/tests or workflow changes run all of them.
+                    var changedPaths = Environment.GetEnvironmentVariable("FORGE_UI_CHANGED_PATHS");
+                    bool Changes(params string[] families)
+                    {
+                        if (string.IsNullOrWhiteSpace(changedPaths) || changedPaths == "*") return true;
+                        var paths = changedPaths.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        return paths.Length == 0 || paths.Any(path =>
+                            path.StartsWith(".github/workflows/", StringComparison.OrdinalIgnoreCase) ||
+                            path.EndsWith("/WindowSmoke.cs", StringComparison.OrdinalIgnoreCase) ||
+                            path.EndsWith(".axaml", StringComparison.OrdinalIgnoreCase) ||
+                            path.EndsWith("/EditorLocalization.cs", StringComparison.OrdinalIgnoreCase) ||
+                            path.Contains("StudioDialog", StringComparison.OrdinalIgnoreCase) ||
+                            path.Contains("ProjectService", StringComparison.OrdinalIgnoreCase) ||
+                            path.EndsWith("/StudioAssetCatalog.cs", StringComparison.OrdinalIgnoreCase) ||
+                            path.EndsWith("/StudioPaneFocus.cs", StringComparison.OrdinalIgnoreCase) ||
+                            families.Any(family => path.Contains(family, StringComparison.OrdinalIgnoreCase)));
+                    }
+                    if (Changes("Animation", "SpriteRegion", "BitmapCache"))
+                    {
+                        await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineEditAsync), () => VerifyAnimationTimelineEditAsync(root));
+                        await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
+                        await TraceSmokeStageAsync(nameof(VerifyNewAnimationClipAsync), () => VerifyNewAnimationClipAsync(root));
+                    }
+                    if (Changes("Prefab", "Resource", "SpriteRegion", "BitmapCache"))
+                        await TraceSmokeStageAsync(nameof(VerifyPrefabCatalogAsync), () => VerifyPrefabCatalogAsync(root));
+                    if (Changes("AssetAudit", "Material", "SpriteUsage", "Resource"))
+                        await TraceSmokeStageAsync(nameof(VerifyMaterialAuditAsync), () => VerifyMaterialAuditAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }
