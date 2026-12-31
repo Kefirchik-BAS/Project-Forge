@@ -149,11 +149,15 @@ public partial class MainWindow
             bool Reachable(Control control)=>control.IsEffectivelyVisible&&control.IsEnabled&&control.Bounds.Width>20&&control.Bounds.Height>10&&
                 control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),dialog) is Point point&&
                 dialog.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(control);
+            for(int i=0;i<60&&(!Reachable(mode)||!Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset")));i++)await Task.Delay(25);
+            CaptureTestWindow(dialog,"studio-tile-tool-dock");
             if(!main.IsEffectivelyVisible||mode.Bounds.Width<110||!Reachable(mode)||
                 !Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset"))||
                 !Field<Control>("TileMapBulkTools").IsVisible||Field<Button>("TileStampArray").IsEnabled)
-                throw new Exception("TileMap primary mode/layer/asset or contextual tools not reachable.");
-            CaptureTestWindow(dialog,"studio-tile-tool-dock");
+                {
+                    string State(Control c)=>$"{c.Name}: {c.Bounds}, visible={c.IsEffectivelyVisible}, enabled={c.IsEnabled}, center={c.TranslatePoint(new Point(c.Bounds.Width/2,c.Bounds.Height/2),dialog)}, hit={dialog.InputHitTest(c.TranslatePoint(new Point(c.Bounds.Width/2,c.Bounds.Height/2),dialog)??default)?.GetType().Name}, reachable={Reachable(c)}";
+                    throw new Exception($"TileMap primary mode/layer/asset or contextual tools not reachable. {State(mode)}; {State(Field<ComboBox>("TileMapVisualLayer"))}; {State(Field<ComboBox>("TileMapAsset"))}; viewport={scroll.Viewport}; bounds={scroll.Bounds}; bulk={Field<Control>("TileMapBulkTools").IsVisible}; array={Field<Button>("TileStampArray").IsEnabled}");
+                }
             scroll.Offset=new Vector(0,Math.Max(0,stampPanel.Bounds.Y-5));await Task.Delay(100);
             if(!Reachable(Field<Button>("TileStampCopyArea"))||!Reachable(Field<Button>("TileStampLibrary")))
                 throw new Exception("TileMap quick copy or stamp library is not reachable.");
