@@ -98,6 +98,7 @@ public partial class MainWindow
                 ("GroupPhysicsTitle",GroupPhysicsMenu,OnGroupPhysicsClick));
             Category("StudioSelectionLogic",
                 ("GroupBindingTitle",GroupBindingMenu,OnGroupBindingClick),
+                ("GroupBindingRemoveTitle",GroupBindingRemoveMenu,OnGroupBindingRemoveClick),
                 ("GroupParameterTitle",GroupParameterMenu,OnGroupParameterClick),
                 ("GroupEnableTitle",GroupEnableMenu,OnGroupEnableClick),
                 ("GroupDisableTitle",GroupDisableMenu,OnGroupDisableClick));

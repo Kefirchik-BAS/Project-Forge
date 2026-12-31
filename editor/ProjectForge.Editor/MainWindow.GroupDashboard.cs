@@ -20,7 +20,7 @@ public partial class MainWindow
     {
         GroupEditDashboard.IsVisible=group;
         GroupCoverageLocked.IsVisible=group&&!editable;
-        GroupLogicExpander.IsVisible=group&&(GroupBindingButton.IsVisible||GroupParameterButton.IsVisible);
+        GroupLogicExpander.IsVisible=group&&(GroupBindingButton.IsVisible||GroupParameterButton.IsVisible||GroupBindingRemoveButton.IsVisible);
         var previous=(GroupComponentPicker.SelectedItem as GroupCoverageChoice)?.TypeId;
         _refreshingGroupCoverage=true;
         try
