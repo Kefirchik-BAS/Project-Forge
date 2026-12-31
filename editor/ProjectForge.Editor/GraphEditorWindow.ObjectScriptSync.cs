@@ -10,10 +10,10 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private sealed record FileSyncRow(CheckBox Flag,SceneGraphDraft.FileEdit Edit,string Search);
-    private sealed record FileSyncGroup(Guid Owner,Border Surface,TextBlock Summary,FileSyncRow[] Rows);
+    private sealed record FileSyncGroup(Border Surface,TextBlock Summary,FileSyncRow[] Rows);
 
     /// <summary>Review the selected local file against tracked instances; filters never modify the graph or clear selections.</summary>
-    private async Task<bool> ReviewScriptFileAsync(Window owner,ProjectObjectScriptLibrary.Entry? libraryEntry=null)
+    private async Task<bool> ReviewScriptFileAsync(Window owner,ProjectObjectScriptLibrary.Entry? libraryEntry=null,Guid? instanceAnchor=null)
     {
         var source=_draft.Document;
         var path=libraryEntry is null?await ChooseObjectScriptPathAsync(owner,false):
@@ -22,12 +22,14 @@ internal sealed partial class GraphEditorWindow
         var package=libraryEntry is null?await GraphObjectScriptPackageFile.ReadAsync(path):
             await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,libraryEntry);
         if(!owner.IsVisible||!ReferenceEquals(source,_draft.Document))return false;
-        var review=_draft.CompareScriptFile(package);
+        var review=_draft.CompareScriptFile(package,instanceAnchor);
         var dialog=new Window{Name="ObjectScriptUpdateReview",Title=T("ObjUpdateFile"),Width=830,Height=620,
             MinWidth=560,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,Auto,*,Auto"),RowSpacing=7};
         var heading=new StackPanel{Spacing=4};
         heading.Children.Add(Label(package.Name+" · "+Path.GetFileName(path),true));
+        if(instanceAnchor is Guid exact)
+            heading.Children.Add(Label(EditorLocalization.Format("ObjFileExactScope",exact.ToString("D")),true));
         heading.Children.Add(Label(EditorLocalization.Format("ObjUpdateStats",review.Matched,review.Skipped,
             review.Edits.Count,review.Edits.Count(e=>e.Conflict))));
         heading.Children.Add(Label(T(review.Matched==0?"ObjNoLinks":review.Edits.Count==0?"ObjCurrent":"ObjUpdateHelp")));
@@ -40,6 +42,12 @@ internal sealed partial class GraphEditorWindow
             .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
             .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("D")+"]"))).ToArray();
         var ownerFilter=new ComboBox{Name="ObjectScriptUpdateOwner",ItemsSource=ownerChoices,SelectedIndex=0,MaxWidth=260};
+        var instanceChoices=new[]{new Choice(Guid.Empty,T("ObjFileAllInstances"))}.Concat(review.Edits.GroupBy(change=>(change.Owner,change.InstanceAnchor))
+            .OrderBy(group=>_scene.Entities.Single(e=>e.Id==group.Key.Owner).Name,StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(group=>group.Key.InstanceAnchor).Select(group=>new Choice(group.Key.InstanceAnchor,
+                _scene.Entities.Single(e=>e.Id==group.Key.Owner).Name+" ["+group.Key.InstanceAnchor.ToString("D")+"]"))).ToArray();
+        var instanceFilter=new ComboBox{Name="ObjectScriptUpdateInstance",ItemsSource=instanceChoices,SelectedIndex=0,MaxWidth=350,
+            IsVisible=instanceAnchor is null&&instanceChoices.Length>2};
         var categories=new[]{T("ObjFileAllChanges"),T("ObjFileSafeChanges"),T("ObjFileManualChanges"),
             T("ObjFileStructureChanges"),T("ObjFileDefaultChanges"),T("ObjFileLiteralChanges")};
         var categoryFilter=new ComboBox{Name="ObjectScriptUpdateCategory",ItemsSource=categories,SelectedIndex=0};
@@ -49,7 +57,7 @@ internal sealed partial class GraphEditorWindow
         var row=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto,Auto"),ColumnSpacing=7};
         row.Children.Add(search);Grid.SetColumn(ownerFilter,1);row.Children.Add(ownerFilter);
         Grid.SetColumn(categoryFilter,2);row.Children.Add(categoryFilter);
-        var filterBody=new StackPanel{Spacing=5,Children={row,new WrapPanel{Children={selectedOnly,showSelected,reset}}}};
+        var filterBody=new StackPanel{Spacing=5,Children={row,new WrapPanel{Children={instanceFilter,selectedOnly,showSelected,reset}}}};
         var filters=StudioSurface(filterBody);filters.IsVisible=review.Edits.Count>0;
         Grid.SetRow(filters,1);layout.Children.Add(filters);
 
@@ -72,9 +80,10 @@ internal sealed partial class GraphEditorWindow
 
         bool batching=false;
         IEnumerable<FileSyncRow> AllRows()=>groups.SelectMany(group=>group.Rows);
-        bool Included(FileSyncRow item,string[] terms,Guid selectedOwner)
+        bool Included(FileSyncRow item,string[] terms,Guid selectedOwner,Guid selectedInstance)
         {
             if(selectedOwner!=Guid.Empty&&item.Edit.Owner!=selectedOwner||
+                selectedInstance!=Guid.Empty&&item.Edit.InstanceAnchor!=selectedInstance||
                 selectedOnly.IsChecked==true&&item.Flag.IsChecked!=true||
                 terms.Any(term=>!item.Search.Contains(term,StringComparison.OrdinalIgnoreCase)))return false;
             return categoryFilter.SelectedIndex switch
@@ -93,13 +102,14 @@ internal sealed partial class GraphEditorWindow
             if(batching)return;
             var terms=(search.Text??"").Trim().Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
             var selectedOwner=(ownerFilter.SelectedItem as Choice)?.Id??Guid.Empty;
+            var selectedInstance=(instanceFilter.SelectedItem as Choice)?.Id??Guid.Empty;
             int visible=0,selected=0,hiddenSelected=0,safe=0;
             foreach(var group in groups)
             {
                 int shown=0,marked=0;
                 foreach(var item in group.Rows)
                 {
-                    bool include=Included(item,terms,selectedOwner);
+                    bool include=Included(item,terms,selectedOwner,selectedInstance);
                     item.Flag.IsVisible=include;
                     if(include){shown++;visible++;if(item.Edit.SafeForAutomaticSelection)safe++;}
                     if(item.Flag.IsChecked==true){marked++;selected++;if(!include)hiddenSelected++;}
@@ -128,12 +138,13 @@ internal sealed partial class GraphEditorWindow
         void ResetFilters(bool onlySelected)
         {
             batching=true;
-            try{search.Text="";ownerFilter.SelectedIndex=0;categoryFilter.SelectedIndex=0;selectedOnly.IsChecked=onlySelected;}
+            try{search.Text="";ownerFilter.SelectedIndex=0;instanceFilter.SelectedIndex=0;categoryFilter.SelectedIndex=0;selectedOnly.IsChecked=onlySelected;}
             finally{batching=false;}
             Refresh();
         }
         search.TextChanged+=(_,_)=>Refresh();
         ownerFilter.SelectionChanged+=(_,_)=>Refresh();
+        instanceFilter.SelectionChanged+=(_,_)=>Refresh();
         categoryFilter.SelectionChanged+=(_,_)=>Refresh();
         selectedOnly.IsCheckedChanged+=(_,_)=>Refresh();
         showSelected.Click+=(_,_)=>ResetFilters(true);
@@ -194,15 +205,17 @@ internal sealed partial class GraphEditorWindow
             return string.Join("\n",lines.DefaultIfEmpty(T("ObjCurrent")));
         }
 
-        foreach(var group in review.Edits.GroupBy(e=>e.Owner))
+        foreach(var group in review.Edits.GroupBy(e=>(e.Owner,e.InstanceAnchor)))
         {
-            var entity=_scene.Entities.Single(e=>e.Id==group.Key);
+            var entity=_scene.Entities.Single(e=>e.Id==group.Key.Owner);
             var rows=new List<FileSyncRow>();
             var groupBody=new StackPanel{Spacing=5};
             var header=new Grid{ColumnDefinitions=new ColumnDefinitions("*,Auto"),ColumnSpacing=7};
             var card=ObjectCard(entity,compact:true);header.Children.Add(card);
             var summary=Label("");summary.MaxWidth=180;Grid.SetColumn(summary,1);header.Children.Add(summary);
             groupBody.Children.Add(header);
+            var instanceCaption=Label(EditorLocalization.Format("ObjFileInstanceCaption",group.Key.InstanceAnchor.ToString("N")[..8]));
+            ToolTip.SetTip(instanceCaption,group.Key.InstanceAnchor.ToString("D"));groupBody.Children.Add(instanceCaption);
             var perGroupSafe=MakeButton("ObjFileSelectSafeVisible",()=>Mark(rows,true,true));
             var perGroupClear=MakeButton("ObjFileClearVisible",()=>Mark(rows,false,true));
             groupBody.Children.Add(new WrapPanel{Children={perGroupSafe,perGroupClear}});
@@ -223,11 +236,11 @@ internal sealed partial class GraphEditorWindow
                 if(!change.SafeForAutomaticSelection)label.Foreground=Brush.Parse("#FFA78F");
                 var box=new CheckBox{Content=label,IsChecked=false,HorizontalContentAlignment=HorizontalAlignment.Stretch};
                 box.IsCheckedChanged+=(_,_)=>{error.IsVisible=false;Refresh();};
-                rows.Add(new FileSyncRow(box,change,entity.Name+" "+group.Key.ToString("D")+" "+change.Node.ToString("D")+" "+detail));
+                rows.Add(new FileSyncRow(box,change,entity.Name+" "+group.Key.Owner.ToString("D")+" "+group.Key.InstanceAnchor.ToString("D")+" "+change.Node.ToString("D")+" "+detail));
                 groupBody.Children.Add(box);
             }
             var surface=StudioSurface(groupBody);
-            groups.Add(new FileSyncGroup(group.Key,surface,summary,rows.ToArray()));
+            groups.Add(new FileSyncGroup(surface,summary,rows.ToArray()));
             changes.Children.Add(surface);
         }
         Refresh();
