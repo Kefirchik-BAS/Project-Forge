@@ -101,9 +101,14 @@ internal sealed partial class GraphEditorWindow
             MinWidth=570,MinHeight=410,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid{RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=10,Margin=new Thickness(14)};
         dialog.Content=layout;
-        Guid allReadyId=Guid.NewGuid(),gameplayId=Guid.NewGuid(),statesId=Guid.NewGuid(),motionId=Guid.NewGuid(),progressionId=Guid.NewGuid(),interfaceId=Guid.NewGuid(),characterId=Guid.NewGuid(),commerceId=Guid.NewGuid(),decisionsId=Guid.NewGuid(),spatialId=Guid.NewGuid(),timingId=Guid.NewGuid();
+        Guid allReadyId=Guid.NewGuid();
+        var builtIn=BuiltInFunctionSources().Select(group=>(Id:group.LabelKey=="GraphFunctionLibraryBuiltIn"?Guid.Empty:Guid.NewGuid(),
+            group.Create,group.LabelKey)).ToArray();
+        var builtInById=builtIn.ToDictionary(group=>group.Id,group=>group.Create);
         var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}
-            .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name))).Append(new Choice(gameplayId,T("GraphFunctionLibraryGameplay"))).Append(new Choice(statesId,T("GraphFunctionLibraryStates"))).Append(new Choice(motionId,T("GraphFunctionLibraryMotion"))).Append(new Choice(progressionId,T("GraphFunctionLibraryProgression"))).Append(new Choice(interfaceId,T("GraphFunctionLibraryInterface"))).Append(new Choice(characterId,T("GraphFunctionLibraryCharacter"))).Append(new Choice(commerceId,T("GraphFunctionLibraryCommerce"))).Append(new Choice(decisionsId,T("GraphFunctionLibraryDecisions"))).Append(new Choice(spatialId,T("GraphFunctionLibrarySpatial"))).Append(new Choice(timingId,T("GraphFunctionLibraryTiming"))).Append(new Choice(allReadyId,T("GraphFunctionLibraryAllReady"))).ToArray();
+            .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name)))
+            .Concat(builtIn.Where(group=>group.Id!=Guid.Empty).Select(group=>new Choice(group.Id,T(group.LabelKey))))
+            .Append(new Choice(allReadyId,T("GraphFunctionLibraryAllReady"))).ToArray();
         var sourcePicker=new ComboBox{Name="GraphFunctionLibrarySource",ItemsSource=sources,SelectedIndex=_draft.Document.Functions.Length==0?sources.Length-1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var load=new Button{Name="GraphFunctionLibraryLoad",Content=T("GraphFunctionLibraryLoad")};
         var openFile=new Button{Name="GraphFunctionFileOpen",Content=T("GraphFunctionFileOpen"),IsEnabled=dialog.StorageProvider.CanOpen};
@@ -234,17 +239,7 @@ internal sealed partial class GraphEditorWindow
                 try
                 {
                     if(choice.Id==allReadyId)ShowAll();
-                    else if(choice.Id==Guid.Empty)Show(GraphFunctionRecipeCatalog.Create());
-                    else if(choice.Id==gameplayId)Show(GraphFunctionRecipeCatalog.CreateGameplay());
-                    else if(choice.Id==statesId)Show(GraphFunctionRecipeCatalog.CreateStates());
-                    else if(choice.Id==motionId)Show(GraphFunctionRecipeCatalog.CreateMotion());
-                    else if(choice.Id==progressionId)Show(GraphFunctionRecipeCatalog.CreateProgression());
-                    else if(choice.Id==interfaceId)Show(GraphFunctionRecipeCatalog.CreateInterface());
-                    else if(choice.Id==characterId)Show(GraphFunctionRecipeCatalog.CreateCharacter());
-                    else if(choice.Id==commerceId)Show(GraphFunctionRecipeCatalog.CreateCommerce());
-                    else if(choice.Id==decisionsId)Show(GraphFunctionRecipeCatalog.CreateDecisions());
-                    else if(choice.Id==spatialId)Show(GraphFunctionRecipeCatalog.CreateSpatial());
-            else if(choice.Id==timingId)Show(GraphFunctionRecipeCatalog.CreateTiming());
+                    else if(builtInById.TryGetValue(choice.Id,out var create))Show(create());
                     else if(choice.Id==_scene.SceneId)Show(_draft.Document);
                 }
                 catch(Exception error){info.Text=error.Message;}
@@ -259,7 +254,7 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 if(source.Id==allReadyId){ShowAll();return;}
-                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:source.Id==Guid.Empty?GraphFunctionRecipeCatalog.Create():source.Id==gameplayId?GraphFunctionRecipeCatalog.CreateGameplay():source.Id==statesId?GraphFunctionRecipeCatalog.CreateStates():source.Id==motionId?GraphFunctionRecipeCatalog.CreateMotion():source.Id==progressionId?GraphFunctionRecipeCatalog.CreateProgression():source.Id==interfaceId?GraphFunctionRecipeCatalog.CreateInterface():source.Id==characterId?GraphFunctionRecipeCatalog.CreateCharacter():source.Id==commerceId?GraphFunctionRecipeCatalog.CreateCommerce():source.Id==decisionsId?GraphFunctionRecipeCatalog.CreateDecisions():source.Id==spatialId?GraphFunctionRecipeCatalog.CreateSpatial():source.Id==timingId?GraphFunctionRecipeCatalog.CreateTiming():
+                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:builtInById.TryGetValue(source.Id,out var create)?create():
                     (await ProjectService.ReadSceneGraphSourceAsync(_project,_targets.Single(s=>s.SceneId==source.Id)))?.Document;
                 if(dialog.IsVisible)Show(document);
             }
