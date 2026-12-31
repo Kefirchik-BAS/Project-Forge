@@ -1253,6 +1253,8 @@ internal static class EditorLocalization
             ["StudioMechanicForObject"] = ("Для объекта: {0}", "For object: {0}"),
             ["StudioMechanicCatalog"] = ("Каталог механик", "Mechanic catalog"),
             ["StudioMechanicParameters"] = ("Параметры механики", "Mechanic parameters"),
+            ["StudioRecipeReview"] = ("Что произойдёт", "What will happen"),
+            ["StudioMechanicRecipeCount"] = ("Подходящих механик: {0}", "Matching mechanics: {0}"),
             ["StudioSettingsAdvanced"] = ("Дополнительно", "Advanced"),
             ["StudioProjectDiscardTitle"] = ("Несохранённые настройки", "Unsaved settings"),
             ["StudioProjectDiscardHelp"] = ("В общих настройках есть несохранённые изменения. Вернитесь, чтобы сохранить их, или откройте другой инструмент без сохранения.", "General settings contain unsaved changes. Return to save them, or open the other tool without saving."),

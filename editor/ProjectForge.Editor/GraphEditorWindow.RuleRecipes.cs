@@ -27,10 +27,8 @@ internal sealed partial class GraphEditorWindow
             .Select(id=>new Choice(id,animationCaptions[new("clip_id",id)]+" ["+id.ToString("N")[..8]+"]")).ToArray();
         var available=GraphRuleRecipeCatalog.Compatible(_draft,entity.Id,allowNewParameter:true)
             .Where(r=>!r.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Event)||EventChoices(r).Length>0).ToArray();
-        var dialog=new Window{Name="RuleRecipesWindow",Title=T("RuleRecipes"),Width=750,Height=510,
-            MinWidth=460,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto"),
-            ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12,RowSpacing=8};
+        var dialog=new Window{Name="RuleRecipesWindow",Title=T("RuleRecipes"),Width=830,Height=590,
+            MinWidth=570,MinHeight=410,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var search=new TextBox{Name="RuleRecipeSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
         var filters=new StackPanel{Spacing=5};
         filters.Children.Add(search);
@@ -41,10 +39,14 @@ internal sealed partial class GraphEditorWindow
         var eventFilter=new ComboBox{Name="RuleRecipeEventCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=eventCategories.Select(c=>GraphRuleRecipeCatalog.EventCategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
         filters.Children.Add(categoryFilter);filters.Children.Add(eventFilter);
-        layout.Children.Add(filters);
+        ConfigureStudioRecipeSearch(dialog,search);
         var list=new ListBox{Name="RuleRecipeList"};
-        Grid.SetRow(list,1);layout.Children.Add(list);
+        list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<GraphRuleRecipeCatalog.Recipe>((recipe,_)=>recipe is null?new Border():
+            StudioRecipeRow(recipe.Id,recipe.Title,"⚡ "+(GraphRuleRecipeCatalog.IsWatch(recipe)?T("ParamChanged"):NodeLabel(recipe.Event)),recipe.Description));
         var right=new StackPanel{Spacing=8};
+        var recipeHeading=Label("",true);recipeHeading.Name="StudioRecipeTitle";recipeHeading.FontSize=16;
+        var description=Label("");
+        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={recipeHeading,description}}));
         var details=new StackPanel{Spacing=8};
         var bindingLabel=Label(T("RuleRecipeParameter"),true);
         var binding=new ComboBox{Name="RuleRecipeParameter",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
@@ -52,7 +54,7 @@ internal sealed partial class GraphEditorWindow
         var eventBinding=new ComboBox{Name="RuleRecipeAnimationEvent",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("ObjAnimationBindingSelect")};
         var clipLabel=Label(T("RuleRecipeAnimationClip"),true);
         var clipBinding=new ComboBox{Name="RuleRecipeAnimationClip",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("ObjAnimationBindingSelect")};
-        right.Children.Add(ObjectCard(entity));right.Children.Add(bindingLabel);right.Children.Add(binding);
+        right.Children.Add(bindingLabel);right.Children.Add(binding);
         var newFields=new StackPanel{Spacing=5,IsVisible=false};
         var newName=new TextBox{Name="RuleRecipeNewName",MaxLength=80};
         var initial=new TextBox{Name="RuleRecipeNewInitial",MaxLength=11};
@@ -82,19 +84,15 @@ internal sealed partial class GraphEditorWindow
         var pairBinding=new ComboBox{Name="RuleRecipePair",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("RulePairChoose")};
         var pairPreview=new StackPanel{Spacing=3};
         pairPanel.Children.Add(Label(T("RulePairOther"),true));pairPanel.Children.Add(pairSearch);pairPanel.Children.Add(pairBinding);pairPanel.Children.Add(pairPreview);
-        right.Children.Add(pairPanel);right.Children.Add(details);
-        var scroll=new ScrollViewer{Content=right};
-        Grid.SetRow(scroll,0);Grid.SetColumn(scroll,1);Grid.SetRowSpan(scroll,2);layout.Children.Add(scroll);
+        right.Children.Add(pairPanel);right.Children.Add(StudioDialog.Section(T("StudioRecipeReview"),details));
         var count=Label("");count.Name="RuleRecipeCount";
-        Grid.SetRow(count,2);layout.Children.Add(count);
-        var note=Label(T("RuleRecipeReplace"));Grid.SetColumn(note,1);Grid.SetRow(note,2);layout.Children.Add(note);
+        var note=Label(T("RuleRecipeReplace"));
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
-        var fill=new Button{Name="RuleRecipeFill",Content=T("RuleRecipeFill")};
+        var fill=new Button{Name="RuleRecipeFill",Content=T("RuleRecipeFill")};fill.Classes.Add("primary");
         var cancel=MakeButton("GraphTraceClose",()=>dialog.Close());
         var save=MakeButton("ObjScriptLibrarySave",()=>{});save.Name="RuleRecipeLibrarySave";save.IsVisible=false;
         buttons.Children.Add(cancel);buttons.Children.Add(save);buttons.Children.Add(fill);
-        Grid.SetRow(buttons,3);Grid.SetColumnSpan(buttons,2);layout.Children.Add(buttons);
-        dialog.Content=layout;
+        BuildStudioRecipeCatalog(dialog,entity,filters,list,count,right,buttons,note);
         GraphRuleRecipeCatalog.Filled? filled=null;
         bool changing=false,busy=false;
         void EnableSave()=>save.IsEnabled=!busy&&filled?.Prepared is not null&&ReferenceEquals(snapshot,_draft.Document)&&
@@ -136,8 +134,9 @@ internal sealed partial class GraphEditorWindow
             details.Children.Clear();pairPreview.Children.Clear();filled=null;fill.IsEnabled=save.IsEnabled=false;newFields.IsVisible=save.IsVisible=false;
             if(busy)return;
             fill.Content=T("RuleRecipeFill");note.Text=T("RuleRecipeReplace");
-            if(list.SelectedItem is not GraphRuleRecipeCatalog.Recipe recipe||!ReferenceEquals(snapshot,_draft.Document))return;
-            details.Children.Add(Label(recipe.Title,true));details.Children.Add(Label(recipe.Description));
+            if(list.SelectedItem is not GraphRuleRecipeCatalog.Recipe recipe||!ReferenceEquals(snapshot,_draft.Document))
+            {recipeHeading.Text=T("ObjScriptLibrarySelect");description.Text="";return;}
+            recipeHeading.Text=recipe.Title;description.Text=recipe.Description;
             Guid? parameter=(binding.SelectedItem as Choice)?.Id;
             Guid? pairOther=(pairBinding.SelectedItem as Choice)?.Id;
             if(SceneGraphDraft.IsContactEvent(recipe.Event))

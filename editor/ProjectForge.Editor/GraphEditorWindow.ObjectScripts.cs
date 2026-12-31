@@ -77,15 +77,20 @@ internal sealed partial class GraphEditorWindow
             (initial is not Guid exact||!_scene.Entities.Any(e=>e.Id==exact))) return;
         var dialog = new Window { Name="ObjectScriptsWindow", Title = T("ObjScripts"), Width = 900, Height = 650,
             MinHeight = 440, MinWidth = 630, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
+        var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("264,6,*"), ColumnSpacing = 5 };
+        body.ColumnDefinitions[0].MinWidth=185;body.ColumnDefinitions[2].MinWidth=300;
+        StudioDialog.Divider(body,1,0,"StudioObjectNavigatorDivider");
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6 };
         var search = new TextBox { Name = "ObjectScriptsSearch", PlaceholderText = T("ObjFilter") };
+        ConfigureStudioRecipeSearch(dialog,search);
         var objects = new ListBox { Name="ObjectScriptsObjects" };
         var preview = new StackPanel();
         left.Children.Add(search);
         Grid.SetRow(objects,1); left.Children.Add(objects);
-        Grid.SetRow(preview,2); left.Children.Add(preview);
-        body.Children.Add(left);
+        var previewSurface=StudioSurface(preview);previewSurface.IsVisible=false;
+        Grid.SetRow(previewSurface,2);left.Children.Add(previewSurface);
+        var objectShelf=StudioDialog.Section(T("GraphStructureObjects"),left);objectShelf.Name="StudioObjectNavigatorList";
+        body.Children.Add(objectShelf);
         var right = new StackPanel { Spacing = 6 };
         var scroll = new ScrollViewer { Content = right, Name = "ObjectScriptsDetailsScroll" };
         var detail = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6 };
@@ -97,13 +102,30 @@ internal sealed partial class GraphEditorWindow
             ColumnDefinitions = new("*,*"), RowSpacing = 4, ColumnSpacing = 4 };
         detail.Children.Add(StudioSurface(new StackPanel { Spacing = 4, Children = { selectedTitle, selectedSummary, quick } }));
         Grid.SetRow(scroll,1); detail.Children.Add(scroll);
-        Grid.SetColumn(detail,1); body.Children.Add(detail);
+        Grid.SetColumn(detail,2); body.Children.Add(detail);
         dialog.Content = body;
         var nodes = _draft.Document.Nodes.ToDictionary(n => n.Id);
         var ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
         var eventOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
         var links = nodes.Values.SelectMany(n => LinkedEntities(n).Concat(eventOwners.TryGetValue(n.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Concat(SceneGraphDraft.VariableReferences(n)
             .Where(p=>ownership.ContainsKey(p.Id)).Select(p=>ownership[p.Id].Entity)).Distinct().Select(id => (id,n))).ToLookup(x => x.id,x => x.n);
+        var entityById=_scene.Entities.ToDictionary(e=>e.Id);
+        var duplicateNames=_scene.Entities.GroupBy(e=>e.Name,StringComparer.OrdinalIgnoreCase)
+            .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // Keep the original UUID-bearing Choice value for all navigation; show readable names and actual link counts.
+        objects.ItemTemplate=new FuncDataTemplate<Choice>((choice,_)=>{
+            if(choice is null||!entityById.TryGetValue(choice.Id,out var entity))return new Border();
+            string caption=StudioRuleOwnerCaption(choice.Id,entity,duplicateNames);
+            int linkedCount=links[choice.Id].Count();
+            var row=new Grid {Name="StudioObjectNavigatorRow",Tag=choice.Id,ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
+            row.Children.Add(new TextBlock {Name="StudioObjectNavigatorName",Text=caption,TextTrimming=TextTrimming.CharacterEllipsis,
+                VerticalAlignment=VerticalAlignment.Center});
+            var countLabel=new TextBlock {Name="StudioObjectNavigatorCount",Text=linkedCount.ToString(),FontSize=11,
+                Foreground=Brush.Parse(linkedCount>0?"#9BE2CA":"#B4C1D3"),VerticalAlignment=VerticalAlignment.Center};
+            Grid.SetColumn(countLabel,1);row.Children.Add(countLabel);
+            ToolTip.SetTip(row,entity.Name+" ["+entity.Id.ToString("D")+"]\n"+T("ObjLinks")+" · "+linkedCount);
+            return row;
+        });
         var children = _draft.Document.Connections.ToLookup(e => e.FromNodeId, e => e.ToNodeId);
         var roots = new Dictionary<Guid,List<Guid>>();
         foreach (var evt in _draft.Document.Events)
@@ -679,7 +701,7 @@ internal sealed partial class GraphEditorWindow
             if(selected.HasValue && selected==shownOwner && ReferenceEquals(shownDocument,_draft.Document))return;
             if(selected!=shownOwner)refs.SelectedIndex=-1;
             shownOwner=selected;shownDocument=_draft.Document;
-            preview.Children.Clear();
+            preview.Children.Clear();previewSurface.IsVisible=false;
             related.Children.Clear();
             ownedPanel.Children.Clear();
             sentence.Text="";
@@ -699,7 +721,8 @@ internal sealed partial class GraphEditorWindow
             selectedTitle.Text = entity.Name;
             ToolTip.SetTip(selectedTitle, entity.Name + "\n" + entity.Id.ToString("D"));
             newRule.IsEnabled = true;
-            preview.Children.Add(ObjectCard(entity));
+            var card=ObjectCard(entity,compact:true);card.Name="StudioObjectNavigatorOwner";
+            preview.Children.Add(card);previewSurface.IsVisible=true;
             variables=_draft.Document.Variables.Where(v=>!ownership.TryGetValue(v.Id,out var binding)||binding.Entity==owner.Id).ToArray();
             writable=variables.Where(v=>ownership.ContainsKey(v.Id)).Select(v=>new Choice(v.Id,ownership[v.Id].Label)).ToArray();
             thenRows.Clear();elseRows.Clear();thenActions.Children.Clear();elseActions.Children.Clear();

@@ -110,18 +110,24 @@ internal sealed partial class GraphEditorWindow
         readyOnly=readyOnly&&entity is not null;
         var favorites=_readyScriptFavorites??=ReadyObjectScriptFavorites.LoadDefault();
         var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
-            Width=850,Height=580,MinWidth=560,MinHeight=360,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            Width=850,Height=590,MinWidth=570,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
         var heading=new StackPanel{Spacing=5};
         heading.Children.Add(Label(T(readyOnly?"ObjScriptReadyDirectHelp":entity is null?"ObjScriptLibraryUpdateHelp":"ObjScriptLibraryHelp"),true));
         var sourceLabel=Label(readyOnly?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder);
         heading.Children.Add(sourceLabel);
-        layout.Children.Add(heading);
-        var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
+        layout.Children.Add(StudioSurface(heading));
+        var columns=new Grid{ColumnDefinitions=new ColumnDefinitions("264,6,*"),ColumnSpacing=5};
+        columns.ColumnDefinitions[0].MinWidth=185;columns.ColumnDefinitions[2].MinWidth=250;
+        StudioDialog.Divider(columns,1,0,"StudioScriptLibraryDivider");
         Grid.SetRow(columns,1);layout.Children.Add(columns);
         var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=6};
-        columns.Children.Add(left);
+        var catalog=StudioDialog.Section(entity is null?T("ObjScriptLibrary"):EditorLocalization.Format("StudioMechanicForObject",entity.Name),left);
+        catalog.Name="StudioScriptCatalog";
+        if(entity is not null)ToolTip.SetTip(catalog,entity.Name+" ["+entity.Id.ToString("D")+"]");
+        columns.Children.Add(catalog);
         var search=new TextBox{Name="ObjectScriptLibrarySearch",PlaceholderText=T("ObjScriptLibrarySearch")};
+        ConfigureStudioRecipeSearch(dialog,search);
         left.Children.Add(search);
         var sourceFilter=new ComboBox{Name="ObjectScriptLibrarySource",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=entity is not null&&!readyOnly,
             ItemsSource=new[]{T("ObjScriptLibraryLocal"),T("ObjScriptLibraryBuiltIn")},SelectedIndex=readyOnly?1:0};
@@ -143,28 +149,30 @@ internal sealed partial class GraphEditorWindow
         Grid.SetRow(list,5);left.Children.Add(list);
         var status=Label("");Grid.SetRow(status,6);left.Children.Add(status);
         var panel=new StackPanel{Spacing=7};
-        if(entity is not null)
-        {
-            panel.Children.Add(Label(T("ObjScriptLibraryTarget"),true));
-            panel.Children.Add(ObjectCard(entity));
-        }
-        else panel.Children.Add(Label(T("ObjScriptLibraryUpdateTarget"),true));
+        var selectedTitle=new TextBlock{Name="StudioScriptSelectedTitle",FontWeight=FontWeight.SemiBold,FontSize=16,TextWrapping=TextWrapping.Wrap};
         var favorite=MakeButton("ObjScriptFavoriteAdd",()=>{});favorite.Name="ObjectScriptLibraryFavorite";
         favorite.IsVisible=false;favorite.HorizontalAlignment=HorizontalAlignment.Left;
-        ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));panel.Children.Add(favorite);
-        var preview=Label("");preview.Name="ObjectScriptLibraryPreview";panel.Children.Add(preview);
-        var settings=new StackPanel{Name="ObjectScriptLibrarySettings",Spacing=5,IsVisible=false};panel.Children.Add(settings);
-        var flow=new StackPanel{Name="ObjectScriptLibraryFlow",Spacing=6,IsVisible=false};panel.Children.Add(flow);
+        ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));
+        var preview=Label("");preview.Name="ObjectScriptLibraryPreview";
+        panel.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,preview,favorite}}));
+        var settings=new StackPanel{Name="ObjectScriptLibrarySettings",Spacing=5,IsVisible=false};
+        var settingsSurface=StudioSurface(settings);settingsSurface.IsVisible=false;panel.Children.Add(settingsSurface);
+        var flow=new StackPanel{Name="ObjectScriptLibraryFlow",Spacing=6,IsVisible=false};
+        var flowSurface=StudioSurface(flow);flowSurface.IsVisible=false;panel.Children.Add(flowSurface);
         var technicalText=Label("");
         var technical=new Expander{Name="ObjectScriptLibraryTechnical",Header=T("ObjScriptPreviewTechnical"),Content=technicalText,IsVisible=false};
         panel.Children.Add(technical);
         ProjectObjectScriptLibrary.Entry? previewed=null;
         var scroll=new ScrollViewer{Content=panel,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
-        Grid.SetColumn(scroll,1);columns.Children.Add(scroll);
+        var detail=new Grid {Name="StudioScriptDetails",RowDefinitions=new("Auto,*"),RowSpacing=7};
+        Control target=entity is null?Label(T("ObjScriptLibraryUpdateTarget"),true):ObjectCard(entity,compact:true);
+        target.Name="StudioScriptOwnerCard";
+        detail.Children.Add(StudioSurface(target));
+        Grid.SetRow(scroll,1);detail.Children.Add(scroll);Grid.SetColumn(detail,2);columns.Children.Add(detail);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         Grid.SetRow(actions,2);layout.Children.Add(actions);
         var reload=MakeButton("ObjScriptLibraryRefresh",()=>{});reload.Name="ObjectScriptLibraryRefresh";actions.Children.Add(reload);
-        var attach=MakeButton(entity is null?"ObjScriptLibraryCompare":"ObjScriptLibraryConfigure",()=>{});attach.Name="ObjectScriptLibraryConfirm";attach.IsEnabled=false;actions.Children.Add(attach);
+        var attach=MakeButton(entity is null?"ObjScriptLibraryCompare":"ObjScriptLibraryConfigure",()=>{});attach.Name="ObjectScriptLibraryConfirm";attach.IsEnabled=false;attach.Classes.Add("primary");actions.Children.Add(attach);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         dialog.Content=layout;
         ProjectObjectScriptLibrary.Listing localListing=new([],false),builtInListing=new([],false);
@@ -208,6 +216,7 @@ internal sealed partial class GraphEditorWindow
         void Selection()
         {
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
+            selectedTitle.Text=selected?.ToString()??T("ObjScriptLibrarySelect");
             attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
             favorite.IsVisible=sourceFilter.SelectedIndex==1;
             favorite.IsEnabled=!busy&&selected is {IsBuiltIn:true,Package:not null}&&ReadyObjectScriptGuide.IsKnownId(selected.File);
@@ -225,7 +234,7 @@ internal sealed partial class GraphEditorWindow
             {
                 previewed=selected;
                 technical.IsExpanded=false;
-                technical.IsVisible=flow.IsVisible=settings.IsVisible=selected?.Package is not null;
+                technical.IsVisible=flowSurface.IsVisible=settingsSurface.IsVisible=flow.IsVisible=settings.IsVisible=selected?.Package is not null;
                 technicalText.Text=selected is null?"":summaries.GetValueOrDefault(selected,"");
                 flow.Children.Clear();settings.Children.Clear();
                 if(selected?.Package is {} package){BuildObjectScriptSettingsPreview(settings,package);BuildObjectScriptFlowPreview(flow,package);}

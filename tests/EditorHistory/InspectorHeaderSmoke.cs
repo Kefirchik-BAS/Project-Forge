@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
@@ -192,6 +193,32 @@ public partial class MainWindow
                     {
                         await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name==childName),"Direct catalogue did not open: "+childName);
                         var nested=form.OwnedWindows.Single(w=>w.IsVisible&&w.Name==childName);
+                        if(itemName is "InspectorLogicReadyRules" or "InspectorLogicMechanics")
+                        {
+                            bool rules=itemName=="InspectorLogicReadyRules";
+                            var rows=nested.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name==(rules?"RuleRecipeList":"MechanicList"));
+                            var ownerCard=nested.GetVisualDescendants().OfType<Control>().Single(x=>x.Name=="StudioRecipeOwnerCard");
+                            var titleLabel=nested.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="StudioRecipeTitle");
+                            var primary=nested.GetVisualDescendants().OfType<Button>().Single(x=>x.Name==(rules?"RuleRecipeFill":"MechanicCreate"));
+                            var divider=nested.GetVisualDescendants().OfType<GridSplitter>().Single(x=>x.Name=="StudioRecipeDivider");
+                            string RecipeTitle()=>rows.SelectedItem switch
+                            {GraphRuleRecipeCatalog.Recipe recipe=>recipe.Title,GraphMechanicRecipeCatalog.Mechanic mechanic=>mechanic.Title,_=>""};
+                            await Until(()=>rows.Items.Count>0&&RecipeTitle().Length>0&&titleLabel.Text==RecipeTitle()&&
+                                rows.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Name=="StudioRecipeEventCaption"&&x.IsEffectivelyVisible),
+                                "Object recipe Studio did not show a real selection and event caption.");
+                            if(!Equals(ownerCard.Tag,a.Id)||ToolTip.GetTip(ownerCard)?.ToString()?.Contains(a.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                                !ownerCard.IsEffectivelyVisible||!divider.IsEffectivelyVisible||!primary.Classes.Contains("primary")||
+                                !ownerCard.GetVisualDescendants().OfType<Image>().Any(image=>Equals(image.Tag,a.Id)&&image.Source is not null))
+                                throw new Exception("Object recipe Studio lost its exact preview, resize grip or primary action.");
+                            var search=nested.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name==(rules?"RuleRecipeSearch":"MechanicSearch"));
+                            search.Text="__missing_recipe__";
+                            await Until(()=>rows.Items.Count==0&&!primary.IsEnabled&&ownerCard.IsEffectivelyVisible,
+                                "Empty object recipe search lost the owner or allowed an action.");
+                            search.Text="";
+                            await Until(()=>rows.Items.Count>0&&RecipeTitle().Length>0&&titleLabel.Text==RecipeTitle(),
+                                "Object recipe search did not restore the catalog.");
+                            CaptureTestWindow(nested,rules?"studio-rule-visual-catalog":"studio-paired-visual-catalog");
+                        }
                         if(itemName=="InspectorLogicReadyScripts")
                         {
                             var source=nested.GetLogicalDescendants().OfType<ComboBox>().Single(x=>x.Name=="ObjectScriptLibrarySource");
@@ -202,6 +229,17 @@ public partial class MainWindow
                             if(source.IsVisible||source.SelectedIndex!=1||rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!e.IsBuiltIn)||
                                 !rows.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>e.File=="visibility-toggle"))
                                 throw new Exception("Direct ready catalogue offered local scripts or lost purpose filter.");
+                            var scriptOwner=nested.GetVisualDescendants().OfType<Control>().Single(x=>x.Name=="StudioScriptOwnerCard");
+                            var scriptTitle=nested.GetVisualDescendants().OfType<TextBlock>().Single(x=>x.Name=="StudioScriptSelectedTitle");
+                            var scriptGrip=nested.GetVisualDescendants().OfType<GridSplitter>().Single(x=>x.Name=="StudioScriptLibraryDivider");
+                            var configure=nested.GetVisualDescendants().OfType<Button>().Single(x=>x.Name=="ObjectScriptLibraryConfirm");
+                            await Until(()=>rows.SelectedItem is ProjectObjectScriptLibrary.Entry entry&&scriptTitle.Text==entry.ToString(),
+                                "Script library did not display the selected package.");
+                            if(!Equals(scriptOwner.Tag,a.Id)||ToolTip.GetTip(scriptOwner)?.ToString()?.Contains(a.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                                !scriptOwner.IsEffectivelyVisible||!scriptGrip.IsEffectivelyVisible||!configure.Classes.Contains("primary")||
+                                !scriptOwner.GetVisualDescendants().OfType<Image>().Any(image=>Equals(image.Tag,a.Id)&&image.Source is not null))
+                                throw new Exception("Ready script Studio lost the exact owner preview, resize grip or primary action.");
+                            CaptureTestWindow(nested,"studio-script-ready-catalog");
                         }
                         nested.Close(null);
                     }
