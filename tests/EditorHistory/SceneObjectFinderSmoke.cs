@@ -34,6 +34,12 @@ public partial class MainWindow
             new ForgeTransform2D(963, 470, 0, 1, 1));
         var b = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), ParentId = parentB.Id,
             Name = "Crate", Enabled = false }, new ForgeTransform2D(-860, 680, 0, 1, 1));
+        const string sprite="Assets/Sprites/finder.png";
+        var spritePath=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,sprite);
+        Directory.CreateDirectory(Path.GetDirectoryName(spritePath)!);
+        using(var input=Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
+        using(var output=File.Create(spritePath))input.CopyTo(output);
+        a=ForgeSceneSprite2D.Write(a,sprite);
         // A larger fixture exercises full-scene matching beyond the bounded visible result set.
         var filler = Enumerable.Range(0, SceneObjectFinderWindow.MaximumRows + 1)
             .Select(i => new ForgeSceneEntity { Id = Guid.NewGuid(), Name = $"Filler {i:D3}" }).ToArray();
@@ -99,6 +105,10 @@ public partial class MainWindow
         if (!matches.Select(row => row.Id).ToHashSet().SetEquals([a.Id, b.Id]) ||
             !matches.Select(row => row.Path).ToHashSet().SetEquals(["Dock A/Crate", "Dock B/Crate"]))
             throw new Exception("Duplicate object names not disambiguated.");
+        Rows(window).SelectedItem=matches.Single(row=>row.Id==a.Id);
+        await Until(()=>Find<Image>(window,"StudioObjectFindPreview").Source is not null&&
+            Find<SelectableTextBlock>(window,"StudioObjectFindDetails").Text?.Contains(a.Id.ToString("D"))==true,
+            "Object finder exact authored image/identity missing.");
         await Task.Delay(100); CaptureTestWindow(window, "scene-object-finder");
         Query(window).Text = "does-not-exist";
         Click(Find<Button>(window, "SceneObjectFindSelect"));

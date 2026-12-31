@@ -31,8 +31,13 @@ public partial class MainWindow
         _confirming = true;
         try
         {
-            choice = await new SceneObjectFinderWindow(scene, _hiddenObjects, _fixedObjects, _selectedEntityId)
-                .ShowDialog<SceneObjectChoice?>(this);
+            choice = await new SceneObjectFinderWindow(scene, _hiddenObjects, _fixedObjects, _selectedEntityId, entity=>
+            {
+                var path=SceneSpriteAnimation.EditorSprite(entity);
+                var bitmap=path is null?null:GetSpriteBitmap(path);
+                var region=SceneSpriteRegion.Displayed(entity);
+                return bitmap is not null&&SceneSpriteRegion.Pixels(bitmap,region).HasValue?SceneSpriteRegion.Image(bitmap,region):null;
+            }).ShowDialog<SceneObjectChoice?>(this);
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("SceneObjectFindTitle"), error); return; }
         finally { _confirming = false; }

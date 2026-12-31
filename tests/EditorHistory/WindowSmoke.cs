@@ -26024,6 +26024,8 @@ public partial class MainWindow
                         await TraceSmokeStageAsync(nameof(VerifyJointMechanicCatalogAsync), () => VerifyJointMechanicCatalogAsync(root));
                         await TraceSmokeStageAsync(nameof(VerifyIncomingJointConnectionsAsync), () => VerifyIncomingJointConnectionsAsync(root));
                     }
+                    if (Changes("ProjectSharedKeys","SharedKey"))
+                        await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root,reviewOnly:true));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }

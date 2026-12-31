@@ -956,7 +956,7 @@ public partial class MainWindow
     }
 
     /// <summary>Choose an exact remote-scene key from the actual trigger picker; cross-scene stock survives standalone reload.</summary>
-    private async Task VerifyProjectSharedKeyPickerAsync(DirectoryInfo root)
+    private async Task VerifyProjectSharedKeyPickerAsync(DirectoryInfo root,bool reviewOnly=false)
     {
         const string key="Quest.RemoteKey",other="quest.remotekey",titleA="Станция сбора",titleB="Комната финиша",blocked="Нужен образец из станции.";
         string L(string resource)=>EditorLocalization.Get(resource);
@@ -1042,9 +1042,17 @@ public partial class MainWindow
                 list.SelectedItem=list.Items.Cast<object>().Single();await Until(()=>Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled&&Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(first.SceneId.ToString("D"))&&
                     Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(graphId.ToString("D"))&&
                     Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(hudId.ToString("D")),"Project key exact source details missing");
+                await Until(()=>Find<TextBlock>(modal,"StudioSharedKeySelected").Text==key,"Project key selection title missing.");
+                modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"project-shared-key-picker");
                 Click(Find<Button>(modal,"ProjectSharedKeysCancel"));await Until(()=>!modal.IsVisible,"Project key cancel not closed");
             }finally{if(modal.IsVisible)modal.Close();}
             if(input.Text!=before||await ProjectService.ReadSceneGraphSourceAsync(project,second) is not null)throw new Exception("Project key cancel changed parent field or graph");
+            if(reviewOnly)
+            {
+                // The focused PR reviews the actual dialog; main retains the complete export scenario.
+                window.Close();await Until(()=>!window.IsVisible&&!_confirming,"Project key review picker did not close.");
+                return;
+            }
             modal=await Open();
             try
             {

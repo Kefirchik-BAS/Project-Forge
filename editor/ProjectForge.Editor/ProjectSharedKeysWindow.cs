@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -25,19 +26,24 @@ internal sealed class ProjectSharedKeysWindow:Window
     internal ProjectSharedKeysWindow(ProjectSharedKeyReport report,string initial,Guid? graphScene=null,bool acrossScenes=false)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("ProjectSharedKeysTitle");Width=850;Height=620;MinWidth=550;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=L("ProjectSharedKeysTitle");Width=940;Height=650;MinWidth=650;MinHeight=440;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var search=new TextBox{Name="ProjectSharedKeysSearch",PlaceholderText=L("ProjectSharedKeysSearch")};
         var list=new ListBox{Name="ProjectSharedKeysList",ItemsSource=report.Rows};
         var details=new SelectableTextBlock{Name="ProjectSharedKeysDetails",TextWrapping=TextWrapping.Wrap};
-        var preview=new ScrollViewer{Content=details};var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(list);Grid.SetColumn(preview,1);body.Children.Add(preview);
+        var selectedTitle=new TextBlock{Name="StudioSharedKeySelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+        var count=new TextBlock{Name="StudioSharedKeyCount",TextWrapping=TextWrapping.Wrap,Opacity=.8};
+        list.ItemTemplate=new FuncDataTemplate<ProjectSharedKeyRow>((row,_)=>row is null?null:new StackPanel
+        {Margin=new Thickness(3),Spacing=3,Children={
+            new TextBlock{Text=row.Key,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=EditorLocalization.Format("StudioSharedKeyScenes",row.References.Count()),FontSize=11,Opacity=.75}}});
         var apply=new Button{Name="ProjectSharedKeysApply",Content=L("ProjectSharedKeysChoose"),IsEnabled=false,IsVisible=graphScene is null};
         var sites=new ComboBox{Name="ProjectSharedKeysLocalSites",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites")};
         var jump=new Button{Name="ProjectSharedKeysJump",Content=L("ProjectSharedKeysJump"),IsEnabled=false};
         var cancel=new Button{Name="ProjectSharedKeysCancel",Content=L("Cancel")};
         var status=new TextBlock{Name="ProjectSharedKeysStatus",TextWrapping=TextWrapping.Wrap,Foreground=report.Incomplete?Brushes.Gold:Brushes.LightGray,
             Text=EditorLocalization.Format(report.Incomplete?"ProjectSharedKeysPartial":"ProjectSharedKeysComplete",report.ScannedScenes,report.TotalScenes,report.UnreadableGraphs)};
-        var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L(graphScene is null?"ProjectSharedKeysHelp":acrossScenes?"ProjectSharedKeysBrowseAllHelp":"ProjectSharedKeysBrowseHelp"),TextWrapping=TextWrapping.Wrap},status,search}};
-        var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};grid.Children.Add(header);Grid.SetRow(body,1);grid.Children.Add(body);
+        var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L(graphScene is null?"ProjectSharedKeysHelp":acrossScenes?"ProjectSharedKeysBrowseAllHelp":"ProjectSharedKeysBrowseHelp"),TextWrapping=TextWrapping.Wrap},status}};
+        apply.Classes.Add("primary");jump.Classes.Add("primary");
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};
         var footer=new StackPanel{Spacing=5};
         if(graphScene is not null)
@@ -45,10 +51,12 @@ internal sealed class ProjectSharedKeysWindow:Window
             footer.Children.Add(new TextBlock{Text=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites"),TextWrapping=TextWrapping.Wrap});
             var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=7};row.Children.Add(sites);Grid.SetColumn(jump,1);row.Children.Add(jump);footer.Children.Add(row);
         }
-        footer.Children.Add(buttons);Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
+        footer.Children.Add(buttons);
+        Content=StudioAssetCatalog.Build(this,Title,header,search,search,list,count,selectedTitle,StudioAssetCatalog.Surface(details),footer,"StudioSharedKeys");
         void Selection()
         {
             var selected=list.SelectedItem as ProjectSharedKeyRow;apply.IsEnabled=graphScene is null&&selected is not null;
+            selectedTitle.Text=selected?.Key??L("ProjectSharedKeysSelect");
             if(graphScene is Guid current)
             {
                 var currentSites=selected?.References.Where(r=>r.SceneId==current||(acrossScenes&&r.SavedGraphDigest is not null))
@@ -67,12 +75,14 @@ internal sealed class ProjectSharedKeysWindow:Window
                         " · "+SiteLabel(site)+"\n"+site.Id.ToString("D")))+(r.SitesTruncated?"\n"+L("SharedKeyDetailsClipped"):"")));
         }
         search.TextChanged+=(_,_)=>{string term=search.Text?.Trim()??"";list.ItemsSource=report.Rows.Where(r=>r.Key.Contains(term,StringComparison.OrdinalIgnoreCase)||
-            r.References.Any(s=>s.SceneName.Contains(term,StringComparison.OrdinalIgnoreCase)||s.SceneId.ToString("D").Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();list.SelectedIndex=-1;Selection();};
+            r.References.Any(s=>s.SceneName.Contains(term,StringComparison.OrdinalIgnoreCase)||s.SceneId.ToString("D").Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();list.SelectedIndex=-1;
+            count.Text=EditorLocalization.Format("StudioSharedKeyCount",list.ItemCount,report.Rows.Count());Selection();};
         list.SelectionChanged+=(_,_)=>Selection();
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{if(graphScene is null&&list.SelectedItem is ProjectSharedKeyRow row)Close(row.Key);};
         sites.SelectionChanged+=(_,_)=>jump.IsEnabled=sites.SelectedItem is SiteChoice;
         jump.Click+=(_,_)=>{if(graphScene is not null&&sites.SelectedItem is SiteChoice target)Close(target.Target);};
         // Selection is explicit; a previously authored literal is offered without mutating the parent.
-        list.SelectedItem=report.Rows.SingleOrDefault(r=>r.Key==initial);Selection();
+        list.SelectedItem=report.Rows.SingleOrDefault(r=>r.Key==initial);count.Text=EditorLocalization.Format("StudioSharedKeyCount",list.ItemCount,report.Rows.Count());Selection();
+        Opened+=(_,_)=>search.Focus();
     }
 }
