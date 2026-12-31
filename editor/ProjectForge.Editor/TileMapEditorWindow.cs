@@ -132,6 +132,70 @@ internal sealed class TileMapDraft
         return Commit(MoveChanges(source,review.Target,out _),source.CellSize);
     }
 
+    /// <summary>Transfer only occupied source cells; preserve atlas, orientation, solidity and terrain metadata.</summary>
+    private CellChange[] LayerChanges(TileLayerRequest request,out int sourceCount,out int written,out int removed,out TileCell[] conflicts)
+    {
+        var source=_cells.Values.Where(c=>c.Layer==request.Source&&(request.WholeMap||
+            ((long)c.X>=request.X&&(long)c.X< (long)request.X+TileMapEditorWindow.Columns&&
+             (long)c.Y>=request.Y&&(long)c.Y< (long)request.Y+TileMapEditorWindow.Rows)))
+            .OrderBy(c=>c.Y).ThenBy(c=>c.X).ToArray();
+        var changes=new List<CellChange>();var occupied=new List<TileCell>();
+        sourceCount=source.Length;written=0;removed=0;
+        foreach(var tile in source)
+        {
+            if(!SceneTileMap.ValidCell(request.CellSize,tile.X,tile.Y))
+                throw new InvalidDataException(EditorLocalization.Get("TileMapInvalidStroke"));
+            var after=tile with{Layer=request.Target};
+            var key=(request.Target,tile.X,tile.Y);
+            var prior=_cells.GetValueOrDefault(key);
+            // Equal authored tiles need not be rewritten or confirmed. All differing occupied targets are explicit conflicts.
+            if(prior!=after)
+            {
+                if(prior is not null)occupied.Add(prior);
+                changes.Add(new(key,prior,after));written++;
+            }
+            if(request.Move){changes.Add(new((request.Source,tile.X,tile.Y),tile,null));removed++;}
+        }
+        conflicts=occupied.ToArray();return changes.ToArray();
+    }
+
+    /// <summary>Read-only preflight of transfer scope, overwrite conflicts, asset quota and resulting collision budget.</summary>
+    internal TileLayerReview ReviewLayer(TileLayerRequest request)
+    {
+        if(request.Revision!=Revision)return new(request,0,0,0,[],"TileMoveStale");
+        if(request.Source is <0 or >=SceneTileMap.LayerCount||request.Target is <0 or >=SceneTileMap.LayerCount||
+            request.Source==request.Target)return new(request,0,0,0,[],"TileLayerDifferent");
+        if(request.CellSize is <SceneTileMap.MinCellSize or >SceneTileMap.MaxCellSize)
+            return new(request,0,0,0,[],"TileMapInvalidSize");
+        var changes=LayerChanges(request,out int count,out int written,out int removed,out var conflicts);
+        TileLayerReview Result(string? error)=>new(request,count,written,removed,conflicts,error);
+        if(changes.Length==0)return Result("TileLayerNoChange");
+        if(conflicts.Length>0&&!request.Overwrite)return Result("TileMoveOccupied");
+        int resultingCount=_cells.Count+changes.Count(c=>c.Before is null&&c.After is not null)-
+            changes.Count(c=>c.Before is not null&&c.After is null);
+        long resultingChars=_cells.Values.Sum(p=>(long)p.AssetPath.Length)+
+            changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0));
+        if(resultingCount>SceneTileMap.MaxCells||resultingChars>SceneTileMap.MaxAssetChars)return Result("TileMapLimit");
+        if(changes.Any(c=>c.Before?.Solid==true||c.After?.Solid==true))
+        {
+            var next=new Dictionary<(int Layer,int X,int Y),TileCell>(_cells);
+            foreach(var change in changes)
+                if(change.After is null)next.Remove(change.Cell);else next[change.Cell]=change.After;
+            _=SceneTileMap.BuildCollisionRects(request.CellSize,next.Values);
+        }
+        return Result(null);
+    }
+
+    /// <summary>Revalidate the exact reviewed revision and commit both layers and terrain neighbors in one Undo.</summary>
+    internal bool TransferLayer(TileLayerReview review)
+    {
+        var current=ReviewLayer(review.Request);
+        if(!review.CanApply||!current.CanApply||current.SourceCount!=review.SourceCount||
+            current.Written!=review.Written||current.Removed!=review.Removed||!current.Conflicts.SequenceEqual(review.Conflicts))
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        return Commit(LayerChanges(review.Request,out _,out _,out _,out _),review.Request.CellSize);
+    }
+
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
@@ -346,7 +410,9 @@ internal sealed class TileMapEditorWindow : Window
         palette.Click+=async(_,_)=>await OpenPaletteAsync();
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
         atlas.Click+=async(_,_)=>await OpenAtlasAsync();
-        layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
+        var layerTransfer=new Button{Name="TileLayerTransfer",Content=T("TileLayerTitle"),Margin=new Thickness(3)};
+        ToolTip.SetTip(layerTransfer,T("TileLayerHelp"));layerTransfer.Click+=async(_,_)=>await OpenLayerTransferAsync();
+        layers.Children.Add(layerTransfer);layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
         var presets=new WrapPanel{Orientation=Orientation.Horizontal};
         void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
         Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
@@ -720,6 +786,21 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Round-trippable bounded integer world cell size.</summary>
     private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
         ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
+
+    /// <summary>Show a layer transfer review without altering the map until the exact request is confirmed.</summary>
+    private async Task OpenLayerTransferAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion)return;
+        try
+        {
+            int size=ReadSize();
+            var reviewed=await new TileMapLayerWindow(_draft,_x,_y,size,_layer.SelectedIndex).ShowDialog<TileLayerReview?>(this);
+            if(reviewed is null||_surface.HasActiveGesture||_movingRegion)return;
+            if(ReadSize()!=size)throw new InvalidDataException(T("TileMoveStale"));
+            if(_draft.TransferLayer(reviewed)){_moveSource=null;_layer.SelectedIndex=reviewed.Request.Target;RefreshStatus(null);}
+        }
+        catch(InvalidDataException error){RefreshStatus(error.Message);}
+    }
 
     /// <summary>Review the current unsaved draft and navigate only when the exact revision still matches.</summary>
     private async Task OpenOverviewAsync()
