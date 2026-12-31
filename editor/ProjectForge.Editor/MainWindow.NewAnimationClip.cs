@@ -74,7 +74,7 @@ public partial class MainWindow
                 if (!ScopeValid()) throw new InvalidDataException(EditorLocalization.Get("NewAnimationClipChanged"));
                 return checkedClip;
             }
-            var review = await new NewAnimationClipWindow(entries, capacity, names, entity.Name + " [" + id.ToString("D") + "]", Inspect)
+            var review = await new NewAnimationClipWindow(entries, capacity, names, entity.Name + " [" + id.ToString("D") + "]", Inspect,root)
                 .ShowDialog<NewAnimationClipReview?>(this);
             if (review is null) return;
             var current = await Inspect(review.Request, CancellationToken.None);

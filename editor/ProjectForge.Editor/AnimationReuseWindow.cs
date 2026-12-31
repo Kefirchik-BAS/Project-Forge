@@ -11,6 +11,9 @@ internal sealed class AnimationReuseWindow : Window
 {
     private readonly ListBox _scenes = new() { Name = "AnimationReuseScenes" };
     private readonly ListBox _objects = new() { Name = "AnimationReuseObjects" };
+    private readonly string? _directory;
+    private readonly ComboBox _clipChoice=new(){Name="StudioAnimationReuseClip",HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
+    private readonly Button _preview=new(){Name="StudioAnimationReusePreview",Content=T("AnimationPreview"),IsEnabled=false};
     private readonly ListBox _details = new() { Name = "AnimationReuseDetails" };
     private readonly TextBlock _status = new() { Name = "AnimationReuseStatus", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
     private readonly Button _reviewButton = new() { Name = "AnimationReuseReview", Content = T("AnimationReuseReview"), IsEnabled = false };
@@ -29,39 +32,50 @@ internal sealed class AnimationReuseWindow : Window
 
     internal AnimationReuseWindow(AnimationReuseScene[] scenes, ForgeSceneEntity target,
         Func<AnimationReuseScene, Task<AnimationReuseSources>> list,
-        Func<AnimationReuseSources, AnimationReuseSource, CancellationToken, Task<AnimationReuseReview>> inspect)
+        Func<AnimationReuseSources, AnimationReuseSource, CancellationToken, Task<AnimationReuseReview>> inspect,string? directory=null)
     {
-        _list = list; _inspect = inspect;
-        Title = T("AnimationReuseTitle"); Width = 900; Height = 620; MinWidth = 680; MinHeight = 450;
+        _list = list; _inspect = inspect;_directory=directory;
+        Title = T("AnimationReuseTitle"); Width = 1000; Height = 680; MinWidth = 680; MinHeight = 450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
         var intro = new StackPanel { Spacing = 5 };
         intro.Children.Add(new TextBlock { Text = T("AnimationReuseHelp"), TextWrapping = TextWrapping.Wrap });
         intro.Children.Add(new SelectableTextBlock { Text = EditorLocalization.Format("AnimationReuseTarget", target.Name, target.Id.ToString("D")),
             TextWrapping = TextWrapping.Wrap });
-        intro.Children.Add(_status); body.Children.Add(intro);
-        var columns = new Grid { ColumnDefinitions = new("310,*"), ColumnSpacing = 10 };
-        var selectors = new Grid { RowDefinitions = new("Auto,*,Auto,*"), RowSpacing = 5 };
-        selectors.Children.Add(new TextBlock { Text = T("AnimationReuseSceneLabel"), FontWeight = FontWeight.SemiBold });
+        intro.Children.Add(_status);body.Children.Add(StudioAssetCatalog.Surface(intro));
+        var columns = new Grid { ColumnDefinitions = new("306,6,*"), ColumnSpacing = 5 };
+        columns.ColumnDefinitions[0].MinWidth=220;columns.ColumnDefinitions[2].MinWidth=250;
+        var selectors = new Grid { RowDefinitions = new("*,*"), RowSpacing = 6 };
         _scenes.ItemTemplate = new FuncDataTemplate<AnimationReuseScene>((row, _) => Row(row?.ToString() ?? ""));
         _scenes.ItemsSource = scenes;
-        Grid.SetRow(_scenes, 1); selectors.Children.Add(_scenes);
-        var label = new TextBlock { Text = T("AnimationReuseObjectLabel"), FontWeight = FontWeight.SemiBold };
-        Grid.SetRow(label, 2); selectors.Children.Add(label);
+        var sceneSection=StudioDialog.Section(T("AnimationReuseSceneLabel"),_scenes);selectors.Children.Add(sceneSection);
         _objects.ItemTemplate = new FuncDataTemplate<AnimationReuseSource>((row, _) => Row(row?.ToString() ?? ""));
-        Grid.SetRow(_objects, 3); selectors.Children.Add(_objects);
+        var objectSection=StudioDialog.Section(T("AnimationReuseObjectLabel"),_objects);Grid.SetRow(objectSection,1);selectors.Children.Add(objectSection);
         columns.Children.Add(selectors);
+        StudioDialog.Divider(columns,1,0,"StudioAnimationReuseDivider");
         var detail = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 5 };
-        detail.Children.Add(new TextBlock { Text = T("AnimationReusePreview"), FontWeight = FontWeight.SemiBold });
+        _clipChoice.ItemTemplate=new FuncDataTemplate<NamedSpriteClip>((clip,_)=>Row(clip?.Name??""));
+        var chooser=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={_clipChoice}};
+        Grid.SetColumn(_preview,1);chooser.Children.Add(_preview);
+        detail.Children.Add(StudioDialog.Section(T("AnimationPreview"),chooser));
         Grid.SetRow(_details, 1); detail.Children.Add(_details);
         _details.ItemTemplate = new FuncDataTemplate<string>((row, _) => Row(row ?? ""));
-        Grid.SetColumn(detail, 1); columns.Children.Add(detail);
+        var section=StudioDialog.Section(T("AnimationReusePreview"),detail);section.Name="StudioAnimationReuseDetails";
+        Grid.SetColumn(section, 2); columns.Children.Add(section);
         Grid.SetRow(columns, 1); body.Children.Add(columns);
         var cancel = new Button { Content = T("Cancel"), Name = "AnimationReuseCancel", IsCancel = true };
         cancel.Click += (_, _) => Close();
+        _apply.Classes.Add("primary");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { cancel, _reviewButton, _apply } };
         Grid.SetRow(buttons, 2); body.Children.Add(buttons); Content = body;
+        _clipChoice.SelectionChanged+=(_,_)=>_preview.IsEnabled=_directory is not null&&_approved is {} reviewed&&
+            ExactSelection(reviewed)&&_clipChoice.SelectedItem is NamedSpriteClip clip&&reviewed.Library.Find(clip.Id) is not null;
+        _preview.Click+=async(_,_)=>{
+            if(_directory is not null&&_approved is {} reviewed&&ExactSelection(reviewed)&&
+                _clipChoice.SelectedItem is NamedSpriteClip picked&&reviewed.Library.Find(picked.Id) is {} clip)
+                await new AnimationPreviewWindow(_directory,clip.Clip).ShowDialog(this);
+        };
         _scenes.SelectionChanged += async (_, _) => await LoadSceneAsync();
         _objects.SelectionChanged += (_, _) => RefreshSource();
         _reviewButton.Click += async (_, _) => await ReviewAsync();
@@ -113,6 +127,7 @@ internal sealed class AnimationReuseWindow : Window
         _inspection?.Cancel(); _inspection = null; _reviewingList = null; _reviewingSource = null;
         _approved = null; _apply.IsEnabled = false; _reviewButton.IsEnabled = false;
         _details.ItemsSource = Array.Empty<string>();
+        _clipChoice.ItemsSource=Array.Empty<NamedSpriteClip>();_clipChoice.IsEnabled=_preview.IsEnabled=false;
     }
 
     private void RefreshSource()
@@ -162,6 +177,7 @@ internal sealed class AnimationReuseWindow : Window
             details.Add(T("AnimationReuseAssets"));
             details.AddRange(review.Assets.Select(asset => $"✓ {asset.Path} · {asset.Size.Width}×{asset.Size.Height}"));
             _details.ItemsSource = details;
+            _clipChoice.ItemsSource=library.Clips;_clipChoice.IsEnabled=true;_clipChoice.SelectedItem=library.Default;
             _status.Text = EditorLocalization.Format("AnimationReuseReviewed", library.Clips.Length,
                 library.Clips.Sum(clip => clip.Clip.Frames.Length), review.Assets.Length);
             _apply.IsEnabled = true; _reviewButton.IsEnabled = true;

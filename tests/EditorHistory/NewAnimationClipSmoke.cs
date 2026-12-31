@@ -115,6 +115,15 @@ public partial class MainWindow
             if (!dialog.IsVisible) throw new Exception("Stale clip settings accepted.");
             Find<TextBox>(dialog,"NewClipFps").Text = "18";
             await Review(dialog,"1. " + b);
+            Click(Find<Button>(dialog,"StudioNewClipPreview"));
+            await Until(()=>dialog.OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible),"Reviewed clip preview missing.");
+            var preview=dialog.OwnedWindows.OfType<AnimationPreviewWindow>().Single(w=>w.IsVisible);
+            await Until(()=>Find<Image>(preview,"AnimationPreviewImage").Source is not null,"Reviewed clip image missing.");
+            if(preview.CurrentPosition!=0||!Find<Button>(dialog,"NewClipApply").Classes.Contains("primary"))
+                throw new Exception("New clip preview or Studio apply.");
+            preview.Close();
+            await Until(()=>!preview.IsVisible,"Preview did not close.");
+            NoWrites();
             await Task.Delay(150); CaptureTestWindow(dialog,"new-animation-images-review");
             await Finish(dialog,"NewClipApply");
             var first = _currentScene!;

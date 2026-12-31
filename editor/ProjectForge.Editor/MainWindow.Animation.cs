@@ -193,7 +193,7 @@ public partial class MainWindow
             SceneAnimationLibrary.Read(entity) is not {} library||SelectedAnimation(entity) is not {} selected) return;
         try
         {
-            var result=await new AnimationTransitionsWindow(entity.Name,library,selected.Id,!_fixedObjects.Contains(entity.Id))
+            var result=await new AnimationTransitionsWindow(entity.Name,library,selected.Id,!_fixedObjects.Contains(entity.Id),Path.GetDirectoryName(project.ProjectFilePath)!)
                 .ShowDialog<AnimationTransitionsWindow.Result?>(this);
             if(result is null||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
                 _selectedEntityId!=entity.Id||_fixedObjects.Contains(entity.Id)||_groupSelection.Length>1) return;

@@ -26,9 +26,9 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly Button _apply = new() { Name = "AnimationTimelineApply" };
     private readonly Button _cancel = new() { Name = "AnimationTimelineCancel", IsCancel = true };
     private readonly NumericUpDown _draftFps = new() { Name = "AnimationTimelineFps", Minimum = 1, Maximum = 60,
-        Increment = 1, FormatString = "0", Width = 90 };
+        Increment = 1, FormatString = "0", Width = 132 };
     private readonly NumericUpDown _draftHold = new() { Name = "AnimationTimelineHold", Minimum = 1, Maximum = SceneSpriteAnimation.MaxHold,
-        Increment = 1, FormatString = "0", Width = 90 };
+        Increment = 1, FormatString = "0", Width = 132 };
     private int _holdIndex = -1;
     private readonly TextBox _markerName = new() { Name = "AnimationTimelineMarkerName", MaxLength = AnimationFrameMarker.MaxName, MinWidth = 140, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _setMarker = new() { Name = "AnimationTimelineSetMarker" };
@@ -64,7 +64,7 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly Slider _timeline = new() { Name = "AnimationPreviewTimeline", Minimum = 0, SmallChange = 1,
         TickFrequency = 1, IsSnapToTickEnabled = true, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly NumericUpDown _positionInput = new() { Name = "AnimationPreviewSequenceInput", Minimum = 1, Increment = 1,
-        FormatString = "0", Width = 96 };
+        FormatString = "0", Width = 132 };
     private readonly Button _play = new() { Name = "AnimationPreviewPlay" };
     private readonly Button _previous = new() { Name = "AnimationPreviewPreviousFrame" };
     private readonly Button _next = new() { Name = "AnimationPreviewNextFrame" };
@@ -137,13 +137,16 @@ internal sealed class AnimationPreviewWindow : Window
             _draftMotion.Content = EditorLocalization.Get("AnimationMotionOnly");
             _draftPingPong.Content = EditorLocalization.Get("AnimationPingPong");
             _draftReverse.Content = EditorLocalization.Get("AnimationReverse");
-            var playback = new WrapPanel { Children = {
-                new TextBlock { Text = EditorLocalization.Get("AnimationRate"), VerticalAlignment = VerticalAlignment.Center },
-                _draftFps, _draftLoop, _draftMotion, _draftPingPong, _draftReverse } };
-            playbackControls.Children.Add(playback);
-            frameControls.Children.Add(new WrapPanel { Children = {
-                new TextBlock { Text = EditorLocalization.Get("AnimationTimelineHold"), VerticalAlignment = VerticalAlignment.Center },
-                _draftHold } });
+            // Keep a full-width value field even with the two spinner buttons: a two- or three-digit value must never be clipped.
+            Grid NumberRow(string key,NumericUpDown input)
+            {
+                var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
+                row.Children.Add(new TextBlock{Text=EditorLocalization.Get(key),VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
+                Grid.SetColumn(input,1);row.Children.Add(input);return row;
+            }
+            playbackControls.Children.Add(NumberRow("AnimationRate",_draftFps));
+            playbackControls.Children.Add(new WrapPanel{Children={_draftLoop,_draftMotion,_draftPingPong,_draftReverse}});
+            frameControls.Children.Add(NumberRow("AnimationTimelineHold",_draftHold));
             ToolTip.SetTip(_draftHold, EditorLocalization.Get("AnimationTimelineHoldHelp"));
             _draftHold.ValueChanged += (_, _) => ChangeDraftHold();
             _setMarker.Content = EditorLocalization.Get("AnimationTimelineSetMarker");
