@@ -131,6 +131,7 @@ public partial class MainWindow
         }
         Add("StudioCreateEmpty",()=>HierarchyAddPrimary.IsEnabled,OnAddObjectClick);
         Add("PrototypeGalleryTitle",CanCreatePrototypeShape,OnPrototypeGalleryClick);
+        Add("RoomLayoutTitle",CanCreatePrototypeShape,OnRoomLayoutClick);
         Add("PrefabCatalog",()=>PrefabCatalogButton.IsEnabled,OnPrefabCatalogClick);
         Add("StudioCreateImport",()=>true,OnImportSpriteClick);
         return menu;

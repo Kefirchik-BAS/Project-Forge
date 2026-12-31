@@ -53,6 +53,7 @@
             <MenuItem x:Name="PrototypeDiamondMenu" Header="{DynamicResource PrototypeAddDiamond}" Tag="Diamond" Click="OnPrototypeShapeClick"/>
           </MenuItem>
           <MenuItem x:Name="PrototypeGalleryMenu" Header="{DynamicResource PrototypeGalleryTitle}" Click="OnPrototypeGalleryClick"/>
+          <MenuItem x:Name="RoomLayoutMenu" Header="{DynamicResource RoomLayoutTitle}" Click="OnRoomLayoutClick"/>
           <MenuItem Header="{DynamicResource AudioAssets}" Click="OnAudioAssetsClick"/>
           <MenuItem x:Name="SpriteAuditMenu" Header="{DynamicResource SpriteAudit}" Click="OnSpriteAuditClick"/>
           <MenuItem Header="{DynamicResource AudioAudit}" Click="OnAudioAuditClick"/>
