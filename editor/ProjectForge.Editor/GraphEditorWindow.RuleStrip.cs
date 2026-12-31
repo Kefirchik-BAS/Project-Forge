@@ -125,6 +125,15 @@ internal sealed partial class GraphEditorWindow
         _miniMap?.InvalidateVisual();
     }
 
+    /// <summary>Only duplicate or missing object names require a visible identity; the exact UUID is always retained.</summary>
+    private string StudioRuleOwnerCaption(Guid id,ForgeSceneEntity? entity, IReadOnlySet<string>? duplicateNames=null)
+    {
+        if(entity is null)return T("GraphMissing")+" ["+id.ToString("N")[..8]+"]";
+        bool duplicate=duplicateNames?.Contains(entity.Name)??_scene.Entities.Any(other=>other.Id!=id&&
+            string.Equals(other.Name,entity.Name,StringComparison.OrdinalIgnoreCase));
+        return duplicate?entity.Name+" ["+id.ToString("N")[..8]+"]":entity.Name;
+    }
+
     /// <summary>Show the exact declared owner and authored sprite; an unowned or ambiguous rule never uses the selected scene object by guess.</summary>
     private void RefreshStudioRuleOwner(Guid? entry)
     {
@@ -137,7 +146,7 @@ internal sealed partial class GraphEditorWindow
         _studioRuleOwnerButton.IsEnabled=entity is not null;
         _studioRuleOwnerButton.Tag=owner;
         if(owner is not Guid actual)return;
-        _studioRuleOwnerLabel.Text=T("GraphDependencyKindOwner")+" · "+(entity?.Name??T("GraphMissing"))+" ["+actual.ToString("N")[..8]+"]";
+        _studioRuleOwnerLabel.Text=T("GraphDependencyKindOwner")+" · "+StudioRuleOwnerCaption(actual,entity);
         ToolTip.SetTip(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+"\n"+actual.ToString("D")+"\n"+T("ObjScripts"));
         Avalonia.Automation.AutomationProperties.SetName(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+" · "+T("ObjScripts"));
         if(entity is null||ForgeSceneSprite2D.ReadAssetPath(entity) is not string path)return;
@@ -169,15 +178,22 @@ internal sealed partial class GraphEditorWindow
                 _studioRuleOutgoing = null;
                 var owners = _studioRuleOwners = SceneGraphDraft.ObjectRuleOwners(document);
                 var entities = _scene.Entities.ToDictionary(entity => entity.Id);
-                _studioRuleChoices = OutlineEntries().Where(entry => _draft.Find(entry.EntryNodeId) is not null)
+                var duplicateOwners=entities.Values.GroupBy(entity=>entity.Name,StringComparer.OrdinalIgnoreCase)
+                    .Where(group=>group.Count()>1).Select(group=>group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var events=document.Events.ToLookup(item=>item.EntryNodeId);
+                var labels = OutlineEntries().Where(entry => _draft.Find(entry.EntryNodeId) is not null)
                     .Select(entry =>
                     {
                         string owner = owners.TryGetValue(entry.EntryNodeId, out var ownerId)
-                            ? (entities.TryGetValue(ownerId, out var entity) ? entity.Name : T("GraphMissing"))
-                                + " [" + ownerId.ToString("N")[..8] + "] · " : "";
-                        return new Choice(entry.EntryNodeId, owner + NoteLabel(entry.EntryNodeId, entry.Label)
-                            + " [" + entry.EntryNodeId.ToString("N")[..8] + "]");
+                            ? StudioRuleOwnerCaption(ownerId,entities.GetValueOrDefault(ownerId),duplicateOwners)+" · " : "";
+                        var authored=events[entry.EntryNodeId].FirstOrDefault();
+                        string name=StudioNodeCaption(entry.EntryNodeId,entry.Label,authored?.Name,authored?.EventTypeId);
+                        return new Choice(entry.EntryNodeId,owner+name);
                     }).ToArray();
+                var duplicateLabels=labels.GroupBy(choice=>choice.Label,StringComparer.OrdinalIgnoreCase)
+                    .Where(group=>group.Count()>1).Select(group=>group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                _studioRuleChoices=labels.Select(choice=>duplicateLabels.Contains(choice.Label)
+                    ?choice with {Label=choice.Label+" ["+choice.Id.ToString("N")[..8]+"]"}:choice).ToArray();
                 _studioRuleRoot.ItemsSource = _studioRuleChoices;
             }
             var ancestors = _selected is Guid id ? StudioRuleAncestors(id) : null;
@@ -188,6 +204,8 @@ internal sealed partial class GraphEditorWindow
             next ??= candidates.Length == 1 || _selected is null ? candidates.FirstOrDefault()?.Id : null;
             bool rebuild = changed || next != _studioRuleEntry || _studioRuleSelection != _selected && next is null;
             _studioRuleRoot.SelectedItem = _studioRuleChoices.FirstOrDefault(choice => choice.Id == next);
+            ToolTip.SetTip(_studioRuleRoot,_studioRuleRoot.SelectedItem is Choice selectedChoice?
+                selectedChoice.Label+"\n"+selectedChoice.Id.ToString("D")+"\n"+T("StudioGraphRuleHint"):T("StudioGraphRuleHint"));
             _studioRuleRoot.IsEnabled = _studioRuleChoices.Length > 0;
             _studioRuleEdit.IsEnabled = _studioRuleFit.IsEnabled = next.HasValue;
             _studioRuleDocument = document;

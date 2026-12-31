@@ -36,6 +36,7 @@ public partial class MainWindow
         draft.Connect(branch, "false", end);
         var timer = draft.AddNode(GraphNodeTypes.Timer, 30, 230);
         draft.SetProperties(timer, "", null, 2, repeat: true);
+        draft.SetNodeNote(timer,"Доступ по таймеру");
         draft.Connect(timer, "out", branch);
         var loose = draft.AddNode(GraphNodeTypes.Message, 3100, 2500);
         draft.SetProperties(loose, "Несвязанный узел", null, 0);
@@ -58,6 +59,11 @@ public partial class MainWindow
             var fit = Find<Button>(window, "StudioGraphRuleFit");
             var ownerButton = Find<Button>(window,"StudioGraphRuleOwner");
             var canvas = Find<ScrollViewer>(window, "GraphCanvasScroll");
+            var historyUndo=Find<Button>(window,"GraphUndoButton");
+            var settings=Find<Button>(window,"StudioConfigure");
+            if(historyUndo.ContentTemplate is null||settings.ContentTemplate is null||
+                ToolTip.GetTip(historyUndo) is not string||ToolTip.GetTip(settings) is not string)
+                throw new Exception("Compact graph controls lost their localized names and icon templates.");
             Button[] Steps() => phrase.Children.OfType<Button>().ToArray();
             string Short(Guid id) => id.ToString("N")[..8];
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -79,20 +85,25 @@ public partial class MainWindow
                 throw new Exception("Fit rule did not show all actual linked cards while excluding the distant disconnected card.");
             }
             if (ownerButton.IsEffectivelyVisible || !canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !edit.IsEnabled || !fit.IsEnabled ||
-                rootPicker.Items.Count != 2 || !rootPicker.SelectedItem!.ToString()!.Contains(Short(start)) ||
+                rootPicker.Items.Count != 2 || rootPicker.SelectedItem!.ToString()!.Contains(Short(start)) ||
+                ToolTip.GetTip(rootPicker)?.ToString()?.Contains(start.ToString("D"),StringComparison.Ordinal)!=true ||
                 !Steps().Select(button => button.Tag).SequenceEqual(new object[] { start, branch, yes, end, end }) ||
                 !Steps().Any(button => button.Content is TextBlock text && text.Text!.StartsWith(EditorLocalization.Get("RuleElse"))))
                 throw new Exception("Combined rule phrase lost the authored event or branches.");
-            rootPicker.SelectedItem = rootPicker.Items.Cast<object>().Single(item => item.ToString()!.Contains(Short(timer)));
+            rootPicker.SelectedItem = rootPicker.Items.Cast<object>().Single(item => item.ToString()!.Contains(door.Name,StringComparison.Ordinal));
             await Task.Delay(50);
             var ownerImage = Find<Image>(window,"StudioGraphRuleOwnerImage");
             if (!Equals(Steps()[0].Tag, timer) || !Equals(ownerButton.Tag,door.Id) ||
-                !ownerButton.IsEffectivelyVisible || !ownerImage.IsEffectivelyVisible || ownerImage.Source is null)
+                !ownerButton.IsEffectivelyVisible || !ownerImage.IsEffectivelyVisible || ownerImage.Source is null ||
+                !rootPicker.SelectedItem!.ToString()!.Contains("Доступ по таймеру",StringComparison.Ordinal)||
+                rootPicker.SelectedItem!.ToString()!.Contains(Short(timer))||rootPicker.SelectedItem!.ToString()!.Contains(Short(door.Id))||
+                ToolTip.GetTip(ownerButton)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("Changing the rule did not show the exact authored event, object and asset.");
             await FitChecked(timer, branch, yes, end);
             Click(Steps().Single(button => Equals(button.Tag, yes)));
             await Task.Delay(50);
-            if (!rootPicker.SelectedItem!.ToString()!.Contains(Short(timer)) || !Equals(Steps()[0].Tag, timer))
+            if (ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true || !Equals(Steps()[0].Tag, timer))
                 throw new Exception("Shared downstream node switched away from the explicitly chosen event.");
             Click(edit);
             await Task.Delay(50);
@@ -158,7 +169,7 @@ public partial class MainWindow
             await Task.Delay(50);
             var eventRow=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents")
                 .Items.OfType<TreeViewItem>().Single(x=>ToolTip.GetTip(x)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)==true);
-            if(eventRow.Header is not TextBlock eventTitle||eventTitle.Text!.Contains(Short(timer),StringComparison.Ordinal)||
+            if(eventRow.Header is not TextBlock eventTitle||!eventTitle.Text!.Contains("Доступ по таймеру",StringComparison.Ordinal)||eventTitle.Text.Contains(Short(timer),StringComparison.Ordinal)||
                 ScrollViewer.GetHorizontalScrollBarVisibility(tree)!=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled)
                 throw new Exception("Unique structure captions should stay readable without a horizontal UUID scroll.");
             tree.SelectedItem=eventRow;

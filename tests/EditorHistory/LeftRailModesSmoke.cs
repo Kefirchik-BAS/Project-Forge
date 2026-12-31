@@ -62,6 +62,28 @@ public partial class MainWindow
             SceneSelectionSetsButton.IsEffectivelyVisible||ChangeHierarchyParentButton.IsEffectivelyVisible||
             !SceneObjectCountText.IsEffectivelyVisible)
             throw new Exception("Clean Studio hierarchy did not keep tree and count while folding secondary commands.");
+        // The compact hierarchy keeps primary controls and both branch actions in their respective rows.
+        // Measure the actual visible arrangement, not just the XAML parent declarations.
+        static bool FitsRow(Grid row, params Control[] children)
+        {
+            double right=0;
+            foreach(var child in children)
+            {
+                if(!child.IsEffectivelyVisible||child.Bounds.Width<18||child.Bounds.Height<(child is TextBlock?8:18)||
+                    child.TranslatePoint(default,row) is not Point origin||origin.X<right-1||
+                    origin.X+child.Bounds.Width>row.Bounds.Width+1||origin.Y< -1||
+                    origin.Y+child.Bounds.Height>row.Bounds.Height+1)return false;
+                right=origin.X+child.Bounds.Width;
+            }
+            return true;
+        }
+        if(!FitsRow(HierarchyPrimaryActions,HierarchyAddPrimary,HierarchyDeletePrimary,HierarchyFocusToolsToggle)||
+            !FitsRow(HierarchyTreeStatus,HierarchyTreeToggle,SceneObjectCountText,HierarchyCollapseActions)||
+            !FitsRow(HierarchyCollapseActions,HierarchyCollapseAllButton,HierarchyExpandAllButton)||
+            !FitsRow(InspectorLogicActions,InspectorObjectSources,InspectorObjectScripts,InspectorLogicAdd)||
+            ToolTip.GetTip(HierarchyFocusToolsToggle) is not string ||
+            ToolTip.GetTip(HierarchyCollapseAllButton) is not string || ToolTip.GetTip(HierarchyExpandAllButton) is not string)
+            throw new Exception("Compact Studio hierarchy controls clipped or left their two rows.");
         // The four real tools have distinct gesture semantics. Changing tool and cancelling an actual preview
         // must never modify the scene, selection or history; the automatic mode remains the default.
         var toolBaseline=_currentScene!;

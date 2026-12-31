@@ -54,6 +54,20 @@ internal sealed partial class GraphEditorWindow
             button.Padding=new Thickness(7,4);
             button.Margin=new Thickness(0,1,4,1);
         }
+        // Familiar history and settings icons leave room for the authored graph at desktop widths.
+        // Keep the underlying localized content and exact command intact for assistive technology and automation.
+        static void CompactIcon(Button button,string glyph,string tooltip)
+        {
+            button.ContentTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((_,_)=>new TextBlock
+                {Text=glyph,FontSize=15,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
+            button.MinWidth=28;button.Padding=new Thickness(5,3);
+            Avalonia.Automation.AutomationProperties.SetName(button,button.Content?.ToString()??tooltip);
+            ToolTip.SetTip(button,tooltip);
+        }
+        CompactIcon(_undo,"↶",T("GraphUndo"));
+        CompactIcon(_redo,"↷",T("GraphRedo"));
+        if(commands.Children.OfType<Button>().FirstOrDefault(b=>b.Name=="StudioConfigure") is {} configure)
+            CompactIcon(configure,"⚙",T("GraphWorkspaceSettings"));
         var bar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
         scene.MaxWidth=110;
         ToolTip.SetTip(scene,_scene.Name);
