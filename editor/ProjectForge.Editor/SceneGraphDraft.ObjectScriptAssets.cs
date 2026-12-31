@@ -469,6 +469,8 @@ internal sealed partial class SceneGraphDraft
         Dictionary<Guid,string>? EventKeys=null,Dictionary<Guid,ObjectPairBinding>? EventPairs=null,Guid[]? PairParticipants=null)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
+        // Deletions and new subscriptions require individual review even when the baseline has not diverged.
+        internal bool SafeForAutomaticSelection=>!Conflict&&Removed is not {Length:>0}&&AddedEvents is not {Count:>0};
     }
     internal sealed record FileReview(GraphDocument Source, GraphDocument Package, List<FileEdit> Edits, int Matched, int Skipped);
 
