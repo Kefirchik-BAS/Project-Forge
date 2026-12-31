@@ -102,6 +102,7 @@ public partial class MainWindow
         if (GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
+        if (GroupVariationMenu.IsEnabled) yield return Tool("GroupVariationTitle", "разброс декор разнообразие случайный масштаб поворот variation random scatter transform", OnGroupVariationClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
         if (CanUseSceneSelectionSets()) yield return Tool("ComponentQueryTitle", "найти выделить компоненты без коллайдера фильтр component missing select", OnComponentQueryClick);
         if (CanSelectSimilarSceneObjects()) yield return Tool("SimilarSceneTitle", "выделить похожие спрайт компоненты атлас select similar sprite component crop", OnSceneSimilarSelectionClick);

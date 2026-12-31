@@ -56,10 +56,24 @@ public partial class MainWindow
             bool Reachable(Button button)=>button.IsEffectivelyVisible&&button.IsEnabled&&button.Bounds.Width>20&&button.Bounds.Height>10&&
                 button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),this) is Point point&&
                 this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(button);
-            for(int i=0;i<80&&(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing));i++)await Task.Delay(25);
-            if(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing))
-                throw new Exception("Group quick component filters are not reachable at narrow inspector width.");
+            for(int i=0;i<80&&(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing)||!Reachable(GroupVariationButton));i++)await Task.Delay(25);
+            if(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing)||!Reachable(GroupVariationButton)||
+                GroupRenameButton.Bounds.Right>GroupVariationButton.Bounds.Left+1)
+                throw new Exception("Group filters or variation tools are not reachable at narrow inspector width.");
             CaptureEditorView("studio-group-dashboard");
+            Click(GroupVariationButton);
+            for(int i=0;i<100&&!OwnedWindows.OfType<GroupVariationWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var variation=OwnedWindows.OfType<GroupVariationWindow>().Single(w=>w.IsVisible);
+            T Field<T>(string name) where T:Control=>variation.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            Click(Field<Button>("GroupVariationDecor"));
+            for(int i=0;i<50&&!Field<Button>("GroupVariationApply").IsEnabled;i++)await Task.Delay(25);
+            if(!Field<Button>("GroupVariationApply").IsEnabled||Field<ListBox>("GroupVariationRows").Items.OfType<GroupVariationRow>().Count()!=3)
+                throw new Exception("Group variation did not expose a reviewed plan.");
+            await Task.Delay(100);CaptureTestWindow(variation,"studio-group-dashboard-variation");
+            Click(Field<Button>("GroupVariationCancel"));
+            for(int i=0;i<100&&(variation.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
+            if(variation.IsVisible||_confirming||!IsEnabled)throw new Exception("Variation review did not cancel.");
+            Unchanged();
             GroupAppearanceExpander.IsExpanded=true;
             await Task.Delay(80);
             if(!GroupAppearanceButton.IsEffectivelyVisible||GroupAppearanceButton.Bounds.Width<=30||

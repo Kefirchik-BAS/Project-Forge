@@ -21205,6 +21205,42 @@ public partial class MainWindow
         }
         if (!GroupTransformButton.IsVisible || !GroupTransformButton.IsEnabled || !GroupTransformMenu.IsEnabled)
             throw new Exception("Group transform action not available");
+        var selected=baseline.Entities.Where(e=>e.Id==a||e.Id==b).ToArray();
+        var variationTargets=GroupVariationPlan.Prepare(baseline,selected,new HashSet<Guid>());
+        var variationRequest=new GroupVariationRequest(123,12,8,15,10);
+        var variation=GroupVariationPlan.Review(variationTargets,variationRequest);
+        var reverse=GroupVariationPlan.Review(variationTargets.Reverse().ToArray(),variationRequest);
+        if(variation.Changes.Count!=2||variation.Changes.Any(pair=>reverse.Changes[pair.Key]!=pair.Value)||
+            variation.Changes.Any(pair=>{
+                var old=variationTargets.Single(target=>target.Id==pair.Key).Before;var next=pair.Value;
+                return Math.Abs(next.PositionX-old.PositionX)>12.000000001||Math.Abs(next.PositionY-old.PositionY)>8.000000001||
+                    Math.Abs(next.RotationDegrees-old.RotationDegrees)>15.000000001||
+                    Math.Abs(next.ScaleX/old.ScaleX-next.ScaleY/old.ScaleY)>1e-12;
+            })||GroupVariationPlan.Review(variationTargets,variationRequest with{X=0,Y=0,Angle=0,ScalePercent=0}).Changes.Count!=0)
+            throw new Exception("Object variation was not deterministic or did not preserve aspect ratios.");
+        var child=Entity(b) with{ParentId=a};var branch=baseline with{Entities=[Entity(a),child,unrelated]};
+        var branchReview=GroupVariationPlan.Review(GroupVariationPlan.Prepare(branch,branch.Entities,new HashSet<Guid>{c}),variationRequest);
+        if(branchReview.Changes.Count!=0||branchReview.Rows.Count(row=>row.Blocked=="GroupVariationHierarchy")!=2||
+            branchReview.Rows.Single(row=>row.Id==c).Blocked!="GroupVariationProtected")
+            throw new Exception("Variation separated a hierarchy or hidden object.");
+        GroupVariationButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(()=>OwnedWindows.OfType<GroupVariationWindow>().Any(w=>w.IsVisible),"Variation dialog not opened");
+        var variationDialog=OwnedWindows.OfType<GroupVariationWindow>().Single(w=>w.IsVisible);
+        T VariationControl<T>(string name) where T:Control=>variationDialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        VariationControl<Button>("GroupVariationScatter").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        VariationControl<TextBox>("GroupVariationSeed").Text="123";
+        await WaitFor(()=>VariationControl<Button>("GroupVariationApply").IsEnabled,"Variation preview not ready");
+        var rows=VariationControl<ListBox>("GroupVariationRows").Items.OfType<GroupVariationRow>().ToArray();
+        if(rows.Length!=2||rows.Any(row=>!row.Changed))throw new Exception("Variation review omitted objects.");
+        await Task.Delay(80);CaptureTestWindow(variationDialog,"group-variation");
+        VariationControl<Button>("GroupVariationApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(()=>!variationDialog.IsVisible&&!_confirming,"Variation did not apply");
+        if(rows.Any(row=>Pose(row.Id)!=row.After)||!UndoMenu.IsEnabled||Entity(c)!=unrelated||
+            SceneSpritePresentation.Read(Entity(a))!=presentation)
+            throw new Exception("Variation applied a different pose or modified unrelated data.");
+        MoveHistory(false);
+        if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled)throw new Exception("Variation undo was not atomic.");
+        RefreshHierarchy(selectionIds:[a,b]);
         var dialog = await Open();
         var x = Find<TextBox>(dialog, "GroupTransformPositionX");
         var scaleX = Find<TextBox>(dialog, "GroupTransformScaleX");
