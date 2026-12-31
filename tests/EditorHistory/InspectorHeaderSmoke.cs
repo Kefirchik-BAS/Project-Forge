@@ -339,7 +339,7 @@ public partial class MainWindow
             Field<TextBox>(repair,"PortalRepairSearch").Text=live.SceneId.ToString("D");await Task.Delay(80);
             if(rows.Items.OfType<PortalRepairWindow.Destination>().Single()!=options[1]||Field<Button>(repair,"PortalRepairApply").IsEnabled)throw new Exception("Portal search retained hidden destination.");
             rows.SelectedItem=options[1];await Task.Delay(80);
-            if(Field<ComboBox>(repair,"PortalRepairDestination").SelectedItem!=options[1]||Field<TextBlock>(repair,"PortalRepairAfter").Text?.Contains(live.SceneId.ToString("D"),StringComparison.Ordinal)!=true)throw new Exception("Wrong portal UUID.");
+            if((Field<ComboBox>(repair,"PortalRepairDestination").SelectedItem as PortalRepairWindow.Destination)!=options[1]||Field<TextBlock>(repair,"PortalRepairAfter").Text?.Contains(live.SceneId.ToString("D"),StringComparison.Ordinal)!=true)throw new Exception("Wrong portal UUID.");
             CaptureTestWindow(repair,"studio-group-dashboard-portal-repair");Click(Field<Button>(repair,"PortalRepairApply"));if(await rc!=options[1])throw new Exception("Wrong destination accepted.");
         } finally{if(repair.IsVisible)repair.Close(null);await rc;}
         var target=new ProjectInspectionTarget(scene.SceneId,source.Id,source.Name,SceneFile:"Main.forgeScene");
