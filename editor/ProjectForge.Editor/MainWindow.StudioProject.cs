@@ -45,7 +45,11 @@ public partial class MainWindow
         string[] groups=[L("StudioSettingsGeneral"),L("StudioSettingsGraphics"),L("StudioSettingsInput"),
             L("StudioSettingsPhysics"),L("StudioAudio"),L("StudioRelease"),L("StudioScenes"),L("StudioAll")];
         StudioDestination[] pages=[
-            new(0,"StudioSettingsGeneral","name project startup scene window resolution width height fullscreen mode имя название начальная сцена окно разрешение размер ширина высота полноэкранный режим",(_,_)=>{}),
+            new(0,"StudioProjectName","name project title имя название проект",(_,_)=>{}),
+            new(0,"StudioSettingsStartScene","startup start scene default начальная загрузка сцена старт",(_,_)=>{}),
+            new(0,"StudioSettingsWindowWidth","window resolution size width окно разрешение размер ширина",(_,_)=>{}),
+            new(0,"StudioSettingsWindowHeight","window resolution size height окно разрешение размер высота",(_,_)=>{}),
+            new(0,"StudioSettingsWindowMode","window fullscreen mode borderless окно полноэкранный режим экран",(_,_)=>{}),
             new(1,"HudEditor","hud ui интерфейс игрока",OnSceneHudClick,WorkspaceHudTool),
             new(1,"WorkspaceSettings","editor viewport grid редактор панели сетка",OnWorkspaceSettingsClick),
             new(1,"MaterialsTitle","materials appearance материалы спрайты",OnMaterialsClick,WorkspaceMaterialsTool),
@@ -152,21 +156,49 @@ public partial class MainWindow
             apply.IsEnabled=!busy&&valid&&startup.SelectedItem is SceneChoice {Id:not null} choice&&
                 !string.IsNullOrWhiteSpace(projectName.Text)&&(DraftName()!=project.Name||choice.Id!=project.DefaultScene||settings!=project.GameWindow);
         }
-        void Choose()
+        /// <summary>Find actual editable settings by identity, not by guessing a field from the search text.</summary>
+        bool HasGeneralDraft()
         {
-            if(busy||GeneralPage()||Selected() is not {} item||!Available(item))return;
+            var savedStart=startChoices.FirstOrDefault(choice=>choice.Id==project.DefaultScene)?.Id;
+            return DraftName()!=project.Name || (startup.SelectedItem as SceneChoice)?.Id!=savedStart ||
+                !TryWindow(out var settings)||settings!=project.GameWindow;
+        }
+        bool choosing=false;
+        async Task ChooseAsync()
+        {
+            if(busy||choosing||GeneralPage()||Selected() is not {} item||!Available(item))return;
             if(item.Group==0)
             {
-                string search=query.Text??"";
                 categories.SelectedIndex=0;query.Text="";RefreshPages();
-                // Move the keyboard directly into the requested real setting.
-                Control field=search.Contains("ширин",StringComparison.OrdinalIgnoreCase)||search.Contains("width",StringComparison.OrdinalIgnoreCase)?width:
-                    search.Contains("высот",StringComparison.OrdinalIgnoreCase)||search.Contains("height",StringComparison.OrdinalIgnoreCase)?height:
-                    search.Contains("сцен",StringComparison.OrdinalIgnoreCase)||search.Contains("scene",StringComparison.OrdinalIgnoreCase)?startup:
-                    search.Contains("режим",StringComparison.OrdinalIgnoreCase)||search.Contains("mode",StringComparison.OrdinalIgnoreCase)?mode:projectName;
-                window.UpdateLayout();field.Focus();
+                Control field=item.Key switch
+                {
+                    "StudioSettingsStartScene"=>startup, "StudioSettingsWindowWidth"=>width,
+                    "StudioSettingsWindowHeight"=>height, "StudioSettingsWindowMode"=>mode, _=>projectName
+                };
+                window.UpdateLayout();field.BringIntoView();field.Focus();
                 return;
             }
+            if(HasGeneralDraft())
+            {
+                choosing=true;
+                try
+                {
+                    // Switching to another tool closes this settings window. Do not lose edits silently.
+                    var review=new Window {Name="StudioProjectDiscardDraft",Title=L("StudioProjectDiscardTitle"),Width=460,Height=192,
+                        MinWidth=380,MinHeight=170,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                    var content=new StackPanel {Margin=new Thickness(14),Spacing=12};
+                    content.Children.Add(new TextBlock {Text=L("StudioProjectDiscardHelp"),TextWrapping=TextWrapping.Wrap});
+                    var back=new Button {Name="StudioProjectKeepDraft",Content=L("StudioProjectKeepDraft")};
+                    back.Classes.Add("primary");back.Click+=(_,_)=>review.Close(false);
+                    var discard=new Button {Name="StudioProjectDiscardAndOpen",Content=L("StudioProjectDiscardAndOpen")};
+                    discard.Click+=(_,_)=>review.Close(true);
+                    content.Children.Add(new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Children={back,discard}});
+                    review.Content=content;review.Opened+=(_,_)=>back.Focus();
+                    if(!await review.ShowDialog<bool>(window))return;
+                }
+                finally{choosing=false;}
+            }
+            if(busy||!ReferenceEquals(Selected(),item)||!Available(item))return;
             window.Close(item);
         }
         // Search all real tools in either language; when cleared, restore the selected category and its editable fields.
@@ -214,14 +246,14 @@ public partial class MainWindow
         height.TextChanged+=(_,_)=>{note.Text="";RefreshApply();};
         mode.SelectionChanged+=(_,_)=>{note.Text="";RefreshApply();};
         results.SelectionChanged+=(_,_)=>open.IsEnabled=!busy&&!GeneralPage()&&Selected() is not null;
-        results.DoubleTapped+=(_,_)=>Choose();open.Click+=(_,_)=>Choose();close.Click+=(_,_)=>{if(!busy)window.Close();};
+        results.DoubleTapped+=async (_,_)=>await ChooseAsync();open.Click+=async (_,_)=>await ChooseAsync();close.Click+=(_,_)=>{if(!busy)window.Close();};
         categories.SelectionChanged+=(_,_)=>{if(!string.IsNullOrEmpty(query.Text))query.Text="";RefreshPages();};
         query.TextChanged+=(_,_)=>RefreshPages();
         window.Closing+=(_,e)=>{if(busy)e.Cancel=true;};
-        window.KeyDown+=(_,e)=>{
+        window.KeyDown+=async (_,e)=>{
             if(busy)return;
             if(e.Key==Key.Escape){e.Handled=true;if(string.IsNullOrEmpty(query.Text))window.Close();else query.Text="";}
-            else if(e.Key==Key.Enter&&(query.IsFocused||results.IsKeyboardFocusWithin)&&!GeneralPage()){e.Handled=true;Choose();}
+            else if(e.Key==Key.Enter&&(query.IsFocused||results.IsKeyboardFocusWithin)&&!GeneralPage()){e.Handled=true;await ChooseAsync();}
             else if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){query.Focus();query.SelectAll();e.Handled=true;}
         };
         window.Opened+=(_,_)=>query.Focus();RefreshPages();

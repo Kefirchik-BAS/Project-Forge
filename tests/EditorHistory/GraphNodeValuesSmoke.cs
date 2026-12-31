@@ -893,6 +893,12 @@ public partial class MainWindow
             if(Group("GraphStructureObjects").Items.Count!=2||Group("GraphStructureVariables").Items.Count!=1||
                 Group("GraphStructureFunctions").Items.Count!=1)
                 throw new Exception("Structure omitted declarations or object bindings.");
+            string Caption(TreeViewItem item)=>(item.Header as TextBlock)?.Text??"";
+            if(!Caption(Row(Group("GraphStructureObjects"),a.Id)).Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal)||
+                !Caption(Row(Group("GraphStructureObjects"),b.Id)).Contains(b.Id.ToString("N")[..8],StringComparison.Ordinal)||
+                Caption(Row(Group("GraphStructureVariables"),value)).Contains(value.ToString("N")[..8],StringComparison.Ordinal)||
+                !Caption(Row(Group("GraphStructureEvents"),first)).Contains("First event",StringComparison.Ordinal))
+                throw new Exception("Structure must show authored captions and distinguish only duplicate object names.");
             filter.Text=b.Id.ToString("D");
             await Until(()=>tree.Items.OfType<TreeViewItem>().Any(i=>i.Name=="GraphStructureObjects"&&i.Items.Count==1),
                 "Exact object UUID filter did not distinguish duplicate names.");

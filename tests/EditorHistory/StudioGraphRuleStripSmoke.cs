@@ -157,7 +157,10 @@ public partial class MainWindow
             filter.Text="";
             await Task.Delay(50);
             var eventRow=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents")
-                .Items.OfType<TreeViewItem>().Single(x=>x.Header is TextBlock title && title.Text!.Contains(Short(timer)));
+                .Items.OfType<TreeViewItem>().Single(x=>ToolTip.GetTip(x)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)==true);
+            if(eventRow.Header is not TextBlock eventTitle||eventTitle.Text!.Contains(Short(timer),StringComparison.Ordinal)||
+                ScrollViewer.GetHorizontalScrollBarVisibility(tree)!=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled)
+                throw new Exception("Unique structure captions should stay readable without a horizontal UUID scroll.");
             tree.SelectedItem=eventRow;
             Click(Find<Button>(window,"GraphStructureGo"));
             Find<ToggleButton>(window,"GraphSidebarPropertiesTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

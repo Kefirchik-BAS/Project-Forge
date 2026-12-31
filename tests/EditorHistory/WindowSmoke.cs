@@ -17170,7 +17170,41 @@ public partial class MainWindow
                 !context.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Format("StudioMechanicForObject",target.Name)))
                 throw new Exception("Studio mechanic catalog did not rank actual compatible options and preserve all results.");
             var dynamicBody = MechanicPreset.All.Single(p=>p.Id=="DynamicBody");
-            list.SelectedItem=dynamicBody; list.ScrollIntoView(list.SelectedIndex);
+            var coneLight = MechanicPreset.All.Single(p=>p.Id=="ConeLight");
+            var assigned = Find<StackPanel>(editor,"MechanicStudioAssigned");
+            var shortcuts = assigned.Children.OfType<Button>().Where(b=>b.Name=="MechanicStudioAssignedOpen").ToArray();
+            if(shortcuts.Length!=2||!shortcuts.Select(b=>b.Tag).SequenceEqual(new object[]{"DynamicBody","ConeLight"})||
+                shortcuts.Any(b=>!b.IsEffectivelyVisible||ToolTip.GetTip(b) is not string))
+                throw new Exception("The two actual authored components must be immediately visible in the mechanic workspace.");
+            var bodyShortcut=shortcuts.Single(b=>Equals(b.Tag,"DynamicBody"));
+            var lightShortcut=shortcuts.Single(b=>Equals(b.Tag,"ConeLight"));
+            bodyShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Equals(list.SelectedItem,dynamicBody) && Find<TextBox>(editor,"MechanicValue").Text=="40",
+                "An attached mechanic did not open its exact authored settings.");
+            var draftValue=Find<TextBox>(editor,"MechanicValue");
+            draftValue.Text="56";
+            lightShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            MechanicOverviewWindow? review=null;
+            try
+            {
+                await Until(()=>(review=editor.OwnedWindows.OfType<MechanicOverviewWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,
+                    "Changing an attached mechanic with pending settings did not ask for explicit discard consent.");
+                var discard=Find<CheckBox>(review!,"MechanicOverviewDiscardDraft");
+                if(!discard.IsEffectivelyVisible||discard.IsChecked==true)
+                    throw new Exception("Pending mechanic settings were silently discarded.");
+                Find<Button>(review!,"MechanicOverviewClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!review!.IsVisible,"Mechanic review cancellation did not return to the catalog.");
+                if(draftValue.Text!="56"||!Equals(list.SelectedItem,dynamicBody))
+                    throw new Exception("Navigating away from pending settings discarded them without consent.");
+            }
+            finally { if(review?.IsVisible==true)review.Close(); }
+            draftValue.Text="40";
+            lightShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Equals(list.SelectedItem,coneLight)&&Find<TextBox>(editor,"MechanicValue").Text=="170"&&
+                Find<TextBox>(editor,"MechanicExtra").Text=="50","Attached light did not open its exact authored settings.");
+            bodyShortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>Equals(list.SelectedItem,dynamicBody)&&Find<TextBox>(editor,"MechanicValue").Text=="40","Attached body did not reopen.");
+            list.ScrollIntoView(list.SelectedIndex);
             await Until(()=>parameters.IsEffectivelyVisible && editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>
                 Equals(t.Tag,dynamicBody.Id) && t.Text=="✓ "+EditorLocalization.Get("StudioPresetReady")),"Compatible mechanic badge missing.");
             var value=Find<TextBox>(editor,"MechanicValue");
@@ -17181,6 +17215,7 @@ public partial class MainWindow
                 one.X>parameters.Bounds.Width+1||two.X>parameters.Bounds.Width+1)
                 throw new Exception("Studio mechanic parameter fields clipped.");
             CaptureTestWindow(editor,"studio-mechanic-context");
+            CaptureTestWindow(editor,"studio-mechanic-attached");
             var replacement=MechanicPreset.All.Single(p=>p.Id=="Player");
             list.SelectedItem=replacement; list.ScrollIntoView(list.SelectedIndex);
             await Until(()=>Find<CheckBox>(editor,"MechanicReplacementConfirm").IsVisible &&
@@ -17235,6 +17270,43 @@ public partial class MainWindow
                 startup.SelectedItem is not SceneChoice initial||initial.Id!=project.DefaultScene||apply.IsEnabled||
                 width.Text!="960"||height.Text!="640"||mode.SelectedIndex!=0)
                 throw new Exception("General settings did not show actual project name and start scene.");
+            // Search exposes each actual field instead of a generic "General" result.
+            var query=Find<TextBox>(editor,"StudioProjectSearch");
+            var results=Find<ListBox>(editor,"StudioProjectResults");
+            var openTool=Find<Button>(editor,"StudioProjectOpen");
+            string? ResultCaption(ListBoxItem row)=>(row.Content as StackPanel)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text;
+            async Task SearchSetting(string text,string key,Control target)
+            {
+                query.Text=text;
+                await Until(()=>results.Items.OfType<ListBoxItem>().Any(item=>ResultCaption(item)==EditorLocalization.Get(key)),
+                    "Exact project setting search result is missing: "+key);
+                results.SelectedItem=results.Items.OfType<ListBoxItem>().Single(item=>ResultCaption(item)==EditorLocalization.Get(key));
+                openTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>general.IsEffectivelyVisible && query.Text=="" && target.IsFocused,
+                    "Exact project setting did not receive focus: "+key);
+            }
+            await SearchSetting("ширина","StudioSettingsWindowWidth",width);
+            await SearchSetting("height","StudioSettingsWindowHeight",height);
+            // Switching to another tool with an edited field always offers a safe return.
+            name.Text="Pending project name";
+            query.Text="звук";
+            await Until(()=>results.Items.OfType<ListBoxItem>().Any(item=>ResultCaption(item)==EditorLocalization.Get("AudioAssets")),
+                "Audio tool search failed.");
+            results.SelectedItem=results.Items.OfType<ListBoxItem>().Single(item=>ResultCaption(item)==EditorLocalization.Get("AudioAssets"));
+            openTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? discard=null;
+            try
+            {
+                await Until(()=>(discard=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft")) is not null,
+                    "Leaving pending project settings did not offer explicit discard confirmation.");
+                CaptureTestWindow(discard!,"studio-project-discard-draft");
+                Find<Button>(discard!,"StudioProjectKeepDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!discard!.IsVisible&&editor.IsVisible,"Returning to settings unexpectedly closed the workspace.");
+            }
+            finally{if(discard?.IsVisible==true)discard.Close(false);}
+            query.Text="";
+            await Until(()=>general.IsEffectivelyVisible&&name.Text=="Pending project name"&&apply.IsEnabled,
+                "Returning from tool search silently lost the project draft.");
             name.Text="Studio project renamed";
             startup.SelectedItem=startup.Items.OfType<SceneChoice>().Single(choice=>choice.Id==second.SceneId);
             await Until(()=>apply.IsEnabled,"Changed name and startup scene cannot be applied.");

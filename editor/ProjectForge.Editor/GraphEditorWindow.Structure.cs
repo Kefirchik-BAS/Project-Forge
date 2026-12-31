@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using ProjectForge.VisualLogic;
@@ -28,6 +30,7 @@ internal sealed partial class GraphEditorWindow
     private Control BuildStructureNavigator()
     {
         _structureFilter.PlaceholderText=T("GraphStructureFilter");
+        ScrollViewer.SetHorizontalScrollBarVisibility(_structureTree,ScrollBarVisibility.Disabled);
         _structureGo=MakeButton("GraphStructureGo",async()=>await NavigateStructureAsync());
         _structureGo.Name="GraphStructureGo";_structureGo.IsEnabled=false;
         var panel=new StackPanel{Spacing=4,Children={BuildStructureCreateButton(),_structureFilter,_structureTree,_structureGo}};
@@ -134,9 +137,8 @@ internal sealed partial class GraphEditorWindow
         string[] words=query.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
         bool Matches(string s)=>words.All(w=>s.Contains(w,StringComparison.OrdinalIgnoreCase));
         string Full(Guid id)=>id.ToString("D")+" "+id.ToString("N");
-        string Short(Guid id)=>" ["+id.ToString("N")[..8]+"]";
         StructureEntry Node(GraphNode node,Guid parent)=>new(StructureKind.Node,node.Id,parent,
-            NoteLabel(node.Id,NodeLabel(node.NodeTypeId))+Short(node.Id),
+            NoteLabel(node.Id,NodeLabel(node.NodeTypeId)),
             string.Join(" ",NodeLabel(node.NodeTypeId),node.NodeTypeId,_draft.NodeNote(node.Id),Summary(node),Full(node.Id)),[]);
         var nodes=document.Nodes.ToDictionary(n=>n.Id);
         var functionCalls=document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)
@@ -156,15 +158,18 @@ internal sealed partial class GraphEditorWindow
         var events=document.Events.Where(e=>nodes.ContainsKey(e.EntryNodeId)).Select(e=>
         {
             var n=Node(nodes[e.EntryNodeId],e.Id);
-            return n with{Caption=NoteLabel(e.EntryNodeId,NodeLabel(e.EventTypeId))+Short(e.EntryNodeId),
-                Search=n.Search+" "+e.Name+" "+Full(e.Id)};
+            // Prefer a meaningful authored event name, while keeping type and exact IDs searchable.
+            string type=NoteLabel(e.EntryNodeId,NodeLabel(e.EventTypeId));
+            string caption=string.IsNullOrWhiteSpace(e.Name)||string.Equals(e.Name,e.EventTypeId,StringComparison.OrdinalIgnoreCase)||
+                string.Equals(e.Name,type,StringComparison.OrdinalIgnoreCase)?type:e.Name+" · "+type;
+            return n with{Caption=caption, Search=n.Search+" "+e.Name+" "+Full(e.Id)};
         });
         var functions=_draft.LocalFunctions().Where(f=>nodes.ContainsKey(f.EntryNodeId)).Select(f=>
-            new StructureEntry(StructureKind.Node,f.EntryNodeId,f.Id,f.Name+Short(f.Id),
+            new StructureEntry(StructureKind.Node,f.EntryNodeId,f.Id,f.Name,
                 f.Name+" "+f.Description+" "+Full(f.Id)+" "+Full(f.EntryNodeId),
                 NodeChildren(functionCalls[f.Id],f.Id)));
         var variables=document.Variables.Select(v=>new StructureEntry(StructureKind.Variable,v.Id,Guid.Empty,
-            v.Name+" = "+(v.DefaultValue?.ToString()??"0")+Short(v.Id),
+            v.Name+" = "+(v.DefaultValue?.ToString()??"0"),
             v.Name+" "+Full(v.Id),NodeChildren(variableUses[v.Id],v.Id)));
         var objects=objectUses.Select(group=>
         {
@@ -172,26 +177,35 @@ internal sealed partial class GraphEditorWindow
             bool authored=entities.TryGetValue(id,out var entity);
             string label=authored?entity!.Name:objects3D.TryGetValue(id,out var primitive)?primitive.Name:T("GraphMissing");
             return new StructureEntry(authored?StructureKind.Object:StructureKind.ReportOnly,id,Guid.Empty,
-                label+Short(id),label+" "+Full(id),NodeChildren(group,id));
+                label,label+" "+Full(id),NodeChildren(group,id));
         });
         var groups=new[]{("GraphStructureEvents",events),("GraphStructureFunctions",functions),
             ("GraphStructureVariables",variables),("GraphStructureObjects",objects)};
         var roots=new List<TreeViewItem>();
-        TreeViewItem Render(StructureEntry row,bool direct)
+        // Duplicate captions receive a short identity only within the original sibling group.
+        // Search and navigation always retain the original independent IDs, including while filtered.
+        static HashSet<string> Duplicates(IEnumerable<StructureEntry> entries)=>entries
+            .GroupBy(row=>row.Caption,StringComparer.OrdinalIgnoreCase)
+            .Where(group=>group.Count()>1).Select(group=>group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        TreeViewItem Render(StructureEntry row,bool direct,HashSet<string> duplicates)
         {
-            var item=new TreeViewItem{Header=new TextBlock{Text=row.Caption,TextWrapping=Avalonia.Media.TextWrapping.Wrap},
+            string caption=duplicates.Contains(row.Caption)?row.Caption+" ["+row.Id.ToString("N")[..8]+"]":row.Caption;
+            var item=new TreeViewItem{Header=new TextBlock{Text=caption,TextWrapping=TextWrapping.Wrap},
                 Tag=row,IsExpanded=expanded.Contains(row.Key)||query.Length>0};
             ToolTip.SetTip(item,row.Caption+"\n"+row.Id.ToString("D"));
-            foreach(var child in row.Children.Where(c=>direct||Matches(c.Search)))item.Items.Add(Render(child,true));
+            var childDuplicates=Duplicates(row.Children);
+            foreach(var child in row.Children.Where(c=>direct||Matches(c.Search)))item.Items.Add(Render(child,true,childDuplicates));
             return item;
         }
         foreach(var (key,entries) in groups)
         {
-            var visible=entries.Where(row=>Matches(row.Search)||row.Children.Any(c=>Matches(c.Search))).ToArray();
+            var all=entries.ToArray();
+            var duplicates=Duplicates(all);
+            var visible=all.Where(row=>Matches(row.Search)||row.Children.Any(c=>Matches(c.Search))).ToArray();
             if(query.Length!=0&&visible.Length==0)continue;
             var root=new TreeViewItem{Name=key,Header=EditorLocalization.Format("GraphStructureGroup",T(key),visible.Length),
                 IsExpanded=query.Length>0||expandedGroups.Contains(key)||(_studioStructureDocked&&expandedGroups.Count==0&&key=="GraphStructureEvents")};
-            foreach(var row in visible)root.Items.Add(Render(row,Matches(row.Search)));
+            foreach(var row in visible)root.Items.Add(Render(row,Matches(row.Search),duplicates));
             roots.Add(root);
         }
         _structureDocument=document;_structureQuery=query;
