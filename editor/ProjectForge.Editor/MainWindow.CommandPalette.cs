@@ -110,6 +110,7 @@ public partial class MainWindow
         if (AnimationReuseButton.IsEnabled) yield return Tool("AnimationReuseTitle", "перенос импорт анимаций из сцены reuse animation import library scene", OnAnimationReuseClick);
         if (NewAnimationClipButton.IsEnabled) yield return Tool("NewAnimationClipTitle", "новый клип анимация кадры атлас new animation clip frames atlas", OnNewAnimationClipClick);
         if (GroupAnimationMenu.IsEnabled) yield return Tool("GroupAnimationTitle", "группа копировать анимация клип кадры group copy animation clip frames", OnGroupAnimationClick);
+        if (GroupAnimationPlaybackMenu.IsEnabled) yield return Tool("GroupPlaybackTitle", "группа анимация темп скорость fps повтор обратное воспроизведение group animation playback speed loop", OnGroupAnimationPlaybackClick);
         if (GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick);
         if (GroupBindingMenu.IsEnabled) yield return Tool("GroupBindingTitle", "назначить скрипт C# группе объектов group assign script class", OnGroupBindingClick);
         if (GroupParameterMenu.IsEnabled) yield return Tool("GroupParameterTitle", "группа копировать параметры C# настройка экземпляров group copy C# parameters instances", OnGroupParameterClick);

@@ -9,8 +9,37 @@ public partial class MainWindow
     {
         bool source = group && _currentScene is { } scene && scene.Entities.Any(entity => IsSelected(entity.Id) &&
             entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId));
-        GroupAnimationButton.IsVisible = source;
-        GroupAnimationButton.IsEnabled = GroupAnimationMenu.IsEnabled = editable && source;
+        GroupAnimationButton.IsVisible = GroupAnimationPlaybackButton.IsVisible = source;
+        GroupAnimationButton.IsEnabled = GroupAnimationMenu.IsEnabled = GroupAnimationPlaybackButton.IsEnabled =
+            GroupAnimationPlaybackMenu.IsEnabled = editable && source;
+    }
+
+    /// <summary>Review optional playback changes without creating animation components or overwriting clip identities.</summary>
+    private async void OnGroupAnimationPlaybackClick(object? sender, RoutedEventArgs args)
+    {
+        if(!TryGroupEditTargets(out var project,out var scene,out var selected)||
+            !CanUseSceneSelectionSets()||_bindingBusy||_importingSprites)return;
+        if(selected.Length>GroupAnimationCopyPlan.Limit)
+        {SetStatus(EditorLocalization.Get("GroupAnimationLimit"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();
+        var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
+        Dictionary<Guid,ForgeSceneEntity>? changes;
+        _confirming=true;
+        try{changes=await new GroupAnimationPlaybackWindow(selected,hidden).ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);}
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupPlaybackTitle"),error);return;}
+        finally{_confirming=false;}
+        if(changes is null||changes.Count==0)return;
+        if(!TryGroupEditTargets(out var currentProject,out var currentScene,out var currentSelected)||
+            !ReferenceEquals(project,currentProject)||!ReferenceEquals(scene,currentScene)||
+            !ids.SetEquals(currentSelected.Select(e=>e.Id))||!hidden.SetEquals(_hiddenObjects)||!locked.SetEquals(_fixedObjects)||
+            !CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            changes.Any(pair=>!ids.Contains(pair.Key)||pair.Value.Id!=pair.Key||hidden.Contains(pair.Key)))
+        {SetStatus(EditorLocalization.Get("GroupAnimationChanged"),warning:true);return;}
+        var next=scene with{Entities=scene.Entities.Select(e=>changes.TryGetValue(e.Id,out var entity)?entity:e).ToArray()};
+        ProjectService.ValidateLinkedPrefabScene(next.Entities);
+        RememberScene();_currentScene=next;
+        RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+        SetStatus(EditorLocalization.Format("GroupPlaybackDone",changes.Count));
     }
 
     /// <summary>Copy a reviewed clip or entire set to the exact group as a single authored edit.</summary>

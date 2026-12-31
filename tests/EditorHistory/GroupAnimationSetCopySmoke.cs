@@ -46,6 +46,28 @@ public partial class MainWindow
         var hidden=Sprite("Hidden");var locked=Sprite("Locked");
         string prefab=await _projectService.CreatePrefabAsync(project,"Linked set target",Sprite("Linked"));
         var linked=await _projectService.InstantiateLinkedPrefabAsync(project,prefab);
+        // Playback review updates only eligible exact clip IDs; a completion transition cannot become an accidental loop.
+        var timing=GroupAnimationPlaybackPlan.Review([source,existing,a],new(GroupAnimationPlaybackScope.All,PercentRate:200,Loop:true),new HashSet<Guid>());
+        if(timing.Changes.Count!=2||timing.ChangedClips!=2||timing.Skipped!=3||
+            timing.Changes.Values.Any(entity=>SceneAnimationLibrary.Read(entity) is not {} revised||revised.DefaultId!=idle||
+                revised.MovingId!=pulse||revised.Default.Clip.FramesPerSecond!=16||
+                revised.Find(pulse)!.NextId!=idle||!revised.Find(pulse)!.Clip.SameAuthoredClip(original.Find(pulse)!.Clip)))
+            throw new Exception("Group playback changed transition, marker, or an incompatible clip.");
+        var moving=GroupAnimationPlaybackPlan.Review([source,existing],new(GroupAnimationPlaybackScope.Moving,AbsoluteRate:9,Reverse:false),new HashSet<Guid>());
+        foreach(var entity in moving.Changes.Values)
+        {
+            var revised=SceneAnimationLibrary.Read(entity)!;var changed=revised.Find(pulse)!;
+            if(revised.DefaultId!=idle||revised.MovingId!=pulse||changed.NextId!=idle||changed.Clip.FramesPerSecond!=9||changed.Clip.Reverse||
+                !changed.Clip.HoldValues().SequenceEqual(new[]{2,3})||changed.Clip.MarkerAt(0)?.Id!=marker.Id||
+                !changed.Clip.VisualFrames.SequenceEqual(original.Find(pulse)!.Clip.VisualFrames)||revised.Default.Clip.FramesPerSecond!=8)
+                throw new Exception("Moving playback edit lost exact library state.");
+        }
+        var legacySource=new SceneSpriteAnimation([frame],10,true).Write(Sprite("Legacy"));
+        var legacyEdit=GroupAnimationPlaybackPlan.Review([legacySource,source],new(GroupAnimationPlaybackScope.Default,AbsoluteRate:11),new HashSet<Guid>());
+        if(legacyEdit.Changes[legacySource.Id].Components.Single(c=>c.TypeId==SceneSpriteAnimation.TypeId).SchemaVersion!=1||
+           SceneSpriteAnimation.Read(legacyEdit.Changes[legacySource.Id])?.FramesPerSecond!=11||
+           !SceneAnimationLibrary.Read(source)!.Find(pulse)!.Clip.SameAuthoredClip(original.Find(pulse)!.Clip))
+            throw new Exception("Group playback silently migrated legacy storage or modified source.");
         await _projectService.SaveSceneAsync(project,scene with{Entities=[source,a,b,existing,missing,hidden,locked,linked]});
         await ShowProjectAsync(project);
         var baseline=_currentScene!;
@@ -80,6 +102,39 @@ public partial class MainWindow
             Click(Find<Button>(dialog,key));
             await Until(()=>!dialog.IsVisible&&!_confirming&&IsEnabled,"Whole-set dialog did not close.");
         }
+
+        // Exercise the actual playback editor once: reject invalid input, review exact changes, cancel, then one Undo.
+        Select(source.Id,existing.Id,a.Id);
+        GroupAppearanceExpander.IsExpanded=true;
+        async Task<GroupAnimationPlaybackWindow> OpenPlayback()
+        {
+            Click(GroupAnimationPlaybackButton);
+            await Until(()=>OwnedWindows.OfType<GroupAnimationPlaybackWindow>().Any(w=>w.IsVisible),"Playback window unavailable.");
+            return OwnedWindows.OfType<GroupAnimationPlaybackWindow>().Single(w=>w.IsVisible);
+        }
+        void PlaybackSettings(GroupAnimationPlaybackWindow window)
+        {
+            Find<ComboBox>(window,"GroupPlaybackScope").SelectedIndex=2;
+            Find<ComboBox>(window,"GroupPlaybackRateMode").SelectedIndex=2;
+            Find<TextBox>(window,"GroupPlaybackRateValue").Text="999";
+            if(Find<Button>(window,"GroupPlaybackApply").IsEnabled)throw new Exception("Invalid animation rate was accepted.");
+            Find<TextBox>(window,"GroupPlaybackRateValue").Text="200";
+            Find<ComboBox>(window,"GroupPlaybackLoop").SelectedIndex=1;
+            if(!Find<Button>(window,"GroupPlaybackApply").IsEnabled)throw new Exception("Valid playback plan was rejected.");
+        }
+        var playback=await OpenPlayback();PlaybackSettings(playback);
+        await Task.Delay(80);CaptureTestWindow(playback,"group-animation-playback");
+        Click(Find<Button>(playback,"GroupPlaybackCancel"));
+        await Until(()=>!playback.IsVisible&&!_confirming,"Playback cancel did not close.");Unchanged();
+        playback=await OpenPlayback();PlaybackSettings(playback);
+        Click(Find<Button>(playback,"GroupPlaybackApply"));
+        await Until(()=>!playback.IsVisible&&!_confirming,"Playback apply did not close.");
+        if(!UndoMenu.IsEnabled||!HasChanges||!SelectedIds().ToHashSet().SetEquals(new[]{source.Id,existing.Id,a.Id})||
+            _currentScene!.Entities.Where(e=>e.Id==source.Id||e.Id==existing.Id).Any(e=>SceneAnimationLibrary.Read(e)?.Default.Clip.FramesPerSecond!=16)||
+            !ReferenceEquals(_currentScene.Entities.Single(e=>e.Id==a.Id),baseline.Entities.Single(e=>e.Id==a.Id)))
+            throw new Exception("Playback window did not apply exact compatible clips once.");
+        MoveHistory(false);Unchanged();
+        GroupAppearanceExpander.IsExpanded=false;
 
         Select(source.Id,a.Id,existing.Id,missing.Id,linked.Id);
         var dialog=await Open();
