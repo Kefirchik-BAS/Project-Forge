@@ -41,6 +41,8 @@ internal static class EditorLocalization
             ["StudioWorkspaceShort"] = ("Панели", "Panels"),
             ["StudioLogicShort"] = ("Логика", "Logic"),
             ["StudioHudShort"] = ("Интерфейс", "Interface"),
+            ["StudioOverlayHelp"] = ("Показать или скрыть панель инструментов сцены", "Show or hide the scene toolbar"),
+        ["StudioOverlayGripHelp"] = ("Перетащите панель к углу сцены. Щелчок перемещает её в следующий угол.", "Drag to a viewport corner. Click to move to the next corner."),
             ["StudioToolsHint"] = ("Показать или скрыть дополнительные инструменты", "Show or hide secondary tools"),
             ["ReadySoundTitle"] = ("Готовые звуки", "Ready-made sounds"),
             ["ReadySoundSearch"] = ("Поиск звуков…", "Search sounds…"),

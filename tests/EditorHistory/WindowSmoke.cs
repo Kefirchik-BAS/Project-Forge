@@ -18267,6 +18267,30 @@ public partial class MainWindow
         // Studio controls must not mutate authored coordinates, history or project identity.
         var viewZoom=_cameraZoom;
         var viewOffset=_cameraOffset;
+        var overlayBounds = SceneCanvas.Bounds;
+        var overlayVisible = StudioOverlayToggle.IsChecked;
+        try
+        {
+            foreach (var right in new[] { false, true })
+            foreach (var bottom in new[] { false, true })
+            {
+                SetOverlayCorner(right, bottom);
+                if (StudioSceneTools.VerticalAlignment == SpritePlacementHint.VerticalAlignment ||
+                    (StudioSceneTools.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Right) != right ||
+                    (StudioSceneTools.VerticalAlignment == Avalonia.Layout.VerticalAlignment.Bottom) != bottom)
+                    throw new Exception("Scene overlay corner mismatch");
+            }
+            StudioOverlayToggle.IsChecked = false;
+            UpdateLayout();
+            if (StudioSceneTools.IsVisible || SceneCanvas.Bounds != overlayBounds ||
+                _cameraZoom != viewZoom || _cameraOffset != viewOffset)
+                throw new Exception("Hiding scene tools changed the viewport");
+        }
+        finally
+        {
+            StudioOverlayToggle.IsChecked = overlayVisible;
+            SetOverlayCorner(false, false);
+        }
         var initialSnap=_snapAlways;
         StudioSnap.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(_snapAlways==initialSnap)throw new Exception("Studio snap did not toggle");
