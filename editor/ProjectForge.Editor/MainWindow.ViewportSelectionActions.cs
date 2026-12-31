@@ -80,7 +80,8 @@ public partial class MainWindow
                 ("GroupRenameTitle",GroupRenameMenu,OnGroupRenameClick),
                 ("GroupTransformTitle",GroupTransformMenu,OnGroupTransformClick),
                 ("GroupPivotTitle",GroupPivotMenu,OnGroupPivotClick),
-                ("GroupVariationTitle",GroupVariationMenu,OnGroupVariationClick));
+                ("GroupVariationTitle",GroupVariationMenu,OnGroupVariationClick),
+                ("GroupFormationTitle",GroupFormationMenu,OnGroupFormationClick));
             Category("StudioSelectionAppearance",
                 ("GroupAppearanceTitle",GroupAppearanceMenu,OnGroupAppearanceClick),
                 ("GroupMaterialsTitle",GroupMaterialsMenu,OnGroupMaterialsClick),
@@ -90,6 +91,7 @@ public partial class MainWindow
                 ("GroupEffectTitle",GroupEffectMenu,OnGroupEffectClick));
             Category("StudioSelectionPhysics",
                 ("GroupColliderTitle",GroupColliderMenu,OnGroupColliderClick),
+                ("GroupColliderRemoveTitle",GroupColliderRemoveMenu,OnGroupColliderRemoveClick),
                 ("GroupColliderCopyTitle",GroupColliderCopyMenu,OnGroupColliderCopyClick),
                 ("GroupGeometryTitle",GroupColliderGeometryMenu,OnGroupColliderGeometryClick),
                 ("GroupPhysicsTitle",GroupPhysicsMenu,OnGroupPhysicsClick));

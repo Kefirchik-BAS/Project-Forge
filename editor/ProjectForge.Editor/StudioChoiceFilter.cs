@@ -10,7 +10,7 @@ internal static class StudioChoiceFilter
     internal static StackPanel Wrap<T>(ComboBox combo,string controlPrefix,Func<T,string> label,Action? onSelectionChanged=null) where T:class
     {
         var all=combo.Items.OfType<T>().ToArray();
-        var search=new TextBox{Name=controlPrefix+"Search",PlaceholderText=EditorLocalization.Get("ArchiveSearchHint"),MaxLength=180};
+        var search=new TextBox{Name=controlPrefix+"Search",PlaceholderText=EditorLocalization.Get("StudioIdentitySearchHint"),MaxLength=180};
         var summary=new TextBlock{Name=controlPrefix+"SearchCount",FontSize=11,TextWrapping=TextWrapping.Wrap,IsVisible=false};
         bool updating=false;
         void Filter()

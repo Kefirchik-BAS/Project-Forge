@@ -4,29 +4,12 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.Gameplay;
-using ProjectForge.VisualLogic;
 using System.Globalization;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Explicit per-component policy: never remove existing data implicitly.</summary>
 internal enum GroupEffectMode { Keep, AddMissing, ExistingOnly, All, Remove }
-
-/// <summary>One saved graph snapshot. Any explicitly addressed object is conservatively protected from effect deletion.</summary>
-internal sealed record GroupEffectRemovalGuard(bool Known,string? Digest,IReadOnlySet<Guid> References)
-{
-    internal static GroupEffectRemovalGuard Unknown=>new(false,null,new HashSet<Guid>());
-    internal static GroupEffectRemovalGuard From(SceneGraphSource? source)
-    {
-        if(source is null)return new(true,null,new HashSet<Guid>());
-        var references=source.Document.Nodes.SelectMany(node=>new[]{
-            SceneGraphDraft.ReadId(node,"entity_id"),SceneGraphDraft.ReadId(node,"other_entity_id")}).OfType<Guid>().ToHashSet();
-        references.UnionWith(SceneGraphDraft.ObjectRuleOwners(source.Document).Values);
-        return new(true,source.Digest,references);
-    }
-    internal string? Blocked(ForgeSceneEntity entity)=>!Known?"GroupEffectRemoveGraphUnavailable":
-        References.Contains(entity.Id)||SceneCSharpBehaviour.Read(entity) is not null?"GroupEffectRemoveReferenced":null;
-}
 
 internal sealed record GroupEffectEditRequest(GroupEffectMode LightMode,PointLight2D Light,
     GroupEffectMode ParticleMode,ParticleEmitterSettings Particles,GroupEffectMode ShadowMode,ShadowBox2D Shadow,bool ShadowFromCollider);
@@ -58,7 +41,7 @@ internal static class GroupEffectEditPlan
 
     /// <summary>Review effect changes without modifying the supplied scene. Any incompatible row prevents the entire operation.</summary>
     internal static GroupEffectEditReview Review(ForgeSceneManifest scene,ForgeSceneEntity[] selected,
-        GroupEffectEditRequest request,IReadOnlySet<Guid> locked,IReadOnlySet<Guid> hidden,GroupEffectRemovalGuard? removalGuard=null)
+        GroupEffectEditRequest request,IReadOnlySet<Guid> locked,IReadOnlySet<Guid> hidden,GroupComponentRemovalGuard? removalGuard=null)
     {
         var sceneById=scene.Entities.ToDictionary(e=>e.Id);
         if(selected.Length is <2 or >GroupEffectCopyPlan.Limit||
@@ -84,7 +67,7 @@ internal static class GroupEffectEditPlan
                 bool removeLight=request.LightMode==GroupEffectMode.Remove&&oldLight.HasValue;
                 bool removeParticles=request.ParticleMode==GroupEffectMode.Remove&&oldParticles.HasValue;
                 bool removeShadow=request.ShadowMode==GroupEffectMode.Remove&&oldShadow.HasValue;
-                if(removeLight||removeParticles||removeShadow)blocked=(removalGuard??GroupEffectRemovalGuard.Unknown).Blocked(entity);
+                if(removeLight||removeParticles||removeShadow)blocked=(removalGuard??GroupComponentRemovalGuard.Unknown).EffectBlocked(entity);
                 if(blocked is null&&removeLight){next=SceneLighting2D.Write(next,null);changes.Add("GroupEffectRemoveLight");removes=true;}
                 if(blocked is null&&removeParticles){next=SceneParticleEmitter.Write(next,null);changes.Add("GroupEffectRemoveParticles");removes=true;}
                 if(blocked is null&&removeShadow){next=SceneShadow2D.Write(next,null);changes.Add("GroupEffectRemoveShadow");removes=true;}
@@ -139,7 +122,7 @@ internal static class GroupEffectEditPlan
 internal sealed class GroupEffectEditWindow:Window
 {
     private static string T(string key)=>EditorLocalization.Get(key);
-    internal GroupEffectEditWindow(ForgeSceneManifest scene,ForgeSceneEntity[] selected,IReadOnlySet<Guid> locked,IReadOnlySet<Guid> hidden,GroupEffectRemovalGuard? removalGuard=null)
+    internal GroupEffectEditWindow(ForgeSceneManifest scene,ForgeSceneEntity[] selected,IReadOnlySet<Guid> locked,IReadOnlySet<Guid> hidden,GroupComponentRemovalGuard? removalGuard=null)
     {
         Title=T("GroupEffectEditTitle");Width=920;Height=650;MinWidth=720;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -168,7 +151,7 @@ internal sealed class GroupEffectEditWindow:Window
             StudioDialog.Section(T("GroupEffectParticles"),new StackPanel{Spacing=5,Children={particleMode,particlePick,particleDetails}}),
             StudioDialog.Section(T("GroupEffectEditShadow"),new StackPanel{Spacing=5,Children={shadowMode,collider,shadowForm}})}};
         var rows=new ListBox{Name="GroupEffectEditRows"};
-        var search=new TextBox{Name="GroupEffectEditSearch",PlaceholderText=T("ArchiveSearchHint"),MaxLength=180};
+        var search=new TextBox{Name="GroupEffectEditSearch",PlaceholderText=T("StudioIdentitySearchHint"),MaxLength=180};
         var filter=new ComboBox{Name="GroupEffectEditFilter",ItemsSource=new[]{T("GroupEffectEditFilterAll"),T("GroupEffectEditFilterChanged"),T("GroupEffectEditFilterBlocked"),T("GroupEffectEditFilterUnchanged")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var shown=new TextBlock{Name="GroupEffectEditShown",FontSize=11,Opacity=.8};
         rows.ItemTemplate=new FuncDataTemplate<GroupEffectEditRow>((row,_)=>
@@ -198,8 +181,9 @@ internal sealed class GroupEffectEditWindow:Window
         {
             lightDetails.Text=EditorLocalization.Format("GroupEffectLightValues",light.Radius,light.Intensity,light.Rgb.ToString("X6"),light.Tint,light.ConeDegrees);
             particleDetails.Text=EditorLocalization.Format("ParticleSummary",particles.Rate,particles.LifetimeTicks,particles.Size,particles.FinalSize);
-            lightPick.IsEnabled=lightMode.SelectedIndex is >=1 and <=3;particlePick.IsEnabled=particleMode.SelectedIndex is >=1 and <=3;
-            collider.IsEnabled=shadowMode.SelectedIndex is >=1 and <=3;shadowForm.IsEnabled=collider.IsEnabled&&collider.IsChecked!=true;
+            lightPick.IsVisible=lightDetails.IsVisible=lightPick.IsEnabled=lightMode.SelectedIndex is >=1 and <=3;
+            particlePick.IsVisible=particleDetails.IsVisible=particlePick.IsEnabled=particleMode.SelectedIndex is >=1 and <=3;
+            collider.IsVisible=shadowForm.IsVisible=collider.IsEnabled=shadowMode.SelectedIndex is >=1 and <=3;shadowForm.IsEnabled=collider.IsEnabled&&collider.IsChecked!=true;
             current=null;apply.IsEnabled=false;apply.Content=T("GroupEffectApply");errorText.Text="";summary.Text="";rows.ItemsSource=Array.Empty<GroupEffectEditRow>();shown.Text="";
             int[] values=new int[4];
             if(shadowMode.SelectedIndex is >=1 and <=3&&collider.IsChecked!=true)
