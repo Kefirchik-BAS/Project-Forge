@@ -345,7 +345,7 @@ public partial class MainWindow
             mode.SelectedIndex=(int)SelectionSetCombineMode.Replace;
             var filter=Field<ComboBox>(combine,"SelectionCombineResultFilter");filter.SelectedIndex=3;await Task.Delay(100);
             var rows=Field<ListBox>(combine,"SelectionCombineRows");
-            if(sets.Single(box=>Equals(box.Tag,first.Id)).IsVisible||!sets.Single(box=>Equals(box.Tag,first.Id)).IsChecked||
+            if(sets.Single(box=>Equals(box.Tag,first.Id)).IsVisible||sets.Single(box=>Equals(box.Tag,first.Id)).IsChecked!=true||
                 rows.Items.OfType<ForgeSceneEntity>().Single().Id!=entities[0].Id||
                 !Field<Button>(combine,"SelectionCombineApply").IsEnabled)
                 throw new Exception("Set search or removal view changed checked sets or exact plan.");
