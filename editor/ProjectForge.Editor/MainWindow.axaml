@@ -102,6 +102,7 @@
           <MenuItem x:Name="GroupAnimationPlaybackMenu" Header="{DynamicResource GroupPlaybackTitle}" IsEnabled="False" Click="OnGroupAnimationPlaybackClick"/>
           <MenuItem x:Name="GroupColliderMenu" Header="{DynamicResource GroupColliderTitle}" IsEnabled="False" Click="OnGroupColliderClick"/>
           <MenuItem x:Name="GroupColliderCopyMenu" Header="{DynamicResource GroupColliderCopyTitle}" IsEnabled="False" Click="OnGroupColliderCopyClick"/>
+          <MenuItem x:Name="GroupColliderGeometryMenu" Header="{DynamicResource GroupGeometryTitle}" IsEnabled="False" Click="OnGroupColliderGeometryClick"/>
           <MenuItem x:Name="GroupEffectEditMenu" Header="{DynamicResource GroupEffectEditTitle}" IsEnabled="False" Click="OnGroupEffectEditClick"/>
           <MenuItem x:Name="GroupEffectMenu" Header="{DynamicResource GroupEffectTitle}" IsEnabled="False" Click="OnGroupEffectClick"/>
           <MenuItem x:Name="GroupBindingMenu" Header="{DynamicResource GroupBindingTitle}" IsEnabled="False" Click="OnGroupBindingClick"/>
@@ -856,7 +857,8 @@
                 <Grid IsVisible="{Binding IsExpanded, ElementName=GroupPhysicsExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupColliderButton" Content="{DynamicResource GroupColliderTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupPhysicsButton" Content="{DynamicResource GroupPhysicsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPhysicsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupPhysicsHelp}"/>
-                  <Button Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2" x:Name="GroupColliderCopyButton" Content="{DynamicResource GroupColliderCopyTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderCopyClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderCopyHelp}"/>
+                  <Button Grid.Column="0" Grid.Row="1" x:Name="GroupColliderCopyButton" Content="{DynamicResource GroupColliderCopyTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderCopyClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderCopyHelp}"/>
+                  <Button Grid.Column="1" Grid.Row="1" x:Name="GroupColliderGeometryButton" Content="{DynamicResource GroupGeometryShort}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderGeometryClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupGeometryHelp}"/>
                 </Grid>
               </Expander>
               <Expander x:Name="GroupLogicExpander" Header="{DynamicResource GroupDashboardLogic}" IsExpanded="False" HorizontalContentAlignment="Stretch">

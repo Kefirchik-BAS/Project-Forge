@@ -183,8 +183,36 @@ public partial class MainWindow
     /// <summary>Enable the group geometry operation alongside separate creation and physics editors.</summary>
     private void RefreshGroupColliderCopyActions(bool group,bool editable,bool hasCollider)
     {
-        GroupColliderCopyButton.IsVisible=group&&hasCollider;
-        GroupColliderCopyButton.IsEnabled=GroupColliderCopyMenu.IsEnabled=editable&&hasCollider;
+        GroupColliderCopyButton.IsVisible=GroupColliderGeometryButton.IsVisible=group&&hasCollider;
+        GroupColliderCopyButton.IsEnabled=GroupColliderCopyMenu.IsEnabled=GroupColliderGeometryButton.IsEnabled=GroupColliderGeometryMenu.IsEnabled=editable&&hasCollider;
+    }
+
+    /// <summary>Resize or shift existing collision contours; exact selection and protections must remain unchanged.</summary>
+    private async void OnGroupColliderGeometryClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var project,out var scene,out var selected))return;
+        if(selected.Length>GroupColliderCopyPlan.Limit)
+        {SetStatus(EditorLocalization.Get("GroupGeometryInvalid"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();
+        var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
+        Dictionary<Guid,ForgeSceneEntity>? changes;
+        _confirming=true;
+        try{changes=await new GroupColliderGeometryWindow(selected,hidden).ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);}
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupGeometryTitle"),error);return;}
+        finally{_confirming=false;}
+        if(changes is null||changes.Count==0)return;
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var currentProject,out var currentScene,out var currentSelected)||
+            !ReferenceEquals(project,currentProject)||!ReferenceEquals(scene,currentScene)||!ids.SetEquals(currentSelected.Select(e=>e.Id))||
+            !hidden.SetEquals(_hiddenObjects)||!locked.SetEquals(_fixedObjects)||changes.Any(pair=>!ids.Contains(pair.Key)||
+                pair.Value.Id!=pair.Key||hidden.Contains(pair.Key)))
+        {SetStatus(EditorLocalization.Get("GroupColliderChanged"),warning:true);return;}
+        var next=scene with{Entities=scene.Entities.Select(e=>changes.TryGetValue(e.Id,out var entity)?entity:e).ToArray()};
+        ProjectService.ValidateLinkedPrefabScene(next.Entities);
+        RememberScene();_currentScene=next;
+        RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+        SetStatus(EditorLocalization.Format("GroupGeometryDone",changes.Count));
     }
 
     /// <summary>Use the captured selection and scene exactly; no external resource IO, no implicit partial application.</summary>

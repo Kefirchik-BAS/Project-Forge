@@ -63,6 +63,36 @@ public partial class MainWindow
             Click(Find<Button>(dialog,button));
             await Until(()=>!dialog.IsVisible&&!_confirming&&IsEnabled,"Geometry dialog did not finish.");
         }
+        // Resize exact existing colliders, including trigger regions, without copying masks or body settings.
+        var resize=GroupColliderGeometryPlan.Review([source,dynamic,moving,oneWay,trigger,missing,unrelated],
+            new(true,true,150,null,2,null),new HashSet<Guid>{unrelated.Id});
+        if(resize.Changes.Count!=5||resize.Skipped!=2||
+            SceneBox2D.Read(resize.Changes[source.Id])!=(geometry with{Width=63,OffsetX=4})||
+            SceneBox2D.Read(resize.Changes[dynamic.Id])!=(dynamicBox with{Width=21,OffsetX=-1})||
+            SceneBox2D.Read(resize.Changes[trigger.Id]) is not {IsTrigger:true,TriggerAction:6,Width:30,OffsetX:2}||
+            !resize.Changes[dynamic.Id].Components.Where(c=>c.TypeId!=SceneBox2D.TypeId).SequenceEqual(dynamic.Components.Where(c=>c.TypeId!=SceneBox2D.TypeId)))
+            throw new Exception("Resize changed collider identity, mask, body, trigger or joint.");
+        // The studio editor rejects invalid sizes, previews before/after, then commits one reversible edit.
+        Select(ids);GroupPhysicsExpander.IsExpanded=true;
+        Click(GroupColliderGeometryButton);
+        await Until(()=>OwnedWindows.OfType<GroupColliderGeometryWindow>().Any(w=>w.IsVisible),"Geometry resize dialog missing.");
+        var resizeWindow=OwnedWindows.OfType<GroupColliderGeometryWindow>().Single(w=>w.IsVisible);
+        Find<ComboBox>(resizeWindow,"GroupGeometrySizeMode").SelectedIndex=1;
+        Find<TextBox>(resizeWindow,"GroupGeometryWidth").Text="0";
+        if(Find<Button>(resizeWindow,"GroupGeometryApply").IsEnabled)throw new Exception("Invalid resize accepted.");
+        Find<TextBox>(resizeWindow,"GroupGeometryWidth").Text="150";
+        Find<ComboBox>(resizeWindow,"GroupGeometryOffsetMode").SelectedIndex=1;
+        Find<TextBox>(resizeWindow,"GroupGeometryX").Text="2";
+        await Until(()=>Find<Button>(resizeWindow,"GroupGeometryApply").IsEnabled,"Valid geometry resize refused.");
+        await Task.Delay(80);CaptureTestWindow(resizeWindow,"group-collider-resize");
+        Click(Find<Button>(resizeWindow,"GroupGeometryApply"));
+        await Until(()=>!resizeWindow.IsVisible&&!_confirming&&IsEnabled,"Geometry resize dialog did not finish.");
+        if(!UndoMenu.IsEnabled||!HasChanges||!SelectedIds().ToHashSet().SetEquals(ids)||
+            SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==source.Id))!=(geometry with{Width=63,OffsetX=4})||
+            SceneBox2D.Read(_currentScene.Entities.Single(e=>e.Id==dynamic.Id))!=(dynamicBox with{Width=21,OffsetX=-1}))
+            throw new Exception("Geometry resize did not commit reviewed values.");
+        MoveHistory(false);Unchanged();
+        GroupPhysicsExpander.IsExpanded=false;
         foreach(var blocked in new[]{(oneWay.Id,"GroupColliderCopyOneWay"),(trigger.Id,"GroupColliderCopyTrigger"),(missing.Id,"GroupColliderCopyMissing")})
         {
             Select(source.Id,dynamic.Id,blocked.Item1);
