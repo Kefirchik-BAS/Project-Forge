@@ -87,6 +87,7 @@
     <ProjectReference Include="../../engine/managed/ProjectForge.Gameplay/ProjectForge.Gameplay.csproj" />
     <ProjectReference Include="../../engine/managed/ProjectForge.ManagedRuntime/ProjectForge.ManagedRuntime.csproj" />
     <Compile Include="../../editor/ProjectForge.Editor/GridBrushStroke.cs" Link="GridBrushStroke.cs" />
+    <Compile Include="../../editor/ProjectForge.Editor/GridStampPlan.cs" Link="GridStampPlan.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/SystemResourceSampler.cs" Link="SystemResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/NvidiaResourceSampler.cs" Link="NvidiaResourceSampler.cs" />
     <Compile Include="../../editor/ProjectForge.Editor/RuntimeEntityIndex.cs" Link="RuntimeEntityIndex.cs" />
