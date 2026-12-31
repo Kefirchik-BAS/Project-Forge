@@ -62,6 +62,14 @@ public partial class MainWindow
             var directAspects=Find<StackPanel>(editor,"HudStudioAspectQuick");
             var direct=directAspects.Children.OfType<ToggleButton>().ToArray();
             if(direct.Length!=5)throw new Exception("HUD direct format choices omitted a supported aspect.");
+            var aspectFooter=Find<Grid>(editor,"HudStudioAspectToolbar");
+            var snapToolbar=Find<Grid>(editor,"HudStudioSnapToolbar");
+            await Until(()=>aspectFooter.TranslatePoint(new Point(0,0),editor) is Point footerAt&&
+                layer.TranslatePoint(new Point(0,layer.Bounds.Height),editor) is Point previewEnd&&
+                snapToolbar.TranslatePoint(new Point(0,snapToolbar.Bounds.Height),editor) is Point snapEnd&&
+                layer.TranslatePoint(new Point(0,0),editor) is Point previewAt&&
+                footerAt.Y>=previewEnd.Y-1&&snapEnd.Y<=previewAt.Y+1,
+                "HUD format controls were not below the actual preview or snap controls were not above it.");
             await Until(()=>directAspects.IsEffectivelyVisible&&!aspect.IsEffectivelyVisible&&direct[0].IsChecked==true,
                 "HUD roomy canvas did not expose direct aspect choices.");
             double originalWindowWidth = editor.Width, originalBoundsWidth = editor.Bounds.Width;

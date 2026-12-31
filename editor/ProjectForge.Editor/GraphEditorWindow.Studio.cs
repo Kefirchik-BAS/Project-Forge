@@ -9,6 +9,22 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    /// <summary>Graph paper is a single tiled drawing, not hundreds of hit-testable line controls.
+    /// The grid is a visual aid only; existing alignment magnets and authored coordinates are unchanged.</summary>
+    private static IBrush BuildStudioGraphGrid()
+    {
+        const double cell=32;
+        var drawing=new DrawingGroup();
+        void Rectangle(double x,double y,double width,double height,string color) =>
+            drawing.Children.Add(new GeometryDrawing { Geometry=new RectangleGeometry(new Rect(x,y,width,height)),
+                Brush=Brush.Parse(color) });
+        Rectangle(0,0,cell,cell,"#141B26");
+        Rectangle(0,0,cell,1,"#202B39");
+        Rectangle(0,1,1,cell-1,"#202B39");
+        return new DrawingBrush { Drawing=drawing,TileMode=TileMode.Tile,Stretch=Stretch.None,
+            DestinationRect=new RelativeRect(0,0,cell,cell,RelativeUnit.Absolute) };
+    }
+
     /// <summary>One quiet, bordered surface for the command bars, rule filters and shared inspector.</summary>
     private static Border StudioSurface(Control child) => new()
     {

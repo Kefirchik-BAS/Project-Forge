@@ -33,7 +33,7 @@ internal static class EditorLocalization
             ["StudioInspectorNoSelection"] = ("Выберите объект в сцене или иерархии, чтобы настроить его.", "Select an object in the scene or hierarchy to edit it."),
             ["StudioComponentHelp"] = ("Открыть настройки компонента или собственных параметров объекта. Само открытие раздела не меняет сцену.", "Open a component's settings or the object's own parameters. Opening a section does not change the scene."),
             ["StudioInspectorTools"] = ("Показать команды разделов инспектора", "Show inspector section commands"),
-            ["StudioTransformTitle"] = ("ПОЛОЖЕНИЕ", "TRANSFORM"),
+            ["StudioTransformTitle"] = ("Положение", "Transform"),
             ["StudioPositionLabel"] = ("Позиция", "Position"),
             ["StudioScaleLabel"] = ("Масштаб", "Scale"),
             ["StudioTools"] = ("Инструменты", "Tools"),
@@ -5437,6 +5437,7 @@ internal static class EditorLocalization
             ["InspectorLogicMechanics"] = ("Парные механики…", "Paired mechanics…"),
             ["InspectorLogicLibrary"] = ("Из библиотеки скриптов…", "From script library…"),
             ["InspectorObjectScriptsHelp"] = ("Открыть визуальную логику выбранного объекта. Для записи сохраните сцену.", "Open visual logic for the selected object. Save the scene before authoring."),
+            ["InspectorOwnedRuleCountHelp"] = ("Сохранённых событий, назначенных этому объекту: {0}. Связанная логика других объектов доступна в общем списке.", "Saved events explicitly attached to this object: {0}. Related logic from other objects is available in the full list."),
             ["InspectorHeaderGroupCount"] = ("Выбрано: {0}", "Selected: {0}"),
             ["InspectorHeaderInGame"] = ("В игре", "In game"),
             ["InspectorHeaderRuntimeHelp"] = ("Активность объекта в игре. Изменение входит в историю сцены и требует сохранения.", "Runtime activity. A change enters scene history and requires saving."),
@@ -5532,7 +5533,7 @@ internal static class EditorLocalization
             ["NextSelectionShort"] = ("Вперёд →", "Forward →"),
             ["SelectionNavigationHelp"] = ("История выделения в текущей сцене: назад и вперёд без изменения сцены или отмены правок.", "Selection history in the current scene: back and forward without changing the scene or undoing edits."),
             ["PinCurrentInspector"] = ("Закрепить выбранный объект", "Pin selected object"),
-            ["PinnedInspectorHeading"] = ("ЗАКРЕПЛЁННЫЙ ОБЪЕКТ", "PINNED OBJECT"),
+            ["PinnedInspectorHeading"] = ("Закреплённый объект", "Pinned object"),
             ["PinnedInspectorHelp"] = ("Закреплённый обзор остаётся при смене выделения. Обычный инспектор редактирует выбранный объект, кнопки трансформации и внешнего вида — только закреплённый.", "The pinned overview stays when selection changes. The regular inspector edits the selected object; the transform and appearance commands edit only the pinned one."),
             ["PinnedInspectorMissing"] = ("Объект отсутствует в сцене. Отмена удаления восстановит обзор; либо снимите закрепление.", "The object is missing from this scene. Undo its deletion to restore the overview, or unpin it."),
             ["PinnedTransformTitle"] = ("Трансформация закреплённого", "Pinned transform"),
@@ -5859,7 +5860,7 @@ internal static class EditorLocalization
             ["ColliderFilter"] = ("Столкновения со слоями", "Collides with layers"),
             ["ColliderSettingsRange"] = ("Смещение от −10 000 до 10 000, слой от 1 до 8.", "Offset from −10,000 to 10,000, layer from 1 to 8."),
             ["BoxHelp"] = ("В F5 оба коллайдера должны разрешать слой друг друга. Изменения сохранит «Применить».", "In F5, both colliders must allow each other’s layer. Use Apply to save."),
-            ["PlayerHeading"] = ("ИГРОК", "PLAYER"),
+            ["PlayerHeading"] = ("Игрок", "Player"),
             ["MovementKeysLabel"] = ("Клавиши: ↑ ← ↓ → (4 латинские буквы); стрелки всегда работают", "Keys: ↑ ← ↓ → (4 Latin letters); arrows always work"),
             ["MovementKeysApply"] = ("Применить клавиши", "Apply keys"),
             ["MovementKeysReset"] = ("WASD", "WASD"),
@@ -7233,7 +7234,7 @@ internal static class EditorLocalization
             ["PrefabSaved"] = ("Шаблон сохранён в проекте.", "Template saved in project."),
             ["PrefabInserted"] = ("Копия шаблона добавлена в сцену.", "Template copy inserted into scene."),
             ["PrefabFailed"] = ("Не удалось обработать шаблон.", "Template operation failed."),
-            ["HeadingSpriteAssets"] = ("СПРАЙТЫ", "SPRITES"),
+            ["HeadingSpriteAssets"] = ("Спрайты", "Sprites"),
             ["AssignSprite"] = ("Применить спрайт", "Apply sprite"),
             ["RefreshSpriteAssets"] = ("Обновить список спрайтов", "Refresh sprite list"),
             ["ImportLibrary"] = ("Импорт спрайтов в библиотеку…", "Import sprites into library…"),
@@ -7561,7 +7562,7 @@ internal static class EditorLocalization
             ["ClearHierarchySearch"] = ("Очистить поиск", "Clear search"),
             ["FilteredObjectCount"] = ("Найдено · {0} из {1}", "Found · {0} of {1}"),
             ["ObjectCount"] = ("Объектов · {0}", "Objects · {0}"),
-            ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["HierarchyNewObject"] = ("Объект", "Object"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("ИНСПЕКТОР", "INSPECTOR"), ["HeadingObject"] = ("ОБЪЕКТ", "OBJECT"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
+            ["HeadingProject"] = ("ПРОЕКТ", "PROJECT"), ["HeadingHierarchy"] = ("ИЕРАРХИЯ", "HIERARCHY"), ["HierarchyNewObject"] = ("Объект", "Object"), ["ButtonAdd"] = ("+ Объект", "+ Object"), ["ButtonDelete"] = ("Удалить", "Delete"), ["HeadingFiles"] = ("ФАЙЛЫ", "FILES"), ["HeadingInspector"] = ("Инспектор", "Inspector"), ["HeadingObject"] = ("Объект", "Object"), ["CheckEnabled"] = ("Активен", "Enabled"), ["LabelName"] = ("Имя", "Name"), ["ButtonApplyName"] = ("Применить имя", "Apply name"), ["HeadingTransform"] = ("ТРАНСФОРМАЦИЯ 2D", "TRANSFORM 2D"), ["LabelX"] = ("Позиция X", "Position X"), ["LabelY"] = ("Позиция Y", "Position Y"), ["LabelRotation"] = ("Поворот °", "Rotation °"), ["LabelScaleX"] = ("Масштаб X", "Scale X"), ["LabelScaleY"] = ("Масштаб Y", "Scale Y"), ["ButtonApplyTransform"] = ("Применить трансформацию", "Apply transform"), ["HeadingSettings"] = ("НАСТРОЙКИ ПРОЕКТА", "PROJECT SETTINGS"), ["HeadingOutput"] = ("ВЫВОД", "OUTPUT")
         };
         // Build the complete language off-tree: no per-key resource notification to visible windows.
         // Preserve the original overwrite order for keys shared by dialogs and XAML.

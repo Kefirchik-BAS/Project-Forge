@@ -24,8 +24,8 @@ internal sealed partial class HudEditorWindow
     private bool _changingHudAspect;
     private static readonly double[] HudAspectRatios = [0, 16d / 9, 4d / 3, 21d / 9, 9d / 16];
 
-    /// <summary>One view-only selector alongside the normal grid snap. Auto preserves the full existing preview surface.</summary>
-    private Control BuildHudAspectToolbar(CheckBox snap)
+    /// <summary>Separate view-only aspect choices beneath the preview from grid controls above. Auto preserves the full preview surface.</summary>
+    private Control BuildHudAspectToolbar(CheckBox snap,out Control aspectFooter)
     {
         _hudAspect.ItemsSource = new[] { T("HudAspectAuto"), "16:9", "4:3", "21:9", "9:16" };
         _hudAspect.SelectedIndex = 0;
@@ -69,13 +69,15 @@ internal sealed partial class HudEditorWindow
             return button;
         }).ToArray();
         SyncHudAspectButtons();
-        var aspectHost=new Grid {Children={_hudAspect,_hudAspectQuick}};
-        var tools = new Grid { Name="HudStudioAspectToolbar", ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
-            Children = { snap, _hudSnapStep, aspectHost } };
-        Grid.SetColumn(_hudSnapStep, 1); Grid.SetColumn(aspectHost, 2);
-        // The whole toolbar is arranged by the canvas width, independent of which aspect controls are visible.
-        tools.SizeChanged+=(_,_)=>{
-            bool quick=tools.Bounds.Width>=382;
+        var aspectHost=new Grid { HorizontalAlignment=HorizontalAlignment.Center, Children={_hudAspect,_hudAspectQuick} };
+        var formats = new Grid { Name="HudStudioAspectToolbar", Children={aspectHost}, MinHeight=28 };
+        aspectFooter=formats;
+        var tools = new Grid { Name="HudStudioSnapToolbar", ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4,
+            Children = { snap, _hudSnapStep } };
+        Grid.SetColumn(_hudSnapStep, 1);
+        // Measure the full footer, not the centered group, so narrow mode never feeds back into the available width.
+        formats.SizeChanged+=(_,_)=>{
+            bool quick=formats.Bounds.Width>=382;
             _hudAspectQuick.IsVisible=quick;
             _hudAspect.IsVisible=!quick;
         };

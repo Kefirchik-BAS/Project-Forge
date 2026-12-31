@@ -111,6 +111,12 @@
     <Style Selector="CheckBox:not(:disabled):checked /template/ Path#CheckGlyph, CheckBox:not(:disabled):indeterminate /template/ Path#CheckGlyph">
       <Setter Property="Fill" Value="#221A1A"/>
     </Style>
+    <!-- Real resource, mechanic and graph lists share the graphite work surface, not Fluent's neutral gray. -->
+    <Style Selector="ListBox, TreeView">
+      <Setter Property="Background" Value="#171E29"/>
+      <Setter Property="BorderBrush" Value="#353F4E"/>
+      <Setter Property="Foreground" Value="#E3E8F0"/>
+    </Style>
     <Style Selector="ListBoxItem">
       <Setter Property="MinHeight" Value="31"/>
       <Setter Property="Padding" Value="9,5"/>
@@ -124,6 +130,26 @@
       <Setter Property="Foreground" Value="#FFD196"/>
       <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
       <Setter Property="BorderThickness" Value="3,0,0,0"/>
+    </Style>
+    <!-- Graphite sections use the same legible states in every editor dialog, including collapsed panels.
+         Target only Fluent Expander's exact header; its nested authored controls and content retain their styles. -->
+    <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
+      <Setter Property="Background" Value="#252E3C"/>
+      <Setter Property="BorderBrush" Value="#3A4658"/>
+    </Style>
+    <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground">
+      <Setter Property="Background" Value="#344153"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
+      <Setter Property="Background" Value="#493A29"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:focus-visible /template/ Border#ToggleButtonBackground">
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="#F2F3F7"/>
     </Style>
     <Style Selector="Border.card">
       <Setter Property="CornerRadius" Value="7"/>

@@ -712,11 +712,20 @@
           <Grid x:Name="InspectorLogicActions" IsVisible="False" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
             <Button x:Name="InspectorObjectSources" Content="{DynamicResource StudioInspectorSourcesShort}" FontSize="11" Padding="4,3" MinWidth="0"
                     HorizontalAlignment="Stretch" IsVisible="False" IsEnabled="False" AutomationProperties.Name="{DynamicResource ObjectSourcesTitle}" ToolTip.Tip="{DynamicResource ObjectSourcesHelp}" Click="OnObjectResourceSourcesClick"/>
-            <Button Grid.Column="1" x:Name="InspectorObjectScripts" Content="{DynamicResource StudioInspectorScriptsShort}" FontSize="11" Padding="4,3" MinWidth="0"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="False" IsEnabled="False" AutomationProperties.Name="{DynamicResource InspectorObjectScriptsLabel}" ToolTip.Tip="{DynamicResource InspectorObjectScriptsHelp}" Click="OnInspectorObjectScriptsClick"/>
+            <Button Grid.Column="1" x:Name="InspectorObjectScripts" FontSize="11" Padding="4,3" MinWidth="0"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" IsVisible="False" IsEnabled="False" AutomationProperties.Name="{DynamicResource InspectorObjectScriptsLabel}" ToolTip.Tip="{DynamicResource InspectorObjectScriptsHelp}" Click="OnInspectorObjectScriptsClick">
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="{DynamicResource StudioInspectorScriptsShort}" VerticalAlignment="Center"/>
+                <Border x:Name="InspectorOwnedRuleBadge" IsVisible="False" Background="#263D35" CornerRadius="3" Padding="3,0">
+                  <TextBlock x:Name="InspectorOwnedRuleCount" FontSize="10" Foreground="#A5E8D0" VerticalAlignment="Center"/>
+                </Border>
+              </StackPanel>
+            </Button>
             <Button x:Name="InspectorLogicAdd" Grid.Column="2" Content="{DynamicResource InspectorLogicAddLabel}" FontSize="11" Padding="4,3"
                     IsVisible="False" IsEnabled="False" ToolTip.Tip="{DynamicResource InspectorLogicAddHelp}" Click="OnInspectorLogicAddClick"/>
           </Grid>
+          <!-- Only explicitly owned saved events appear here; related rules remain in the full navigator. -->
+          <StackPanel x:Name="InspectorOwnedRuleShortcuts" IsVisible="False" Spacing="2"/>
           <Grid x:Name="InspectorSearchBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
             <TextBox x:Name="InspectorSearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>

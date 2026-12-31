@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -21,6 +22,20 @@ public partial class MainWindow
             new ForgeTransform2D(80, 20, 0, 1, 1));
         a=ForgeSceneSprite2D.Write(a,PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,PrototypeShape.Circle));
         await _projectService.SaveSceneAsync(project, scene with { Entities = [a, b] });
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var logic=new SceneGraphDraft(MessageGraph("Событие объекта"),[],sceneEntities:[a.Id,b.Id]);
+        var end=logic.Document.Nodes.Single(node=>node.NodeTypeId==GraphNodeTypes.End).Id;
+        var firstRule=logic.AddNode(GraphNodeTypes.Timer,30,220);
+        var secondRule=logic.AddNode(GraphNodeTypes.Timer,30,410);
+        logic.SetProperties(firstRule,"",null,5,repeat:true);
+        logic.SetProperties(secondRule,"",null,7,repeat:true);
+        logic.SetNodeNote(firstRule,"Проверка A");logic.SetNodeNote(secondRule,"Обновление A");
+        logic.Connect(firstRule,"out",end);logic.Connect(secondRule,"out",end);
+        var attachedGraph=SceneGraphDraft.WithObjectRuleOwners(logic.Document,
+            new[]{new KeyValuePair<Guid,Guid>(firstRule,a.Id),new KeyValuePair<Guid,Guid>(secondRule,a.Id)});
+        await ProjectService.SaveSceneGraphAsync(project,scene,attachedGraph,null);
+        var graphPath=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,ProjectService.SceneGraphRelative(scene.SceneId));
+        byte[] graphBytes=File.ReadAllBytes(graphPath);
         await ShowProjectAsync(project);
         project = _currentProject!;
         var baseline = _currentScene!;
@@ -31,7 +46,8 @@ public partial class MainWindow
         void Unchanged()
         {
             if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges ||
-                !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
+                !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(saved) || !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest)||
+                !File.ReadAllBytes(graphPath).SequenceEqual(graphBytes))
                 throw new Exception("Sticky inspector presentation changed authored data or history.");
         }
 
@@ -39,6 +55,13 @@ public partial class MainWindow
         {
             ApplyPanelProfile(savedLayout with { Right = 255, Inspector = true });
             RefreshHierarchy(a.Id);
+            for(int i=0;i<200&&(!InspectorOwnedRuleBadge.IsVisible||InspectorOwnedRuleCount.Text!="2");i++)await Task.Delay(25);
+            var ruleShortcuts=InspectorOwnedRuleShortcuts.Children.OfType<Button>().ToArray();
+            if(!InspectorOwnedRuleBadge.IsVisible||InspectorOwnedRuleCount.Text!="2"||ruleShortcuts.Length!=2||
+                !ruleShortcuts.Select(row=>row.Tag).ToHashSet().SetEquals(new object[]{firstRule,secondRule})||
+                ruleShortcuts.Any(row=>ToolTip.GetTip(row)?.ToString()?.Contains(((Guid)row.Tag!).ToString("D"),StringComparison.Ordinal)!=true||
+                    row.Content is not TextBlock caption||caption.Text!=(Equals(row.Tag,firstRule)?"⚡ Проверка A":"⚡ Обновление A")))
+                throw new Exception("Sticky inspector did not show only the exact saved, attached events.");
             await Task.Delay(60);
             if (!InspectorHeaderActions.IsVisible || InspectorHeaderName.Text != a.Name ||
                 !InspectorHeaderEnabled.IsEnabled || InspectorHeaderEnabled.IsChecked != true ||
@@ -88,8 +111,30 @@ public partial class MainWindow
                 throw new Exception("Component menu did not offer actual unused inspector sections.");
             componentMenu.Close();
             Unchanged();
+            var firstShortcut=InspectorOwnedRuleShortcuts.Children.OfType<Button>().Single(row=>Equals(row.Tag,firstRule));
+            Click(firstShortcut);
+            try
+            {
+                for(int i=0;i<160&&!OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible&&w.GetVisualDescendants().OfType<Grid>()
+                    .Any(heading=>heading.Name=="GraphStudioSelectedNode"&&Equals(heading.Tag,firstRule)));i++)await Task.Delay(25);
+                if(!OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible&&w.GetVisualDescendants().OfType<Grid>()
+                    .Any(heading=>heading.Name=="GraphStudioSelectedNode"&&Equals(heading.Tag,firstRule))))
+                    throw new Exception("Attached-script shortcut did not focus the exact saved event.");
+            }
+            finally
+            {
+                foreach(var graph in OwnedWindows.OfType<GraphEditorWindow>().Where(w=>w.IsVisible).ToArray())graph.Close(false);
+                for(int i=0;i<160&&_confirming;i++)await Task.Delay(25);
+            }
+            Unchanged();
             // The object action uses the ordinary graph session and selects B, not the first row A.
             RefreshHierarchy(b.Id);
+            Click(firstShortcut);
+            for(int i=0;i<200&&(!InspectorOwnedRuleBadge.IsVisible||InspectorOwnedRuleCount.Text!="0");i++)await Task.Delay(25);
+            if(_confirming||OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible)||
+                !InspectorOwnedRuleBadge.IsVisible||InspectorOwnedRuleCount.Text!="0"||
+                InspectorOwnedRuleShortcuts.IsVisible||InspectorOwnedRuleShortcuts.Children.Count!=0)
+                throw new Exception("An obsolete script shortcut or count survived a different selected object.");
             if (!InspectorObjectScripts.IsVisible || !InspectorObjectScripts.IsEnabled)
                 throw new Exception("Object visual script action missing.");
             try
