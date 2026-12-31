@@ -37,7 +37,12 @@ public partial class MainWindow
     {
         Guid? id = entity is null ? null : SceneMaterials.Read(entity);
         var material = _currentProject?.Materials.FirstOrDefault(m => m.Id == id);
-        MaterialCurrent.Text = material?.Name ?? EditorLocalization.Get("MaterialUnassigned");
+        MaterialCurrent.Text = material?.Name ?? EditorLocalization.Get(id.HasValue ? "StudioMaterialMissing" : "MaterialUnassigned");
+        StudioMaterialMatches.IsVisible = id.HasValue;
+        StudioMaterialEmpty.IsVisible = material is null;
+        StudioMaterialChip.Background = material is null ? null : Avalonia.Media.Brush.Parse(material.Tint);
+        var details = material is null ? MaterialCurrent.Text : $"{material.Name} · {material.Tint} · {material.Opacity}%";
+        Avalonia.Controls.ToolTip.SetTip(MaterialOpenInspector, details + "\n" + EditorLocalization.Get("MaterialHelp"));
         MaterialOpenInspector.IsEnabled = _currentProject is not null;
     }
 

@@ -9,6 +9,8 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private FuncDataTemplate<ForgeSceneEntity>? _hierarchyTreeTemplate;
+    private FuncDataTemplate<ForgeSceneEntity>? _studioLayerTemplate;
+    private Guid? _studioLayerPlayer;
     private Dictionary<Guid, int> _hierarchyDepths = [];
     private Dictionary<Guid, ForgeSceneEntity> _hierarchyParents = [];
     private HashSet<Guid> _hierarchyParentIds = [];
@@ -75,7 +77,29 @@ public partial class MainWindow
         {
             ClearHierarchyProjection();
             HierarchyBranchActions.IsVisible = entities.Any(entity => entity.ParentId.HasValue);
-            if (SceneHierarchyList.ItemTemplate is not null) SceneHierarchyList.ItemTemplate = null;
+            // Layer order needs no tree projection. Build glyphs only for realized rows.
+            Guid? layerPlayer = ScenePlayer.Read(_currentScene).Id;
+            if (_studioLayerTemplate is null || _studioLayerPlayer != layerPlayer)
+            {
+                _studioLayerPlayer = layerPlayer;
+                _studioLayerTemplate = new FuncDataTemplate<ForgeSceneEntity>((item, _) =>
+                {
+                    if (item is null) return new TextBlock();
+                    var role = HierarchyStudioRole(item, layerPlayer, false);
+                    var row = new Grid { ColumnDefinitions = new("19,*") };
+                    var icon = new TextBlock { Name="StudioLayerRole", Text=role.Glyph, Tag=item.Id,
+                        Foreground=Brush.Parse(role.Color), VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center };
+                    var title = new TextBlock { Text=item.ToString(), TextTrimming=TextTrimming.CharacterEllipsis,
+                        VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center };
+                    Grid.SetColumn(title, 1);
+                    row.Children.Add(icon);
+                    row.Children.Add(title);
+                    ToolTip.SetTip(row, item.Name + "\n" + EditorLocalization.Get(role.Label));
+                    return row;
+                });
+            }
+            if (!ReferenceEquals(SceneHierarchyList.ItemTemplate, _studioLayerTemplate))
+                SceneHierarchyList.ItemTemplate = _studioLayerTemplate;
             RefreshHierarchyCollapseActions(false, false);
             return entities.Reverse().ToArray();
         }
@@ -122,7 +146,13 @@ public partial class MainWindow
             if (entity is null) return new TextBlock(); // Recycled containers may temporarily have null content.
             int depth = _hierarchyDepths.GetValueOrDefault(entity.Id);
             var row = new Grid { Name = "HierarchyDragRow", Tag = entity.Id, ColumnDefinitions = new("24,16,16,*"),
-                Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
+                Margin = new Thickness(Math.Min(depth, 7) * 10, 0, 0, 0) };
+            // Draw the branch elbow in the indentation gutter without intercepting drag gestures.
+            if (depth > 0)
+                row.Children.Add(new Border { BorderBrush=Brush.Parse("#62738D"), BorderThickness=new Thickness(1,0,0,1),
+                    Width=8, Height=12, Margin=new Thickness(-6,0,0,0), IsHitTestVisible=false,
+                    HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Left,
+                    VerticalAlignment=Avalonia.Layout.VerticalAlignment.Top });
             var role=HierarchyStudioRole(entity,_renderedHierarchyPlayer,_hierarchyParentIds.Contains(entity.Id));
             var glyph=new TextBlock { Name="HierarchyObjectRole", Tag=entity.Id, Text=role.Glyph,
                 Foreground=Brush.Parse(role.Color), FontSize=12, HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Center,

@@ -23,8 +23,23 @@ public partial class MainWindow
     private void RefreshHierarchyRelativeSelectionActions()
     {
         if (HierarchySelectParentButton is null || HierarchySelectChildrenButton is null) return;
-        HierarchySelectParentButton.IsEnabled = HierarchyRelativeIds(true).Length > 0;
-        HierarchySelectChildrenButton.IsEnabled = HierarchyRelativeIds(false).Length > 0;
+        var parents = HierarchyRelativeIds(true);
+        var children = HierarchyRelativeIds(false);
+        HierarchySelectParentButton.IsEnabled = parents.Length > 0;
+        HierarchySelectChildrenButton.IsEnabled = children.Length > 0;
+        if (StudioParentLink is null || StudioChildrenLink is null) return;
+        StudioParentLink.IsVisible = parents.Length > 0;
+        StudioChildrenLink.IsVisible = parents.Length == 0 && children.Length > 0;
+        if (parents.Length > 0)
+        {
+            var label = parents.Length == 1
+                ? _currentScene?.Entities.FirstOrDefault(e => e.Id == parents[0])?.Name
+                : EditorLocalization.Format("StudioParentsCount", parents.Length);
+            StudioParentCaption.Text = "↑  " + label;
+            Avalonia.Controls.ToolTip.SetTip(StudioParentLink, label + "\n" + EditorLocalization.Get("HierarchySelectParentHelp"));
+        }
+        else if (children.Length > 0)
+            StudioChildrenCaption.Text = "↓  " + EditorLocalization.Format("StudioChildrenCount", children.Length);
     }
 
     /// <summary>Replace selection with target relatives, clearing filters only if necessary and revealing folded ancestors.</summary>
