@@ -314,6 +314,7 @@ public partial class MainWindow
             await VerifyStudioGroupEffectRemovalAsync(baseline);
             await VerifyStudioGroupFormationAsync(baseline,a.Id,b.Id,c.Id);Unchanged();
             await VerifyStudioGroupColliderRemovalAsync(baseline,a.Id,b.Id,c.Id);Unchanged();
+            await VerifyStudioGroupAnimationRemovalAsync(baseline,Path.GetDirectoryName(project.ProjectFilePath)!);Unchanged();
         }
         finally
         {
@@ -321,6 +322,70 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+
+    /// <summary>Remove complete animation sets or freeze their actual initial frames, preserving collider/static data.</summary>
+    private async Task VerifyStudioGroupAnimationRemovalAsync(ForgeSceneManifest scene,string root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        string circle=PrototypeShapeAsset.Create(root,PrototypeShape.Circle),square=PrototypeShapeAsset.Create(root,PrototypeShape.Square),diamond=PrototypeShapeAsset.Create(root,PrototypeShape.Diamond);
+        var crop=new TileSourceRect(0,0,16,16);
+        Guid clipId=Guid.NewGuid(),markerId=Guid.NewGuid();
+        var firstClip=new SceneSpriteAnimation([square,diamond],12,true,Reverse:true,Regions:[null,crop],
+            Markers:[null,new AnimationFrameMarker(markerId,"Начало")]);
+        var first=new SceneAnimationLibrary(clipId,[new(clipId,"Основная",firstClip)]).Write(
+            SceneBox2D.Write(ForgeSceneSprite2D.Write(Object("Декор",0),circle),new SceneBox2D(30,40)));
+        var second=new SceneSpriteAnimation([square],8,true).Write(ForgeSceneSprite2D.Write(Object("Декор",60),circle));
+        var third=ForgeSceneSprite2D.Write(Object("Статика",120),circle);
+        var fixture=scene with{Entities=[first,second,third]};var selected=fixture.Entities;var empty=new HashSet<Guid>();
+        var guard=GroupComponentRemovalGuard.From(null);
+        Task<GroupAnimationRemovalReview> Inspect(GroupAnimationRemovalMode mode,CancellationToken token)=>
+            GroupAnimationRemovalPlan.InspectAsync(root,fixture,selected,mode,empty,empty,guard,token);
+        var keep=await Inspect(GroupAnimationRemovalMode.KeepBase,CancellationToken.None);
+        if(!keep.CanApply||keep.Rows[0].ResultPath!=circle||ForgeSceneSprite2D.ReadAssetPath(keep.Scene.Entities[0])!=circle)
+            throw new Exception("Animation removal did not retain the exact static sprite.");
+        var freeze=await Inspect(GroupAnimationRemovalMode.FreezeInitial,CancellationToken.None);
+        if(!freeze.CanApply||freeze.Rows[0].ResultPath!=diamond||freeze.Rows[0].ResultRegion!=crop||
+            ForgeSceneSprite2D.ReadAssetPath(freeze.Scene.Entities[0])!=diamond||SceneSpriteRegion.Read(freeze.Scene.Entities[0])!=crop||
+            SceneBox2D.Read(freeze.Scene.Entities[0])!=SceneBox2D.Read(first)||freeze.Scene.Entities.Any(e=>SceneAnimationLibrary.Read(e) is not null)||
+            !ReferenceEquals(freeze.Scene.Entities[2],third)||SceneAnimationLibrary.Read(first) is null)
+            throw new Exception("Freeze removal lost reverse initial frame, crop, other components or original data.");
+        var denied=await GroupAnimationRemovalPlan.InspectAsync(root,fixture,selected,GroupAnimationRemovalMode.FreezeInitial,empty,empty,
+            new GroupComponentRemovalGuard(true,"preview",new HashSet<Guid>{first.Id}),CancellationToken.None);
+        if(denied.CanApply||denied.Rows[0].Blocked!="GroupAnimationRemoveReferenced"||!ReferenceEquals(fixture,denied.Scene))
+            throw new Exception("Animation removal bypassed graph protection.");
+        foreach(Guid referenced in new[]{clipId,markerId})
+        {
+            var protectedClip=await GroupAnimationRemovalPlan.InspectAsync(root,fixture,selected,GroupAnimationRemovalMode.KeepBase,empty,empty,
+                new GroupComponentRemovalGuard(true,"preview",new HashSet<Guid>{referenced}),CancellationToken.None);
+            if(protectedClip.CanApply||protectedClip.Rows[0].Blocked!="GroupAnimationRemoveReferenced")
+                throw new Exception("Animation removal bypassed clip or marker reference.");
+        }
+        var dialog=new GroupAnimationRemovalWindow(root,Inspect);var closed=dialog.ShowDialog<GroupAnimationRemovalReview?>(this);
+        GroupAnimationRemovalReview? result=null;
+        try{
+            var apply=Field<Button>(dialog,"GroupAnimationRemoveApply");
+            for(int i=0;i<120&&!apply.IsEnabled;i++)await Task.Delay(25);
+            if(!apply.IsEnabled)throw new Exception("Initial animation removal review unavailable.");
+            Field<ComboBox>(dialog,"GroupAnimationRemoveMode").SelectedIndex=1;await Task.Delay(60);
+            if(apply.IsEnabled)throw new Exception("Stale animation removal review accepted different mode.");
+            Click(Field<Button>(dialog,"GroupAnimationRemoveReview"));
+            for(int i=0;i<120&&!apply.IsEnabled;i++)await Task.Delay(25);
+            if(!apply.IsEnabled)throw new Exception("Freeze removal review unavailable.");
+            Field<TextBox>(dialog,"GroupAnimationRemoveSearch").Text=first.Id.ToString("D");await Task.Delay(60);
+            var row=Field<ListBox>(dialog,"GroupAnimationRemoveRows").Items.OfType<GroupAnimationRemovalRow>().Single();
+            var preview=Field<Image>(dialog,"GroupAnimationRemoveImage");
+            for(int i=0;i<120&&preview.Source is null;i++)await Task.Delay(25);
+            if(row.Id!=first.Id||row.ResultPath!=diamond||preview.Source is null||!apply.IsEnabled)
+                throw new Exception("Animation removal preview lost exact cropped image.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-animation-removal");
+            Click(apply);result=await closed;
+        }finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        if(result is not {CanApply:true}||!result.Rows.SequenceEqual(freeze.Rows)||!ReferenceEquals(fixture.Entities[0],first))
+            throw new Exception("Animation removal approved a different plan or mutated input.");
     }
 
 

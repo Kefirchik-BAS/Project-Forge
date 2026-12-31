@@ -87,6 +87,7 @@ public partial class MainWindow
                 ("GroupMaterialsTitle",GroupMaterialsMenu,OnGroupMaterialsClick),
                 ("GroupAnimationTitle",GroupAnimationMenu,OnGroupAnimationClick),
                 ("GroupPlaybackTitle",GroupAnimationPlaybackMenu,OnGroupAnimationPlaybackClick),
+                ("GroupAnimationRemoveTitle",GroupAnimationRemoveMenu,OnGroupAnimationRemoveClick),
                 ("GroupEffectEditTitle",GroupEffectEditMenu,OnGroupEffectEditClick),
                 ("GroupEffectTitle",GroupEffectMenu,OnGroupEffectClick));
             Category("StudioSelectionPhysics",

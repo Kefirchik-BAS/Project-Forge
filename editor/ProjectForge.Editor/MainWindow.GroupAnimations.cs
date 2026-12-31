@@ -9,7 +9,8 @@ public partial class MainWindow
     {
         bool source = group && _currentScene is { } scene && scene.Entities.Any(entity => IsSelected(entity.Id) &&
             entity.Components.Any(component => component.TypeId == SceneSpriteAnimation.TypeId));
-        GroupAnimationButton.IsVisible = GroupAnimationPlaybackButton.IsVisible = source;
+        GroupAnimationButton.IsVisible = GroupAnimationPlaybackButton.IsVisible = GroupAnimationRemoveButton.IsVisible = source;
+        GroupAnimationRemoveButton.IsEnabled=GroupAnimationRemoveMenu.IsEnabled=editable&&source;
         GroupAnimationButton.IsEnabled = GroupAnimationMenu.IsEnabled = GroupAnimationPlaybackButton.IsEnabled =
             GroupAnimationPlaybackMenu.IsEnabled = editable && source;
     }
@@ -40,6 +41,48 @@ public partial class MainWindow
         RememberScene();_currentScene=next;
         RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
         SetStatus(EditorLocalization.Format("GroupPlaybackDone",changes.Count));
+    }
+
+    /// <summary>Remove entire animation libraries and preserve the reviewed remaining images in a single undoable edit.</summary>
+    private async void OnGroupAnimationRemoveClick(object? sender,RoutedEventArgs args)
+    {
+        if(!TryGroupEditTargets(out var project,out var scene,out var selected)||
+            !CanUseSceneSelectionSets()||_bindingBusy||_importingSprites)return;
+        if(selected.Length>GroupAnimationCopyPlan.Limit){SetStatus(EditorLocalization.Get("GroupAnimationLimit"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();var locked=_fixedObjects.ToHashSet();var hidden=_hiddenObjects.ToHashSet();
+        string root=Path.GetDirectoryName(project.ProjectFilePath)!;
+        bool ScopeValid()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&ids.SetEquals(SelectedIds())&&
+            locked.SetEquals(_fixedObjects)&&hidden.SetEquals(_hiddenObjects)&&!_saving&&!_switching&&!_bindingBusy&&!_boundPreviewBusy&&
+            _runtimeService is null&&!_dragEntityId.HasValue&&_marquee is null&&_hierarchyDrag is null&&!_isPanning&&
+            _placementAsset is null&&_prefabPlacement is null&&!_spritePickerMode&&_dockPointer is null&&!_importingSprites&&_brushStroke is null&&_eraseOperation is null;
+        _confirming=true;
+        try
+        {
+            var guard=await GroupComponentRemovalGuard.ReadAsync(project,scene);
+            if(!ScopeValid())return;
+            async Task<GroupAnimationRemovalReview> Inspect(GroupAnimationRemovalMode mode,CancellationToken token)
+            {
+                if(!ScopeValid())throw new InvalidDataException(EditorLocalization.Get("GroupAnimationChanged"));
+                var review=await GroupAnimationRemovalPlan.InspectAsync(root,scene,selected,mode,locked,hidden,guard,token);
+                if(!ScopeValid())throw new InvalidDataException(EditorLocalization.Get("GroupAnimationChanged"));
+                return review;
+            }
+            var approved=await new GroupAnimationRemovalWindow(root,Inspect).ShowDialog<GroupAnimationRemovalReview?>(this);
+            if(approved is null)return;
+            var currentGuard=await GroupComponentRemovalGuard.ReadAsync(project,scene);
+            if(!ScopeValid()||!guard.SameRevision(currentGuard))
+            {SetStatus(EditorLocalization.Get("GroupAnimationChanged"),warning:true);return;}
+            var next=await Inspect(approved.Mode,CancellationToken.None);
+            // Revalidate the graph after image inspection, because reading a large atlas may take time.
+            currentGuard=await GroupComponentRemovalGuard.ReadAsync(project,scene);
+            if(!ScopeValid()||!guard.SameRevision(currentGuard)||!next.CanApply||!approved.Rows.SequenceEqual(next.Rows))
+            {SetStatus(EditorLocalization.Get("GroupAnimationChanged"),warning:true);return;}
+            RememberScene();_currentScene=next.Scene;SceneCanvas.Children.Clear();ClearSpriteCache();
+            RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+            SetStatus(EditorLocalization.Format("GroupAnimationRemoveDone",next.Rows.Count(row=>row.Remove)));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupAnimationRemoveTitle"),error);}
+        finally{_confirming=false;}
     }
 
     /// <summary>Copy a reviewed clip or entire set to the exact group as a single authored edit.</summary>
