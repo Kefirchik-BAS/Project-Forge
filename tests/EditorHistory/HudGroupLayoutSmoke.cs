@@ -193,6 +193,31 @@ public partial class MainWindow
             list.SelectedIndex = Array.FindIndex(Elements(original), item => item.Id == c.Id);
             await Until(() => layer.Selected?.Invoke() == c.Id && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
                 "HUD size review fixture did not restore the normal preview.");
+            var reanchor=Find<Button>(editor,"HudStudioReanchor");
+            await Until(()=>reanchor.IsEffectivelyVisible&&reanchor.IsEnabled,"HUD reanchor action is inaccessible.");
+            var previous=layer.Document!();
+            var previousSize=layer.Bounds.Size;
+            var oldPlacement=HudLayout.Arrange(previous,previousSize.Width,previousSize.Height).Single(p=>p.Element.Id==c.Id);
+            reanchor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>reanchor.ContextMenu is {IsOpen:true},"HUD reanchor menu did not open.");
+            var anchorMenu=reanchor.ContextMenu!;
+            var newAnchor=anchorMenu.Items.OfType<MenuItem>().Single(item=>Equals(item.Tag,HudAnchor.BottomRight));
+            anchorMenu.Close();newAnchor.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>layer.Document!().Meters.Single().Anchor==HudAnchor.BottomRight,"HUD anchor did not change.");
+            var adjusted=layer.Document!();
+            var newPlacement=HudLayout.Arrange(adjusted,previousSize.Width,previousSize.Height).Single(p=>p.Element.Id==c.Id);
+            var newMeter=adjusted.Meters.Single();
+            if(Math.Abs(oldPlacement.X-newPlacement.X)>1e-7||Math.Abs(oldPlacement.Y-newPlacement.Y)>1e-7||
+                oldPlacement.Width!=newPlacement.Width||oldPlacement.Height!=newPlacement.Height||
+                newMeter with {Anchor=c.Anchor,OffsetX=c.OffsetX,OffsetY=c.OffsetY}!=c||
+                !adjusted.Texts.SequenceEqual(previous.Texts)||!adjusted.Buttons.SequenceEqual(previous.Buttons))
+                throw new Exception("HUD reanchor changed the visible position or unrelated authored fields.");
+            var undoAnchor=Find<Button>(editor,"HudGroupLayoutUndo");
+            await Until(()=>undoAnchor.IsEnabled,"HUD anchor change cannot be undone.");
+            undoAnchor.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>ReferenceEquals(previous,layer.Document!()),"HUD anchor undo did not restore the exact draft.");
+            if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges)
+                throw new Exception("HUD anchor editing applied scene changes before Save.");
             var duplicate=Find<Button>(editor,"HudStudioDuplicate");
             if(!duplicate.IsEnabled)throw new Exception("Selected meter has no copy action.");
             duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

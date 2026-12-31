@@ -75,6 +75,35 @@ internal static class HudGroupLayout
         return candidate;
     }
 
+    /// <summary>Change one screen anchor and invert its offsets against the measured preview, keeping its visible rectangle fixed.</summary>
+    internal static HudDocument Reanchor(HudDocument document,Guid id,HudAnchor anchor,double width,double height)
+    {
+        if(id==Guid.Empty||!Enum.IsDefined(anchor))
+            throw new InvalidOperationException(EditorLocalization.Get("HudReanchorUnavailable"));
+        var placement=HudLayout.Arrange(document,width,height).FirstOrDefault(p=>p.Element.Id==id);
+        if(placement.Element is not HudText item)
+            throw new InvalidOperationException(EditorLocalization.Get("HudReanchorUnavailable"));
+        if(item.Anchor==anchor)return document;
+        double scale=Math.Min(width/HudLayout.ReferenceWidth,height/HudLayout.ReferenceHeight);
+        bool center=anchor==HudAnchor.Center;
+        double Offset(double start,double size,double extent,double bound,bool reverse)
+        {
+            double value=(center?start-(extent-size)/2:reverse?extent-start-size:start)/scale;
+            double low=center?-bound:0;
+            if(!double.IsFinite(value)||value<low-Epsilon||value>bound+Epsilon)
+                throw new InvalidOperationException(EditorLocalization.Get("HudReanchorUnavailable"));
+            return Math.Clamp(value,low,bound);
+        }
+        double x=Offset(placement.X,placement.Width,width,HudLayout.ReferenceWidth,anchor is HudAnchor.TopRight or HudAnchor.BottomRight);
+        double y=Offset(placement.Y,placement.Height,height,HudLayout.ReferenceHeight,anchor is HudAnchor.BottomLeft or HudAnchor.BottomRight);
+        var candidate=Replace(document,new Dictionary<Guid,HudText>{{id,item with {Anchor=anchor,OffsetX=x,OffsetY=y}}});
+        var actual=HudLayout.Arrange(candidate,width,height).Single(p=>p.Element.Id==id);
+        if(Math.Abs(actual.X-placement.X)>Epsilon||Math.Abs(actual.Y-placement.Y)>Epsilon||
+            actual.Width!=placement.Width||actual.Height!=placement.Height||actual.FontSize!=placement.FontSize)
+            throw new InvalidOperationException(EditorLocalization.Get("HudReanchorUnavailable"));
+        return candidate;
+    }
+
     /// <summary>Copy only the requested logical dimensions from the exact selected lead, without changing its anchor or inset.</summary>
     private static HudDocument MatchDimensions(HudDocument document, HudPlacement[] group, Mode mode,
         Guid? lead, double viewportWidth, double viewportHeight, double scale)

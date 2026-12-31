@@ -34,7 +34,11 @@ internal sealed partial class GraphEditorWindow
         _studioRuleEdit.Content = T("StudioGraphRuleEdit");
         _studioRuleEdit.Padding = new Thickness(7, 4);
         _studioRuleFit.Content = T("StudioGraphRuleFit");
-        _studioRuleFit.Padding = new Thickness(7, 4);
+        // Keep the full localized command for accessibility, but reserve the visible width for the selected rule name.
+        _studioRuleFit.MinWidth=30;_studioRuleFit.Width=30;_studioRuleFit.Padding = new Thickness(4, 3);
+        _studioRuleFit.ContentTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((_,_)=>new TextBlock
+            {Text="⤢",FontSize=15,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
+        Avalonia.Automation.AutomationProperties.SetName(_studioRuleFit,T("StudioGraphRuleFit"));
         ToolTip.SetTip(_studioRuleFit, T("StudioGraphRuleFitHelp"));
         _studioRuleFit.Click += (_, _) => FitStudioRule();
         ToolTip.SetTip(_studioRuleRoot, T("StudioGraphRuleHint"));
@@ -64,7 +68,7 @@ internal sealed partial class GraphEditorWindow
         Grid.SetColumn(_studioRuleEdit, 3); header.Children.Add(_studioRuleEdit);
         var phrase = new ScrollViewer
         {
-            Name = "StudioGraphRulePhraseScroll", Content = _studioRulePhrase, MaxHeight = 52,
+            Name = "StudioGraphRulePhraseScroll", Content = _studioRulePhrase, MaxHeight = 73,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         var ownerRow = new Grid { Children = { _studioRuleOwnerLabel, _studioRuleOwnerImage } };
@@ -247,8 +251,9 @@ internal sealed partial class GraphEditorWindow
                 string route = step.Port switch { "true" => T("RuleThen") + " · ", "false" => T("RuleElse") + " · ",
                     "" or "out" => "", _ => PortLabel(step.Port) + " · " };
                 string caption = route + T(kind) + (node is null ? "" : " " + RuleCaption(node, animationReads));
-                var text = new TextBlock { Text = caption, MaxWidth = 210, TextTrimming = TextTrimming.CharacterEllipsis };
-                var button = new Button { Content = text, Tag = step.Node, IsEnabled = node is not null, Padding = new Thickness(7, 4), Margin = new Thickness(0, 0, 4, 0),
+                var text = new TextBlock { Text = caption, MaxWidth = 205, MaxLines=2, TextWrapping=TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center };
+                var button = new Button { Content = text, Tag = step.Node, IsEnabled = node is not null, MinHeight=42, Padding = new Thickness(7, 4), Margin = new Thickness(0, 0, 4, 0),
                     BorderBrush = StudioRuleStepBrush(step.Kind), BorderThickness = new Thickness(1) };
                 // Store the role independently of the visible selection; repeated branch references retain exact IDs.
                 _studioRuleStepBrushes[button] = button.BorderBrush!;

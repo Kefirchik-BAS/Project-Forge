@@ -106,6 +106,8 @@ internal sealed partial class GraphEditorWindow
             CompactIcon(configure,"⚙",T("GraphWorkspaceSettings"));
         var bar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
         scene.MaxWidth=110;
+        // A wide desktop can show the authored project and scene rather than a permanently ellipsized label.
+        bar.SizeChanged+=(_,_)=>scene.MaxWidth=Math.Clamp(bar.Bounds.Width-840,110,300);
         ToolTip.SetTip(scene,scene.Text);
         Avalonia.Automation.AutomationProperties.SetName(scene,scene.Text??"");
         Grid.SetColumn(commands,1); bar.Children.Add(commands);
