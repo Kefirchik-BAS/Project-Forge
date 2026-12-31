@@ -5416,6 +5416,8 @@ internal static class EditorLocalization
             ["ObjectSourceLocate"] = ("Показать в ресурсах", "Locate in resources"),
             ["ObjectSourceStale"] = ("Выбранный объект изменился. Откройте источники снова.", "The selected object changed. Open its sources again."),
             ["InspectorObjectScriptsLabel"] = ("Скрипты объекта…", "Object scripts…"),
+            ["StudioInspectorSourcesShort"] = ("Источники", "Sources"),
+            ["StudioInspectorScriptsShort"] = ("Скрипты", "Scripts"),
             ["InspectorLogicAddLabel"] = ("＋ Логика", "＋ Logic"),
             ["InspectorLogicAddHelp"] = ("Создайте правило или выберите готовую механику либо скрипт для выбранного объекта.", "Create a rule or select a ready-made mechanic or script for the selected object."),
             ["InspectorLogicCreate"] = ("Создать правило…", "Create rule…"),
