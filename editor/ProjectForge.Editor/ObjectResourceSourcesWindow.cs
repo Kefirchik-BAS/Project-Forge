@@ -14,12 +14,15 @@ internal sealed class ObjectResourceSourcesWindow : Window
     internal const int MaximumRows = 256;
     private readonly ObjectResourceSource[] _sources;
     private readonly Func<ObjectResourceSource, bool> _available;
+    private sealed record RoleChoice(string? Role,string Label){public override string ToString()=>Label;}
+    private readonly ComboBox _roleFilter=new(){Name="ObjectSourceRoleFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly ListBox _rows = new() { Name = "ObjectSourceRows" };
     private readonly TextBox _search = new() { Name = "ObjectSourceSearch", MaxLength = 256 };
     private readonly TextBlock _count = new() { Name = "ObjectSourceCount", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _state = new() { Name = "ObjectSourceState", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
     private readonly Button _locate = new() { Name = "ObjectSourceLocate", IsEnabled = false };
     private string? _reviewedQuery;
+    private RoleChoice? _reviewedRole;
     private readonly TextBlock _title=new(){Name="StudioObjectSourceSelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly SelectableTextBlock _path=new(){Name="StudioObjectSourcePath",TextWrapping=TextWrapping.Wrap};
     private static string T(string key) => EditorLocalization.Get(key);
@@ -31,6 +34,8 @@ internal sealed class ObjectResourceSourcesWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _search.PlaceholderText = T("ObjectSourceSearch");
         Avalonia.Automation.AutomationProperties.SetName(_search, T("ObjectSourceSearch"));
+        _roleFilter.ItemsSource=new[]{new RoleChoice(null,T("ObjectSourceAllRoles"))}.Concat(sources.Select(x=>x.Role).Distinct(StringComparer.Ordinal)
+            .Select(role=>new RoleChoice(role,T(role)))).ToArray();_roleFilter.SelectedIndex=0;
         var header=new StackPanel { Spacing = 6, Children = {
             new TextBlock { Text = entity.Name + " · " + entity.Id.ToString("D"), FontWeight=FontWeight.SemiBold,TextWrapping = TextWrapping.Wrap },
             new TextBlock { Text = T("ObjectSourcesHelp"), TextWrapping = TextWrapping.Wrap } } };
@@ -49,8 +54,10 @@ internal sealed class ObjectResourceSourcesWindow : Window
         var details=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_path),StudioAssetCatalog.Surface(_state)}};
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
                 Spacing = 8, Children = { cancel, _locate } };
-        Content=StudioAssetCatalog.Build(this,Title,header,_search,_search,_rows,_count,_title,details,footer,"StudioObjectSources");
+        var filters=new StackPanel{Spacing=5,Children={_search,_roleFilter}};
+        Content=StudioAssetCatalog.Build(this,Title,header,_search,filters,_rows,_count,_title,details,footer,"StudioObjectSources");
         _search.TextChanged += (_, _) => Refresh();
+        _roleFilter.SelectionChanged+=(_,_)=>Refresh();
         _rows.SelectionChanged += (_, _) => RefreshSelection();
         _locate.Click += (_, _) => Accept();
         _rows.DoubleTapped += (_, args) =>
@@ -82,11 +89,12 @@ internal sealed class ObjectResourceSourcesWindow : Window
         string query = _search.Text ?? "";
         var previous = _rows.SelectedItem as ObjectResourceSource;
         var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var matches = _sources.Where(source => terms.All(term =>
+        var role=_roleFilter.SelectedItem as RoleChoice;
+        var matches = _sources.Where(source=>role?.Role is null||source.Role==role.Role).Where(source => terms.All(term =>
             source.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || source.Path.Contains(term, StringComparison.OrdinalIgnoreCase) ||
             T(source.Role).Contains(term, StringComparison.OrdinalIgnoreCase))).ToArray();
         var visible = matches.Take(MaximumRows).ToArray();
-        _reviewedQuery = query;
+        _reviewedQuery = query;_reviewedRole=role;
         _rows.ItemsSource = visible;
         _rows.SelectedItem = visible.Contains(previous) ? previous : visible.FirstOrDefault();
         _count.Text = EditorLocalization.Format("ObjectSourceCount", visible.Length, matches.Length);
@@ -107,7 +115,7 @@ internal sealed class ObjectResourceSourcesWindow : Window
     /// <summary>Revalidate raw search text and exact selected source before explicit confirmation.</summary>
     private void Accept()
     {
-        if (_reviewedQuery != (_search.Text ?? "")) { Refresh(); return; }
+        if (_reviewedQuery != (_search.Text ?? "")||_reviewedRole!=(_roleFilter.SelectedItem as RoleChoice)) { Refresh(); return; }
         if (_rows.SelectedItem is ObjectResourceSource source && _available(source)) Close(source);
         else RefreshSelection();
     }

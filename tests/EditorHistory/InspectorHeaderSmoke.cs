@@ -254,6 +254,7 @@ public partial class MainWindow
             await VerifyStudioTileToolDockAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioStampLibraryManagementAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioReadySettingsCatalogsAsync(baseline,a,b.Id,c.Id);
+            await VerifyStudioResourceReviewAsync(Path.GetDirectoryName(project.ProjectFilePath)!,a);
         }
         finally
         {
@@ -261,6 +262,78 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Review authored resource roles, assignment blockers and precise destination paths without modifying any files.</summary>
+    private async Task VerifyStudioResourceReviewAsync(string directory,ForgeSceneEntity entity)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        string asset=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle);
+        string other=PrototypeShapeAsset.Create(directory,PrototypeShape.Square);
+        var baseSource=new ObjectResourceSource(ProjectResourceKind.Sprite,asset,"Круг","ObjectSourceBase");
+        var frameSource=new ObjectResourceSource(ProjectResourceKind.Sprite,other,"Квадрат","ObjectSourceAnimation");
+        var audioSource=new ObjectResourceSource(ProjectResourceKind.Audio,"Assets/Audio/missing.wav","Звук","ObjectSourceSound");
+        var sources=new ObjectResourceSourcesWindow(entity,[baseSource,frameSource,audioSource],source=>source!=audioSource);
+        var sourcesClosed=sources.ShowDialog<ObjectResourceSource?>(this);
+        try
+        {
+            var list=Field<ListBox>(sources,"ObjectSourceRows");var filter=Field<ComboBox>(sources,"ObjectSourceRoleFilter");
+            filter.SelectedIndex=3;await Task.Delay(100);
+            if(list.Items.OfType<ObjectResourceSource>().Single()!=audioSource||Field<Button>(sources,"ObjectSourceLocate").IsEnabled)
+                throw new Exception("Resource role filter authorized a missing asset.");
+            filter.SelectedIndex=2;await Task.Delay(100);CaptureTestWindow(sources,"studio-group-dashboard-resource-role");
+            Click(Field<Button>(sources,"ObjectSourceLocate"));
+            if(await sourcesClosed!=frameSource)throw new Exception("Resource role selection changed exact source.");
+        }
+        finally{if(sources.IsVisible)sources.Close(null);await sourcesClosed;}
+        var entry=new ProjectResourceEntry(ProjectResourceKind.Sprite,"Круг",asset);
+        byte[] bytes=File.ReadAllBytes(Path.Combine(directory,asset));
+        using var stream=new MemoryStream(bytes,writable:false);
+        using var bitmap=new Avalonia.Media.Imaging.Bitmap(stream);
+        var review=new ResourceAssignmentReview(entry,null,bitmap.PixelSize,bytes,null,[
+            new(entity.Id,"Стена",other,new TileSourceRect(0,0,bitmap.PixelSize.Width/2,bitmap.PixelSize.Height/2),true,null),
+            new(Guid.NewGuid(),"Заблокирован",other,null,false,"SpriteSwapProtected"),
+            new(Guid.NewGuid(),"Без изменений",asset,null,false,null)]);
+        var assignment=new ResourceAssignmentWindow(review);
+        var assigned=assignment.ShowDialog<bool>(this);
+        try
+        {
+            var list=Field<ListBox>(assignment,"ResourceAssignRows");var filter=Field<ComboBox>(assignment,"ResourceAssignFilter");
+            filter.SelectedIndex=2;await Task.Delay(100);
+            if(list.Items.OfType<ResourceAssignmentRow>().Single().Blocked!="SpriteSwapProtected"||Field<Button>(assignment,"ResourceAssignApply").IsEnabled)
+                throw new Exception("Assignment blocker was hidden or incorrectly permitted by filtering.");
+            filter.SelectedIndex=1;await Task.Delay(100);
+            if(list.Items.OfType<ResourceAssignmentRow>().Single().Id!=entity.Id||Field<Button>(assignment,"ResourceAssignApply").IsEnabled)
+                throw new Exception("Changing filters bypassed all-or-none review.");
+            CaptureTestWindow(assignment,"studio-group-dashboard-resource-assignment");
+            Click(Field<Button>(assignment,"ResourceAssignCancel"));if(await assigned)throw new Exception("Resource assignment unexpectedly applied.");
+        }
+        finally{if(assignment.IsVisible)assignment.Close(false);await assigned;}
+        int inspections=0,applies=0;
+        var rename=new ResourceRenameWindow(entry,stem=>{
+            inspections++;
+            return Task.FromResult(new ResourceRenamePreview(asset,ProjectService.RenameDestination(entry,stem)!,[],[],"fixture"));
+        },(stem,preview)=>{applies++;return Task.FromResult(true);});
+        var renamed=rename.ShowDialog<string?>(this);
+        try
+        {
+            var name=Field<TextBox>(rename,"ResourceRenameName");var apply=Field<Button>(rename,"ResourceRenameApply");
+            name.Text="new-circle";await Task.Delay(100);
+            string expected=ProjectService.RenameDestination(entry,name.Text)!;
+            if(Field<SelectableTextBlock>(rename,"ResourceRenameDestination").Text!=expected||apply.IsEnabled||inspections!=0)
+                throw new Exception("Typed destination was not displayed or incorrectly authorized without inspection.");
+            Click(Field<Button>(rename,"ResourceRenameInspect"));
+            for(int i=0;i<100&&!apply.IsEnabled;i++)await Task.Delay(25);
+            if(!apply.IsEnabled||inspections!=1)throw new Exception("Exact rename review failed.");
+            CaptureTestWindow(rename,"studio-group-dashboard-resource-rename");
+            name.Text="other-circle";await Task.Delay(100);
+            if(apply.IsEnabled||applies!=0)throw new Exception("New name reused previous authorization.");
+            Click(Field<Button>(rename,"ResourceRenameCancel"));
+            if(await renamed is not null||applies!=0||!bytes.SequenceEqual(File.ReadAllBytes(Path.Combine(directory,asset))))
+                throw new Exception("Cancelled resource rename wrote an asset.");
+        }
+        finally{if(rename.IsVisible)rename.Close(null);await renamed;}
     }
 
     /// <summary>Check the actual ready-settings catalogs, their exact filters, preview-only inputs and explicit destination selection.</summary>
