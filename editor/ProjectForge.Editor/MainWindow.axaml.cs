@@ -1058,9 +1058,8 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
-        // Groups have translation only; rotation and scale handles belong to single entities.
-        var tool = selected is null ? DragTool.Move : PickTool(selected, point);
-        var entity = tool == DragTool.Move ? hit : selected;
+        // Resolve the explicit Studio mode before starting the existing immutable drag transaction.
+        var (entity, tool) = ResolveStudioDrag(selected, hit, point);
         if (entity is null)
         {
             StartBox(point, false);
@@ -1071,8 +1070,8 @@ public partial class MainWindow : Window
         }
         if (!IsSelected(entity.Id))
             RefreshHierarchy(entity.Id);
-        if (ProtectedSelection()) { e.Handled = true; return; }
-        BeginTransform(entity, point, tool);
+        if (tool is not DragTool gesture || ProtectedSelection()) { e.Handled = true; return; }
+        BeginTransform(entity, point, gesture);
         _captured = e.Pointer;
         e.Pointer.Capture(SceneCanvas);
         e.Handled = true;

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 
 namespace ProjectForge.Editor;
@@ -11,7 +12,58 @@ public partial class MainWindow
     private static double Distance(Point offset) => Math.Sqrt(offset.X * offset.X + offset.Y * offset.Y);
 
     private enum DragTool { Move, Rotate, Scale }
+    // The automatic tool preserves the established body/handle gestures. Other tools constrain the next gesture only.
+    private enum StudioTransformMode { Select, Automatic, Rotate, Scale }
+    private StudioTransformMode _studioTransformMode = StudioTransformMode.Automatic;
     private DragTool _tool;
+
+    /// <summary>Switch the viewport manipulation mode without changing the selection, scene or history.</summary>
+    private void OnStudioTransformMode(object? sender, RoutedEventArgs args)
+    {
+        if (_currentScene is null || _dragEntityId.HasValue || _isPanning || _marquee is not null ||
+            _brushStroke is not null || _eraseOperation is not null || _prefabPlacement is not null ||
+            _placementAsset is not null || _spritePickerMode) return;
+        _studioTransformMode = sender == StudioSelectTool ? StudioTransformMode.Select :
+            sender == StudioRotateTool ? StudioTransformMode.Rotate :
+            sender == StudioScaleTool ? StudioTransformMode.Scale : StudioTransformMode.Automatic;
+        StudioSelectTool.Classes.Set("primary", _studioTransformMode == StudioTransformMode.Select);
+        StudioMoveTool.Classes.Set("primary", _studioTransformMode == StudioTransformMode.Automatic);
+        StudioRotateTool.Classes.Set("primary", _studioTransformMode == StudioTransformMode.Rotate);
+        StudioScaleTool.Classes.Set("primary", _studioTransformMode == StudioTransformMode.Scale);
+        // Keep the renderer's two owned handle children; only their emphasis changes.
+        foreach (var handle in SceneCanvas.Children.OfType<Border>())
+            if (handle.Tag is TransformHandleKind kind)
+                handle.Opacity = HandleOpacity(kind == TransformHandleKind.Rotation);
+        SceneCanvas.Focus();
+    }
+
+    /// <summary>Show which genuine manipulator is active, without removing handles used by the marker reuse path.</summary>
+    private double HandleOpacity(bool rotation) => _studioTransformMode switch
+    {
+        StudioTransformMode.Select => .33,
+        StudioTransformMode.Rotate when !rotation => .33,
+        StudioTransformMode.Scale when rotation => .33,
+        _ => 1
+    };
+
+    /// <summary>Resolve the exact authored object and optional gesture from the chosen mode and hit-test.</summary>
+    private (ForgeSceneEntity? Entity, DragTool? Tool) ResolveStudioDrag(ForgeSceneEntity? selected,
+        ForgeSceneEntity? hit, Point point)
+    {
+        if (_studioTransformMode == StudioTransformMode.Select) return (hit, null);
+        var handle = selected is null ? DragTool.Move : PickTool(selected, point);
+        if (_studioTransformMode == StudioTransformMode.Automatic)
+            return handle == DragTool.Move ? (hit, DragTool.Move) : (selected, handle);
+        var requested = _studioTransformMode == StudioTransformMode.Rotate ? DragTool.Rotate : DragTool.Scale;
+        if (selected is not null && handle == requested) return (selected, requested);
+        // A click selects a different object first. Multiple objects keep their translation-only rule.
+        if (selected is null || hit?.Id != selected.Id || _groupSelection.Length > 1)
+            return (hit, null);
+        // Starting exactly at the pivot would create an undefined angular or radial gesture.
+        return Distance(point - ScreenCenter(ForgeSceneTransform2D.Read(selected))) >= 8
+            ? (selected, requested) : (selected, null);
+    }
+
     private ForgeSceneManifest? _beforeDrag;
     private Guid[] _dragSelection = [];
     private ForgeTransform2D[] _dragGroupTransforms = [];
@@ -65,7 +117,7 @@ public partial class MainWindow
     {
         var handle = new Border
         {
-            Width = 16, Height = 16, IsHitTestVisible = false,
+            Width = 16, Height = 16, IsHitTestVisible = false, Opacity = HandleOpacity(rotation),
             Tag = rotation ? TransformHandleKind.Rotation : TransformHandleKind.Scale,
             CornerRadius = new CornerRadius(rotation ? 8 : 2),
             Background = new SolidColorBrush(Color.Parse(rotation ? "#FFAB74" : "#70DBEA")),
