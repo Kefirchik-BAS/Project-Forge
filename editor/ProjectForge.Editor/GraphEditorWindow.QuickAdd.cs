@@ -111,6 +111,12 @@ internal sealed partial class GraphEditorWindow
                 connect.Content += " → " + NodeLabel(destination.NodeTypeId) + " / " + PortLabel(wireEdge.ToPortId);
                 ToolTip.SetTip(connect, wireEdge.FromNodeId.ToString("D") + " → " + wireEdge.ToNodeId.ToString("D"));
             }
+            var roles = Enum.GetValues<StudioGraphCardRole>();
+            var roleFilter = new ComboBox { Name="StudioQuickRole", SelectedIndex=0, HorizontalAlignment=HorizontalAlignment.Stretch,
+                ItemsSource=new[]{T("StudioEveryRole")}.Concat(roles.Select(role=>StudioCardGlyph(role)+"  "+T("StudioGraphCard"+role))).ToArray(),
+                IsVisible=!eventsOnly };
+            roleFilter.SelectedIndex=0;
+            var portPreview = new WrapPanel { Name="StudioQuickPorts", Orientation=Orientation.Horizontal };
             var list = new ListBox { Name = "GraphQuickAddResults" };
             list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<QuickPaletteRow>((row,_)=>{
                 if(row is null)return null;
@@ -142,6 +148,22 @@ internal sealed partial class GraphEditorWindow
             ToolTip.SetTip(disconnect,T("GraphQuickWireDisconnectHint"));
             string shownQuery = ""; int shownCategory = 0;bool shownConnect=false;
             bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex&&shownConnect==(connect.IsChecked==true);
+            // The preview uses the same port contract and localized labels as the actual card.
+            void PreviewPorts(PaletteChoice? selected)
+            {
+                portPreview.Children.Clear();
+                if(selected is null)return;
+                foreach(var port in GraphNodeTypes.Ports(selected.Type))
+                {
+                    bool input = port.Direction=="input";
+                    var chip = new Border { CornerRadius=new CornerRadius(4), Padding=new Thickness(7,4),
+                        Background=Brush.Parse(port.Id switch { "true"=>"#25473F", "false"=>"#54313F", _=>"#303B4C" }),
+                        Margin=new Thickness(0,0,4,4),
+                        Child=Label((input?"→  ":"")+PortLabel(port.Id)+(input?"":"  →")) };
+                    ToolTip.SetTip(chip,T(input?"StudioInputPort":"StudioOutputPort")+" · "+port.Id);
+                    portPreview.Children.Add(chip);
+                }
+            }
             void UpdateDetails()
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
@@ -149,6 +171,7 @@ internal sealed partial class GraphEditorWindow
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
                 selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
+                PreviewPorts(selected);
                 selectedRole.Text="—";
                 if(selected is not null)
                 {
@@ -166,7 +189,9 @@ internal sealed partial class GraphEditorWindow
             {
                 var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownConnect=connect.IsChecked==true;
-                var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item)).Select(item => new QuickPaletteRow(item,
+                var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item))
+                    .Where(item=>roleFilter.SelectedIndex<=0 || StudioCardRole(item.Type,GraphNodeTypes.Ports(item.Type).Any(p=>p.Id=="false"))==roles[roleFilter.SelectedIndex-1])
+                    .Select(item => new QuickPaletteRow(item,
                     (item.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(item.Type)])) + " · " + item.Label)).ToArray();
                 list.ItemsSource = rows;
                 count.Text=EditorLocalization.Format("StudioQuickAddCount",rows.Length);
@@ -181,6 +206,7 @@ internal sealed partial class GraphEditorWindow
             }
             // Use the synchronous text property notification; a fast confirmation must not observe the previous result set.
             search.PropertyChanged += (_, change) => { if(change.Property==TextBox.TextProperty)Rebuild(); };
+            roleFilter.SelectionChanged += (_,_)=>Rebuild();
             category.SelectionChanged += (_, _) => Rebuild();
             connect.IsCheckedChanged += (_,_)=>Rebuild();
             list.SelectionChanged += (_, _) => UpdateDetails();
@@ -205,7 +231,8 @@ internal sealed partial class GraphEditorWindow
             body.ColumnDefinitions[0].MinWidth=185;body.ColumnDefinitions[2].MinWidth=240;
             StudioDialog.Divider(body,1,0,"StudioQuickAddDivider");
             var left=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=6};
-            left.Children.Add(search);Grid.SetRow(category,1);left.Children.Add(category);
+            left.Children.Add(search);var filters=new StackPanel{Spacing=4,Children={category,roleFilter}};
+            Grid.SetRow(filters,1);left.Children.Add(filters);
             Grid.SetRow(list,2);left.Children.Add(list);Grid.SetRow(count,3);left.Children.Add(count);
             body.Children.Add(StudioDialog.Section(T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"),left));
             var right=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6};
@@ -213,7 +240,7 @@ internal sealed partial class GraphEditorWindow
             connect.Content=new TextBlock{Text=connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
             var connectSurface=StudioSurface(connect);connectSurface.IsVisible=offer;
             var scroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                Content=new StackPanel{Spacing=6,Children={connectSurface,StudioSurface(details)}}};
+                Content=new StackPanel{Spacing=6,Children={connectSurface,portPreview,StudioSurface(details)}}};
             Grid.SetRow(scroll,1);right.Children.Add(scroll);Grid.SetColumn(right,2);body.Children.Add(right);
             var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={disconnect,cancel,add}};
             Grid.SetRow(actions,1);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
