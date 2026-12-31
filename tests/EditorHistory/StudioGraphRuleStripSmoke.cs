@@ -13,9 +13,17 @@ public partial class MainWindow
     private async Task VerifyStudioGraphRuleStripAsync(DirectoryInfo root)
     {
         static T Find<T>(Control parent, string name) where T : Control =>
-            parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+            parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x => x.Name == name) ??
+                throw new Exception($"Missing visual control {name} ({typeof(T).Name}).");
         var project = await _projectService.CreateAsync(root.FullName, "Studio graph rule");
         var scene = await _projectService.LoadMainSceneAsync(project);
+        const string doorAsset = "Assets/Sprites/studio-door.png";
+        string doorPath = Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,doorAsset);
+        Directory.CreateDirectory(Path.GetDirectoryName(doorPath)!);
+        File.WriteAllBytes(doorPath,Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"));
+        var door = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Дверь 01", Enabled=true }, ForgeTransform2D.Default),doorAsset);
+        var crate = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Ящик 02", Enabled=true }, ForgeTransform2D.Default);
+        scene = scene with { Entities = [door,crate] };
         var draft = new SceneGraphDraft(MessageGraph("Открыть дверь"), []);
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
         var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
@@ -34,8 +42,9 @@ public partial class MainWindow
         draft.Move(start, 30, 30);
         draft.Move(yes, 570, 30);
         draft.Move(end, 860, 180);
-        var original = GraphJson.Serialize(draft.Document);
-        var graph = new SceneGraphSource(draft.Document, original);
+        var ownedGraph=SceneGraphDraft.WithObjectRuleOwners(draft.Document,[new KeyValuePair<Guid,Guid>(timer,door.Id)]);
+        var original = GraphJson.Serialize(ownedGraph);
+        var graph = new SceneGraphSource(ownedGraph, original);
         var window = new GraphEditorWindow(project, scene, graph, initialNode: start);
         var opened = window.ShowDialog<bool>(this);
         try
@@ -45,6 +54,7 @@ public partial class MainWindow
             var phrase = Find<WrapPanel>(window, "StudioGraphRulePhrase");
             var edit = Find<Button>(window, "StudioGraphRuleEdit");
             var fit = Find<Button>(window, "StudioGraphRuleFit");
+            var ownerButton = Find<Button>(window,"StudioGraphRuleOwner");
             var canvas = Find<ScrollViewer>(window, "GraphCanvasScroll");
             Button[] Steps() => phrase.Children.OfType<Button>().ToArray();
             string Short(Guid id) => id.ToString("N")[..8];
@@ -66,15 +76,17 @@ public partial class MainWindow
                 }
                 throw new Exception("Fit rule did not show all actual linked cards while excluding the distant disconnected card.");
             }
-            if (!canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !edit.IsEnabled || !fit.IsEnabled ||
+            if (ownerButton.IsEffectivelyVisible || !canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !edit.IsEnabled || !fit.IsEnabled ||
                 rootPicker.Items.Count != 2 || !rootPicker.SelectedItem!.ToString()!.Contains(Short(start)) ||
                 !Steps().Select(button => button.Tag).SequenceEqual(new object[] { start, branch, yes, end, end }) ||
                 !Steps().Any(button => button.Content is TextBlock text && text.Text!.StartsWith(EditorLocalization.Get("RuleElse"))))
                 throw new Exception("Combined rule phrase lost the authored event or branches.");
             rootPicker.SelectedItem = rootPicker.Items.Cast<object>().Single(item => item.ToString()!.Contains(Short(timer)));
             await Task.Delay(50);
-            if (!Equals(Steps()[0].Tag, timer))
-                throw new Exception("Changing the rule did not navigate to the exact event.");
+            var ownerImage = Find<Image>(window,"StudioGraphRuleOwnerImage");
+            if (!Equals(Steps()[0].Tag, timer) || !Equals(ownerButton.Tag,door.Id) ||
+                !ownerButton.IsEffectivelyVisible || !ownerImage.IsEffectivelyVisible || ownerImage.Source is null)
+                throw new Exception("Changing the rule did not show the exact authored event, object and asset.");
             await FitChecked(timer, branch, yes, end);
             Click(Steps().Single(button => Equals(button.Tag, yes)));
             await Task.Delay(50);
@@ -99,9 +111,109 @@ public partial class MainWindow
             window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, EditorLocalization.Get("GraphFindGo")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(50);
-            if (edit.IsEnabled || fit.IsEnabled || rootPicker.SelectedItem is not null || Steps().Length != 0 ||
+            if (ownerButton.IsEffectivelyVisible || ownerImage.Source is not null || edit.IsEnabled || fit.IsEnabled || rootPicker.SelectedItem is not null || Steps().Length != 0 ||
                 !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Disconnected graph node was assigned a false rule or navigation changed authored logic.");
+            // The same declaration tree can live beside the graph or in the inspector's Navigation tab.
+            window.Width = 1100;
+            var dockToggle = Find<ToggleButton>(window, "GraphStructureDockToggle");
+            for (int i=0; i<100 && !dockToggle.IsEnabled; i++) await Task.Delay(20);
+            if (!dockToggle.IsEnabled) throw new Exception("Structure dock is not reachable at desktop width.");
+            if (dockToggle.IsChecked != true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for (int i=0; i<100 && !Find<Grid>(window,"GraphStructureDock").IsEffectivelyVisible; i++) await Task.Delay(20);
+            var dock = Find<Grid>(window, "GraphStructureDock");
+            // Visibility of the host changes synchronously, but the relocated Expander's
+            // content presenter is arranged on a later layout pass. Wait for the real tree,
+            // not just the host flag, before interacting with it or taking a screenshot.
+            bool TreeReady() => dock.GetVisualDescendants().OfType<TreeView>()
+                .Any(t=>t.Name=="GraphStructureTree"&&t.IsEffectivelyVisible&&t.Bounds.Width>20&&t.Bounds.Height>20&&
+                    t.GetVisualAncestors().Contains(dock));
+            for(int i=0;i<100&&!TreeReady();i++) await Task.Delay(20);
+            if(!TreeReady())throw new Exception("Structure tree did not realize after reparent: "+
+                string.Join(", ",dock.GetVisualDescendants().OfType<Control>().Select(c=>$"{c.GetType().Name}/{c.Name}/{c.IsEffectivelyVisible}/{c.Bounds}").Take(30)));
+            var tree = Find<TreeView>(window, "GraphStructureTree");
+            var filter = Find<TextBox>(window,"GraphStructureFilter");
+            if (!dock.IsEffectivelyVisible || !tree.IsEffectivelyVisible || !tree.GetVisualAncestors().Contains(dock) ||
+                !canvas.IsEffectivelyVisible || !Find<ToggleButton>(window,"GraphSidebarPropertiesTab").IsEffectivelyVisible)
+                throw new Exception("Structure dock did not show the actual declaration tree next to the graph and inspector.");
+            var events = tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents");
+            if (!events.IsExpanded || events.Items.Count != 2) throw new Exception("Dock did not show the authored events.");
+            filter.Text="Ключи";
+            await Task.Delay(50);
+            var variables=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureVariables");
+            tree.SelectedItem=variables.Items.OfType<TreeViewItem>().Single();
+            Click(Find<Button>(window,"GraphStructureGo"));
+            await Task.Delay(50);
+            if (!Equals(tree.SelectedItem, variables.Items.OfType<TreeViewItem>().Single()) ||
+                Find<ToggleButton>(window,"GraphSidebarDataTab").IsChecked!=true)
+                throw new Exception("Dock variable navigation did not open the actual data inspector.");
+            filter.Text="";
+            await Task.Delay(50);
+            var eventRow=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents")
+                .Items.OfType<TreeViewItem>().Single(x=>x.Header is TextBlock title && title.Text!.Contains(Short(timer)));
+            tree.SelectedItem=eventRow;
+            Click(Find<Button>(window,"GraphStructureGo"));
+            Find<ToggleButton>(window,"GraphSidebarPropertiesTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(fit);
+            await FitChecked(timer, branch, yes, end);
+            CaptureTestWindow(window,"studio-graph-structure");
+            dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find<ToggleButton>(window,"GraphSidebarNavigationTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if (dock.IsEffectivelyVisible || !ReferenceEquals(tree,Find<TreeView>(window,"GraphStructureTree")) ||
+                !tree.GetVisualAncestors().Contains(Find<Grid>(window,"GraphStructureHome")) ||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Returning structure to Navigation lost the tree or changed authored logic.");
+            if(!Equals(ownerButton.Tag,door.Id)||!ownerButton.IsEffectivelyVisible)throw new Exception("Returning from the dock lost the exact rule owner.");
+            Click(ownerButton);
+            Window? objects = null;
+            for(int i=0;i<100&&objects is null;i++)
+            {
+                objects=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                if(objects is null) await Task.Delay(20);
+            }
+            if(objects is null) throw new Exception("Object script workspace did not open.");
+            try
+            {
+                await Task.Delay(100);
+                var actualObjects=Find<ListBox>(objects,"ObjectScriptsObjects");
+                var selectedTitle=Find<TextBlock>(objects,"ObjectScriptsSelectedTitle");
+                var quick=Find<Grid>(objects,"ObjectScriptsQuickActions");
+                var ready=Find<Button>(objects,"ObjectScriptReadyAttach");
+                var mechanic=Find<Button>(objects,"MechanicRecipesButton");
+                var recipe=Find<Button>(objects,"RuleRecipesButton");
+                var custom=Find<Button>(objects,"ObjectScriptsNewRule");
+                var details=Find<ScrollViewer>(objects,"ObjectScriptsDetailsScroll");
+                bool AllQuickVisible()=>new[]{ready,mechanic,recipe,custom}.All(b=>
+                    b.IsEffectivelyVisible && b.GetVisualAncestors().Contains(quick) &&
+                    b.TranslatePoint(new Point(0,0),objects) is Point top &&
+                    b.TranslatePoint(new Point(b.Bounds.Width,b.Bounds.Height),objects) is Point bottom &&
+                    top.X>=0&&top.Y>=0&&bottom.X<=objects.ClientSize.Width+1&&bottom.Y<=objects.ClientSize.Height+1);
+                if(selectedTitle.Text!=door.Name||!AllQuickVisible()||!ready.IsEnabled||!custom.IsEnabled)
+                    throw new Exception("Object quick actions were not visible with the exact selected object.");
+                actualObjects.SelectedIndex=1;
+                await Task.Delay(50);
+                if(selectedTitle.Text!=crate.Name||!AllQuickVisible()) throw new Exception("Quick actions lost the selected object.");
+                CaptureTestWindow(objects,"studio-object-mechanics");
+                objects.Width=630;objects.Height=440;
+                await Task.Delay(100);
+                if(!AllQuickVisible()) throw new Exception("Primary object script actions left the small window.");
+                Click(custom);
+                var titleField=Find<TextBox>(objects,"RuleTitle");
+                bool FormInView()=>details.Offset.Y>0&&titleField.TranslatePoint(new Point(0,0),details) is Point fieldTop&&
+                    fieldTop.Y>=-1&&fieldTop.Y+titleField.Bounds.Height<=details.Viewport.Height+1;
+                for(int i=0;i<100&&!FormInView();i++) await Task.Delay(20);
+                if(!FormInView()) throw new Exception("Custom rule quick action did not navigate to the editable form.");
+                Find<TextBox>(objects,"ObjectScriptsSearch").Text="не существующий объект";
+                await Task.Delay(50);
+                if(ready.IsEnabled||mechanic.IsEnabled||recipe.IsEnabled||custom.IsEnabled)
+                    throw new Exception("Object quick actions targeted a hidden or missing object.");
+            }
+            finally { objects.Close(); }
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Object workspace navigation changed the authored graph.");
+
+
         }
         finally { window.Close(false); await opened; }
     }

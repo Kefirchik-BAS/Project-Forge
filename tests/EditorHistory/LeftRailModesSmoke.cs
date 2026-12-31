@@ -108,6 +108,11 @@ public partial class MainWindow
             ResolveStudioDrag(target,null,handles.Turn).Tool!=DragTool.Rotate||
             !ReferenceEquals(toolBaseline,_currentScene)||!SelectedIds().SequenceEqual(selectionBeforeTools)||UndoMenu.IsEnabled||HasChanges)
             throw new Exception("Tool changes and cancelled previews did not restore the normal Studio state.");
+        // RenderTargetBitmap captures synchronously: wait until the restored scene and realized tree row are arranged.
+        await Until(()=>SceneCanvas.Children.OfType<Control>().Any(c=>Equals(c.Tag,target.Id)&&c.IsEffectivelyVisible&&c.Bounds.Width>0&&c.Bounds.Height>0)&&
+            SceneHierarchyList.SelectedItem is ForgeSceneEntity selectedRow&&selectedRow.Id==target.Id&&
+            SceneHierarchyList.ContainerFromItem(selectedRow) is { Bounds.Height: > 0 },"Cancelled transform did not restore visible scene and hierarchy.");
+        await Task.Delay(50);
         CaptureTestWindow(this,"studio-reference-layout");
 
         // Panel settings now show a live diagram of the requested layout, not a second editable scene.
@@ -143,6 +148,12 @@ public partial class MainWindow
             if(CapturePanels()!=workspaceBaseline||_bottomPanelCollapsed!=collapsedBeforeSettings||
                 !ReferenceEquals(toolBaseline,_currentScene)||!SelectedIds().SequenceEqual(selectionBeforeTools)||HasChanges)
                 throw new Exception("Workspace diagram changed the real workspace before confirmation.");
+            await Until(()=>diagram.Children.OfType<Border>().Count()==4&&diagram.Children.OfType<Border>()
+                .All(cell=>cell.IsEffectivelyVisible&&cell.Bounds.Width>15&&cell.Bounds.Height>15&&
+                    cell.TranslatePoint(new Point(0,0),diagram) is Point top&&top.X>=0&&top.Y>=0&&
+                    top.X+cell.Bounds.Width<=diagram.Bounds.Width+1&&top.Y+cell.Bounds.Height<=diagram.Bounds.Height+1),
+                "Workspace reset produced an unmeasured or clipped layout diagram.");
+            await Task.Delay(50);
             CaptureTestWindow(settings,"studio-workspace-layout");
             ByName<Button>("WorkspaceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await shown;

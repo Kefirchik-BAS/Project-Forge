@@ -14,6 +14,11 @@ internal sealed partial class GraphEditorWindow
     private readonly WrapPanel _studioRulePhrase = new() { Name = "StudioGraphRulePhrase", Orientation = Orientation.Horizontal };
     private readonly Button _studioRuleEdit = new() { Name = "StudioGraphRuleEdit" };
     private readonly Button _studioRuleFit = new() { Name = "StudioGraphRuleFit" };
+    private readonly Button _studioRuleOwnerButton = new() { Name = "StudioGraphRuleOwner", IsVisible = false };
+    private readonly Image _studioRuleOwnerImage = new() { Name = "StudioGraphRuleOwnerImage", Width = 24, Height = 24, Stretch = Stretch.Uniform, IsVisible = false };
+    private readonly TextBlock _studioRuleOwnerLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private Dictionary<Guid,Guid> _studioRuleOwners = new();
+    private Guid? _studioRuleShownOwner;
     private GraphDocument? _studioRuleDocument;
     private ILookup<Guid, Guid>? _studioRuleIncoming, _studioRuleOutgoing;
     private Choice[] _studioRuleChoices = [];
@@ -57,7 +62,20 @@ internal sealed partial class GraphEditorWindow
             Content = _studioRulePhrase, MaxHeight = 75, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        var strip = StudioSurface(new StackPanel { Spacing = 4, Children = { header, phrase } });
+        var ownerRow = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
+        ownerRow.Children.Add(_studioRuleOwnerImage); Grid.SetColumn(_studioRuleOwnerLabel,1); ownerRow.Children.Add(_studioRuleOwnerLabel);
+        _studioRuleOwnerButton.Content = ownerRow;
+        _studioRuleOwnerButton.Padding = new Thickness(6,2);
+        _studioRuleOwnerButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        _studioRuleOwnerButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _studioRuleOwnerButton.Click += async (_,_) =>
+        {
+            if (_studioRuleEntry is Guid root && ReferenceEquals(_studioRuleDocument,_draft.Document) &&
+                _studioRuleOwners.TryGetValue(root,out Guid owner) && owner==_studioRuleShownOwner &&
+                _scene.Entities.Any(e=>e.Id==owner))
+                try { await ObjectScriptsAsync(owner); } catch(Exception error) { _status.Text=error.Message; }
+        };
+        var strip = StudioSurface(new StackPanel { Spacing = 4, Children = { _studioRuleOwnerButton, header, phrase } });
         _studioGraphWithRule = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 4 };
         _studioGraphWithRule.Children.Add(strip);
         Grid.SetRow(_scroll, 1); _studioGraphWithRule.Children.Add(_scroll);
@@ -107,6 +125,34 @@ internal sealed partial class GraphEditorWindow
         _miniMap?.InvalidateVisual();
     }
 
+    /// <summary>Show the exact declared owner and authored sprite; an unowned or ambiguous rule never uses the selected scene object by guess.</summary>
+    private void RefreshStudioRuleOwner(Guid? entry)
+    {
+        Guid? owner = entry is Guid root && _studioRuleOwners.TryGetValue(root,out Guid id) ? id : null;
+        if(owner==_studioRuleShownOwner)return;
+        _studioRuleShownOwner=owner;
+        _studioRuleOwnerImage.Source=null; _studioRuleOwnerImage.IsVisible=false;
+        _studioRuleOwnerButton.IsVisible=owner.HasValue;
+        var entity=_scene.Entities.FirstOrDefault(e=>e.Id==owner);
+        _studioRuleOwnerButton.IsEnabled=entity is not null;
+        _studioRuleOwnerButton.Tag=owner;
+        if(owner is not Guid actual)return;
+        _studioRuleOwnerLabel.Text=T("GraphDependencyKindOwner")+" · "+(entity?.Name??T("GraphMissing"))+" ["+actual.ToString("N")[..8]+"]";
+        ToolTip.SetTip(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+"\n"+actual.ToString("D")+"\n"+T("ObjScripts"));
+        Avalonia.Automation.AutomationProperties.SetName(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+" · "+T("ObjScripts"));
+        if(entity is null||ForgeSceneSprite2D.ReadAssetPath(entity) is not string path)return;
+        try
+        {
+            _objectImages??=new ProjectBitmapCache(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!,33554432);
+            if(_objectImages.Get(path) is not {} image)return;
+            var region=SceneSpriteRegion.Displayed(entity);
+            if(SceneSpriteRegion.Pixels(image,region) is null)return;
+            _studioRuleOwnerImage.Source=SceneSpriteRegion.Image(image,region);
+            _studioRuleOwnerImage.IsVisible=true;
+        }
+        catch(Exception error){ToolTip.SetTip(_studioRuleOwnerImage,error.Message);}
+    }
+
     /// <summary>Keep the authored root and branch captions synchronized on selection, undo, redo and graph changes.</summary>
     private void RefreshStudioRuleStrip()
     {
@@ -121,7 +167,7 @@ internal sealed partial class GraphEditorWindow
             {
                 _studioRuleIncoming = document.Connections.ToLookup(edge => edge.ToNodeId, edge => edge.FromNodeId);
                 _studioRuleOutgoing = null;
-                var owners = SceneGraphDraft.ObjectRuleOwners(document);
+                var owners = _studioRuleOwners = SceneGraphDraft.ObjectRuleOwners(document);
                 var entities = _scene.Entities.ToDictionary(entity => entity.Id);
                 _studioRuleChoices = OutlineEntries().Where(entry => _draft.Find(entry.EntryNodeId) is not null)
                     .Select(entry =>
@@ -147,6 +193,7 @@ internal sealed partial class GraphEditorWindow
             _studioRuleDocument = document;
             _studioRuleEntry = next;
             _studioRuleSelection = _selected;
+            RefreshStudioRuleOwner(next);
             if (!rebuild) return;
             _studioRulePhrase.Children.Clear();
             if (next is not Guid entry)

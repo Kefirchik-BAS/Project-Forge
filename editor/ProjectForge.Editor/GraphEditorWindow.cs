@@ -643,7 +643,7 @@ internal sealed partial class GraphEditorWindow : Window
         };
         _findText.TextChanged += (_, _) => RefreshNodeFinder();
         _findResults.SelectionChanged += (_, _) => UpdateMatchCount();
-        navigationPanel.Children.Add(BuildStructureNavigator());
+        navigationPanel.Children.Add(BuildStructureHome());
         navigationPanel.Children.Add(miniMap);
         navigationPanel.Children.Add(outlineSection);
         side = new StackPanel { Spacing = 6 };
@@ -706,7 +706,8 @@ internal sealed partial class GraphEditorWindow : Window
         var sidebar = BuildGraphSidebar(navigationPanel, side);
         var sidebarSurface = StudioSurface(sidebar);
         Grid.SetColumn(sidebarSurface, 2); body.Children.Add(sidebarSurface);
-        Grid.SetRow(body, 1); root.Children.Add(body);
+        var studioBody = BuildStudioStructureDock(body);
+        Grid.SetRow(studioBody, 1); root.Children.Add(studioBody);
 
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
         footer.Children.Add(_status);
