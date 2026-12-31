@@ -309,6 +309,9 @@ public partial class MainWindow
             await VerifyStudioMechanicExamplesAsync(baseline);
             await VerifyStudioEconomyPuzzleExamplesAsync(baseline);
             await VerifyStudioCraftDialogueExamplesAsync(baseline,root);
+            await VerifyStudioRecipeSearchAsync(baseline);
+            await VerifyStudioMotionSoundChoicesAsync(baseline);
+            await VerifyStudioGroupEffectRemovalAsync(baseline);
         }
         finally
         {
@@ -381,6 +384,150 @@ public partial class MainWindow
         }finally{if(drafts.IsVisible)drafts.Close(null);await rc;}
     }
 
+
+    /// <summary>Review explicit bulk effect removal with protected graph objects and UUID filters; never mutate source.</summary>
+    private async Task VerifyStudioGroupEffectRemovalAsync(ForgeSceneManifest scene)
+    {
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        var first=SceneShadow2D.Write(SceneParticleEmitter.Write(SceneLighting2D.Write(Object("Свет",0),PointLight2D.Default),
+            ProjectForge.Gameplay.ParticleEmitterSettings.Default),ShadowBox2D.Default);
+        var second=SceneBox2D.Write(SceneLighting2D.Write(Object("Свет",40),PointLight2D.Default),new SceneBox2D(20,20));
+        var third=Object("Без эффекта",80);
+        var fixture=scene with{Entities=[first,second,third]};var selected=fixture.Entities;
+        var empty=new HashSet<Guid>();
+        var request=new GroupEffectEditRequest(GroupEffectMode.Remove,PointLight2D.Default,GroupEffectMode.Remove,
+            ProjectForge.Gameplay.ParticleEmitterSettings.Default,GroupEffectMode.Remove,ShadowBox2D.Default,false);
+        var denied=GroupEffectEditPlan.Review(fixture,selected,request,empty,empty);
+        if(denied.CanApply||!ReferenceEquals(fixture,denied.Scene)||denied.Rows[0].Blocked!="GroupEffectRemoveGraphUnavailable")
+            throw new Exception("Unverified graph did not block effect removal.");
+        var graphGuard=new GroupEffectRemovalGuard(true,"test",new HashSet<Guid>{second.Id});
+        var guarded=GroupEffectEditPlan.Review(fixture,selected,request,empty,empty,graphGuard);
+        if(guarded.CanApply||!ReferenceEquals(fixture,guarded.Scene)||guarded.Rows[1].Blocked!="GroupEffectRemoveReferenced")
+            throw new Exception("Graph-addressed effect target was not protected.");
+        var guard=GroupEffectRemovalGuard.From(null);
+        var dialog=new GroupEffectEditWindow(fixture,selected,empty,empty,guard);
+        var closed=dialog.ShowDialog<GroupEffectEditReview?>(this);
+        GroupEffectEditReview? result=null;
+        try{
+            Field<ComboBox>(dialog,"GroupEffectEditLightMode").SelectedIndex=(int)GroupEffectMode.Remove;
+            Field<ComboBox>(dialog,"GroupEffectEditParticleMode").SelectedIndex=(int)GroupEffectMode.Remove;
+            Field<ComboBox>(dialog,"GroupEffectEditShadowMode").SelectedIndex=(int)GroupEffectMode.Remove;
+            var rows=Field<ListBox>(dialog,"GroupEffectEditRows");var search=Field<TextBox>(dialog,"GroupEffectEditSearch");
+            var apply=Field<Button>(dialog,"GroupEffectEditApply");
+            search.Text=second.Id.ToString("D");await Task.Delay(60);
+            if(rows.Items.Count!=1||rows.Items.OfType<GroupEffectEditRow>().Single().Id!=second.Id||
+                !apply.IsEnabled||!Equals(apply.Content,EditorLocalization.Get("GroupEffectRemoveApply")))
+                throw new Exception("Effect removal review lost exact filtered identity.");
+            search.Text="";Field<ComboBox>(dialog,"GroupEffectEditFilter").SelectedIndex=1;await Task.Delay(60);
+            if(rows.Items.Count!=2)throw new Exception("Effect removal changed filter incorrect.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-effect-removal");
+            Click(apply);result=await closed;
+        }finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        if(result is not {CanApply:true,RemovesEffects:true}||result.Scene.Entities.Any(e=>SceneLighting2D.Read(e).HasValue||
+            SceneParticleEmitter.Read(e).HasValue||SceneShadow2D.Read(e).HasValue)||SceneBox2D.Read(result.Scene.Entities[1])!=SceneBox2D.Read(second)||
+            !ReferenceEquals(result.Scene.Entities[2],third)||SceneLighting2D.Read(first) is null)
+            throw new Exception("Group effect removal lost other data or changed original.");
+    }
+
+    /// <summary>Review contact sound and decorative motion with duplicate names, exact identities and bounded input.</summary>
+    private async Task VerifyStudioMotionSoundChoicesAsync(ForgeSceneManifest scene)
+    {
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        var decorA=ForgeSceneSprite2D.Write(Object("Декор",40),"Assets/Sprites/decor.png");
+        var decorB=ForgeSceneSprite2D.Write(Object("Декор",80),"Assets/Sprites/decor.png");
+        var bodyA=SceneBox2D.Write(Object("Ящик",120),new SceneBox2D(20,20,Dynamic:true));
+        var bodyB=SceneBox2D.Write(Object("Ящик",160),new SceneBox2D(20,20,Dynamic:true));
+        var material=new ForgeMaterial{Id=Guid.NewGuid(),Name="Камень",Sound=new ForgeMaterialSound("Assets/Audio/contact.wav",80)};
+        var floor=SceneMaterials.Assign(SceneBox2D.Write(Object("Пол",200),new SceneBox2D(80,20)),material);
+        var fixture=scene with{Entities=[decorA,decorB,bodyA,bodyB,floor]};
+        var draft=SceneGraphDraft.Create("Движение и звук",ProjectService.GraphTriggers(fixture),sceneEntities:ProjectService.GraphEntities(fixture));
+        var document=draft.Document;
+        var motion=new DecorativeMotionRecipePanel(fixture,document){IsVisible=true};
+        var dialog=new Window{Title=EditorLocalization.Get("GraphDecorMotionTarget"),Width=720,Height=690,Content=new ScrollViewer{Content=motion}};
+        var closed=dialog.ShowDialog(this);
+        try{
+            var search=Field<TextBox>(dialog,"DecorMotionTargetSearch");var target=Field<ComboBox>(dialog,"DecorMotionTarget");
+            search.Text=decorA.Id.ToString("D");await Task.Delay(60);
+            if(target.Items.Count!=1)throw new Exception("Decorative target UUID filter failed.");
+            target.SelectedIndex=0;
+            Field<TextBox>(dialog,"DecorMotionPeriod").Text="31";await Task.Delay(60);
+            if(motion.Read() is not null||motion.Error()!="DecorMotionPeriodRange")throw new Exception("Odd cycle period was not explained.");
+            Field<TextBox>(dialog,"DecorMotionPeriod").Text="120";
+            Field<TextBox>(dialog,"DecorMotionAmplitude").Text="60";
+            Field<ComboBox>(dialog,"DecorMotionDirection").SelectedIndex=1;await Task.Delay(60);
+            if(motion.Read()?.Target!=decorA.Id||Field<TextBlock>(dialog,"DecorMotionPathPreview").Text!=EditorLocalization.Format("DecorMotionPathPreview",60,-60,120))
+                throw new Exception("Decorative path preview disagrees with exact cycle.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-motion-recipe");
+        }finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        var sound=new ContactSoundRecipePanel(fixture,[material],document){IsVisible=true};
+        dialog=new Window{Title=EditorLocalization.Get("GraphContactSoundFirstLabel"),Width=740,Height=650,Content=new ScrollViewer{Content=sound}};
+        closed=dialog.ShowDialog(this);
+        try{
+            var first=Field<ComboBox>(dialog,"GraphContactSoundFirst");var search=Field<TextBox>(dialog,"GraphContactSoundFirstSearch");
+            var second=Field<ComboBox>(dialog,"GraphContactSoundSecond");
+            search.Text=bodyA.Id.ToString("D");await Task.Delay(60);first.SelectedIndex=0;
+            second.SelectedItem=second.Items.OfType<ContactSoundRecipeSettings.Body>().Single(item=>item.Id==floor.Id);await Task.Delay(80);
+            if(sound.Read()?.DynamicBody!=bodyA.Id||sound.Read()?.SoundTarget!=floor.Id)throw new Exception("Contact material was not selected exactly.");
+            search.Text=bodyB.Id.ToString("D");await Task.Delay(80);
+            if(sound.Read()?.DynamicBody!=bodyA.Id||sound.Read()?.SoundTarget!=floor.Id)
+                throw new Exception("Contact search discarded a previously selected pair.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-contact-recipe");
+            first.SelectedIndex=1;await Task.Delay(80);
+            if(sound.Read()?.DynamicBody==bodyA.Id)throw new Exception("New explicit contact body did not replace old selection.");
+        }finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        if(!ReferenceEquals(document,draft.Document))throw new Exception("Recipe previews modified the graph.");
+    }
+
+    /// <summary>Filter duplicate-name objects by exact UUID across searches, preserving explicitly selected authoring choices.</summary>
+    private async Task VerifyStudioRecipeSearchAsync(ForgeSceneManifest scene)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(16,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var first=ForgeSceneSprite2D.Write(Zone("Кристалл",60),"Assets/Sprites/crystal.png");
+        var second=ForgeSceneSprite2D.Write(Zone("Кристалл",100),"Assets/Sprites/crystal.png");
+        var other=ForgeSceneSprite2D.Write(Zone("Монета",140),"Assets/Sprites/coin.png");
+        var exitA=Zone("Выход",180);var exitB=Zone("Выход",220);
+        var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,first,second,other,exitA,exitB]});
+        var draft=SceneGraphDraft.Create("Поиск рецептов",ProjectService.GraphTriggers(fixture),sceneEntities:ProjectService.GraphEntities(fixture));
+        var document=draft.Document;
+        var panel=new CollectionObjectiveRecipePanel(fixture,document){IsVisible=true};
+        var dialog=new Window{Title=EditorLocalization.Get("GraphCollectionObjectiveHelp"),Width=720,Height=820,
+            Content=new ScrollViewer{Content=panel}};
+        var closed=dialog.ShowDialog(this);
+        try{
+            var search=Field<TextBox>(dialog,"CollectionObjectiveGroupSearch");var items=Field<ListBox>(dialog,"CollectionObjectiveGroupItems");
+            var all=Field<Button>(dialog,"CollectionObjectiveGroupSelectAll");
+            search.Text=first.Id.ToString("D");await Task.Delay(60);
+            if(items.Items.Count!=1||!all.IsEnabled)throw new Exception("Exact pickup search lost match.");
+            Click(all);search.Text=second.Id.ToString("D");await Task.Delay(60);Click(all);
+            search.Text="Нет такого предмета";await Task.Delay(60);
+            var count=Field<TextBlock>(dialog,"CollectionObjectiveGroupSearchCount");
+            if(items.Items.Count!=0||all.IsEnabled||count.Text?.Contains(EditorLocalization.Format("RecipeGroupSelected",2,0,0,3),StringComparison.Ordinal)!=true)
+                throw new Exception("Filtered selection lost hidden identities or count.");
+            var route=Field<ComboBox>(dialog,"CollectionObjectiveExit");var routeSearch=Field<TextBox>(dialog,"CollectionObjectiveExitSearch");
+            routeSearch.Text=exitA.Id.ToString("D");await Task.Delay(60);route.SelectedIndex=0;await Task.Delay(60);
+            if(panel.Read()?.Exit!=exitA.Id||panel.Read()?.Group.Entities.ToHashSet().SetEquals([first.Id,second.Id])!=true)
+                throw new Exception("Recipe choice failed to retain both explicit objects.");
+            var threshold=Field<TextBox>(dialog,"CollectionObjectiveThreshold");threshold.Text="3";await Task.Delay(60);
+            if(panel.Read() is not null||Field<TextBlock>(dialog,"CollectionObjectivePreview").Text!=EditorLocalization.Format("RecipeAchievableLimit",2))
+                throw new Exception("Invalid achievable threshold did not explain exact limit.");
+            threshold.Text="2";await Task.Delay(60);
+            routeSearch.Text=exitB.Id.ToString("D");await Task.Delay(60);
+            if(route.Items.Count!=2||panel.Read()?.Exit!=exitA.Id)throw new Exception("Choice search silently replaced the current UUID.");
+            route.SelectedIndex=1;await Task.Delay(100);
+            if(route.Items.Count!=1||panel.Read()?.Exit!=exitB.Id)throw new Exception("Explicit new choice was not retained.");
+            search.Text="";await Task.Delay(60);CaptureTestWindow(dialog,"studio-group-dashboard-recipe-search");
+            Click(Field<Button>(dialog,"CollectionObjectiveGroupClear"));await Task.Delay(60);
+            if(panel.Read() is not null||items.SelectedItems!.Count!=0)throw new Exception("Clear did not remove all exact identities.");
+        }finally{if(dialog.IsVisible)dialog.Close();await closed;}
+        if(!ReferenceEquals(document,draft.Document))throw new Exception("Recipe search changed graph.");
+    }
 
     /// <summary>Exercise exact recipe examples and dialogue playback without changing any saved scenes or draft graphs.</summary>
     private async Task VerifyStudioCraftDialogueExamplesAsync(ForgeSceneManifest scene,DirectoryInfo root)

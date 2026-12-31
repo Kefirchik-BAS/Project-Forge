@@ -28,7 +28,8 @@ internal sealed class SwitchPuzzleRecipePanel:StackPanel
         {
             Children.Add(new TextBlock{Text=L(label),TextWrapping=TextWrapping.Wrap});
             var field=new ComboBox{Name=name,ItemsSource=items,SelectedIndex=index,HorizontalAlignment=HorizontalAlignment.Stretch};
-            Children.Add(field);return field;
+            if(items is IEnumerable<Choice>)Children.Add(StudioChoiceFilter.Wrap<Choice>(field,name,choice=>choice.Label));
+            else Children.Add(field);return field;
         }
         TextBox Input(string name,string label,string value,int maximum,StackPanel? section=null)
         {
@@ -58,6 +59,21 @@ internal sealed class SwitchPuzzleRecipePanel:StackPanel
         _destination=Pick("SwitchPuzzleDestination","GraphSwitchPuzzleDestination",new[]{new Choice(Guid.Empty,L("GraphSwitchPuzzleWin"))}.Concat(
             targets.Where(t=>_destinations.Contains(t.SceneId)).Select(t=>new Choice(t.SceneId,PortalRepairWindow.Destination.Safe(t.Name)+" · "+t.SceneId.ToString("D")))).ToArray(),0);
         _preview=new TextBlock{Name="SwitchPuzzlePreview",TextWrapping=TextWrapping.Wrap};Children.Add(_preview);
+        string Guidance()
+        {
+            if(_station.SelectedItem is not Choice station)return L("RecipeChooseStation");
+            if(_lamp.SelectedItem is not Choice lamp)return L("RecipeChooseIndicator");
+            if(_exit.SelectedItem is not Choice exit)return L("RecipeChooseExit");
+            if(station.Id==exit.Id||station.Id==lamp.Id||lamp.Id==exit.Id)return L("RecipeSeparatePuzzle");
+            if(_destination.SelectedItem is not Choice)return L("RecipeChooseDestination");
+            if(_key.SelectedIndex<=0&&(_button.SelectedItem is not Choice button||button.Id==Guid.Empty))return L("RecipeChooseInput");
+            if(!CollectibleScriptSettings.IsCounterKey(_state.Text))return L("RecipeInvalidSharedKey");
+            if(TimedMode&&(!int.TryParse(_seconds.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int seconds)||seconds is <1 or >300))
+                return L("RecipeTimerRange");
+            if(string.IsNullOrWhiteSpace(_blocked.Text)||(TimedMode?string.IsNullOrWhiteSpace(_start.Text)||string.IsNullOrWhiteSpace(_expired.Text):
+                string.IsNullOrWhiteSpace(_on.Text)||string.IsNullOrWhiteSpace(_off.Text)))return L("RecipeMissingCaption");
+            return L(TimedMode?"GraphTimedPuzzleInvalid":"GraphSwitchPuzzleInvalid");
+        }
         void Update()
         {
             binary.IsVisible=!TimedMode;timed.IsVisible=TimedMode;help.Text=L(TimedMode?"GraphTimedPuzzleHelp":"GraphSwitchPuzzleHelp");
@@ -66,10 +82,10 @@ internal sealed class SwitchPuzzleRecipePanel:StackPanel
             string InputName(string? key,Guid? button)=>string.Join(" / ",new[]{key,button?.ToString("D")}.OfType<string>());
             if(TimedMode)
                 _preview.Text=ReadTimed() is {} time?EditorLocalization.Format("GraphTimedPuzzlePreview",station,lamp,exit,time.Timer.RemainingKey,
-                    InputName(time.Timer.Key,time.Timer.Button),destination,time.Timer.Seconds,time.Timer.StartText,time.Timer.EndText,time.Gate.FailurePrefix):L("GraphTimedPuzzleInvalid");
+                    InputName(time.Timer.Key,time.Timer.Button),destination,time.Timer.Seconds,time.Timer.StartText,time.Timer.EndText,time.Gate.FailurePrefix):Guidance();
             else
                 _preview.Text=Read() is {} options?EditorLocalization.Format("GraphSwitchPuzzlePreview",station,lamp,exit,options.Switch.StateKey,
-                    InputName(options.Switch.Key,options.Switch.Button),destination,options.Switch.OnText,options.Switch.OffText,options.Gate.FailurePrefix):L("GraphSwitchPuzzleInvalid");
+                    InputName(options.Switch.Key,options.Switch.Button),destination,options.Switch.OnText,options.Switch.OffText,options.Gate.FailurePrefix):Guidance();
             Changed?.Invoke();
         }
         _mode.SelectionChanged+=(_,_)=>{
