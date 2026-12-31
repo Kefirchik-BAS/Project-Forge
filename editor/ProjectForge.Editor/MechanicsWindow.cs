@@ -476,6 +476,30 @@ internal sealed class MechanicsWindow : Window
             Content = scene is not null && entity is not null && !multiple
                 ? EditorLocalization.Format("PresetOverviewButton", assignments.Length) : T("PresetOverviewNoSelection") };
         ToolTip.SetTip(overview, T("PresetOverviewHelp"));
+        var assigned = new StackPanel { Name = "MechanicStudioAssigned", Spacing = 3, Children = { overview } };
+        var assignedLinks = new List<(Button Button, string Id)>();
+        // Show the actual authored components before the catalog; the full overview still exposes every row.
+        // Never infer that a preset was applied merely because a component resembles the preset.
+        var initialOverviewActions = AllowedOverviewActions();
+        foreach (var row in assignments.Take(2))
+        {
+            string caption = "✓ " + row.Title;
+            if (row.NavigationId is { } id && initialOverviewActions.Contains(id))
+            {
+                var shortcut = new Button { Name = "MechanicStudioAssignedOpen", Tag = id, Padding = new Thickness(6, 3),
+                    HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Content = new TextBlock { Text = caption, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis } };
+                ToolTip.SetTip(shortcut, row.Detail + "\n" + T("StudioMechanicAttachedHelp"));
+                Avalonia.Automation.AutomationProperties.SetName(shortcut, row.Title);
+                assigned.Children.Add(shortcut); assignedLinks.Add((shortcut, id));
+            }
+            else
+            {
+                var label = new TextBlock { Text = caption, FontSize = 11, TextTrimming = TextTrimming.CharacterEllipsis,
+                    Foreground = Brush.Parse("#9BE2CA"), Margin = new Thickness(6, 2) };
+                ToolTip.SetTip(label, row.Detail); assigned.Children.Add(label);
+            }
+        }
         var list = new ListBox { Name = "MechanicList" };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
         {
@@ -501,7 +525,7 @@ internal sealed class MechanicsWindow : Window
         });
         left.Children.Add(search); Grid.SetRow(categories, 1); left.Children.Add(categories);
         Grid.SetRow(compatibility, 2); left.Children.Add(compatibility); Grid.SetRow(count, 3); left.Children.Add(count);
-        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 6); left.Children.Add(list);
+        Grid.SetRow(assigned, 4); left.Children.Add(assigned); Grid.SetRow(list, 6); left.Children.Add(list);
         var context = StudioDialog.Section(!multiple && entity is not null
             ? EditorLocalization.Format("StudioMechanicForObject", entity.Name) : T("StudioMechanicCatalog"), left);
         context.Name = "MechanicStudioContext";
@@ -682,31 +706,26 @@ internal sealed class MechanicsWindow : Window
             Filter();
         }
         compatibleOnly.IsCheckedChanged += (_, _) => ChangeCompatibilityFilter();
-        /// <summary>Navigate to a compatible current component without applying or silently losing the existing draft.</summary>
-        async Task OpenOverviewAsync()
+        /// <summary>Only the exact compatible authored component is eligible for direct navigation.</summary>
+        HashSet<string> AllowedOverviewActions()
         {
-            if (!overview.IsEnabled || entity is null || scene is null || multiple) return;
             var allowed = MechanicPreset.All.Where(p => (p.Primary is not null || p.Kind is "joint" or "portal") &&
                 assignments.Any(row => row.PresetId == p.Id) && p.Unavailable(scene, entity, locked, multiple, portalAvailable) is null &&
                 p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
-            var authoredParticles = SceneParticleEmitter.Read(entity);
-            if (!locked && authoredParticles.HasValue) allowed.Add(MechanicOverview.EditParticlesAction);
-            var incoming = IncomingJointConnection.Capture(scene, entity.Id);
-            bool dirtyDraft = (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true;
-            var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id, dirtyDraft,
-                incoming.Length).ShowDialog<string?>(this);
-            if (id == MechanicOverview.IncomingJointsAction)
-            {
-                if (incoming.Length == 0) return;
-                // Browsing is non-destructive; only leaving the catalog to select an owner requires discard consent.
-                var owner = await new JointConnectionsWindow(entity, incoming, dirtyDraft).ShowDialog<Guid?>(this);
-                if (owner.HasValue && incoming.Any(row => row.Owner == owner.Value)) Close(new SelectJointOwner(owner.Value));
-                return;
-            }
-            if (id is null || !allowed.Contains(id) || current?.Id == id) return;
+            if (!locked && !multiple && entity is not null && SceneParticleEmitter.Read(entity).HasValue)
+                allowed.Add(MechanicOverview.EditParticlesAction);
+            return allowed;
+        }
+
+        bool OverviewDraftDirty() => (current is { } selected && DraftDiffers(selected)) || confirm.IsChecked == true;
+
+        /// <summary>Use the same existing authoring route for inline and full-overview selection.</summary>
+        async Task NavigateOverviewAsync(string id)
+        {
+            if (entity is null || scene is null || multiple || !AllowedOverviewActions().Contains(id) || current?.Id == id) return;
             if (id == MechanicOverview.EditParticlesAction)
             {
-                if (locked || authoredParticles is not { } initialParticles) return;
+                if (locked || SceneParticleEmitter.Read(entity) is not { } initialParticles) return;
                 // Keep the catalog and its draft intact if the specialized editor is cancelled or unchanged.
                 var edited = await new ParticleEmitterWindow(initialParticles).ShowDialog<ParticleEmitterSettings?>(this);
                 if (edited is { } settings && settings.IsValid && settings != initialParticles)
@@ -720,6 +739,35 @@ internal sealed class MechanicsWindow : Window
             updating = false;
             Filter(preset);
         }
+
+        /// <summary>Navigate to a compatible current component without applying or silently losing the existing draft.</summary>
+        async Task OpenOverviewAsync()
+        {
+            if (!overview.IsEnabled || entity is null || scene is null || multiple) return;
+            var allowed = AllowedOverviewActions();
+            var incoming = IncomingJointConnection.Capture(scene, entity.Id);
+            bool dirtyDraft = OverviewDraftDirty();
+            var id = await new MechanicOverviewWindow(entity, assignments, allowed, current?.Id, dirtyDraft,
+                incoming.Length).ShowDialog<string?>(this);
+            if (id == MechanicOverview.IncomingJointsAction)
+            {
+                if (incoming.Length == 0) return;
+                // Browsing is non-destructive; only leaving the catalog to select an owner requires discard consent.
+                var owner = await new JointConnectionsWindow(entity, incoming, dirtyDraft).ShowDialog<Guid?>(this);
+                if (owner.HasValue && incoming.Any(row => row.Owner == owner.Value)) Close(new SelectJointOwner(owner.Value));
+                return;
+            }
+            if (id is not null && allowed.Contains(id)) await NavigateOverviewAsync(id);
+        }
+
+        foreach (var link in assignedLinks)
+            link.Button.Click += async (_, _) =>
+            {
+                if (current?.Id == link.Id) return;
+                // Keep a pending numeric edit or replacement confirmation until the existing overview obtains consent.
+                if (OverviewDraftDirty()) await OpenOverviewAsync();
+                else await NavigateOverviewAsync(link.Id);
+            };
         configure.Click+=async (_,_)=>{
             var result=await new MechanicProfileWindow(profile,profilePath).ShowDialog<MechanicProfile?>(this);
             if(result is null) return;
