@@ -234,30 +234,27 @@
                 </Grid>
               </DataTemplate>
             </Expander.HeaderTemplate><StackPanel Spacing="6">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="5">
-            <TextBox x:Name="SceneHierarchySearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource HierarchySearch}" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
-            <Button Grid.Column="1" Padding="7,4" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" AutomationProperties.Name="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
+          <Grid x:Name="HierarchyPrimaryActions" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
+            <TextBox x:Name="SceneHierarchySearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource StudioSearchShort}" AutomationProperties.Name="{DynamicResource HierarchySearch}" ToolTip.Tip="{DynamicResource HierarchySearchHelp}" />
+            <Button x:Name="StudioClearObjectFilter" IsVisible="False" Grid.Column="1" Padding="7,4" ToolTip.Tip="{DynamicResource ClearHierarchySearch}" AutomationProperties.Name="{DynamicResource ClearHierarchySearch}" Click="OnClearHierarchySearch"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
             <Button Grid.Column="2" x:Name="SceneObjectFindButton" Padding="5,4" Click="OnSceneObjectFinderClick" ToolTip.Tip="{DynamicResource SceneObjectFindMenu}" AutomationProperties.Name="{DynamicResource SceneObjectFindTitle}">
               <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L20,20"/>
             </Button>
-          </Grid>
-
-          <!-- Studio: creation, deletion and optional tooling share one row; tree controls share the status row. -->
-          <Grid x:Name="HierarchyPrimaryActions" ColumnDefinitions="*,*,Auto" ColumnSpacing="4">
-            <Button x:Name="HierarchyAddPrimary" Padding="3,5" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{DynamicResource ButtonAdd}" Click="OnAddObjectClick" ToolTip.Tip="{DynamicResource ButtonAdd}"><Grid ColumnDefinitions="Auto,*" ColumnSpacing="3"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,3 V21 M3,12 H21"/><TextBlock Grid.Column="1" Text="{DynamicResource HierarchyNewObject}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid></Button>
-            <Button x:Name="HierarchyDeletePrimary" Grid.Column="1" Padding="3,5" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{DynamicResource ButtonDelete}" Click="OnDeleteObjectClick" ToolTip.Tip="{DynamicResource ButtonDelete}"><Grid ColumnDefinitions="Auto,*" ColumnSpacing="3"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/><TextBlock Grid.Column="1" Text="{DynamicResource ButtonDelete}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid></Button>
-            <ToggleButton Grid.Column="2" x:Name="HierarchyFocusToolsToggle" IsVisible="False" IsChecked="False" Content="⋯" Width="26" MinWidth="26" HorizontalContentAlignment="Center" Padding="1,3" MinHeight="26" FontSize="16" AutomationProperties.Name="{DynamicResource LeftRailHierarchyTools}" ToolTip.Tip="{DynamicResource LeftRailHierarchyToolsHelp}"/>
+            <Button x:Name="HierarchyAddPrimary" Grid.Column="3" Padding="5,4" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" AutomationProperties.Name="{DynamicResource ButtonAdd}" Click="OnAddObjectClick" ToolTip.Tip="{DynamicResource ButtonAdd}"><Grid ColumnDefinitions="Auto,*" ColumnSpacing="3"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M12,3 V21 M3,12 H21"/><TextBlock IsVisible="{Binding !IsVisible, ElementName=StudioClearObjectFilter}" Grid.Column="1" Text="{DynamicResource HierarchyNewObject}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></Grid></Button>
           </Grid>
           <Button x:Name="PrototypeShapeButton" IsVisible="False" Content="{DynamicResource PrototypeShapeShort}"
             ContentTemplate="{StaticResource SidebarCaption}" HorizontalAlignment="Stretch" Click="OnPrototypeShapeMenuClick" ToolTip.Tip="{DynamicResource PrototypeShapeHelp}"/>
-          <Grid x:Name="HierarchyTreeStatus" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="4">
+          <Grid x:Name="HierarchyTreeStatus" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="3">
             <CheckBox x:Name="HierarchyTreeToggle" Content="{DynamicResource HierarchyTreeMode}" ContentTemplate="{StaticResource SidebarCaption}" IsChecked="True" IsCheckedChanged="OnHierarchyTreeModeChanged" ToolTip.Tip="{DynamicResource HierarchyTreeHelp}"/>
             <TextBlock Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" x:Name="SceneObjectCountText" Text="{DynamicResource ZeroObjects}" FontSize="10" Foreground="#B3BAC9" />
-            <Grid Grid.Column="2" x:Name="HierarchyCollapseActions" ColumnDefinitions="Auto,Auto" ColumnSpacing="3" IsVisible="False">
+            <Button x:Name="HierarchyDeletePrimary" Grid.Column="2" Padding="3,5" FontSize="12" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Width="26" AutomationProperties.Name="{DynamicResource ButtonDelete}" Click="OnDeleteObjectClick" ToolTip.Tip="{DynamicResource ButtonDelete}"><Path Width="12" Height="12" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M4,6 H20 M8,6 V3 H16 V6 M6,6 L8,21 H16 L18,6 M10,10 V17 M14,10 V17"/></Button>
+            <ToggleButton Grid.Column="3" x:Name="HierarchyFocusToolsToggle" IsVisible="False" IsChecked="False" Content="⋯" Width="26" MinWidth="26" HorizontalContentAlignment="Center" Padding="1,3" MinHeight="26" FontSize="16" AutomationProperties.Name="{DynamicResource LeftRailHierarchyTools}" ToolTip.Tip="{DynamicResource LeftRailHierarchyToolsHelp}"/>
+          </Grid>
+            <Grid HorizontalAlignment="Right" x:Name="HierarchyCollapseActions" ColumnDefinitions="Auto,Auto" ColumnSpacing="3" IsVisible="False">
               <Button x:Name="HierarchyCollapseAllButton" Width="24" MinWidth="24" Padding="2" IsEnabled="False" Click="OnHierarchyCollapseAllClick" AutomationProperties.Name="{DynamicResource HierarchyCollapseAll}" ToolTip.Tip="{DynamicResource HierarchyCollapseAll}"><Path Width="12" Height="12" Stroke="#CFD9E7" StrokeThickness="1.5" Stretch="Uniform" Data="M3,8 L9,2 L15,8 M3,15 L9,9 L15,15"/></Button>
               <Button x:Name="HierarchyExpandAllButton" Grid.Column="1" Width="24" MinWidth="24" Padding="2" IsEnabled="False" Click="OnHierarchyExpandAllClick" AutomationProperties.Name="{DynamicResource HierarchyExpandAll}" ToolTip.Tip="{DynamicResource HierarchyExpandAll}"><Path Width="12" Height="12" Stroke="#CFD9E7" StrokeThickness="1.5" Stretch="Uniform" Data="M3,2 L9,8 L15,2 M3,9 L9,15 L15,9"/></Button>
             </Grid>
-          </Grid>
+
           <StackPanel x:Name="HierarchyOptionalTop" Spacing="6">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
             <Button x:Name="SceneSelectionSetsButton" Content="{DynamicResource SceneSelectionSets}" ToolTip.Tip="{DynamicResource SceneSelectionSetsTooltip}" FontSize="11" Padding="5,2" Click="OnSceneSelectionSetsClick"/>
@@ -708,11 +705,16 @@
 
       <Grid x:Name="ForgeInspectorDock" ClipToBounds="True" Grid.Column="4" Grid.Row="0" RowDefinitions="Auto,*" Background="{StaticResource ForgeRail}">
         <StackPanel Spacing="4" Margin="0,6,10,0">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="5">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="3">
             <TextBlock Text="{DynamicResource HeadingInspector}" FontSize="12" FontWeight="Bold" VerticalAlignment="Center"/>
             <TextBlock x:Name="InspectorHeaderName" Grid.Column="1" TextTrimming="CharacterEllipsis" Foreground="#FFC070" VerticalAlignment="Center"/>
-            <Button Grid.Column="2" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" Padding="6,3" ToolTip.Tip="{DynamicResource HelpTitle}"/>
-            <Border x:Name="InspectorDockGrip" Grid.Column="3" Background="#303947" CornerRadius="3" MinWidth="22"
+            <ToggleButton Grid.Column="2" x:Name="StudioInspectorFilterToggle" Classes="studio-mode" Padding="5,3"
+                IsVisible="{Binding IsVisible, ElementName=InspectorSearchBar}" IsChecked="False" Click="OnStudioInspectorFilterClick"
+                ToolTip.Tip="{DynamicResource StudioFilterToolsHint}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}">
+              <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioInspectorFilterToggle}" StrokeThickness="1.7" Data="M15,9 A6,6 0 1 1 3,9 A6,6 0 1 1 15,9 M13,13 L20,20"/>
+            </ToggleButton>
+            <Button Grid.Column="3" Content="?" Tag="HeadingInspector" Click="OnInspectorHelpClick" Padding="6,3" ToolTip.Tip="{DynamicResource HelpTitle}"/>
+            <Border x:Name="InspectorDockGrip" Grid.Column="4" Background="#303947" CornerRadius="3" MinWidth="22"
                     Cursor="SizeWestEast" ToolTip.Tip="{DynamicResource WorkspaceSideGripHelp}"
                     AutomationProperties.Name="{DynamicResource WorkspaceSideGripTitle}"
                     PointerPressed="OnWorkspaceSideGripPressed" PointerMoved="OnWorkspaceSideGripMoved"
@@ -745,12 +747,14 @@
           </Grid>
           <!-- Only explicitly owned saved events appear here; related rules remain in the full navigator. -->
           <StackPanel x:Name="InspectorOwnedRuleShortcuts" IsVisible="False" Spacing="2"/>
+          <Border x:Name="StudioInspectorFilterHost" IsVisible="False">
           <Grid x:Name="InspectorSearchBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="3">
             <TextBox x:Name="InspectorSearch" KeyDown="OnStudioFilterKeyDown" PlaceholderText="{DynamicResource InspectorSearchLabel}" AutomationProperties.Name="{DynamicResource InspectorSearchLabel}" ToolTip.Tip="{DynamicResource InspectorSearchHint}" MaxLength="120" IsEnabled="False"/>
             <Button x:Name="ClearInspectorSearch" Grid.Column="1" Padding="8,4" IsEnabled="False" Click="OnClearInspectorSearch" ToolTip.Tip="{DynamicResource InspectorSearchClear}" AutomationProperties.Name="{DynamicResource InspectorSearchClear}"><Path Width="11" Height="11" Stretch="Uniform" Stroke="#CFD9E7" StrokeThickness="1.5" Data="M3,3 L13,13 M13,3 L3,13"/></Button>
             <ToggleButton x:Name="InspectorFavoritesOnly" HorizontalAlignment="Stretch" Grid.Column="2" Content="★" Padding="6,3" MinWidth="26" HorizontalContentAlignment="Center" ToolTip.Tip="{DynamicResource InspectorFavoritesHint}" AutomationProperties.Name="{DynamicResource InspectorFavoritesOnlyLabel}" IsEnabled="False" Click="OnInspectorFavoritesOnlyClick"/>
             <Button x:Name="InspectorFavoritesConfigure" Grid.Column="3" Content="⋯" Padding="5,3" ToolTip.Tip="{DynamicResource InspectorFavoritesConfigure}" AutomationProperties.Name="{DynamicResource InspectorFavoritesConfigure}" IsEnabled="False" Click="OnInspectorFavoritesConfigureClick"/>
           </Grid>
+          </Border>
           <Grid x:Name="InspectorComponentBar" IsVisible="False" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
             <Button Classes="primary" x:Name="AddParameter" Content="{DynamicResource AddParameterLabel}" FontSize="12" Padding="7,4"
                     HorizontalContentAlignment="Center" HorizontalAlignment="Stretch" Click="OnAddParameterClick" IsEnabled="False"
@@ -782,26 +786,26 @@
           <Grid x:Name="StudioTransformFields" ColumnDefinitions="56,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="4" RowSpacing="4">
             <TextBlock Text="{DynamicResource StudioPositionLabel}" VerticalAlignment="Center" FontSize="11" Foreground="#D1D5DF"/>
             <Grid Grid.Row="0" Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="2">
-              <TextBlock x:Name="ScrubX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+              <TextBlock x:Name="ScrubX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#FF988B"
                          AutomationProperties.Name="{DynamicResource LabelX}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
               <TextBox x:Name="TransformXInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
                        AutomationProperties.Name="{DynamicResource LabelX}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
             </Grid>
             <Grid Grid.Row="0" Grid.Column="2" ColumnDefinitions="Auto,*" ColumnSpacing="2">
-              <TextBlock x:Name="ScrubY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+              <TextBlock x:Name="ScrubY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#80D9B3"
                          AutomationProperties.Name="{DynamicResource LabelY}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
               <TextBox x:Name="TransformYInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
                        AutomationProperties.Name="{DynamicResource LabelY}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
             </Grid>
             <TextBlock Grid.Row="1" Text="{DynamicResource StudioScaleLabel}" VerticalAlignment="Center" FontSize="11" Foreground="#D1D5DF"/>
             <Grid Grid.Row="1" Grid.Column="1" ColumnDefinitions="Auto,*" ColumnSpacing="2">
-              <TextBlock x:Name="ScrubScaleX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+              <TextBlock x:Name="ScrubScaleX" Text="X" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#FF988B"
                          AutomationProperties.Name="{DynamicResource LabelScaleX}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
               <TextBox x:Name="TransformScaleXInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
                        AutomationProperties.Name="{DynamicResource LabelScaleX}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False"/>
             </Grid>
             <Grid Grid.Row="1" Grid.Column="2" ColumnDefinitions="Auto,*" ColumnSpacing="2">
-              <TextBlock x:Name="ScrubScaleY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#D1D5DF"
+              <TextBlock x:Name="ScrubScaleY" Text="Y" MinWidth="13" VerticalAlignment="Center" Background="Transparent" Cursor="SizeWestEast" FontSize="11" Foreground="#80D9B3"
                          AutomationProperties.Name="{DynamicResource LabelScaleY}" ToolTip.Tip="{DynamicResource ForgeScrubHint}"/>
               <TextBox x:Name="TransformScaleYInput" Grid.Column="1" MinWidth="0" MinHeight="26" Padding="4,3" FontSize="12"
                        AutomationProperties.Name="{DynamicResource LabelScaleY}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="1" IsEnabled="False"/>

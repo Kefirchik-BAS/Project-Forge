@@ -1891,6 +1891,7 @@ internal static class EditorLocalization
             ["GenreRace"] = ("Гонки", "Racing"),
             ["GenreSurvival"] = ("Выживание", "Survival"),
             ["AddParameterLabel"] = ("＋ Компонент", "＋ Component"),
+            ["StudioFilterToolsHint"] = ("Поиск и избранное. Для сворачивания очистите запрос и отключите фильтр избранного.", "Search and favorites. Clear the query and turn off favorites to collapse."),
             ["InspectorSearchLabel"] = ("Поиск параметров", "Search properties"),
             ["InspectorSearchHint"] = ("Введите название раздела или параметра. Поиск не изменяет объект.", "Enter a section or property name. Search does not modify the object."),
             ["InspectorSearchClear"] = ("Очистить поиск", "Clear search"),

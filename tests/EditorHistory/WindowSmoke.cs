@@ -25476,8 +25476,12 @@ public partial class MainWindow
                 throw new Exception("Inspector search did not offer optional matching section");
             InspectorSearch.Text = "zz-no-such-property-012345";
             await Task.Delay(60);
-            if (!InspectorSearchStatus.IsVisible || AddParameter.IsEnabled)
+            if (!InspectorSearchStatus.IsVisible || AddParameter.IsEnabled || !StudioInspectorFilterHost.IsVisible)
                 throw new Exception("Inspector zero-result state");
+            StudioInspectorFilterToggle.IsChecked = false;
+            OnStudioInspectorFilterClick(this, new RoutedEventArgs());
+            if (!StudioInspectorFilterHost.IsVisible || StudioInspectorFilterToggle.IsChecked != true)
+                throw new Exception("Active inspector filter disappeared");
             ClearInspectorSearch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             if (!string.IsNullOrEmpty(InspectorSearch.Text) || InspectorSearchStatus.IsVisible || transformSection.IsExpanded ||
