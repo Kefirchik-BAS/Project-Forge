@@ -1,31 +1,6 @@
 name: Полная экспериментальная Windows-сборка
 run-name: "Полная экспериментальная сборка · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/full-stack-preview.yml"
-      - "scripts/package-full-preview.ps1"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
-      - "CMakeLists.txt"
-      - "cmake/Forge*.cmake"
-      - "cmake/shaderc_wgsl_disabled.cpp"
-      - "third_party/manifest.json"
-      - "third_party/licenses/**"
-      - "tools/DistributionNotices/**"
-  pull_request:
-    paths:
-      - ".github/workflows/full-stack-preview.yml"
-      - "scripts/package-full-preview.ps1"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
-      - "CMakeLists.txt"
-      - "cmake/Forge*.cmake"
-      - "cmake/shaderc_wgsl_disabled.cpp"
-      - "third_party/manifest.json"
-      - "third_party/licenses/**"
-      - "tools/DistributionNotices/**"
   workflow_dispatch:
 permissions:
   contents: read

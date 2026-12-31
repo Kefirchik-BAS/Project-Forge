@@ -1,30 +1,18 @@
 name: Сборка и проверка аудиобэкенда
 run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
-  push:
-    branches: [main]
   pull_request:
+    branches: [main]
     paths:
-      - "tools/DistributionNotices/**"
-      - "third_party/licenses/managed/**"
       - "engine/native/audio/**"
       - "engine/managed/ProjectForge.Audio/**"
-      - "editor/ProjectForge.Editor/AudioAssetWindow.cs"
-      - "editor/ProjectForge.Editor/ProjectAudioAssets.cs"
-      - "editor/ProjectForge.Editor/SceneAudioPlayback.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Graphs.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Checkpoints.cs"
-      - "editor/ProjectForge.Editor/GameExport.cs"
-      - "engine/managed/ProjectForge.VisualLogic/**"
-      - "tests/EditorHistory/SceneAudioSmoke.cs"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
-      - "tests/EditorHistory/AudioPlaybackSmoke.cs"
-      - "scripts/package-audio-demo.ps1"
-      - "third_party/manifest.json"
       - "third_party/licenses/miniaudio.txt"
-      - ".github/workflows/audio-dependency.yml"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Опубликовать обновление Windows после полной проверки этого коммита main"
+        type: boolean
+        default: false
 permissions:
   contents: read
 
@@ -38,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -90,7 +78,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -111,12 +99,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          for attempt in {1..100}; do
-            state=$(gh run list --workflow ci-windows.yml --event push --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
-            if [[ "$state" == success ]]; then break; fi
-            if [[ -n "$state" ]]; then echo "Проверка редактора: $state"; exit 1; fi
-            sleep 15
-          done
+          state=$(gh run list --workflow ci-windows.yml --event workflow_dispatch --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
+          echo "Полная проверка текущего коммита main — $state"
           [[ "$state" == success ]]
           (cd package && zip -qr ../Project-Forge-win-x64.zip .)
           [[ "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 0

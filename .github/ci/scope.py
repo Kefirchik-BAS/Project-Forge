@@ -1,0 +1,23 @@
+"""Classify NUL-separated paths from the pull request merge base."""
+import sys
+
+
+def scopes(paths):
+    """Match all affected areas, including both sides of mixed changes."""
+    graph = any(p.startswith(("engine/managed/ProjectForge.VisualLogic/", "editor/ProjectForge.Editor/Graph",
+                              "editor/ProjectForge.Editor/SceneGraph", "tests/EditorHistory/Graph",
+                              "tests/EditorHistory/VisualLogic")) for p in paths)
+    return {
+        "managed": any(p.startswith(("editor/", "engine/managed/", "tests/EditorHistory/", "tools/BuildProbe/",
+                                     "Directory.", ".github/ci/")) or p in ("global.json", "NuGet.config", ".github/workflows/ci-windows.yml") for p in paths),
+        "graph": graph,
+        "core": any(p.startswith(("engine/native/abi/", "engine/native/core/", "engine/native/ecs/",
+                                  "tests/Unit/Core/")) or p == "CMakeLists.txt" for p in paths),
+        "schemas": any(p.startswith(("schemas/", "tools/validation/", "tests/Contract/")) or p == "requirements-ci.txt" for p in paths),
+    }
+
+
+if __name__ == "__main__":
+    changed = sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0")
+    for area, enabled in scopes(changed).items():
+        print(f"{area}={str(enabled).lower()}")

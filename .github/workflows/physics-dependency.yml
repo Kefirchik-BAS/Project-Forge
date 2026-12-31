@@ -1,45 +1,14 @@
 name: Сборка и проверка физики 2D
 run-name: "Физика 2D · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
-  push:
+  pull_request:
     branches: [main]
     paths:
-      - "tools/DistributionNotices/**"
-      - "third_party/licenses/managed/**"
-      - "scripts/package-editor.ps1"
-      - "editor/ProjectForge.Editor/**"
-      - "editor/Launcher/**"
-      - "tests/EditorHistory/WindowSmoke.cs"
-      - "scripts/package-physics-demo.ps1"
-      - "samples/2D-Demo/**"
-      - "CMakeLists.txt"
-      - "cmake/ForgeBox2D.cmake"
       - "engine/native/physics2d/**"
-      - "engine/native/abi/**"
-      - "engine/native/ecs/**"
-      - "tests/Unit/Core/abi*"
-      - "tests/Unit/Core/CMakeLists.txt"
       - "tests/Unit/Physics2D/**"
-      - ".github/workflows/physics-dependency.yml"
-  pull_request:
-    paths:
-      - "tools/DistributionNotices/**"
-      - "third_party/licenses/managed/**"
-      - "scripts/package-editor.ps1"
-      - "editor/ProjectForge.Editor/**"
-      - "editor/Launcher/**"
-      - "tests/EditorHistory/WindowSmoke.cs"
-      - "scripts/package-physics-demo.ps1"
-      - "samples/2D-Demo/**"
-      - "CMakeLists.txt"
       - "cmake/ForgeBox2D.cmake"
-      - "engine/native/physics2d/**"
+      - "third_party/licenses/box2d.txt"
       - "engine/native/abi/**"
-      - "engine/native/ecs/**"
-      - "tests/Unit/Core/abi*"
-      - "tests/Unit/Core/CMakeLists.txt"
-      - "tests/Unit/Physics2D/**"
-      - ".github/workflows/physics-dependency.yml"
   workflow_dispatch:
 
 permissions:
@@ -106,6 +75,7 @@ jobs:
 
 
   physics-windows:
+    if: github.event_name == 'workflow_dispatch'
     name: Физика 2D / Windows 2022
     runs-on: windows-2022
     timeout-minutes: 25

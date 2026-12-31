@@ -1,79 +1,13 @@
 name: Сборка и проверка физики 3D
 run-name: "Физика 3D · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
-  push:
+  pull_request:
     branches: [main]
     paths:
-      - "tools/DistributionNotices/**"
-      - "third_party/licenses/managed/**"
-      - "CMakeLists.txt"
-      - "cmake/ForgeJolt.cmake"
-      - "cmake/ForgeBox2D.cmake"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
       - "engine/native/physics3d/**"
-      - "engine/native/physics2d/**"
-      - "tests/Unit/Physics2D/**"
-      - "third_party/licenses/box2d.txt"
-      - "editor/Launcher/**"
-      - "tests/EditorHistory/WindowSmoke.cs"
-      - "engine/native/abi/**"
-      - "tests/Unit/Core/**"
-      - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"
-      - "editor/ProjectForge.Editor/Scene3DWindow.cs"
-      - "editor/ProjectForge.Editor/LocalAi*3D*.cs"
-      - "tests/EditorHistory/LocalAiCreate3DSmoke.cs"
-      - "tests/EditorHistory/Scene3DAuthorSmoke.cs"
-      - "tests/EditorHistory/Ray3DLabSmoke.cs"
-      - "editor/ProjectForge.Editor/ProjectService.Ray3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.Contact3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.PersistentContact3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.CollisionFilter3DLabTemplate.cs"
-      - "tests/EditorHistory/Contact3DLabSmoke.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Graphs.cs"
-      - "engine/managed/ProjectForge.VisualLogic/GraphCompiler.cs"
-      - "engine/managed/ProjectForge.VisualLogic/GraphInstance.cs"
       - "tests/Unit/Physics3D/**"
-      - "third_party/manifest.json"
-      - "third_party/licenses/jolt.txt"
-      - ".github/workflows/physics3d-dependency.yml"
-  pull_request:
-    paths:
-      - "tools/DistributionNotices/**"
-      - "third_party/licenses/managed/**"
-      - "CMakeLists.txt"
       - "cmake/ForgeJolt.cmake"
-      - "cmake/ForgeBox2D.cmake"
-      - "scripts/package-editor.ps1"
-      - "scripts/package-physics-demo.ps1"
-      - "engine/native/physics3d/**"
-      - "engine/native/physics2d/**"
-      - "tests/Unit/Physics2D/**"
-      - "third_party/licenses/box2d.txt"
-      - "editor/Launcher/**"
-      - "tests/EditorHistory/WindowSmoke.cs"
-      - "engine/native/abi/**"
-      - "tests/Unit/Core/**"
-      - "editor/ProjectForge.Editor/ScenePrimitives3D.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Scene3D.cs"
-      - "editor/ProjectForge.Editor/Scene3DWindow.cs"
-      - "editor/ProjectForge.Editor/LocalAi*3D*.cs"
-      - "tests/EditorHistory/LocalAiCreate3DSmoke.cs"
-      - "tests/EditorHistory/Scene3DAuthorSmoke.cs"
-      - "tests/EditorHistory/Ray3DLabSmoke.cs"
-      - "editor/ProjectForge.Editor/ProjectService.Ray3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.Contact3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.PersistentContact3DLabTemplate.cs"
-      - "editor/ProjectForge.Editor/ProjectService.CollisionFilter3DLabTemplate.cs"
-      - "tests/EditorHistory/Contact3DLabSmoke.cs"
-      - "editor/ProjectForge.Editor/EngineRuntimeService.Graphs.cs"
-      - "engine/managed/ProjectForge.VisualLogic/GraphCompiler.cs"
-      - "engine/managed/ProjectForge.VisualLogic/GraphInstance.cs"
-      - "tests/Unit/Physics3D/**"
-      - "third_party/manifest.json"
       - "third_party/licenses/jolt.txt"
-      - ".github/workflows/physics3d-dependency.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -88,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:

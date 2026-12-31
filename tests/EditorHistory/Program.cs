@@ -1,5 +1,13 @@
 using ProjectForge.Editor;
 
+// Fast PR path. The default invocation still exercises the entire suite.
+if (args is ["--graph-only"])
+{
+    VisualLogicSmoke.Run();
+    GraphTimerSchedulingSmoke.Run();
+    return;
+}
+
 var history = new EditHistory<int>();
 for (int i = 0; i < 105; i++) history.Record(i);
 var current = 105;
