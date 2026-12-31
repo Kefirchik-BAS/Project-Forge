@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial, Timing }
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -36,6 +36,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>Integer-space and grid utilities without scene or renderer dependencies.</summary>
     internal static GraphDocument CreateSpatial()=>CreateCore(Group.Spatial);
+
+    /// <summary>Time, animation and periodic-state arithmetic at a caller-selected tick rate.</summary>
+    internal static GraphDocument CreateTiming()=>CreateCore(Group.Timing);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -1089,9 +1092,113 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        if(group==Group.Timing)
+        {
+            // Validate nonnegative elapsed values and positive divisors before any arithmetic.
+            void Guard(GraphNode entry,GraphNode[] checks,GraphNode success,GraphNode fail)
+            {
+                Link(entry,checks[0]);
+                for(int i=0;i<checks.Length;i++)
+                {Link(checks[i],i+1<checks.Length?checks[i+1]:success,"true");Link(checks[i],fail,"false");}
+            }
+            {
+                double y=400;
+                var elapsed=Param("GraphRecipeElapsedTicks");var rate=Param("GraphRecipeTicksPerSecond",60);
+                var minutes=Param("GraphRecipeMinutes");var seconds=Param("GraphRecipeSeconds");var subticks=Param("GraphRecipeSubticks");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeClockParts","GraphRecipeClockPartsHelp",entry,[elapsed,rate],[minutes,seconds,subticks,valid]);
+                var first=Set(minutes.Id,elapsed.Id,3,y);
+                var exit=Node(GraphNodeTypes.ReturnFunction,40+13*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,rate.Id,0,2,y)],first,exit);
+                Chain(first,Arithmetic(GraphNodeTypes.DivideInt,minutes.Id,rate.Id,4,y),Set(seconds.Id,minutes.Id,5,y),
+                    ArithmeticValue(GraphNodeTypes.DivideInt,minutes.Id,60,6,y),ArithmeticValue(GraphNodeTypes.ModuloInt,seconds.Id,60,7,y),
+                    Set(subticks.Id,elapsed.Id,8,y),Arithmetic(GraphNodeTypes.ModuloInt,subticks.Id,rate.Id,9,y),
+                    Value(valid.Id,1,10,y),exit);
+            }
+            {
+                double y=1250;
+                var seconds=Param("GraphRecipeDurationSeconds",1);var rate=Param("GraphRecipeTicksPerSecond",60);
+                var ticks=Param("GraphRecipeDurationTicksValue");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeDurationToTicks","GraphRecipeDurationToTicksHelp",entry,[seconds,rate],[ticks,valid]);
+                // Test representability with a private input copy before multiplication.
+                var max=Value(ticks.Id,int.MaxValue,3,y);
+                var divide=Arithmetic(GraphNodeTypes.DivideInt,ticks.Id,rate.Id,4,y);
+                var fits=Compare(GraphNodeTypes.BranchIntLe,seconds.Id,ticks.Id,5,y);
+                var copy=Set(ticks.Id,seconds.Id,6,y);var zero=Value(ticks.Id,0,6,y+250);
+                var exit=Node(GraphNodeTypes.ReturnFunction,40+10*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,seconds.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,rate.Id,0,2,y)],max,exit);
+                Chain(max,divide,fits);Link(fits,copy,"true");Link(fits,zero,"false");Link(zero,exit);
+                Chain(copy,Arithmetic(GraphNodeTypes.MultiplyInt,ticks.Id,rate.Id,7,y),Value(valid.Id,1,8,y),exit);
+            }
+            {
+                double y=2100;
+                var elapsed=Param("GraphRecipeElapsedTicks");var period=Param("GraphRecipePeriodTicks",60);
+                var count=Param("GraphRecipeCompletedPeriods");var phase=Param("GraphRecipePhaseTicks");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePeriodCount","GraphRecipePeriodCountHelp",entry,[elapsed,period],[count,phase,valid]);
+                var first=Set(count.Id,elapsed.Id,3,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+9*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,period.Id,0,2,y)],first,exit);
+                Chain(first,Arithmetic(GraphNodeTypes.DivideInt,count.Id,period.Id,4,y),Set(phase.Id,elapsed.Id,5,y),
+                    Arithmetic(GraphNodeTypes.ModuloInt,phase.Id,period.Id,6,y),Value(valid.Id,1,7,y),exit);
+            }
+            {
+                double y=2950;
+                var elapsed=Param("GraphRecipeElapsedTicks");var frameTicks=Param("GraphRecipeTicksPerFrame",4);var count=Param("GraphRecipeCount",8);
+                var frame=Param("GraphRecipeFrameIndex");var cycles=Param("GraphRecipeCompletedPeriods");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeTimedFrame","GraphRecipeTimedFrameHelp",entry,[elapsed,frameTicks,count],[frame,cycles,valid]);
+                // Divide first: frame duration times frame count need not fit in Int32.
+                var first=Set(frame.Id,elapsed.Id,4,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+11*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,frameTicks.Id,0,2,y),
+                    CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,3,y)],first,exit);
+                Chain(first,Arithmetic(GraphNodeTypes.DivideInt,frame.Id,frameTicks.Id,5,y),Set(cycles.Id,frame.Id,6,y),
+                    Arithmetic(GraphNodeTypes.DivideInt,cycles.Id,count.Id,7,y),Arithmetic(GraphNodeTypes.ModuloInt,frame.Id,count.Id,8,y),
+                    Value(valid.Id,1,9,y),exit);
+            }
+            {
+                double y=3800;
+                var elapsed=Param("GraphRecipeElapsedTicks");var period=Param("GraphRecipePeriodTicks",60);
+                var from=Param("GraphRecipeWindowStart",10);var to=Param("GraphRecipeWindowEnd",30);
+                var active=Param("GraphRecipeWindowActive");var phase=Param("GraphRecipePhaseTicks");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCycleWindow","GraphRecipeCycleWindowHelp",entry,[elapsed,period,from,to],[active,phase,valid]);
+                GraphNode[] checks=[CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,period.Id,0,2,y),
+                    CompareValue(GraphNodeTypes.BranchIntGe,from.Id,0,3,y),Compare(GraphNodeTypes.BranchIntLt,from.Id,period.Id,4,y),
+                    CompareValue(GraphNodeTypes.BranchIntGe,to.Id,0,5,y),Compare(GraphNodeTypes.BranchIntLe,to.Id,period.Id,6,y)];
+                var first=Set(phase.Id,elapsed.Id,7,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+16*330,y+500);
+                Guard(entry,checks,first,exit);
+                var wrap=Compare(GraphNodeTypes.BranchIntGt,from.Id,to.Id,10,y);
+                Chain(first,Arithmetic(GraphNodeTypes.ModuloInt,phase.Id,period.Id,8,y),Value(valid.Id,1,9,y),wrap);
+                var ordinaryMin=Compare(GraphNodeTypes.BranchIntGe,phase.Id,from.Id,11,y);
+                var ordinaryMax=Compare(GraphNodeTypes.BranchIntLt,phase.Id,to.Id,12,y);
+                var wrappedMin=Compare(GraphNodeTypes.BranchIntGe,phase.Id,from.Id,11,y+500);
+                var wrappedMax=Compare(GraphNodeTypes.BranchIntLt,phase.Id,to.Id,12,y+500);
+                var yes=Value(active.Id,1,14,y+250);
+                Link(wrap,wrappedMin,"true");Link(wrap,ordinaryMin,"false");
+                Link(ordinaryMin,ordinaryMax,"true");Link(ordinaryMin,exit,"false");Link(ordinaryMax,yes,"true");Link(ordinaryMax,exit,"false");
+                Link(wrappedMin,yes,"true");Link(wrappedMin,wrappedMax,"false");Link(wrappedMax,yes,"true");Link(wrappedMax,exit,"false");Link(yes,exit);
+            }
+            {
+                double y=4850;
+                var elapsed=Param("GraphRecipeElapsedTicks");var total=Param("GraphRecipeDurationTicksValue",600);var rate=Param("GraphRecipeTicksPerSecond",60);
+                var remaining=Param("GraphRecipeRemainingTicks");var seconds=Param("GraphRecipeSeconds");var expired=Param("GraphRecipeExpired");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCountdownParts","GraphRecipeCountdownPartsHelp",entry,[elapsed,total,rate],[remaining,seconds,expired,valid]);
+                var yes=Value(valid.Id,1,4,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+15*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,elapsed.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGe,total.Id,0,2,y),
+                    CompareValue(GraphNodeTypes.BranchIntGt,rate.Id,0,3,y)],yes,exit);
+                var done=Compare(GraphNodeTypes.BranchIntGe,elapsed.Id,total.Id,5,y);Link(yes,done);
+                var endFlag=Value(expired.Id,1,6,y+500);Link(done,endFlag,"true");Link(endFlag,exit);
+                var first=Set(remaining.Id,total.Id,6,y);Link(done,first,"false");
+                // After subtracting nonnegative elapsed from a larger total, rounding uses remainder rather than adding rate.
+                var remainder=Set(elapsed.Id,remaining.Id,10,y);
+                var hasRemainder=CompareValue(GraphNodeTypes.BranchIntGt,elapsed.Id,0,12,y);
+                Chain(first,Arithmetic(GraphNodeTypes.SubtractInt,remaining.Id,elapsed.Id,7,y),Set(seconds.Id,remaining.Id,8,y),
+                    Arithmetic(GraphNodeTypes.DivideInt,seconds.Id,rate.Id,9,y),remainder,
+                    Arithmetic(GraphNodeTypes.ModuloInt,elapsed.Id,rate.Id,11,y),hasRemainder);
+                var round=ArithmeticValue(GraphNodeTypes.AddInt,seconds.Id,1,13,y);
+                Link(hasRemainder,round,"true");Link(hasRemainder,exit,"false");Link(round,exit);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",Group.Decisions=>"GraphFunctionLibraryDecisions",Group.Spatial=>"GraphFunctionLibrarySpatial",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",Group.Decisions=>"GraphFunctionLibraryDecisions",Group.Spatial=>"GraphFunctionLibrarySpatial",Group.Timing=>"GraphFunctionLibraryTiming",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};
