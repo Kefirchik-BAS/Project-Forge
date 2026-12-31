@@ -256,6 +256,7 @@ public partial class MainWindow
             await VerifyStudioReadySettingsCatalogsAsync(baseline,a,b.Id,c.Id);
             await VerifyStudioResourceReviewAsync(Path.GetDirectoryName(project.ProjectFilePath)!,a);
             await VerifyStudioAnimationSourceCatalogsAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
+            await VerifyStudioColliderOverviewAsync(a);
         }
         finally
         {
@@ -264,6 +265,75 @@ public partial class MainWindow
             RefreshHierarchy(a.Id);
         }
     }
+
+    /// <summary>Review newly proposed collider geometry and filter authored mechanics without editing the scene.</summary>
+    private async Task VerifyStudioColliderOverviewAsync(ForgeSceneEntity entity)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        Guid newId=Guid.NewGuid(),blockedId=Guid.NewGuid();
+        var collider=new GroupColliderWindow(3,(request,token)=>Task.FromResult(new GroupColliderReview(request,[
+            new(entity.Id,"Стена",null,true,null),
+            new(newId,"Новый",new SceneBox2D(request.Width,request.Height,Layer:request.Layer),false,null),
+            new(blockedId,"Закреплён",null,false,"GroupColliderProtected")])));
+        var closed=collider.ShowDialog<GroupColliderReview?>(this);
+        try
+        {
+            Field<ComboBox>(collider,"GroupColliderMode").SelectedIndex=1;
+            Field<TextBox>(collider,"GroupColliderWidth").Text="100";Field<TextBox>(collider,"GroupColliderHeight").Text="40";
+            Click(Field<Button>(collider,"GroupColliderReview"));await Task.Delay(100);
+            var list=Field<ListBox>(collider,"GroupColliderRows");var filter=Field<ComboBox>(collider,"GroupColliderFilter");
+            filter.SelectedIndex=1;await Task.Delay(100);
+            if(list.Items.OfType<GroupColliderRow>().Single().Id!=newId||list.Bounds.Height<55||!list.IsEffectivelyVisible||Field<Button>(collider,"GroupColliderApply").IsEnabled)
+                throw new Exception("New collider filter bypassed a protected target.");
+            CaptureTestWindow(collider,"studio-group-dashboard-collider-new");
+            filter.SelectedIndex=3;await Task.Delay(100);
+            if(list.Items.OfType<GroupColliderRow>().Single().Id!=blockedId)throw new Exception("Collider blocker filter lost the exact target.");
+            Field<TextBox>(collider,"GroupColliderWidth").Text="0";
+            await Task.Delay(100);
+            if(list.ItemCount!=0||Field<Button>(collider,"GroupColliderApply").IsEnabled)throw new Exception("Invalid collider input preserved a stale plan.");
+            Click(Field<Button>(collider,"GroupColliderCancel"));if(await closed is not null)throw new Exception("Collider review applied without confirmation.");
+        }
+        finally{if(collider.IsVisible)collider.Close(null);await closed;}
+        var rootA=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Корень A"},new ForgeTransform2D(-30,20,0,1,1));
+        var rootB=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Корень B"},new ForgeTransform2D(30,40,0,1,1));
+        var child=new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Потомок",ParentId=rootB.Id};
+        var groupPlan=HierarchyGroupingPlan.Prepare([rootA,rootB,child],new HashSet<Guid>{rootA.Id,rootB.Id},new HashSet<Guid>(),out var error)
+            ??throw new Exception("Hierarchy fixture failed: "+error);
+        var group=new HierarchyGroupingWindow(groupPlan);var grouped=group.ShowDialog<string?>(this);
+        try
+        {
+            Field<TextBox>(group,"HierarchyGroupName").Text="Новая группа";
+            Field<TextBox>(group,"HierarchyGroupSearch").Text=rootB.Id.ToString("D");await Task.Delay(100);
+            if(Field<ListBox>(group,"HierarchyGroupRoots").Items.OfType<ForgeSceneEntity>().Single().Id!=rootB.Id||
+                !Field<SelectableTextBlock>(group,"HierarchyGroupPathPreview").Text!.Contains("Новая группа / Корень B")||
+                !Field<Button>(group,"HierarchyGroupApply").IsEnabled)
+                throw new Exception("Hierarchy group preview did not preserve the full plan or exact root.");
+            CaptureTestWindow(group,"studio-group-dashboard-hierarchy-group");
+            Field<TextBox>(group,"HierarchyGroupName").Text="";await Task.Delay(100);
+            if(Field<Button>(group,"HierarchyGroupApply").IsEnabled)throw new Exception("Invalid group name retained confirmation.");
+            Click(Field<Button>(group,"HierarchyGroupCancel"));if(await grouped is not null)throw new Exception("Group preview changed hierarchy without confirmation.");
+        }
+        finally{if(group.IsVisible)group.Close(null);await grouped;}
+        var overview=new MechanicOverviewWindow(entity,[
+            new("Коллайдер","Ширина 44","Solid"),
+            new("Свет","Радиус 100","Light"),
+            new("Состояние","Без настройки")],new HashSet<string>{"Solid","Light"},"Solid",true);
+        var overviewClosed=overview.ShowDialog<string?>(this);
+        try
+        {
+            Field<CheckBox>(overview,"MechanicOverviewAvailableOnly").IsChecked=true;
+            Field<TextBox>(overview,"MechanicOverviewSearch").Text="Радиус";await Task.Delay(100);
+            var link=overview.GetLogicalDescendants().OfType<Button>().Single(b=>b.Name=="MechanicOverviewNavigate"&&Equals(b.Tag,"Light"));
+            if(!link.IsEffectivelyVisible||link.IsEnabled)throw new Exception("Overview filter bypassed dirty draft consent.");
+            CaptureTestWindow(overview,"studio-group-dashboard-mechanic-overview");
+            Field<CheckBox>(overview,"MechanicOverviewDiscardDraft").IsChecked=true;await Task.Delay(100);
+            if(!link.IsEnabled)throw new Exception("Explicit consent did not enable the reviewed action.");
+            Click(link);if(await overviewClosed!="Light")throw new Exception("Mechanic overview navigated to the wrong action.");
+        }
+        finally{if(overview.IsVisible)overview.Close(null);await overviewClosed;}
+    }
+
 
     /// <summary>Exercise animation source searches and exact read-only clip preview before any copy can be accepted.</summary>
     private async Task VerifyStudioAnimationSourceCatalogsAsync(string directory)

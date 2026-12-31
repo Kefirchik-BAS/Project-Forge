@@ -92,11 +92,11 @@ internal sealed class MechanicOverviewWindow : Window
         IReadOnlySet<string> allowedActions, string? currentPreset, bool dirtyDraft, int incomingJoints = 0)
     {
         Title = EditorLocalization.Get("PresetOverviewTitle");
-        Width = 590; Height = 470; MinWidth = 390; MinHeight = 300;
+        Width=820;Height=570;MinWidth=600;MinHeight=400;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var grid = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 10 };
+        var grid = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
         var intro = new StackPanel { Spacing = 5 };
-        intro.Children.Add(new TextBlock { Text = entity.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        intro.Children.Add(new TextBlock { Text = entity.Name+" · "+entity.Id.ToString("D"), FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         intro.Children.Add(new TextBlock { Text = EditorLocalization.Get(entity.Enabled ? "PresetOverviewHint" : "PresetOverviewDisabled"), TextWrapping = TextWrapping.Wrap });
         // This only permits navigation away from the editor draft; the selected scene is never written here.
         var consent = new CheckBox { Name = "MechanicOverviewDiscardDraft", IsVisible = dirtyDraft &&
@@ -109,8 +109,12 @@ internal sealed class MechanicOverviewWindow : Window
                     ? canEditParticles ? "PresetOverviewCombinedHelp" : "PresetOverviewNavigateHelp" : "PresetOverviewEditParticlesHelp"),
                 TextWrapping = TextWrapping.Wrap, Opacity = .85 });
         intro.Children.Add(consent);
-        grid.Children.Add(intro);
-        var list = new StackPanel { Name = "MechanicOverviewRows", Spacing = 12 };
+        grid.Children.Add(StudioAssetCatalog.Surface(intro));
+        var list = new StackPanel { Name = "MechanicOverviewRows", Spacing = 7 };
+        var search=new TextBox{Name="MechanicOverviewSearch",PlaceholderText=EditorLocalization.Get("MechanicOverviewSearch"),MaxLength=128};
+        var availableOnly=new CheckBox{Name="MechanicOverviewAvailableOnly",Content=EditorLocalization.Get("MechanicOverviewAvailableOnly")};
+        var count=new TextBlock{Name="MechanicOverviewCount",FontSize=11,Opacity=.8};
+        var cards=new List<(Control Card,MechanicOverviewRow Row)>();
         var links = new List<(Button Button, string Preset)>();
         bool CanNavigate(string id) => allowedActions.Contains(id) && (!dirtyDraft || id == currentPreset || consent.IsChecked == true);
         consent.IsCheckedChanged += (_, _) =>
@@ -133,10 +137,10 @@ internal sealed class MechanicOverviewWindow : Window
                     VerticalAlignment = VerticalAlignment.Center };
                 Avalonia.Automation.AutomationProperties.SetName(link, EditorLocalization.Format(directEdit ? "PresetOverviewEditParticlesName" : "PresetOverviewNavigateName", row.Title));
                 link.Click += (_, _) => { if (CanNavigate(id)) Close(id); };
-                Grid.SetColumn(link, 1); line.Children.Add(link); list.Children.Add(line);
+                Grid.SetColumn(link, 1); line.Children.Add(link);var surface=StudioAssetCatalog.Surface(line);list.Children.Add(surface);cards.Add((surface,row));
                 links.Add((link, id));
             }
-            else list.Children.Add(card);
+            else{var surface=StudioAssetCatalog.Surface(card);list.Children.Add(surface);cards.Add((surface,row));}
         }
         if (incomingJoints > 0)
         {
@@ -147,8 +151,22 @@ internal sealed class MechanicOverviewWindow : Window
             browse.Click += (_, _) => Close(MechanicOverview.IncomingJointsAction);
             list.Children.Add(browse);
         }
-        var scroll = new ScrollViewer { Content = list };
-        Grid.SetRow(scroll, 1); grid.Children.Add(scroll);
+        var filter=new StackPanel{Spacing=5,Children={search,availableOnly,count}};
+        var listing=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={filter}};
+        var scroll=new ScrollViewer{Content=list};
+        Grid.SetRow(scroll,1);listing.Children.Add(scroll);
+        Grid.SetRow(listing,1);grid.Children.Add(listing);
+        /// <summary>Filter the captured actual mechanics without changing the editable object or consent.</summary>
+        void Refresh()
+        {
+            string query=search.Text?.Trim()??"";
+            foreach(var (card,row) in cards)
+                card.IsVisible=(availableOnly.IsChecked!=true||row.NavigationId is {} id&&allowedActions.Contains(id))&&
+                    (row.Title.Contains(query,StringComparison.OrdinalIgnoreCase)||row.Detail.Contains(query,StringComparison.OrdinalIgnoreCase));
+            count.Text=EditorLocalization.Format("MechanicOverviewCount",cards.Count(x=>x.Card.IsVisible),rows.Count);
+        }
+        search.TextChanged+=(_,_)=>Refresh();
+        availableOnly.IsCheckedChanged+=(_,_)=>Refresh();Refresh();
         var close = new Button { Name = "MechanicOverviewClose", Content = EditorLocalization.Get("PresetOverviewClose"), HorizontalAlignment = HorizontalAlignment.Right };
         close.Click += (_, _) => Close();
         Grid.SetRow(close, 2); grid.Children.Add(close);
