@@ -17216,7 +17216,10 @@ public partial class MainWindow
                 throw new Exception("Studio mechanic parameter fields clipped.");
             CaptureTestWindow(editor,"studio-mechanic-context");
             CaptureTestWindow(editor,"studio-mechanic-attached");
+            // Attached-component navigation selects that component’s category. Return to the full catalog before testing a different category.
+            Find<ComboBox>(editor,"MechanicCategories").SelectedIndex=0;
             var replacement=MechanicPreset.All.Single(p=>p.Id=="Player");
+            await Until(()=>list.Items.OfType<MechanicPreset>().Contains(replacement),"Returning to all mechanics did not restore the player preset.");
             list.SelectedItem=replacement; list.ScrollIntoView(list.SelectedIndex);
             await Until(()=>Find<CheckBox>(editor,"MechanicReplacementConfirm").IsVisible &&
                 editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>Equals(t.Tag,replacement.Id)&&
@@ -21635,14 +21638,14 @@ public partial class MainWindow
             studioSearch.Text="ширина width";
             // Both the previous export result and this query contain one row; wait for its exact identity, not only the count.
             await UntilDock(()=>studioResults.ItemCount==1&&studioResults.SelectedItem is ListBoxItem {Content:StackPanel row}&&
-                row.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("StudioSettingsGeneral")&&
-                Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings parameter search did not return the general page");
+                row.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("StudioSettingsWindowWidth")&&
+                Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings parameter search did not return the exact width field");
             Find<Button>(studioHub,"StudioProjectOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilDock(()=>string.IsNullOrWhiteSpace(studioSearch.Text)&&Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible&&
                 Find<TextBox>(studioHub,"StudioProjectWindowWidth").IsEffectivelyVisible,"Project settings parameter destination failed");
             var studioCategories=Find<ListBox>(studioHub,"StudioProjectCategories");
             studioCategories.SelectedIndex=7;
-            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==15,"Project settings all-section catalog failed");
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==19,"Project settings all-section catalog failed");
             studioCategories.SelectedIndex=0;
             await UntilDock(()=>Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings general page reset failed");
             studioHub.UpdateLayout();CaptureTestWindow(studioHub,"studio-project-settings");
