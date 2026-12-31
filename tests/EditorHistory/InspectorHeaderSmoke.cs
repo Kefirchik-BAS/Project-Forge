@@ -301,6 +301,7 @@ public partial class MainWindow
             await VerifyStudioObjectLayersAsync(a);
             await VerifyStudioPrefabReviewsAsync(baseline,a);
             await VerifyStudioGameAuthoringAsync(baseline,root);
+            await VerifyStudioProjectMaintenanceAsync(_currentProject!,baseline,a,root);
         }
         finally
         {
@@ -310,6 +311,48 @@ public partial class MainWindow
         }
     }
 
+
+    /// <summary>Exercise filtered scene and issue catalogs without mutating project files.</summary>
+    private async Task VerifyStudioProjectMaintenanceAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneEntity source,DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        var live=scene with{SceneId=Guid.NewGuid(),Name="Другой зал",SceneFilePath=Path.Combine(root.FullName,"Other.forgeScene")};
+        var stored=scene with{SceneId=Guid.NewGuid(),Name="Старый зал",SceneFilePath=Path.Combine(root.FullName,"Archived.forgeScene")};
+        var archive=new SceneArchiveWindow(_projectService,project,scene,[scene,live],[stored]);var ac=archive.ShowDialog<bool>(this);
+        try {
+            var list=Field<ListBox>(archive,"LiveScenes");var q=Field<TextBox>(archive,"ArchiveLiveSearch");
+            q.Text=scene.SceneId.ToString("D");await Task.Delay(80);list.SelectedIndex=0;await Task.Delay(80);
+            if(list.Items.Count!=1||Field<Button>(archive,"ArchiveScene").IsEnabled)throw new Exception("Protected active scene could be archived after search.");
+            q.Text=live.SceneId.ToString("D");await Task.Delay(80);
+            if(list.SelectedItem is not null||Field<Button>(archive,"ArchiveScene").IsEnabled)throw new Exception("Archive filter remapped selection.");
+            list.SelectedIndex=0;Field<TextBox>(archive,"ArchiveStoredSearch").Text=stored.SceneId.ToString("D");await Task.Delay(80);
+            Field<ListBox>(archive,"ArchivedScenes").SelectedIndex=0;await Task.Delay(80);
+            if(!Field<Button>(archive,"ArchiveScene").IsEnabled||!Field<Button>(archive,"RestoreScene").IsEnabled)throw new Exception("Filtered archive choices not usable.");
+            CaptureTestWindow(archive,"studio-group-dashboard-archive");archive.Close(false);if(await ac)throw new Exception("Archive review changed scene.");
+        } finally{if(archive.IsVisible)archive.Close(false);await ac;}
+        var date=new DateTime(2026,12,31,20,0,0,DateTimeKind.Utc);
+        var options=new[]{new PortalRepairWindow.Destination(scene.SceneId,"Зал","Main.forgeScene",100,date),new PortalRepairWindow.Destination(live.SceneId,"Зал","Other.forgeScene",150,date)};
+        var repair=new PortalRepairWindow(source,Guid.NewGuid(),options);var rc=repair.ShowDialog<PortalRepairWindow.Destination?>(this);
+        try{
+            var rows=Field<ListBox>(repair,"PortalRepairRows");rows.SelectedItem=options[0];await Task.Delay(80);
+            Field<TextBox>(repair,"PortalRepairSearch").Text=live.SceneId.ToString("D");await Task.Delay(80);
+            if(rows.Items.OfType<PortalRepairWindow.Destination>().Single()!=options[1]||Field<Button>(repair,"PortalRepairApply").IsEnabled)throw new Exception("Portal search retained hidden destination.");
+            rows.SelectedItem=options[1];await Task.Delay(80);
+            if((Field<ComboBox>(repair,"PortalRepairDestination").SelectedItem as PortalRepairWindow.Destination)!=options[1]||Field<TextBlock>(repair,"PortalRepairAfter").Text?.Contains(live.SceneId.ToString("D"),StringComparison.Ordinal)!=true)throw new Exception("Wrong portal UUID.");
+            CaptureTestWindow(repair,"studio-group-dashboard-portal-repair");Click(Field<Button>(repair,"PortalRepairApply"));if(await rc!=options[1])throw new Exception("Wrong destination accepted.");
+        } finally{if(repair.IsVisible)repair.Close(null);await rc;}
+        var target=new ProjectInspectionTarget(scene.SceneId,source.Id,source.Name,SceneFile:"Main.forgeScene");
+        var other=new ProjectInspectionTarget(live.SceneId,Guid.NewGuid(),source.Name,SceneFile:"Other.forgeScene",Active:false);
+        var result=new ProjectInspection([new ProjectSceneInspection("Main.forgeScene",scene.SceneId,true,scene.Entities.Length,1,1,0,0)],[new ProjectInspectionIssue("PI_PORTAL_TARGET","Scenes/Main.forgeScene","InspectPortalTarget",target),new ProjectInspectionIssue("PI_PORTAL_TARGET","Scenes/Other.forgeScene","InspectPortalTarget",other)],2,0);
+        var inspection=new ProjectInspectionWindow(_=>Task.FromResult(result),repairablePortals:new HashSet<Guid>{source.Id});var ic=inspection.ShowDialog<ProjectInspectionTarget?>(this);
+        try{
+            var search=Field<TextBox>(inspection,"InspectionSearch");for(int i=0;i<100&&!search.IsEnabled;i++)await Task.Delay(25);
+            search.Text=target.ItemId.ToString("D");await Task.Delay(80);var rows=Field<ListBox>(inspection,"InspectionIssueRows");rows.SelectedItem=rows.Items.OfType<ProjectInspectionIssue>().Single();await Task.Delay(80);
+            if(Field<SelectableTextBlock>(inspection,"InspectionIssueDetail").Text?.Contains(target.SceneId.ToString("D"),StringComparison.Ordinal)!=true||!Field<Button>(inspection,"InspectionReveal").IsEnabled||!Field<Button>(inspection,"InspectionRepair").IsEnabled)throw new Exception("Inspection UUID search lost exact target.");
+            CaptureTestWindow(inspection,"studio-group-dashboard-project-inspection");Click(Field<Button>(inspection,"InspectionReveal"));if(await ic!=target)throw new Exception("Inspection chose wrong target.");
+        } finally{if(inspection.IsVisible)inspection.Close(null);await ic;}
+    }
 
     /// <summary>Exercise the actual game-authoring previews, view-only input/issue filters and exact export result paths.</summary>
     private async Task VerifyStudioGameAuthoringAsync(ForgeSceneManifest scene,DirectoryInfo root)
