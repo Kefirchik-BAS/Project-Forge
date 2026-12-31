@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -51,6 +52,7 @@ internal sealed class GroupAnimationCopyWindow : Window
         var sourceSection=StudioDialog.Section(T("GroupAnimationSourceLabel"),field);Grid.SetRow(sourceSection,1);root.Children.Add(sourceSection);
         StudioDialog.Divider(root,1,1,"StudioGroupAnimationCopyDivider");
         var right=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=5};
+        _previewClip.ItemTemplate=new FuncDataTemplate<ClipChoice>((row,_)=>new TextBlock{Text=row?.Clip.Name??"",TextWrapping=TextWrapping.Wrap});
         var previewRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={_previewClip}};
         Grid.SetColumn(_previewButton,1);previewRow.Children.Add(_previewButton);
         right.Children.Add(StudioDialog.Section(T("AnimationPreview"),previewRow));
@@ -142,7 +144,7 @@ internal sealed class GroupAnimationCopyWindow : Window
             var review = await _inspect(request, _stop.Token);
             if (_closed || Request() != request) return;
             _review = review;
-            _previewClip.ItemsSource=request.WholeLibrary?source.Clips.Select(c=>new ClipChoice(c)).ToArray():new[]{choice!};
+            _previewClip.ItemsSource=request.WholeLibrary?source.Clips.Select(c=>new ClipChoice(c)).ToArray():new[]{new ClipChoice(choice!.Clip)};
             _previewClip.IsEnabled=_directory is not null;_previewClip.SelectedIndex=0;UpdatePreview();
             if(request.WholeLibrary)
             {

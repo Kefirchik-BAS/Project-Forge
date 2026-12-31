@@ -279,9 +279,17 @@ public partial class MainWindow
         var a=new AnimationReuseScene("world-a.json",Guid.NewGuid(),"Мир");
         var b=new AnimationReuseScene("world-b.json",Guid.NewGuid(),"Мир");
         var one=new AnimationReuseSource(source.Id,source.Name,2);var two=new AnimationReuseSource(other.Id,other.Name,2);
+        GroupAnimationCopyFrame ReadFrame(string path)
+        {
+            byte[] data=File.ReadAllBytes(Path.Combine(directory,path));
+            using var stream=new MemoryStream(data,writable:false);
+            using var image=new Avalonia.Media.Imaging.Bitmap(stream);
+            return new(path,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data)),image.PixelSize);
+        }
+        var assets=new[]{ReadFrame(frame),ReadFrame(second)};
         var reuse=new AnimationReuseWindow([a,b],target,
             row=>Task.FromResult(new AnimationReuseSources(row,"revision",[one,two])),
-            (listed,picked,token)=>Task.FromResult(new AnimationReuseReview(listed.Scene,listed.Revision,picked,library,[])),directory);
+            (listed,picked,token)=>Task.FromResult(new AnimationReuseReview(listed.Scene,listed.Revision,picked,library,assets)),directory);
         var reused=reuse.ShowDialog<AnimationReuseReview?>(this);
         try
         {
@@ -321,6 +329,8 @@ public partial class MainWindow
             var preview=Field<Button>(copy,"GroupAnimationPreview");
             for(int i=0;i<250&&!preview.IsEnabled;i++)await Task.Delay(25);
             if(!preview.IsEnabled)throw new Exception("Reviewed group animation cannot be previewed.");
+            await Task.Delay(150);
+            if(Field<ComboBox>(copy,"GroupAnimationPreviewClip").SelectedItem is null)throw new Exception("Reviewed preview clip selection was lost.");
             CaptureTestWindow(copy,"studio-group-dashboard-animation-source-copy");
             Click(preview);
             for(int i=0;i<100&&!copy.OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
