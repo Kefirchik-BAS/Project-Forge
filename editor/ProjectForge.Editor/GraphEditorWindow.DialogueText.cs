@@ -69,7 +69,7 @@ internal sealed partial class GraphEditorWindow
         if(_saving||_draft.DialogueText() is not { } shape||shape.Topology.Zone.HasValue)return;
         try
         {
-            var result=await new DialogueProximityWindow(_scene,shape.Source).ShowDialog<DialogueProximitySettings?>(this);
+            var result=await new DialogueProximityWindow(_scene,shape.Source,shape.Initial).ShowDialog<DialogueProximitySettings?>(this);
             if(result is null||!IsVisible||_saving)return;
             TryEdit(()=>{_selected=_draft.InsertDialogueProximity(_scene,shape,result);_armed=null;Refresh();if(_selected is Guid id)FocusNode(id);_status.Text=T("DialogueProximityApplied");});
         }
