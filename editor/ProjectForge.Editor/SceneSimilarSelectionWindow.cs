@@ -20,6 +20,10 @@ internal sealed class SceneSimilarSelectionWindow : Window
     internal const int MaximumRows = 256;
     private readonly ForgeSceneManifest _scene;
     private readonly HashSet<Guid> _hidden, _locked;
+    private readonly Dictionary<Guid,ForgeSceneEntity> _byId;
+    private readonly TextBox _search=new(){Name="SimilarSceneSearch",MaxLength=200};
+    private readonly ComboBox _filter=new(){Name="SimilarSceneViewFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly TextBlock _filteredCount=new(){Name="SimilarSceneFilteredCount",FontSize=11,TextWrapping=TextWrapping.Wrap};
     private readonly ComboBox _criterion = new() { Name = "SimilarSceneCriterion", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _exclude = new() { Name = "SimilarSceneExcludeProtected" };
     private readonly ListBox _rows = new() { Name = "SimilarSceneRows" };
@@ -75,7 +79,7 @@ internal sealed class SceneSimilarSelectionWindow : Window
     internal SceneSimilarSelectionWindow(ForgeSceneManifest scene, ForgeSceneEntity source,
         IEnumerable<Guid> hidden, IEnumerable<Guid> locked)
     {
-        _scene=scene; _hidden=hidden.ToHashSet(); _locked=locked.ToHashSet();
+        _scene=scene; _hidden=hidden.ToHashSet(); _locked=locked.ToHashSet();_byId=scene.Entities.ToDictionary(e=>e.Id);
         Title=T("SimilarSceneTitle");
         Width=820; Height=540; MinWidth=620; MinHeight=400;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -100,8 +104,12 @@ internal sealed class SceneSimilarSelectionWindow : Window
                 new TextBlock { Text=row.Path,FontSize=11,TextWrapping=TextWrapping.Wrap,Opacity=0.85 },
                 new TextBlock { Text=row.Id.ToString("D"),FontSize=11,Opacity=0.85 } } };
         });
-        var results=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={StudioAssetCatalog.Surface(_count)}};
-        Grid.SetRow(_rows,1);results.Children.Add(_rows);Grid.SetRow(results,1);Grid.SetColumn(results,2);grid.Children.Add(results);
+        _search.PlaceholderText=T("SimilarSceneSearchHint");
+        _filter.ItemsSource=new[]{T("SimilarSceneViewAll"),T("SceneObjectFindHidden"),T("SceneObjectFindLocked"),T("SceneObjectFindDisabled")};_filter.SelectedIndex=0;
+        var tools=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=6,Children={_search}};Grid.SetColumn(_filter,1);tools.Children.Add(_filter);
+        var results=new Grid{RowDefinitions=new("Auto,Auto,Auto,*"),RowSpacing=6,Children={StudioAssetCatalog.Surface(_count)}};
+        Grid.SetRow(tools,1);results.Children.Add(tools);Grid.SetRow(_filteredCount,2);results.Children.Add(_filteredCount);
+        Grid.SetRow(_rows,3);results.Children.Add(_rows);Grid.SetRow(results,1);Grid.SetColumn(results,2);grid.Children.Add(results);
         _apply.Content=T("SimilarSceneApply");
         var cancel=new Button { Name="SimilarSceneCancel",IsCancel=true,Content=T("Cancel") };
         var buttons=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right,Orientation=Orientation.Horizontal };
@@ -109,6 +117,7 @@ internal sealed class SceneSimilarSelectionWindow : Window
         Grid.SetRow(buttons,2);Grid.SetColumnSpan(buttons,3);grid.Children.Add(buttons);Content=grid;
         _criterion.SelectionChanged+=(_,_)=>Refresh();
         _exclude.IsCheckedChanged+=(_,_)=>Refresh();
+        _search.TextChanged+=(_,_)=>FilterRows();_filter.SelectionChanged+=(_,_)=>FilterRows();
         _apply.Click+=(_,_)=>Accept();
         cancel.Click+=(_,_)=>Close();
         _criterion.SelectedIndex=_criterion.ItemCount>0?0:-1;
@@ -121,25 +130,38 @@ internal sealed class SceneSimilarSelectionWindow : Window
         _reviewed=null;_apply.IsEnabled=false;
         if(_criterion.SelectedItem is not SimilarSceneCriterion criterion)
         {
-            _rows.ItemsSource=Array.Empty<SimilarSceneRow>();_count.Text=T("SimilarSceneNoCriterion");return;
+            _rows.ItemsSource=Array.Empty<SimilarSceneRow>();_count.Text=T("SimilarSceneNoCriterion");_filteredCount.Text="";return;
         }
         ToolTip.SetTip(_criterion,criterion.Label);
         bool exclude=_exclude.IsChecked==true;
         var ids=Match(_scene,criterion,exclude,_hidden,_locked);
-        var selected=ids.ToHashSet();
-        var byId=_scene.Entities.ToDictionary(e=>e.Id);
-        var rows=_scene.Entities.Where(e=>selected.Contains(e.Id)).Take(MaximumRows).Select(e=>
+        _reviewed=new(criterion,exclude,ids);_apply.IsEnabled=ids.Length>0;FilterRows();
+    }
+
+    /// <summary>Search every reviewed match before limiting displayed rows; the full selected UUID set stays intact.</summary>
+    private void FilterRows()
+    {
+        if(_reviewed is not {} review)return;
+        string query=_search.Text?.Trim()??"";
+        var filtered=review.Ids.Select(id=>_byId[id]).Where(e=>(_filter.SelectedIndex switch
+            {
+                1=>_hidden.Contains(e.Id),2=>_locked.Contains(e.Id),3=>!e.Enabled,_=>true
+            })&&(query.Length==0||e.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||
+                e.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase)||
+                HierarchySearch2D.PathOf(e,_byId).Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
+        var rows=filtered.Take(MaximumRows).Select(e=>
         {
             var states=new List<string>(3);
             if(_hidden.Contains(e.Id))states.Add(T("SceneObjectFindHidden"));
             if(_locked.Contains(e.Id))states.Add(T("SceneObjectFindLocked"));
             if(!e.Enabled)states.Add(T("SceneObjectFindDisabled"));
-            return new SimilarSceneRow(e.Id,e.Name,HierarchySearch2D.PathOf(e,byId),string.Join(" · ",states));
+            return new SimilarSceneRow(e.Id,e.Name,HierarchySearch2D.PathOf(e,_byId),string.Join(" · ",states));
         }).ToArray();
         _rows.ItemsSource=rows;
+        var ids=review.Ids;
         _count.Text=EditorLocalization.Format("SimilarSceneCount",rows.Length,ids.Length,
-            ids.Count(_hidden.Contains),ids.Count(_locked.Contains),ids.Count(id=>!byId[id].Enabled));
-        _reviewed=new(criterion,exclude,ids);_apply.IsEnabled=ids.Length>0;
+            ids.Count(_hidden.Contains),ids.Count(_locked.Contains),ids.Count(id=>!_byId[id].Enabled));
+        _filteredCount.Text=EditorLocalization.Format("SimilarSceneFilterCount",rows.Length,filtered.Length);
     }
     /// <summary>Never accept an old preview if a delayed control event has not yet been delivered.</summary>
     private void Accept()
