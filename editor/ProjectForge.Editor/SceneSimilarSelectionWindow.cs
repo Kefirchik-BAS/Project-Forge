@@ -74,17 +74,21 @@ internal sealed class SceneSimilarSelectionWindow : Window
     {
         _scene=scene; _hidden=hidden.ToHashSet(); _locked=locked.ToHashSet();
         Title=T("SimilarSceneTitle");
-        Width=700; Height=535; MinWidth=460; MinHeight=370;
+        Width=820; Height=540; MinWidth=620; MinHeight=400;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var grid=new Grid { Margin=new Thickness(12), RowDefinitions=new("Auto,*,Auto"), RowSpacing=8 };
-        var intro=new StackPanel { Spacing=5, Children={
-            new TextBlock { Text=EditorLocalization.Format("SimilarSceneSource",source.Name,source.Id), TextWrapping=TextWrapping.Wrap },
-            new TextBlock { Text=T("SimilarSceneHelp"), TextWrapping=TextWrapping.Wrap },
-            _criterion,_exclude,_count } };
+        var grid=new Grid { Margin=new Thickness(12), RowDefinitions=new("Auto,*,Auto"), ColumnDefinitions=new("290,6,*"), RowSpacing=8, ColumnSpacing=5 };
+        grid.ColumnDefinitions[0].MinWidth=215;grid.ColumnDefinitions[2].MinWidth=245;
+        var intro=StudioAssetCatalog.Surface(new TextBlock { Text=T("SimilarSceneHelp"), TextWrapping=TextWrapping.Wrap });
+        Grid.SetColumnSpan(intro,3);grid.Children.Add(intro);
+        var sourceInfo=new TextBlock { Text=EditorLocalization.Format("SimilarSceneSource",source.Name,source.Id), TextWrapping=TextWrapping.Wrap };
+        var settings=new StackPanel { Spacing=8, Children={sourceInfo,
+            new TextBlock{Text=T("SimilarSceneCriterion"),FontWeight=FontWeight.SemiBold},_criterion,_exclude} };
+        var settingsPanel=StudioDialog.Section(T("SimilarSceneTitle"),settings);
+        Grid.SetRow(settingsPanel,1);grid.Children.Add(settingsPanel);
+        StudioDialog.Divider(grid,1,1,"SimilarSceneDivider");
         _exclude.Content=T("SimilarSceneExclude");
         _criterion.ItemsSource=Criteria(source);
         Avalonia.Automation.AutomationProperties.SetName(_criterion,T("SimilarSceneCriterion"));
-        grid.Children.Add(intro);
         _rows.ItemTemplate=new FuncDataTemplate<SimilarSceneRow>((row,_) =>
         {
             if(row is null)return new TextBlock();
@@ -93,12 +97,13 @@ internal sealed class SceneSimilarSelectionWindow : Window
                 new TextBlock { Text=row.Path,FontSize=11,TextWrapping=TextWrapping.Wrap,Opacity=0.85 },
                 new TextBlock { Text=row.Id.ToString("D"),FontSize=11,Opacity=0.85 } } };
         });
-        Grid.SetRow(_rows,1);grid.Children.Add(_rows);
+        var results=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={StudioAssetCatalog.Surface(_count)}};
+        Grid.SetRow(_rows,1);results.Children.Add(_rows);Grid.SetRow(results,1);Grid.SetColumn(results,2);grid.Children.Add(results);
         _apply.Content=T("SimilarSceneApply");
         var cancel=new Button { Name="SimilarSceneCancel",IsCancel=true,Content=T("Cancel") };
         var buttons=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Right,Orientation=Orientation.Horizontal };
         foreach(var button in new[]{cancel,_apply}){button.Margin=new Thickness(6,2,0,0);buttons.Children.Add(button);}
-        Grid.SetRow(buttons,2);grid.Children.Add(buttons);Content=grid;
+        Grid.SetRow(buttons,2);Grid.SetColumnSpan(buttons,3);grid.Children.Add(buttons);Content=grid;
         _criterion.SelectionChanged+=(_,_)=>Refresh();
         _exclude.IsCheckedChanged+=(_,_)=>Refresh();
         _apply.Click+=(_,_)=>Accept();
