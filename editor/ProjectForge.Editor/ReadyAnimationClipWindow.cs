@@ -21,13 +21,13 @@ internal sealed class ReadyAnimationClipWindow : Window
     private readonly Row[] _rows;
     private readonly HashSet<string> _existing;
     private readonly int _capacity;
-    private readonly ComboBox _category=new(){Name="ReadyAnimationCategory",MinWidth=160};
-    private readonly ComboBox _mode=new(){Name="ReadyAnimationModeFilter",MinWidth=110};
+    private readonly ComboBox _category=new(){Name="ReadyAnimationCategory",MinWidth=120};
+    private readonly ComboBox _mode=new(){Name="ReadyAnimationModeFilter",MinWidth=100};
     private readonly TextBox _search=new(){Name="ReadyAnimationSearch",MaxLength=128};
     private readonly TextBlock _count=new(){Name="ReadyAnimationCount",Opacity=.8};
     private readonly ListBox _list=new(){Name="ReadyAnimationList"};
     private readonly Image _preview=new(){Name="ReadyAnimationPreview",Width=180,Height=180,Stretch=Stretch.Uniform};
-    private readonly TextBlock _title=new(){FontSize=21,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _title=new(){Name="StudioReadyAnimationTitle",FontSize=16,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _frame=new(){Name="ReadyAnimationFrame"};
     private readonly TextBlock _duration=new(){Name="ReadyAnimationDuration",Opacity=.85};
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
@@ -45,7 +45,7 @@ internal sealed class ReadyAnimationClipWindow : Window
     internal ReadyAnimationClipWindow(int capacity,IEnumerable<string> existing,string target)
     {
         _capacity=capacity;_existing=existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Title=T("ReadyAnimationTitle");Width=790;Height=615;MinWidth=620;MinHeight=485;
+        Title=T("ReadyAnimationTitle");Width=840;Height=645;MinWidth=620;MinHeight=485;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var rows=new List<Row>();
         try
@@ -59,20 +59,17 @@ internal sealed class ReadyAnimationClipWindow : Window
         }
         catch{foreach(var row in rows)row.Thumbnail.Dispose();throw;}
         _rows=rows.ToArray();
-        _list.ItemTemplate=new FuncDataTemplate<Row>((row,_)=>row is null?null:new StackPanel
-        {
-            Orientation=Orientation.Horizontal,Spacing=10,Margin=new Thickness(4),Children=
-            {
-                new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(5),Padding=new Thickness(3),
-                    Child=new Image{Source=row.Thumbnail,Width=44,Height=44,Stretch=Stretch.Uniform}},
-                new StackPanel{Spacing=3,VerticalAlignment=VerticalAlignment.Center,Children=
-                {
-                    new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold},
-                    new TextBlock{Text=EditorLocalization.Format("ReadyAnimationDetails",ReadyAnimationCatalog.Frames,row.Entry.Fps)
-                        +" · "+T(row.Entry.Loop?"ReadyAnimationModeLoop":"ReadyAnimationModeOnce"),FontSize=11,Opacity=.8},
-                    new TextBlock{Text=T(ReadyAnimationCatalog.CategoryKey(ReadyAnimationCatalog.CategoryOf(row.Entry))),FontSize=11,Opacity=.75}
-                }}
-            }
+        _list.ItemTemplate=new FuncDataTemplate<Row>((row,_)=>{
+            if(row is null)return null;
+            var card=new Grid{Name="StudioReadyAnimationRow",Tag=row.Entry.Id,ColumnDefinitions=new("50,*"),ColumnSpacing=7,Margin=new Thickness(3)};
+            card.Children.Add(new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(5),Padding=new Thickness(3),
+                Child=new Image{Source=row.Thumbnail,Width=44,Height=44,Stretch=Stretch.Uniform}});
+            var text=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center,Children={
+                new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis},
+                new TextBlock{Text=EditorLocalization.Format("ReadyAnimationDetails",ReadyAnimationCatalog.Frames,row.Entry.Fps)
+                    +" · "+T(row.Entry.Loop?"ReadyAnimationModeLoop":"ReadyAnimationModeOnce"),FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=T(ReadyAnimationCatalog.CategoryKey(ReadyAnimationCatalog.CategoryOf(row.Entry))),FontSize=11,Opacity=.75}}};
+            Grid.SetColumn(text,1);card.Children.Add(text);ToolTip.SetTip(card,row.Title+" · "+row.Entry.Id);return card;
         });
         _search.PlaceholderText=T("ResourceSearch");
         _category.ItemsSource=new[]{new CategoryRow(null,T("PrototypeGalleryAll"))}.Concat(Enum.GetValues<ReadyAnimationCatalog.Category>()
@@ -80,30 +77,22 @@ internal sealed class ReadyAnimationClipWindow : Window
         _category.SelectedIndex=0;
         _mode.ItemsSource=new[]{new ModeRow(null,T("ReadyAnimationAllModes")),new ModeRow(true,T("ReadyAnimationModeLoop")),new ModeRow(false,T("ReadyAnimationModeOnce"))};
         _mode.SelectedIndex=0;
-        var filters=new Grid{ColumnDefinitions=new("Auto,Auto,*"),ColumnSpacing=8};
-        filters.Children.Add(_category);Grid.SetColumn(_mode,1);filters.Children.Add(_mode);Grid.SetColumn(_search,2);filters.Children.Add(_search);
-        var header=new StackPanel{Spacing=6,Children=
-        {
-            new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text=target,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text=T("ReadyAnimationHelp"),Opacity=.85,TextWrapping=TextWrapping.Wrap},filters,_count
-        }};
+        _apply.Classes.Add("primary");
+        var filters=new StackPanel{Spacing=6,Children={_search,_category,_mode}};
+        var help=new StackPanel{Spacing=4,Children={new TextBlock{Text=target,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=T("ReadyAnimationHelp"),Opacity=.85,TextWrapping=TextWrapping.Wrap}}};
         var replay=new Button{Name="ReadyAnimationReplay",Content=T("ReadyAnimationReplay")};
         replay.Click+=(_,_)=>Restart();
-        var controls=new StackPanel{Spacing=7,Children=
-        {
-            _title,new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(8),Padding=new Thickness(8),Child=_preview},
-            new WrapPanel{Children={replay,_frame}},
+        var preview=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            _preview,new WrapPanel{Children={replay,_frame}}}});
+        var controls=StudioAssetCatalog.Surface(new StackPanel{Spacing=7,Children={
             new TextBlock{Text=T("AnimationClipName")},_name,
             new WrapPanel{Children={new TextBlock{Text=T("AnimationRate"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)},_fps,_loop}},
-            _duration,_status
-        }};
-        var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};body.Children.Add(_list);
-        var detail=new ScrollViewer{Content=controls};Grid.SetColumn(detail,1);body.Children.Add(detail);
+            _duration,_status}});
+        var detail=new StackPanel{Spacing=8,Children={preview,controls}};
         var cancel=new Button{Name="ReadyAnimationCancel",Content=T("Cancel"),IsCancel=true};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_apply}};
-        var root=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=10,Margin=new Thickness(14)};
-        root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
+        var footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,_apply}};
+        Content=StudioAssetCatalog.Build(this,Title!,help,_search,filters,_list,_count,_title,detail,footer,"StudioReadyAnimation");
         _search.TextChanged+=(_,_)=>Refresh();_category.SelectionChanged+=(_,_)=>Refresh();_mode.SelectionChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>{if(!_refreshing)ShowSelection();};
         _name.TextChanged+=(_,_)=>Validate();
@@ -132,7 +121,7 @@ internal sealed class ReadyAnimationClipWindow : Window
         var selected=(_list.SelectedItem as Row)?.Entry;
         var shown=_rows.Where(Matches).ToArray();
         _refreshing=true;_list.ItemsSource=shown;_list.SelectedItem=shown.FirstOrDefault(r=>r.Entry==selected)??shown.FirstOrDefault();_refreshing=false;
-        _count.Text=EditorLocalization.Format("PrototypeGalleryCount",shown.Length,_rows.Length);
+        _count.Text=EditorLocalization.Format("StudioReadyAnimationCount",shown.Length,_rows.Length);
         ShowSelection();
     }
     private void ReleaseFrames()

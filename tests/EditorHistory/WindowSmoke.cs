@@ -4729,6 +4729,15 @@ public partial class MainWindow
                 BuiltInSoundCatalog.Encode(BuiltInSoundCatalog.Entries.Single(e=>e.Id=="Switch")));
             if(!Find<Button>(direct,"GraphReadySound").IsEnabled||!sameDraft||selectedClip!="clip-forge-switch.wav"||!samePcm)
                 throw new Exception($"Ready graph sound changed a node before Apply: sameDraft={sameDraft}, selected={selectedClip}, pcm={samePcm}, files={string.Join(",",ProjectAudioAssets.List(directory).Select(a=>a.RelativePath))}.");
+            // The same exact selection can be rebuilt after a modal closes; the imported path is still an unapplied draft.
+            Find<TextBox>(direct,"FindGraphNodeText").Text=directNode.ToString("D");
+            await Task.Delay(60);
+            direct.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphFindGo")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(Find<ComboBox>(direct,"GraphAudioClipInput").SelectedItem?.ToString()!="clip-forge-switch.wav"||
+                !baselineBytes.SequenceEqual(GraphJson.Serialize(direct.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Unapplied sound selection was lost during the same-node inspector rebuild.");
             direct.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphApply")))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(SceneGraphDraft.ReadValue(direct.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==directNode),"asset_path")!=readySwitch)

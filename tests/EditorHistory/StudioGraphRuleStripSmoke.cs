@@ -546,5 +546,35 @@ public partial class MainWindow
 
         }
         finally { window.Close(false); await opened; }
+
+        // Reuse the existing interface smoke: these read-only previews require no resource import or extra CI job.
+        async Task Catalog(Window catalog,string prefix,string searchName,string listName,string applyName,string query,string screenshot)
+        {
+            var show=catalog.ShowDialog<object?>(this);
+            try
+            {
+                await Task.Delay(60);
+                var search=Find<TextBox>(catalog,searchName);
+                var list=Find<ListBox>(catalog,listName);
+                var apply=Find<Button>(catalog,applyName);
+                search.Text="несуществующий ресурс 012345";
+                await Task.Delay(60);
+                if(list.ItemCount!=0||apply.IsEnabled)throw new Exception("Stale ready asset selection: "+prefix);
+                search.Text=query;
+                bool Ready()=>list.ItemCount>0&&apply.IsEnabled&&
+                    Find<GridSplitter>(catalog,prefix+"Divider").Bounds.Height>40&&
+                    Find<ScrollViewer>(catalog,prefix+"DetailsScroll").Bounds.Height>40;
+                for(int i=0;i<100&&!Ready();i++)await Task.Delay(20);
+                if(!Ready()||!apply.Classes.Contains("primary"))throw new Exception("Studio asset catalog layout missing: "+prefix);
+                await Task.Delay(80);CaptureTestWindow(catalog,screenshot);
+            }
+            finally{catalog.Close();await show;}
+        }
+        await Catalog(new PrototypeSpriteGalleryWindow(),"StudioReadySprite","PrototypeGallerySearch","PrototypeGalleryList",
+            "PrototypeGalleryPlace","coin","studio-ready-sprite");
+        await Catalog(new BuiltInSoundWindow(),"StudioReadySound","ReadySoundSearch","ReadySoundList",
+            "ReadySoundImport",BuiltInSoundCatalog.Entries.First().Id,"studio-ready-sound");
+        await Catalog(new ReadyAnimationClipWindow(64,[],"Дверь 01"),"StudioReadyAnimation","ReadyAnimationSearch","ReadyAnimationList",
+            "ReadyAnimationApply",ReadyAnimationCatalog.Entries.First().Id,"studio-ready-animation");
     }
 }
