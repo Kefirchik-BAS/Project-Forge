@@ -31,7 +31,7 @@ internal sealed partial class GraphEditorWindow
         _structureGo.Name="GraphStructureGo";_structureGo.IsEnabled=false;
         var panel=new StackPanel{Spacing=4,Children={_structureFilter,_structureTree,_structureGo}};
         _structureSection=new Expander{Name="GraphStructureSection",Header=T("GraphStructureTitle"),IsExpanded=false,
-            HorizontalAlignment=HorizontalAlignment.Stretch,Content=panel};
+            HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=panel};
         ToolTip.SetTip(_structureSection,T("GraphStructureHelp"));
         _structureFilter.TextChanged+=(_,_)=>RefreshStructureNavigator();
         _structureTree.SelectionChanged+=(_,_)=>UpdateStructureAction();

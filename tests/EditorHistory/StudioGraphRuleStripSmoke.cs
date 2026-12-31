@@ -122,6 +122,15 @@ public partial class MainWindow
             if (dockToggle.IsChecked != true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             for (int i=0; i<100 && !Find<Grid>(window,"GraphStructureDock").IsEffectivelyVisible; i++) await Task.Delay(20);
             var dock = Find<Grid>(window, "GraphStructureDock");
+            // Visibility of the host changes synchronously, but the relocated Expander's
+            // content presenter is arranged on a later layout pass. Wait for the real tree,
+            // not just the host flag, before interacting with it or taking a screenshot.
+            bool TreeReady() => dock.GetVisualDescendants().OfType<TreeView>()
+                .Any(t=>t.Name=="GraphStructureTree"&&t.IsEffectivelyVisible&&t.Bounds.Width>20&&t.Bounds.Height>20&&
+                    t.GetVisualAncestors().Contains(dock));
+            for(int i=0;i<100&&!TreeReady();i++) await Task.Delay(20);
+            if(!TreeReady())throw new Exception("Structure tree did not realize after reparent: "+
+                string.Join(", ",dock.GetVisualDescendants().OfType<Control>().Select(c=>$"{c.GetType().Name}/{c.Name}/{c.IsEffectivelyVisible}/{c.Bounds}").Take(30)));
             var tree = Find<TreeView>(window, "GraphStructureTree");
             var filter = Find<TextBox>(window,"GraphStructureFilter");
             if (!dock.IsEffectivelyVisible || !tree.IsEffectivelyVisible || !tree.GetVisualAncestors().Contains(dock) ||
