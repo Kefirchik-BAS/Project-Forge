@@ -187,7 +187,7 @@ internal sealed partial class GraphEditorWindow
             detail.Children.Add(Label(T("ObjTrackSources"),true));
             detail.Children.Add(Label(T("ObjTrackSourceHint")));
             var sourcePicker=new ComboBox{Name="TrackedScriptsSource",ItemsSource=row.Candidates,SelectedIndex=-1,HorizontalAlignment=HorizontalAlignment.Stretch};
-            var compare=MakeButton("ObjTrackCompareFile",()=>{});compare.Name="TrackedScriptsCompare";compare.IsEnabled=false;
+            var compare=MakeButton("ObjTrackCompareFileOne",()=>{});compare.Name="TrackedScriptsCompare";compare.IsEnabled=false;
             var usage=MakeButton("ObjUsageTitle",()=>{});usage.Name="TrackedScriptsProjectUsage";usage.IsEnabled=false;
             sourcePicker.SelectionChanged+=(_,_)=>usage.IsEnabled=compare.IsEnabled=!busy&&sourcePicker.SelectedItem is ProjectObjectScriptLibrary.Entry;
             if(row.Candidates.Length==0)detail.Children.Add(Label(T("ObjTrackNoMatchHint")));
@@ -199,7 +199,7 @@ internal sealed partial class GraphEditorWindow
                 busy=true;UpdateActions();usage.IsEnabled=compare.IsEnabled=go.IsEnabled=false;
                 try
                 {
-                    if(await ReviewScriptFileAsync(dialog,entry))
+                    if(await ReviewScriptFileAsync(dialog,entry,row.Instance.Anchor))
                     {
                         status.Text=T("ObjTrackUpdated");BuildRows();Filter();
                     }

@@ -466,7 +466,7 @@ internal sealed partial class SceneGraphDraft
         JsonElement Baseline, JsonElement Local, JsonElement Incoming, bool IsVariable=false,bool IsWiring=false,
         Dictionary<Guid,Guid>? Added=null,Guid[]? Removed=null,bool LocalRemoval=false,Dictionary<Guid,Guid>? Bindings=null,
         Dictionary<Guid,GraphVariable>? AddedVariables=null,Dictionary<Guid,GraphEvent>? AddedEvents=null,
-        Dictionary<Guid,string>? EventKeys=null,Dictionary<Guid,ObjectPairBinding>? EventPairs=null,Guid[]? PairParticipants=null)
+        Dictionary<Guid,string>? EventKeys=null,Dictionary<Guid,ObjectPairBinding>? EventPairs=null,Guid[]? PairParticipants=null,Guid InstanceAnchor=default)
     {
         internal bool Conflict => LocalRemoval || !JsonElement.DeepEquals(Baseline,Local) && !JsonElement.DeepEquals(Local,Incoming);
         // Deletions and new subscriptions require individual review even when the baseline has not diverged.
@@ -579,7 +579,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Compare the selected file against each tracked instance, including compatible structural additions.</summary>
-    internal FileReview CompareScriptFile(GraphDocument package)
+    internal FileReview CompareScriptFile(GraphDocument package,Guid? instanceAnchor=null)
     {
         GraphObjectScriptPackageFile.Validate(package);
         var nodes = Document.Nodes.ToDictionary(n=>n.Id);
@@ -600,8 +600,13 @@ internal sealed partial class SceneGraphDraft
             .Select(n=>(n.NodeTypeId,GraphContactPair.Create(ReadId(n,"entity_id")!.Value,ReadId(n,"other_entity_id")!.Value,
                 GraphNodeTypes.IsSensorEvent(n.NodeTypeId)))).ToHashSet();
         int matched = 0, skipped = 0;
-        foreach (var link in ReadLinks(Document))
+        var links=ReadLinks(Document);
+        if(instanceAnchor is Guid requestedAnchor&&links.All(link=>link.Nodes.Values.Order().First()!=requestedAnchor))
+            throw GraphObjectScriptPackageFile.Invalid();
+        foreach (var link in links)
         {
+            Guid trackedAnchor=link.Nodes.Values.Order().First();
+            if(instanceAnchor is Guid requested&&trackedAnchor!=requested)continue;
             if (!package.Events.Any(e=>link.Nodes.ContainsKey(e.EntryNodeId))) continue;
             var ids = new Dictionary<Guid,Guid>(link.Nodes);
             var members = ids.Values.ToHashSet();
@@ -746,7 +751,7 @@ internal sealed partial class SceneGraphDraft
                     edits.Add(new(link.Owner,ids[anchor],"","wiring",baseline,current,proposed,IsWiring:true,
                         Added:added,Removed:removed.Select(id=>ids[id]).ToArray(),LocalRemoval:localRemoval,
                         Bindings:bindings,AddedVariables:declarations,AddedEvents:events,EventKeys:chosenKeys,
-                        EventPairs:chosenPairs,PairParticipants:pairParticipants));
+                        EventPairs:chosenPairs,PairParticipants:pairParticipants,InstanceAnchor:trackedAnchor));
                 }
                 else if (newIds.Count>0) return false;
                 return true;
@@ -760,7 +765,7 @@ internal sealed partial class SceneGraphDraft
                 var value = incomingVars[id].DefaultValue ?? JsonSerializer.SerializeToElement(0);
                 if (JsonElement.DeepEquals(binding.Baseline,value)) continue;
                 edits.Add(new(link.Owner,variable.Id,variable.Name,"default",binding.Baseline,
-                    variable.DefaultValue ?? JsonSerializer.SerializeToElement(0),value,true,PairParticipants:pairParticipants));
+                    variable.DefaultValue ?? JsonSerializer.SerializeToElement(0),value,true,PairParticipants:pairParticipants,InstanceAnchor:trackedAnchor));
             }
             foreach (var (original,values) in link.Values)
             foreach (var (field,baseline) in values)
@@ -769,7 +774,7 @@ internal sealed partial class SceneGraphDraft
                 var node = nodes[ids[original]];
                 if (!SyncLiteral(field) || !source[original].Properties.TryGetValue(field,out var incoming) ||
                     JsonElement.DeepEquals(incoming,baseline)) continue;
-                edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming,PairParticipants:pairParticipants));
+                edits.Add(new(link.Owner,node.Id,node.NodeTypeId,field,baseline,node.Properties[field],incoming,PairParticipants:pairParticipants,InstanceAnchor:trackedAnchor));
             }
         }
         return new FileReview(Document,package,edits,matched,skipped);

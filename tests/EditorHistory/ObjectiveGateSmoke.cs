@@ -617,6 +617,13 @@ public partial class MainWindow
             customizedLink.ChangedValues!=1||!originalLink.SourceNodes.ToHashSet().SetEquals(legacy.Nodes.Select(n=>n.Id))||
             originalLink.Anchor==customizedLink.Anchor)
             throw new Exception("Tracked script inventory lost exact IDs or local values");
+        var scopedReview=valuesDraft.CompareScriptFile(revision,originalLink.Anchor);
+        if(scopedReview.Matched!=1||scopedReview.Skipped!=0||scopedReview.Edits.Count!=1||
+           scopedReview.Edits.Any(edit=>edit.Owner!=b.Id||edit.InstanceAnchor!=originalLink.Anchor)||
+           fileReview.Edits.Select(edit=>edit.InstanceAnchor).ToHashSet().Count!=2)
+            throw new Exception("Selected instance review included another tracked copy");
+        try{valuesDraft.CompareScriptFile(revision,Guid.NewGuid());throw new Exception("Unrecognized instance scope accepted");}
+        catch(InvalidDataException){}
         var exactSourceEvents=legacy.Events.Select(e=>e.EntryNodeId).ToHashSet();
         var usages=SceneGraphDraft.FindScriptUsages(beforeSync,exactSourceEvents);
         if(usages.Length!=2||usages.Any(usage=>usage.SourceEvents.Length!=1||usage.LocalEvents.Length!=1||usage.MissingEvents!=0||
