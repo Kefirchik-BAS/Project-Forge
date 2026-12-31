@@ -14,7 +14,7 @@ public partial class MainWindow
         await CreateRoomLayoutAsync(project,scene,pose);
     }
 
-    /// <summary>Commit exactly the reviewed wall geometry; a single reusable visual remains independent of scene history.</summary>
+    /// <summary>Commit exactly the reviewed walls and floor geometry; reusable visuals remain independent of scene history.</summary>
     private async Task CreateRoomLayoutAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D centre)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
@@ -24,37 +24,48 @@ public partial class MainWindow
         catch(Exception error){ReportError(EditorLocalization.Get("RoomLayoutTitle"),error);return;}
         finally{_confirming=false;}
         if(approved is null||!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
-        string? path=null;
+        string? wallPath=null,floorPath=null;
         try
         {
             var next=RoomLayoutPlan.Review(approved.Request,scene.Entities.Length);
-            if(!next.CanApply||!approved.Walls.SequenceEqual(next.Walls)){SetStatus(EditorLocalization.Get("RoomLayoutChanged"),warning:true);return;}
+            if(!next.CanApply||!approved.Walls.SequenceEqual(next.Walls)||!approved.Floors.SequenceEqual(next.Floors))
+            {SetStatus(EditorLocalization.Get("RoomLayoutChanged"),warning:true);return;}
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
-            path=PrototypeShapeAsset.Create(directory,next.Request.Material);
-            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
-                !IsUsableSpriteAsset(path)||SceneSpriteRegion.Pixels(GetSpriteBitmap(path),null) is not {} pixels||
-                pixels!=new PixelSize(PrototypeShapeAsset.Size,PrototypeShapeAsset.Size))
-            {SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);return;}
-            var entities=next.Walls.Select((wall,i)=>
+            wallPath=PrototypeShapeAsset.Create(directory,next.Request.Material);
+            if(next.Request.FloorMaterial is {} floorMaterial)
+                floorPath=floorMaterial==next.Request.Material?wallPath:PrototypeShapeAsset.Create(directory,floorMaterial);
+            bool Valid(string asset)=>IsUsableSpriteAsset(asset)&&SceneSpriteRegion.Pixels(GetSpriteBitmap(asset),null) is {} pixels&&
+                pixels==new PixelSize(PrototypeShapeAsset.Size,PrototypeShapeAsset.Size);
+            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||!Valid(wallPath)||
+                (floorPath is {} floorAsset&&!Valid(floorAsset)))
+            {SetStatus(EditorLocalization.Get("RoomLayoutResourcesOnly"),warning:true);return;}
+            ForgeSceneEntity Sprite(string name,string asset,ForgeTransform2D pose)=>
+                ForgeSceneTransform2D.Write(WithLibrarySprite(CreateSceneEntity(name),asset,null),pose);
+            var walls=next.Walls.Select((wall,i)=>
             {
                 string name=EditorLocalization.Format("RoomLayoutObjectName",EditorLocalization.Get(wall.Side),scene.Entities.Length+i+1);
-                var entity=ForgeSceneTransform2D.Write(WithLibrarySprite(CreateSceneEntity(name),path,null),wall.Pose);
+                var entity=Sprite(name,wallPath,wall.Pose);
                 return SceneBox2D.Write(entity,new SceneBox2D(RoomLayoutPlan.LocalWallSize,RoomLayoutPlan.LocalWallSize));
             }).ToArray();
-            if(entities.Select(e=>e.Id).Distinct().Count()!=entities.Length||
-                scene.Entities.Any(e=>entities.Any(created=>created.Id==e.Id)))throw new InvalidDataException(EditorLocalization.Get("RoomLayoutChanged"));
-            var all=scene.Entities.Concat(entities).ToArray();
+            var floors=floorPath is {} fp?next.Floors.Select((part,i)=>Sprite(
+                EditorLocalization.Format("RoomLayoutFloorObjectName",scene.Entities.Length+walls.Length+i+1),fp,part.Pose)).ToArray():[];
+            var entities=floors.Concat(walls).ToArray();
+            var newIds=entities.Select(e=>e.Id).ToHashSet();
+            if(newIds.Count!=entities.Length||scene.Entities.Any(e=>newIds.Contains(e.Id)))throw new InvalidDataException(EditorLocalization.Get("RoomLayoutChanged"));
+            // Floor is deliberately placed behind existing scene objects. Their relative order and all components stay unchanged.
+            var all=floors.Concat(scene.Entities).Concat(walls).ToArray();
             ProjectService.ValidateLinkedPrefabScene(all);
             RememberScene();_currentScene=scene with{Entities=all};
-            RefreshSpriteAssets(path,revealSelection:false);RefreshHierarchy(selectionIds:entities.Select(e=>e.Id).ToArray());
+            RefreshSpriteAssets(wallPath,revealSelection:false);RefreshHierarchy(selectionIds:entities.Select(e=>e.Id).ToArray());
             if(_resourceDock is {} dock)_=dock.RefreshAsync();
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
-            SetStatus(EditorLocalization.Format("RoomLayoutDone",entities.Length));
+            SetStatus(EditorLocalization.Format("RoomLayoutDoneComplete",walls.Length,floors.Length));
         }
         catch(Exception error)
         {
             ReportError(EditorLocalization.Get("RoomLayoutTitle"),error);
-            if(path is not null&&ReferenceEquals(scene,_currentScene))SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);
+            if((wallPath is not null||floorPath is not null)&&ReferenceEquals(scene,_currentScene))
+                SetStatus(EditorLocalization.Get("RoomLayoutResourcesOnly"),warning:true);
         }
     }
 }

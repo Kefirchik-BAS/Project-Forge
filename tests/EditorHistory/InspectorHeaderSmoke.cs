@@ -343,10 +343,26 @@ public partial class MainWindow
             if(Math.Min(a.Right,b.Right)>Math.Max(a.Left,b.Left)&&Math.Min(a.Bottom,b.Bottom)>Math.Max(a.Top,b.Top))
                 throw new Exception("Room wall interiors overlap.");
         }
-        var large=RoomLayoutPlan.Review(request with{Width=4096,Height=4096},0);
+        var multi=request with{AdditionalOpenings=[new(RoomOpening.Top,80,-20),new(RoomOpening.Right,48,20)],FloorMaterial=PrototypeShape.TerrainWood};
+        var expanded=RoomLayoutPlan.Review(multi,1);
+        if(!expanded.CanApply||expanded.Walls.Length!=7||expanded.Floors.Length!=1||expanded.Floors[0].Bounds!=new Rect(-160,-120,320,240)||
+            !expanded.Walls.Where(w=>w.Side=="RoomLayoutTop").Select(w=>w.Bounds).SequenceEqual(new[]{new Rect(-184,-144,124,24),new Rect(20,-144,164,24)})||
+            !expanded.Walls.Where(w=>w.Side=="RoomLayoutRight").Select(w=>w.Bounds).SequenceEqual(new[]{new Rect(160,-120,24,116),new Rect(160,44,24,76)})||
+            RoomLayoutPlan.Review(multi with{AdditionalOpenings=[new(RoomOpening.Bottom,30,0)]},0).CanApply)
+            throw new Exception("Room multiple-door plan lost exact geometry, floor bounds or duplicate-side protection.");
+        var large=RoomLayoutPlan.Review(multi with{Width=4096,Height=4096},0);
         if(!large.CanApply||large.Walls.Any(w=>w.Bounds.Width>640||w.Bounds.Height>640)||
+            large.Floors.Length!=49||large.Floors.Any(f=>f.Bounds.Width>640||f.Bounds.Height>640)||
+            Math.Abs(large.Floors.Sum(f=>f.Bounds.Width*f.Bounds.Height)-4096d*4096d)>0.001||
             RoomLayoutPlan.Review(request with{DoorWidth=300},0).CanApply||RoomLayoutPlan.Review(request,2047).CanApply)
             throw new Exception("Room segmentation, opening or scene limit was not enforced.");
+        foreach(var kind in Enum.GetValues<RoomLayoutPresetKind>())
+        {
+            var preset=RoomLayoutPlan.Preset(kind);var first=preset.Openings[0];
+            var presetPlan=RoomLayoutPlan.Review(new(0,0,preset.Width,preset.Height,preset.Thickness,first.Side,first.Width,first.Offset,
+                PrototypeShape.TerrainBrick,preset.Openings.Skip(1).ToArray()),0);
+            if(!presetPlan.CanApply||presetPlan.Walls.Length!=4+preset.Openings.Length)throw new Exception("Invalid ready room layout: "+kind);
+        }
         var project=await _projectService.CreateAsync(root.FullName,"Комната");
         var scene=await _projectService.LoadMainSceneAsync(project);
         var existing=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,0,0,1,1));
@@ -360,9 +376,24 @@ public partial class MainWindow
         try
         {
             Field<TextBox>(dialog,"RoomLayoutX").Text="0";Field<TextBox>(dialog,"RoomLayoutY").Text="0";
-            Field<TextBox>(dialog,"RoomLayoutDoorOffset").Text="30";await Task.Delay(60);
+            Field<ComboBox>(dialog,"RoomLayoutFloorMaterial").SelectedIndex=1;
+            var presetPicker=Field<ComboBox>(dialog,"RoomLayoutPreset");presetPicker.SelectedIndex=(int)RoomLayoutPresetKind.Corridor;
+            Click(Field<Button>(dialog,"RoomLayoutUsePreset"));
+            if(Field<TextBox>(dialog,"RoomLayoutWidth").Text!="480"||Field<TextBox>(dialog,"RoomLayoutHeight").Text!="96"||
+                Field<CheckBox>(dialog,"RoomLayoutLeftEnabled").IsChecked!=true||Field<CheckBox>(dialog,"RoomLayoutRightEnabled").IsChecked!=true||
+                Field<CheckBox>(dialog,"RoomLayoutBottomEnabled").IsChecked==true||Field<ComboBox>(dialog,"RoomLayoutFloorMaterial").SelectedIndex!=1||
+                Field<TextBox>(dialog,"RoomLayoutX").Text!="0")throw new Exception("Room preset overwrote materials/centre or wrong openings.");
+            presetPicker.SelectedIndex=(int)RoomLayoutPresetKind.Room;Click(Field<Button>(dialog,"RoomLayoutUsePreset"));
+            Field<TextBox>(dialog,"RoomLayoutBottomOffset").Text="30";
+            Field<CheckBox>(dialog,"RoomLayoutTopEnabled").IsChecked=true;
+            Field<TextBox>(dialog,"RoomLayoutTopWidth").Text="80";Field<TextBox>(dialog,"RoomLayoutTopOffset").Text="-20";
+            Field<CheckBox>(dialog,"RoomLayoutRightEnabled").IsChecked=true;
+            Field<TextBox>(dialog,"RoomLayoutRightWidth").Text="48";Field<TextBox>(dialog,"RoomLayoutRightOffset").Text="20";
+            Field<ComboBox>(dialog,"RoomLayoutFloorMaterial").SelectedIndex=1;await Task.Delay(60);
             var apply=Field<Button>(dialog,"RoomLayoutApply");
-            if(!apply.IsEnabled||!Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(plan.Walls)||
+            if(!apply.IsEnabled||!Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(expanded.Walls)||
+                !Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(expanded.Floors)||
+                Field<Image>(dialog,"RoomLayoutWallMaterialPreview").Source is null||Field<Image>(dialog,"RoomLayoutFloorMaterialPreview").Source is null||
                 !(Field<TextBlock>(dialog,"RoomLayoutReport").Text??"").Contains(EditorLocalization.Format("RoomLayoutExisting",1,0)))
                 throw new Exception("Room creation preview differs from exact geometry.");
             CaptureTestWindow(dialog,"studio-group-dashboard-room-layout");
@@ -370,14 +401,18 @@ public partial class MainWindow
         }
         finally{if(dialog.IsVisible)dialog.Close(null);}
         var after=_currentScene!;
-        if(after.Entities.Length!=6||!ReferenceEquals(after.Entities[0],before.Entities[0])||!after.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(plan.Walls.Select(w=>w.Pose))||
-            after.Entities.Skip(1).Any(e=>SceneBox2D.Read(e)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(e) is null)||
+        if(after.Entities.Length!=9||!ReferenceEquals(after.Entities[1],before.Entities[0])||!after.Entities.Skip(2).Select(ForgeSceneTransform2D.Read).SequenceEqual(expanded.Walls.Select(w=>w.Pose))||
+            after.Entities.Skip(2).Any(e=>SceneBox2D.Read(e)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(e) is null)||
+            ForgeSceneTransform2D.Read(after.Entities[0])!=expanded.Floors[0].Pose||SceneBox2D.Read(after.Entities[0]) is not null||
+            ForgeSceneSprite2D.ReadAssetPath(after.Entities[0]) is not string floorAsset||floorAsset==ForgeSceneSprite2D.ReadAssetPath(after.Entities[2])||
             !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!UndoMenu.IsEnabled||!HasChanges)
             throw new Exception("Room creation changed existing objects, exact transforms, colliders or history.");
         MoveHistory(false);if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Room creation was not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Room redo/save failed.");
         await ShowProjectAsync(_currentProject!);
-        if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(plan.Walls.Select(w=>w.Pose)))
+        if(!_currentScene!.Entities.Skip(2).Select(ForgeSceneTransform2D.Read).SequenceEqual(expanded.Walls.Select(w=>w.Pose))||
+            _currentScene.Entities[1].Id!=existing.Id||ForgeSceneTransform2D.Read(_currentScene.Entities[0])!=expanded.Floors[0].Pose||
+            SceneBox2D.Read(_currentScene.Entities[0]) is not null)
             throw new Exception("Room geometry changed after reopening.");
     }
 

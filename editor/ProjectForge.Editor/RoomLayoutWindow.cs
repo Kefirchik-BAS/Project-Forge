@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
 
@@ -13,16 +14,28 @@ internal sealed class RoomLayoutWindow:Window
     private static string T(string key)=>EditorLocalization.Get(key);
     internal RoomLayoutWindow(double centerX,double centerY,ForgeSceneEntity[] existing)
     {
-        Title=T("RoomLayoutTitle");Width=1000;Height=690;MinWidth=730;MinHeight=485;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=T("RoomLayoutTitle");Width=1040;Height=730;MinWidth=780;MinHeight=510;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         TextBox Input(string name,double value)=>new(){Name=name,Text=value.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
         var cx=Input("RoomLayoutX",centerX);var cy=Input("RoomLayoutY",centerY);
         var width=Input("RoomLayoutWidth",320);var height=Input("RoomLayoutHeight",240);var thickness=Input("RoomLayoutThickness",24);
-        var doorWidth=Input("RoomLayoutDoorWidth",64);var doorOffset=Input("RoomLayoutDoorOffset",0);
         var materials=RoomLayoutPlan.Materials();
         var material=new ComboBox{Name="RoomLayoutMaterial",HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=0,ItemsSource=materials.Select(shape=>T(PrototypeShapeAsset.NameKey(shape))).ToArray()};
-        var side=new ComboBox{Name="RoomLayoutOpening",HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=3,
-            ItemsSource=new[]{T("RoomLayoutNone"),T("RoomLayoutTop"),T("RoomLayoutRight"),T("RoomLayoutBottom"),T("RoomLayoutLeft")}};
+        var floorMaterials=RoomLayoutPlan.FloorMaterials();
+        var floor=new ComboBox{Name="RoomLayoutFloorMaterial",HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=0,
+            ItemsSource=new[]{T("RoomLayoutNoFloor")}.Concat(floorMaterials.Select(shape=>T(PrototypeShapeAsset.NameKey(shape)))).ToArray()};
+        var sides=new[]{RoomOpening.Top,RoomOpening.Right,RoomOpening.Bottom,RoomOpening.Left};
+        var doors=sides.Select(side=>(Side:side,Enabled:new CheckBox{Name="RoomLayout"+side+"Enabled",Content=T("RoomLayout"+side),IsChecked=side==RoomOpening.Bottom},
+            Width:Input("RoomLayout"+side+"Width",64),Offset:Input("RoomLayout"+side+"Offset",0))).ToArray();
         var form=new StackPanel{Spacing=5};
+        bool filling=false;
+        var presets=Enum.GetValues<RoomLayoutPresetKind>();
+        var preset=new ComboBox{Name="RoomLayoutPreset",HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=0,ItemsSource=presets.Select(kind=>T("RoomLayoutPreset"+kind)).ToArray()};
+        var usePreset=new Button{Name="RoomLayoutUsePreset",Content=T("RoomLayoutUsePreset")};
+        ToolTip.SetTip(usePreset,T("RoomLayoutPresetHelp"));
+        var presetPanel=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={preset}};
+        Grid.SetColumn(usePreset,1);presetPanel.Children.Add(usePreset);
+        form.Children.Add(new TextBlock{Text=T("RoomLayoutPresetLabel"),FontWeight=FontWeight.SemiBold});
+        form.Children.Add(presetPanel);
         Control Row(string key,Control input)
         {
             var panel=new Grid{ColumnDefinitions=new("145,*"),ColumnSpacing=7};
@@ -31,7 +44,45 @@ internal sealed class RoomLayoutWindow:Window
         }
         Row("GroupFormationCenterX",cx);Row("GroupFormationCenterY",cy);
         Row("RoomLayoutInnerWidth",width);Row("RoomLayoutInnerHeight",height);Row("RoomLayoutWallThickness",thickness);
-        Row("RoomLayoutMaterialLabel",material);Row("RoomLayoutOpeningLabel",side);var dw=Row("RoomLayoutDoorWidthLabel",doorWidth);var dOffset=Row("RoomLayoutDoorOffsetLabel",doorOffset);
+        var wallImage=new Image{Name="RoomLayoutWallMaterialPreview",Width=36,Height=36,Stretch=Stretch.Uniform};
+        var floorImage=new Image{Name="RoomLayoutFloorMaterialPreview",Width=36,Height=36,Stretch=Stretch.Uniform};
+        Bitmap? wallBitmap=null,floorBitmap=null;
+        Control MaterialRow(ComboBox picker,Image image)
+        {
+            var grid=new Grid{ColumnDefinitions=new("*,38"),ColumnSpacing=5,Children={picker}};
+            Grid.SetColumn(image,1);grid.Children.Add(image);return grid;
+        }
+        Bitmap? Thumbnail(PrototypeShape? shape,Image image,Bitmap? prior)
+        {
+            image.Source=null;prior?.Dispose();
+            if(shape is null)return null;
+            try
+            {
+                using var png=PrototypeShapeAsset.Encode(shape.Value);
+                using var stream=new MemoryStream(png.ToArray());
+                var bitmap=new Bitmap(stream);image.Source=bitmap;return bitmap;
+            }
+            catch(Exception){return null;}
+        }
+        void RefreshMaterials()
+        {
+            wallBitmap=Thumbnail(material.SelectedIndex>=0?materials[material.SelectedIndex]:null,wallImage,wallBitmap);
+            floorBitmap=Thumbnail(floor.SelectedIndex>0?floorMaterials[floor.SelectedIndex-1]:null,floorImage,floorBitmap);
+        }
+        Row("RoomLayoutMaterialLabel",MaterialRow(material,wallImage));Row("RoomLayoutFloorMaterialLabel",MaterialRow(floor,floorImage));
+        form.Children.Add(new TextBlock{Text=T("RoomLayoutOpenings"),FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,6,0,0)});
+        var doorGrid=new Grid{ColumnDefinitions=new("*,82,82"),RowDefinitions=new("Auto,Auto,Auto,Auto,Auto"),ColumnSpacing=5,RowSpacing=4};
+        void DoorCell(Control control,int row,int column)
+        {Grid.SetRow(control,row);Grid.SetColumn(control,column);doorGrid.Children.Add(control);}
+        DoorCell(new TextBlock{Text=T("RoomLayoutDoorSide"),FontSize=11},0,0);
+        DoorCell(new TextBlock{Text=T("RoomLayoutDoorWidthShort"),FontSize=11},0,1);
+        DoorCell(new TextBlock{Text=T("RoomLayoutDoorOffsetShort"),FontSize=11},0,2);
+        for(int i=0;i<doors.Length;i++)
+        {
+            DoorCell(doors[i].Enabled,i+1,0);DoorCell(doors[i].Width,i+1,1);DoorCell(doors[i].Offset,i+1,2);
+        }
+        form.Children.Add(doorGrid);
+        form.Children.Add(new TextBlock{Text=T("RoomLayoutDoorHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85});
         var reset=new Button{Content=T("RoomLayoutResetCenter")};form.Children.Add(reset);
         var report=new TextBlock{Name="RoomLayoutReport",TextWrapping=TextWrapping.Wrap,FontSize=12};
         var list=new ListBox{Name="RoomLayoutWalls"};
@@ -41,37 +92,69 @@ internal sealed class RoomLayoutWindow:Window
         var apply=new Button{Name="RoomLayoutApply",Content=T("RoomLayoutApply"),IsEnabled=false};apply.Classes.Add("primary");
         var cancel=new Button{Name="RoomLayoutCancel",Content=T("Cancel"),IsCancel=true};
         RoomLayoutReview? current=null;
-        string WallLabel(RoomWall wall)=>EditorLocalization.Format("RoomLayoutWallLabel",T(wall.Side),wall.Segment,wall.Bounds.Width,wall.Bounds.Height);
-        list.ItemTemplate=new FuncDataTemplate<RoomWall>((wall,_)=>
+        list.ItemTemplate=new FuncDataTemplate<object>((part,_)=>
         {
-            if(wall is null)return null;
+            (string Label,Rect Bounds)? item=part switch
+            {
+                RoomWall wall=>(EditorLocalization.Format("RoomLayoutWallLabel",T(wall.Side),wall.Segment,wall.Bounds.Width,wall.Bounds.Height),wall.Bounds),
+                RoomFloor tile=>(EditorLocalization.Format("RoomLayoutFloorPiece",tile.Segment,tile.Bounds.Width,tile.Bounds.Height),tile.Bounds),
+                _=>null
+            };
+            if(item is not {} info)return null;
             return new StackPanel{Margin=new Thickness(3),Spacing=2,Children={
-                new TextBlock{Text=WallLabel(wall),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-                new TextBlock{Text=EditorLocalization.Format("RoomLayoutWallPosition",wall.Bounds.Center.X,wall.Bounds.Center.Y),FontSize=11}}};
+                new TextBlock{Text=info.Label,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=EditorLocalization.Format("RoomLayoutWallPosition",info.Bounds.Center.X,info.Bounds.Center.Y),FontSize=11}}};
         });
         static bool Read(TextBox input,out double number)=>double.TryParse(input.Text?.Trim().Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&double.IsFinite(number);
         void Review()
         {
-            var opening=(RoomOpening)side.SelectedIndex;dw.IsVisible=dOffset.IsVisible=opening!=RoomOpening.None;
-            current=null;apply.IsEnabled=false;report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;list.ItemsSource=Array.Empty<RoomWall>();
-            double gap=64,offset=0;
-            if(material.SelectedIndex<0||!Read(cx,out double x)||!Read(cy,out double y)||!Read(width,out double w)||!Read(height,out double h)||!Read(thickness,out double t)||
-                (opening!=RoomOpening.None&&(!Read(doorWidth,out gap)||!Read(doorOffset,out offset))))return;
-            current=RoomLayoutPlan.Review(new(x,y,w,h,t,opening,gap,offset,materials[material.SelectedIndex]),existing.Length);
+            if(filling)return;
+            current=null;apply.IsEnabled=false;report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;list.ItemsSource=Array.Empty<object>();
+            foreach(var door in doors)door.Width.IsEnabled=door.Offset.IsEnabled=door.Enabled.IsChecked==true;
+            if(material.SelectedIndex<0||floor.SelectedIndex<0||!Read(cx,out double x)||!Read(cy,out double y)||!Read(width,out double w)||!Read(height,out double h)||!Read(thickness,out double t))return;
+            var openings=new List<RoomOpeningSpec>();
+            foreach(var door in doors.Where(d=>d.Enabled.IsChecked==true))
+            {
+                if(!Read(door.Width,out double gap)||!Read(door.Offset,out double offset)){report.Text=T("RoomLayoutOpeningInvalid");return;}
+                openings.Add(new(door.Side,gap,offset));
+            }
+            var primary=openings.FirstOrDefault();
+            current=RoomLayoutPlan.Review(new(x,y,w,h,t,primary?.Side??RoomOpening.None,primary?.Width??64,primary?.Offset??0,
+                materials[material.SelectedIndex],openings.Skip(1).ToArray(),floor.SelectedIndex==0?null:floorMaterials[floor.SelectedIndex-1]),existing.Length);
             if(!current.CanApply){report.Text=T(current.Error!);return;}
-            preview.Review=current;list.ItemsSource=current.Walls;list.SelectedIndex=0;
+            preview.Review=current;list.ItemsSource=current.Walls.Cast<object>().Concat(current.Floors).ToArray();list.SelectedIndex=0;
             var area=new Rect(x-w/2-t,y-h/2-t,w+2*t,h+2*t);
             var plannedWalls=current.Walls;
             int visible=origins.Count(point=>area.Contains(point)),overlap=origins.Count(point=>plannedWalls.Any(wall=>wall.Bounds.Contains(point)));
-            report.Text=EditorLocalization.Format("RoomLayoutSummary",current.Walls.Length,w+2*t,h+2*t)+" · "+
+            report.Text=EditorLocalization.Format("RoomLayoutSummaryComplete",current.Walls.Length,current.Floors.Length,openings.Count,w+2*t,h+2*t)+" · "+
                 EditorLocalization.Format("RoomLayoutExisting",visible,overlap);
             apply.IsEnabled=true;
         }
-        foreach(var input in new[]{cx,cy,width,height,thickness,doorWidth,doorOffset})input.TextChanged+=(_,_)=>Review();
-        side.SelectionChanged+=(_,_)=>Review();material.SelectionChanged+=(_,_)=>Review();list.SelectionChanged+=(_,_)=>preview.Selected=list.SelectedItem as RoomWall;
+        foreach(var input in new[]{cx,cy,width,height,thickness}.Concat(doors.SelectMany(door=>new[]{door.Width,door.Offset})))input.TextChanged+=(_,_)=>Review();
+        foreach(var door in doors)door.Enabled.IsCheckedChanged+=(_,_)=>Review();
+        material.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};floor.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};list.SelectionChanged+=(_,_)=>preview.Selected=list.SelectedItem;
+        usePreset.Click+=(_,_) =>
+        {
+            if(preset.SelectedIndex<0)return;
+            var ready=RoomLayoutPlan.Preset(presets[preset.SelectedIndex]);
+            filling=true;
+            try
+            {
+                static string Number(double value)=>value.ToString("0.########",CultureInfo.InvariantCulture);
+                width.Text=Number(ready.Width);height.Text=Number(ready.Height);thickness.Text=Number(ready.Thickness);
+                foreach(var door in doors)
+                {
+                    var opening=ready.Openings.FirstOrDefault(x=>x.Side==door.Side);
+                    door.Enabled.IsChecked=opening is not null;
+                    door.Width.Text=Number(opening?.Width??64);door.Offset.Text=Number(opening?.Offset??0);
+                }
+            }
+            finally{filling=false;}
+            Review();
+        };
         reset.Click+=(_,_)=>{cx.Text=centerX.ToString("0.########",CultureInfo.InvariantCulture);cy.Text=centerY.ToString("0.########",CultureInfo.InvariantCulture);};
         cancel.Click+=(_,_)=>Close(null);apply.Click+=(_,_)=>{if(current is {CanApply:true} approved)Close(approved);};
-        var main=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("320,6,*"),RowSpacing=8,ColumnSpacing=6};
+        var main=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("342,6,*"),RowSpacing=8,ColumnSpacing=6};
         var header=new TextBlock{Text=T("RoomLayoutHelp"),TextWrapping=TextWrapping.Wrap};
         Grid.SetColumnSpan(header,3);main.Children.Add(header);
         var left=StudioDialog.Section(T("RoomLayoutSettings"),new ScrollViewer{Content=form});Grid.SetRow(left,1);main.Children.Add(left);
@@ -80,15 +163,16 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetRow(preview,1);right.Children.Add(preview);Grid.SetRow(list,2);right.Children.Add(list);
         var review=StudioDialog.Section(T("RoomLayoutPreviewHeading"),right);Grid.SetColumn(review,2);Grid.SetRow(review,1);main.Children.Add(review);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
-        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;Review();
+        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;RefreshMaterials();Review();
+        Closed+=(_,_)=>{wallImage.Source=floorImage.Source=null;wallBitmap?.Dispose();floorBitmap?.Dispose();};
     }
     /// <summary>Render the exact room interior and independent wall rectangles, including the actual open doorway.</summary>
     private sealed class RoomSample:Control
     {
-        private RoomLayoutReview? _review;private RoomWall? _selected;
+        private RoomLayoutReview? _review;private object? _selected;
         internal Point[] Origins{get;init;}=[];
         internal RoomLayoutReview? Review{get=>_review;set{_review=value;InvalidateVisual();}}
-        internal RoomWall? Selected{get=>_selected;set{_selected=value;InvalidateVisual();}}
+        internal object? Selected{get=>_selected;set{_selected=value;InvalidateVisual();}}
         public override void Render(DrawingContext context)
         {
             base.Render(context);context.DrawRectangle(Brush.Parse("#171C25"),null,new Rect(Bounds.Size));
@@ -97,6 +181,11 @@ internal sealed class RoomLayoutWindow:Window
             Rect Map(Rect world)=>new((world.X-r.X)*scale+Bounds.Width/2,(world.Y-r.Y)*scale+Bounds.Height/2,
                 world.Width*scale,world.Height*scale);
             context.DrawRectangle(Brush.Parse("#293242"),null,Map(new Rect(r.X-r.Width/2,r.Y-r.Height/2,r.Width,r.Height)));
+            foreach(var tile in review.Floors)
+            {
+                bool active=Equals(tile,_selected);
+                context.DrawRectangle(Brush.Parse(active?"#547B91":"#385465"),new Pen(Brush.Parse(active?"#8EE2F5":"#567687"),active?2:1),Map(tile.Bounds));
+            }
             foreach(var wall in review.Walls)
             {
                 bool active=Equals(wall,_selected);
