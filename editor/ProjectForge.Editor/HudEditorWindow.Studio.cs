@@ -110,7 +110,11 @@ internal sealed partial class HudEditorWindow
         _studioHudFields.Children.Add(_apply);
         _initialPreview.Content = T("HudInitialPreview"); ToolTip.SetTip(_initialPreview, T("HudInitialPreviewHelp"));
         _initialPreview.IsCheckedChanged += (_, _) => UpdateHudInitialPreview();
-        return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, _studioHudFields, _initialPreview } };
+        var checkSizes = Button("HudStudioCheckSizes", async () => await CheckHudSizesAsync());
+        checkSizes.Name = "HudStudioCheckSizes";
+        checkSizes.HorizontalAlignment = HorizontalAlignment.Stretch;
+        ToolTip.SetTip(checkSizes, T("HudStudioCheckSizesHelp"));
+        return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, checkSizes, _studioHudFields, _initialPreview } };
     }
 
     /// <summary>Present only the selected subtype; all fields retain their existing instance and draft semantics.</summary>
