@@ -116,6 +116,15 @@ public partial class MainWindow
         File.WriteAllBytes(imagePath,originalImage); Unchanged();
 
         window = await Open(); await Review(window);
+        var clips=Find<ComboBox>(window,"StudioAnimationReuseClip");
+        clips.SelectedItem=clips.Items.OfType<NamedSpriteClip>().Single(c=>c.Name=="Run");
+        Click(Find<Button>(window,"StudioAnimationReusePreview"));
+        await Until(()=>window.OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible),"Reviewed reuse preview missing.");
+        var preview=window.OwnedWindows.OfType<AnimationPreviewWindow>().Single(w=>w.IsVisible);
+        await Until(()=>Find<Image>(preview,"AnimationPreviewImage").Source is not null,"Reviewed reuse image missing.");
+        preview.Close();
+        await Until(()=>!preview.IsVisible,"Reuse preview did not close.");
+        Unchanged();
         await Task.Delay(100); CaptureTestWindow(window,"animation-reuse-reviewed");
         await Finish(window,"AnimationReuseApply");
         var after = _currentScene!;

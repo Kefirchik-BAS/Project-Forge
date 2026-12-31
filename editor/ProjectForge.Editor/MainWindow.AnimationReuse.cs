@@ -42,7 +42,7 @@ public partial class MainWindow
                 if (!ScopeValid()) throw new InvalidDataException(EditorLocalization.Get("AnimationReuseChanged"));
                 return checkedLibrary;
             }
-            var review = await new AnimationReuseWindow(scenes, entity, List, Inspect).ShowDialog<AnimationReuseReview?>(this);
+            var review = await new AnimationReuseWindow(scenes, entity, List, Inspect,Path.GetDirectoryName(project.ProjectFilePath)!).ShowDialog<AnimationReuseReview?>(this);
             if (review is null) return;
             var current = await Inspect(new(review.Scene, review.Revision, [review.Source]), review.Source, CancellationToken.None);
             if (!ScopeValid() || current.Revision != review.Revision || !review.Assets.SequenceEqual(current.Assets))

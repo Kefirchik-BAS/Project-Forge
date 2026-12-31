@@ -9964,7 +9964,23 @@ public partial class MainWindow
             Click(board,"AnimationBoardInitial");
             if(!Find<Button>(board,"AnimationBoardApply").IsEnabled) throw new Exception("Routing Apply unavailable");
         }
-        var board=await Open(); await Edit(board); await Task.Delay(60);
+        var board=await Open();
+        var search=Find<TextBox>(board,"StudioAnimationBoardSearch");
+        search.Text=a.ToString("D");
+        await AwaitBoard(()=>board.GetVisualDescendants().OfType<Button>().Count(button=>button.Name?.StartsWith("AnimationBoardSource",StringComparison.Ordinal)==true)==1,"Routing search exact UUID");
+        search.Text="";
+        await AwaitBoard(()=>board.GetVisualDescendants().OfType<Button>().Count(button=>button.Name?.StartsWith("AnimationBoardSource",StringComparison.Ordinal)==true)==4,"Routing search cleared");
+        Click(board,"StudioAnimationBoardFocus");
+        if(Find<ScrollViewer>(board,"StudioAnimationBoardInspector").IsVisible)throw new Exception("Routing focus failed");
+        Click(board,"StudioAnimationBoardFocus");
+        if(!Find<ScrollViewer>(board,"StudioAnimationBoardInspector").IsVisible)throw new Exception("Routing focus restore failed");
+        Click(board,"StudioAnimationBoardPreview");
+        await AwaitBoard(()=>board.OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible),"Routing preview not opened");
+        var preview=board.OwnedWindows.OfType<AnimationPreviewWindow>().Single(w=>w.IsVisible);
+        await AwaitBoard(()=>Find<Image>(preview,"AnimationPreviewImage").Source is not null,"Routing preview missing image");
+        preview.Close();
+        await AwaitBoard(()=>!preview.IsVisible,"Routing preview not closed");
+        await Edit(board); await Task.Delay(60);
         CaptureTestWindow(board,"animation-transitions");
         Click(board,"AnimationBoardCancel"); await Task.Delay(50);
         if(!ReferenceEquals(baseline,_currentScene)||!before.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||UndoMenu.IsEnabled)
@@ -25951,6 +25967,8 @@ public partial class MainWindow
                     await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
                     // The focused animation authoring path supplies its actual Studio window on the canonical PR gate; main still runs it in the full profile.
                     await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineEditAsync), () => VerifyAnimationTimelineEditAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyNewAnimationClipAsync), () => VerifyNewAnimationClipAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }

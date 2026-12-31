@@ -17,6 +17,9 @@ internal sealed class AnimationTransitionsWindow : Window
 
     private readonly AnimationTransitionDraft _draft;
     private readonly bool _editable;
+    private readonly string? _directory;
+    private readonly TextBox _search=new(){Name="StudioAnimationBoardSearch",MaxLength=120};
+    private readonly Button _preview=ButtonFor("StudioAnimationBoardPreview","AnimationPreview");
     private Guid _selected;
     private readonly StackPanel _rows=new() { Spacing=6 };
     private readonly TextBlock _summary=new() { TextWrapping=TextWrapping.Wrap, Foreground=Brushes.LightGray };
@@ -33,34 +36,47 @@ internal sealed class AnimationTransitionsWindow : Window
     private static string T(string key)=>EditorLocalization.Get(key);
     private static Button ButtonFor(string name,string key)=>new(){Name=name,Content=T(key)};
 
-    internal AnimationTransitionsWindow(string entityName,SceneAnimationLibrary library,Guid selected,bool editable)
+    internal AnimationTransitionsWindow(string entityName,SceneAnimationLibrary library,Guid selected,bool editable,string? directory=null)
     {
-        _draft=new(library); _editable=editable;
+        _draft=new(library); _editable=editable; _directory=directory;
         _selected=library.Find(selected)?.Id??library.DefaultId;
-        Title=T("AnimationBoardTitle")+" · "+entityName; Width=820; Height=680; MinWidth=560; MinHeight=460;
+        Title=T("AnimationBoardTitle")+" · "+entityName; Width=1000; Height=680; MinWidth=720; MinHeight=460;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var root=new Grid { Margin=new Thickness(16),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto"),RowSpacing=10 };
-        var intro=new StackPanel { Spacing=6 };
+        var root=new Grid { Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto"),
+            ColumnDefinitions=new("*,6,294"),RowSpacing=8,ColumnSpacing=5 };
+        root.ColumnDefinitions[0].MinWidth=340;root.ColumnDefinitions[2].MinWidth=230;
+        var intro=new StackPanel { Spacing=5 };
         intro.Children.Add(new TextBlock { Text=T("AnimationBoardHelp"),TextWrapping=TextWrapping.Wrap });
         if(!editable) intro.Children.Add(new TextBlock { Text=T("AnimationBoardReadOnly"),Foreground=Brushes.Gold });
         intro.Children.Add(_summary); intro.Children.Add(_cycle);
-        root.Children.Add(intro);
+        var hint=StudioAssetCatalog.Surface(intro);Grid.SetColumnSpan(hint,3);root.Children.Add(hint);
+        _search.PlaceholderText=T("ResourceSearch");
+        ToolTip.SetTip(_search,T("ResourceSearch")+" · Ctrl+F");
         var board=new ScrollViewer { Content=_rows,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        Grid.SetRow(board,1); root.Children.Add(board);
-        var details=new Grid { ColumnDefinitions=new ColumnDefinitions("*,Auto"),RowDefinitions=new RowDefinitions("Auto,Auto,Auto"),ColumnSpacing=8,RowSpacing=6 };
-        Grid.SetColumnSpan(_selection,2); details.Children.Add(_selection);
-        Grid.SetRow(_target,1); details.Children.Add(_target);
-        Grid.SetRow(_link,1); Grid.SetColumn(_link,1); details.Children.Add(_link);
-        var roles=new WrapPanel { Orientation=Orientation.Horizontal, Children={_initial,_moving} };
-        _initial.Margin=new Thickness(0,0,8,0);
-        Grid.SetRow(roles,2); Grid.SetColumnSpan(roles,2); details.Children.Add(roles);
-        Grid.SetRow(details,2); root.Children.Add(details);
-        var cancel=ButtonFor("AnimationBoardCancel","Cancel"); cancel.IsCancel=true;
+        var boardBody=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={_search}};
+        Grid.SetRow(board,1);boardBody.Children.Add(board);
+        var boardSection=StudioDialog.Section(T("AnimationBoardTitle"),boardBody);boardSection.Name="StudioAnimationBoardRoutes";
+        Grid.SetRow(boardSection,1);root.Children.Add(boardSection);
+        var divider=StudioDialog.Divider(root,1,1,"StudioAnimationBoardDivider");
+        var details=new StackPanel{Spacing=8,Children={_selection,_preview,_target,_link,_initial,_moving}};
+        var inspector=new ScrollViewer{Name="StudioAnimationBoardInspector",Content=StudioDialog.Section(T("AnimationFinishTarget"),details),
+            HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        Grid.SetRow(inspector,1);Grid.SetColumn(inspector,2);root.Children.Add(inspector);
+        var focus=StudioPaneFocus.Create(this,root,divider,inspector,"StudioAnimationBoardFocus");
+        var cancel=ButtonFor("AnimationBoardCancel","Cancel"); cancel.IsCancel=true;_apply.Classes.Add("primary");
         var controls=new WrapPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
-            Children={_undo,_redo,cancel,_apply} };
+            Children={focus,_undo,_redo,cancel,_apply} };
         foreach(var child in controls.Children) child.Margin=new Thickness(6,0,0,0);
-        Grid.SetRow(controls,3); root.Children.Add(controls);
+        Grid.SetRow(controls,2);Grid.SetColumnSpan(controls,3);root.Children.Add(controls);
         Content=root;
+        _search.TextChanged+=(_,_)=>Refresh(preservePending:true);
+        KeyDown+=(_,e)=>{if(!e.Handled&&e.Key==Avalonia.Input.Key.F&&e.KeyModifiers==Avalonia.Input.KeyModifiers.Control)
+            {_search.Focus();_search.SelectAll();e.Handled=true;}};
+        _search.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Escape&&!string.IsNullOrEmpty(_search.Text)){_search.Text="";e.Handled=true;}};
+        _preview.Click+=async(_,_)=>{
+            if(_directory is not null&&_draft.Library.Find(_selected) is {} clip)
+                await new AnimationPreviewWindow(_directory,clip.Clip).ShowDialog(this);
+        };
         _target.SelectionChanged+=(_,_)=>UpdateButtons();
         _link.Click+=(_,_)=>{if(_editable&&_target.SelectedItem is Choice choice&&_draft.SetNext(_selected,choice.Id)) Refresh();};
         _initial.Click+=(_,_)=>{if(_editable&&_draft.SetDefault(_selected)) Refresh();};
@@ -77,8 +93,9 @@ internal sealed class AnimationTransitionsWindow : Window
         ?T("AnimationDefaultName"):clip.Name;
 
     /// <summary>Rebuild the bounded card list and routing details from the private draft.</summary>
-    private void Refresh()
+    private void Refresh(bool preservePending=false)
     {
+        var pendingTarget=preservePending?_target.SelectedItem as Choice:null;
         var library=_draft.Library;
         var cycles=_draft.CompletionCycles();
         int active=library.Clips.Count(clip=>!clip.Clip.Loop&&clip.NextId.HasValue);
@@ -90,6 +107,10 @@ internal sealed class AnimationTransitionsWindow : Window
         for(int i=0;i<library.Clips.Length;i++)
         {
             var clip=library.Clips[i]; var next=library.Find(clip.NextId);
+            string query=_search.Text?.Trim()??"";
+            if(query.Length>0&&!Label(clip).Contains(query,StringComparison.OrdinalIgnoreCase)&&
+                !clip.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase)&&
+                (next is null||!Label(next).Contains(query,StringComparison.OrdinalIgnoreCase)))continue;
             var row=new Grid { ColumnDefinitions=new ColumnDefinitions("*,58,*"),ColumnSpacing=6 };
             var sourceText=new StackPanel { Spacing=3 };
             var sourceLabel=new TextBlock { Name="AnimationBoardSourceLabel"+i,
@@ -103,7 +124,8 @@ internal sealed class AnimationTransitionsWindow : Window
                 T(clip.Clip.Loop?"AnimationBoardLoop":"AnimationBoardOnce")),FontSize=12,TextWrapping=TextWrapping.Wrap });
             var source=new Button { Name="AnimationBoardSource"+i,Content=sourceText,HorizontalAlignment=HorizontalAlignment.Stretch,
                 HorizontalContentAlignment=HorizontalAlignment.Left,Padding=new Thickness(9),
-                Background=clip.Id==_selected?new SolidColorBrush(Color.Parse("#294D66")):new SolidColorBrush(Color.Parse("#253144")) };
+                Background=clip.Id==_selected?new SolidColorBrush(Color.Parse("#443528")):new SolidColorBrush(Color.Parse("#1D2330")) };
+            source.BorderBrush=clip.Id==_selected?Brush.Parse("#FFC070"):Brush.Parse("#303947");
             ToolTip.SetTip(source,clip.Id.ToString("D"));
             Guid sourceId=clip.Id; source.Click+=(_,_)=>{_selected=sourceId;Refresh();};
             row.Children.Add(source);
@@ -121,12 +143,14 @@ internal sealed class AnimationTransitionsWindow : Window
             Grid.SetColumn(target,2); row.Children.Add(target);
             _rows.Children.Add(row);
         }
+        if(_rows.Children.Count==0)_rows.Children.Add(new TextBlock{Text=T("StudioAnimationNoMatches"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(9)});
         var selected=library.Find(_selected)!;
-        _selection.Text=T("AnimationFinishTarget")+" · "+Label(selected);
+        _selection.Text=Label(selected)+" · "+selected.Id.ToString("D");
+        _preview.IsEnabled=_directory is not null;
         var choices=new[]{new Choice(null,T("AnimationNoTransition"))}.Concat(library.Clips.Where(clip=>clip.Id!=_selected)
             .Select(clip=>new Choice(clip.Id,Label(clip)))).ToArray();
         _target.ItemsSource=choices;
-        _target.SelectedIndex=Array.FindIndex(choices,item=>item.Id==selected.NextId);
+        _target.SelectedIndex=Array.FindIndex(choices,item=>item.Id==(pendingTarget is null?selected.NextId:pendingTarget.Id));
         _moving.Content=T(library.MovingId==_selected?"AnimationClearMoving":"AnimationSetMoving");
         UpdateButtons();
     }

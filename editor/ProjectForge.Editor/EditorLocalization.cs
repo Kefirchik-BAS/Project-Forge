@@ -4564,6 +4564,7 @@ internal static class EditorLocalization
             ["GraphStudioGraph"] = ("Граф", "Graph"),
             ["GraphStudioStructure"] = ("Структура", "Structure"),
             ["StudioCanvasFocusHelp"] = ("Временно скрыть инспектор, чтобы увеличить рабочее полотно. F11 возвращает раскладку.", "Temporarily hide the inspector for more canvas space. F11 restores the layout."),
+            ["StudioAnimationNoMatches"] = ("Нет подходящих клипов.", "No matching clips."),
             ["StudioCanvasRestore"] = ("Вернуть панели", "Restore panels"),
             ["GraphStudioFocus"] = ("Фокус", "Focus"),
             ["GraphStudioFocusHelp"] = ("Временно скрыть боковые панели и отдать место графу. F11 возвращает раскладку, Ctrl+F открывает поиск.", "Temporarily hide side panels to give the graph more room. F11 restores the layout; Ctrl+F opens search."),
