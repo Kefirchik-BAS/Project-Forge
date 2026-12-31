@@ -84,12 +84,20 @@ public partial class MainWindow
                 throw new Exception("Viewport selection did not switch to object actions.");
             _fixedObjects.Add(a.Id);RefreshHierarchy(selectionIds:ids);
             var protectedMenu=CreateViewportSelectionMenu()??throw new Exception("Protected selection lost its safe context menu.");
-            if(protectedMenu.Items.OfType<MenuItem>().SelectMany(item=>item.Items.OfType<MenuItem>()).Any(item=>Equals(item.Tag,"GroupTransformTitle")))
-                throw new Exception("Viewport context offered a protected group edit.");
+            var protectedCommands=protectedMenu.Items.OfType<MenuItem>().SelectMany(item=>item.Items.OfType<MenuItem>()).ToArray();
+            if(protectedCommands.Any(item=>Equals(item.Tag,"GroupTransformTitle"))||!protectedCommands.Any(item=>Equals(item.Tag,"ComponentQueryTitle")))
+                throw new Exception("Viewport context failed to distinguish protected group edits and read-only search.");
             _fixedObjects.Remove(a.Id);
             RefreshHierarchy(selectionIds:[]);await Task.Delay(80);
             if(StudioSelectionActions.IsVisible||CreateViewportSelectionMenu() is not null)
                 throw new Exception("Viewport menu retained actions with no selection.");
+            if(!Reachable(StudioCreateActions))throw new Exception("Creation tools are unreachable with an empty selection.");
+            Click(StudioCreateActions);await Task.Delay(100);
+            var creation=StudioCreateActions.ContextMenu??throw new Exception("Viewport creation menu is unavailable.");
+            var creationTags=creation.Items.OfType<MenuItem>().Select(item=>item.Tag).OfType<string>().ToHashSet();
+            if(!creation.IsOpen||!creationTags.Contains("StudioCreateEmpty")||!creationTags.Contains("PrototypeGalleryTitle")||!creationTags.Contains("PrefabCatalog"))
+                throw new Exception("Viewport creation menu lost the existing asset and object tools.");
+            creation.Close();CaptureEditorView("studio-group-dashboard-viewport-create");
             ApplyPanelProfile(layout with{Right=255,Inspector=true});
             RefreshHierarchy(selectionIds:ids);GroupComponentPicker.SelectedItem=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().Single(row=>row.TypeId==SceneBox2D.TypeId);
             await Task.Delay(150);Unchanged();
@@ -290,6 +298,7 @@ public partial class MainWindow
             await VerifyStudioAnimationSourceCatalogsAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioColliderOverviewAsync(a);
             await VerifyStudioSelectionReviewsAsync(baseline,a);
+            await VerifyStudioObjectLayersAsync(a);
         }
         finally
         {
@@ -297,6 +306,53 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Review exact layer dimensions and the preserved custom mask, then return an independent draft.</summary>
+    private async Task VerifyStudioObjectLayersAsync(ForgeSceneEntity source)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        static bool MaskEquals(MaskSurface surface,string expected)=>surface.ReadCells.SequenceEqual(expected.AsSpan());
+        string mask=new string(Enumerable.Range(0,1024).Select(i=>i/32 is >=8 and <24&&i%32 is >=4 and <28&&
+            !(i/32 is >=12 and <20&&i%32 is >=12 and <20)?'1':'0').ToArray());
+        var original=SceneBox2D.Write(source,new SceneBox2D(44,40,Mask:mask,Layer:3,CollidesWith:5,Dynamic:true,Friction:.7));
+        var window=new ObjectLayerEditorWindow(original,null);
+        var closed=window.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);
+        try
+        {
+            var layers=Field<ComboBox>(window,"ObjectLayerPicker");
+            var save=Field<Button>(window,"ObjectLayerSave");
+            layers.SelectedIndex=layers.ItemCount-1;await Task.Delay(100);
+            Field<TextBox>(window,"ObjectLayerValue0").Text="13";
+            Field<TextBox>(window,"ObjectLayerValue1").Text="-7";
+            Field<TextBox>(window,"ObjectLayerValue2").Text="22,5";
+            Field<TextBox>(window,"ObjectLayerValue3").Text="44.25";
+            await Task.Delay(100);
+            var view=Field<Canvas>(window,"ObjectLayerCanvas");
+            var surface=view.Children.OfType<MaskSurface>().Single();
+            if(!save.IsEnabled||!MaskEquals(surface,mask)||view.Bounds.Width<220||view.Bounds.Height<200)
+                throw new Exception("Object layer view lost the original mask or exact geometry.");
+            Click(Field<Button>(window,"ObjectLayerFit"));await Task.Delay(100);
+            CaptureTestWindow(window,"studio-group-dashboard-object-layers");
+            Field<TextBox>(window,"ObjectLayerValue2").Text="0";
+            await Task.Delay(80);if(save.IsEnabled)throw new Exception("Invalid collider dimensions retained save.");
+            Field<TextBox>(window,"ObjectLayerValue2").Text="22.5";
+            layers.SelectedIndex=0;await Task.Delay(80);
+            Field<TextBox>(window,"ObjectLayerValue0").Text="12.25";
+            Field<TextBox>(window,"ObjectLayerValue1").Text="-5";
+            Field<TextBox>(window,"ObjectLayerValue2").Text=".125";
+            Field<TextBox>(window,"ObjectLayerValue3").Text="2";
+            await Task.Delay(80);if(!save.IsEnabled)throw new Exception("Valid exact pose did not enable save.");
+            Click(save);var result=await closed;
+            if(result is not {} edit||edit.Box is not {} editedBox||editedBox.Width!=22.5||editedBox.Height!=44.25||
+                editedBox.OffsetX!=13||editedBox.OffsetY!=-7||editedBox.Mask!=mask||editedBox.Layer!=3||
+                editedBox.CollidesWith!=5||!editedBox.Dynamic||editedBox.Friction!=.7||
+                ForgeSceneTransform2D.Read(edit.Entity) is not {PositionX:12.25,PositionY:-5,ScaleX:.125,ScaleY:2}||
+                SceneBox2D.Read(original)?.Width!=44)
+                throw new Exception("Object layer edit changed untouched physics settings or rounded an exact number.");
+        }
+        finally{if(window.IsVisible)window.Close(null);await closed;}
     }
 
     /// <summary>Exercise view-only selection searches and exact added/removed review without mutating a scene.</summary>
