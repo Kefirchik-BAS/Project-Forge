@@ -244,13 +244,13 @@ internal sealed class TileMapEditorWindow : Window
         _directory=directory;
         _draft=new(current);
         _cache=new(directory,128L*1024*1024);
-        Title=T("TileMapEditor");Width=1020;Height=740;MinWidth=740;MinHeight=570;
+        Title=T("TileMapEditor");Width=1140;Height=780;MinWidth=740;MinHeight=570;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         try{_brushSnapshot=TileBrushStore.Read(directory);}
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {_brushError=error.Message;}
         var choices=paths.Concat(current.Assets).Concat(_brushSnapshot?.Brushes.Select(b=>b.AssetPath)??[]).Where(ForgeSceneSprite2D.IsValidAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(p=>new AssetChoice(p)).ToArray();
-        _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170 };
+        _asset=new ComboBox { Name="TileMapAsset",ItemsSource=choices,SelectedIndex=choices.Length==0?-1:Math.Max(0,Array.FindIndex(choices,c=>c.Path==selected)),MinWidth=170,MaxWidth=260 };
         _layer=new ComboBox {Name="TileMapVisualLayer",ItemsSource=Enumerable.Range(0,SceneTileMap.LayerCount)
             .Select(i=>T("TileMapVisualLayer"+i)).ToArray(),SelectedIndex=0,MinWidth=160};
         _mode=new ComboBox {Name="TileMapPaintMode",ItemsSource=Enum.GetValues<TileMapPaintMode>()
@@ -346,7 +346,7 @@ internal sealed class TileMapEditorWindow : Window
         var presets=new WrapPanel{Orientation=Orientation.Horizontal};
         void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
         Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
-        _brushPresets=new ComboBox{Name="TileBrushPresets",MinWidth=180};
+        _brushPresets=new ComboBox{Name="TileBrushPresets",MinWidth=180,MaxWidth=260};
         _brushName=new TextBox{Name="TileBrushName",PlaceholderText=T("TileBrushName"),MaxLength=TileBrushStore.MaxName,Width=160};
         _applyBrush=Button("TileBrushApply",ApplyBrush);_applyBrush.Name="TileBrushApply";
         _saveBrush=Button("TileBrushSave",SaveBrush);_saveBrush.Name="TileBrushSave";
@@ -362,12 +362,26 @@ internal sealed class TileMapEditorWindow : Window
         _moveRegion.Click+=async(_,_)=>await OpenMoveRegionAsync();
         Preset(_moveRegion);
         RefreshPresets(null);
-        var controls=new StackPanel{Spacing=3,Children={toolbar,nav,layers,filters,presets}};
-        var grid=new Grid{Margin=new Thickness(10),RowDefinitions=new RowDefinitions("Auto,*,Auto,Auto")};
-        grid.Children.Add(controls);
-        var view=new ScrollViewer{Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
-        Grid.SetRow(view,1);grid.Children.Add(view);
-        Grid.SetRow(_status,2);grid.Children.Add(_status);
+        // Keep navigation over the painting canvas; all brush and project settings share a separately scrolling inspector.
+        var grid=new Grid{Margin=new Thickness(12),ColumnDefinitions=new("*,6,320"),RowDefinitions=new("Auto,*,Auto,Auto"),
+            ColumnSpacing=5,RowSpacing=6};
+        grid.ColumnDefinitions[0].MinWidth=340;grid.ColumnDefinitions[2].MinWidth=230;
+        var navigation=StudioAssetCatalog.Surface(nav);Grid.SetColumnSpan(navigation,3);grid.Children.Add(navigation);
+        var view=new ScrollViewer{Name="StudioTileCanvasScroll",Content=_surface,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+        var canvas=StudioDialog.Section(T("TileMapEditor"),view);canvas.Name="StudioTileCanvas";Grid.SetRow(canvas,1);grid.Children.Add(canvas);
+        var divider=StudioDialog.Divider(grid,1,1,"StudioTileDivider");
+        var inspector=new StackPanel{Spacing=7,Children={
+            StudioDialog.Section(T("TileMapAssetLabel"),toolbar),
+            StudioDialog.Section(T("TileMapVisualLayer"),layers),
+            StudioDialog.Section(T("TileMapCollisionLayer"),filters),
+            StudioDialog.Section(T("TileBrushPresets"),presets)}};
+        var settings=new ScrollViewer{Name="StudioTileInspectorScroll",Content=inspector,
+            HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+        Grid.SetRow(settings,1);Grid.SetColumn(settings,2);grid.Children.Add(settings);
+        Nav(StudioPaneFocus.Create(this,grid,divider,settings,"StudioTileFocus",()=>!_surface.HasActiveGesture));
+        var status=StudioAssetCatalog.Surface(_status);Grid.SetRow(status,2);Grid.SetColumnSpan(status,3);grid.Children.Add(status);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8};
         var save=Button("SaveNow",()=>{
             try
@@ -377,9 +391,9 @@ internal sealed class TileMapEditorWindow : Window
                 Close(_draft.Finish(ReadSize(),_collisionLayer.SelectedIndex+1,mask));
             }
             catch(Exception error) when(error is InvalidDataException or ArgumentException) { RefreshStatus(error.Message); }
-        });save.Name="TileMapSave";actions.Children.Add(save);
+        });save.Name="TileMapSave";save.Classes.Add("primary");actions.Children.Add(save);
         actions.Children.Add(Button("Cancel",()=>Close(null)));
-        Grid.SetRow(actions,3);grid.Children.Add(actions);
+        Grid.SetRow(actions,3);Grid.SetColumnSpan(actions,3);grid.Children.Add(actions);
         Content=grid;
         Closed+=(_,_)=>_cache.Dispose();
         RefreshStatus(_brushError);
@@ -772,6 +786,8 @@ internal sealed class TileMapEditorWindow : Window
         private int _size,_strokeLayer;
         private bool _solid;
         private IPointer? _pointer;
+        // Resizing the painting viewport during an active stroke would change its coordinate frame.
+        internal bool HasActiveGesture => _pointer is not null;
         private TileMapPaintMode _gestureMode;
         private (int X,int Y)? _copyStart,_hover;
         private TileMapStamp? _placingStamp;
@@ -1092,3 +1108,4 @@ public partial class MainWindow
         SetStatus(EditorLocalization.Format("TileMapCount",result.Cells.Count,SceneTileMap.MaxCells));
     }
 }
+

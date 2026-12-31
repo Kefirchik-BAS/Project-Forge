@@ -8094,6 +8094,21 @@ public partial class MainWindow
             throw new Exception("Cancelled timeline edit wrote scene");
         editor = await Open();
         EditDraft(editor);
+        var studioDivider = Find<Control>(editor, "StudioAnimationDivider");
+        var studioInspector = Find<ScrollViewer>(editor, "StudioAnimationInspectorScroll");
+        var studioCanvas = Find<Border>(editor, "StudioAnimationCanvas");
+        var studioTimeline = Find<Control>(editor, "StudioAnimationTimeline");
+        Click(editor, "StudioAnimationFocus");
+        if (studioDivider.IsVisible || studioInspector.IsVisible)
+            throw new Exception("Animation focus did not hide inspector");
+        Click(editor, "StudioAnimationFocus");
+        await Task.Delay(80);
+        if (!studioDivider.IsVisible || !studioInspector.IsVisible || studioDivider.Bounds.Height < 40 ||
+            studioCanvas.Bounds.Height < 40 || !studioTimeline.IsVisible ||
+            !Find<Button>(editor, "AnimationTimelineApply").Classes.Contains("primary") ||
+            !ReferenceEquals(baseline, _currentScene))
+            throw new Exception("Animation Studio layout not restored");
+        CaptureTestWindow(editor, "studio-animation-timeline");
         Click(editor, "AnimationTimelineApply");
         for (int i = 0; i < 100 && ReferenceEquals(baseline, _currentScene); i++) await Task.Delay(20);
         SceneAnimationLibrary Current() => SceneAnimationLibrary.Read(_currentScene!.Entities.Single())!;

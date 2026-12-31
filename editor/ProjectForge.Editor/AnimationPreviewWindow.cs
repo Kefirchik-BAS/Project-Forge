@@ -30,7 +30,7 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly NumericUpDown _draftHold = new() { Name = "AnimationTimelineHold", Minimum = 1, Maximum = SceneSpriteAnimation.MaxHold,
         Increment = 1, FormatString = "0", Width = 90 };
     private int _holdIndex = -1;
-    private readonly TextBox _markerName = new() { Name = "AnimationTimelineMarkerName", MaxLength = AnimationFrameMarker.MaxName, Width = 210 };
+    private readonly TextBox _markerName = new() { Name = "AnimationTimelineMarkerName", MaxLength = AnimationFrameMarker.MaxName, MinWidth = 140, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _setMarker = new() { Name = "AnimationTimelineSetMarker" };
     private readonly Button _removeMarker = new() { Name = "AnimationTimelineRemoveMarker" };
     private int _markerIndex = -1;
@@ -40,6 +40,7 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly CheckBox _draftReverse = new() { Name = "AnimationTimelineReverse" };
     private bool _syncingDraftSettings;
     private const int ThumbnailPageSize = 7;
+    private static readonly IBrush StudioSelectedFrameBrush=Brush.Parse("#FFC070");
     private readonly ProjectBitmapCache _cache;
     private readonly ProjectBitmapCache _thumbnailCache;
     private readonly UniformGrid _thumbnailStrip = new() { Name = "AnimationPreviewThumbnails", Rows = 1, Columns = ThumbnailPageSize };
@@ -102,9 +103,9 @@ internal sealed class AnimationPreviewWindow : Window
             _thumbnailStrip.Children.Add(cell.Button);
         }
         Title = EditorLocalization.Get(_editableFrameLimit.HasValue ? "AnimationTimelineEdit" : "AnimationPreview");
-        Width = _editableFrameLimit.HasValue ? 760 : 680;
-        Height = _editableFrameLimit.HasValue ? 815 : 585;
-        MinWidth = 440; MinHeight = _editableFrameLimit.HasValue ? 655 : 425;
+        Width = _editableFrameLimit.HasValue ? 980 : 720;
+        Height = _editableFrameLimit.HasValue ? 710 : 585;
+        MinWidth = _editableFrameLimit.HasValue ? 700 : 440; MinHeight = _editableFrameLimit.HasValue ? 550 : 425;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         _play.Content = EditorLocalization.Get("AnimationPreviewPlay");
         _step.Content = EditorLocalization.Get("AnimationPreviewStep");
@@ -116,9 +117,10 @@ internal sealed class AnimationPreviewWindow : Window
         var ruler = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 8 };
         ruler.Children.Add(_timeline);
         Grid.SetColumn(_positionInput, 1); ruler.Children.Add(_positionInput);
-        var bottom = new StackPanel { Spacing = 5, Children = {
-            new TextBlock { Text = EditorLocalization.Get("AnimationPreviewTimeline"), FontWeight = FontWeight.SemiBold },
-            ruler, _thumbnailStrip, _position, controls, _frame } };
+        var bottom = new StackPanel { Spacing = 5, Children = { ruler, _thumbnailStrip, _position, controls, _frame } };
+        var settings=new StackPanel{Spacing=8};
+        var frameControls=new StackPanel{Spacing=5};
+        var playbackControls=new StackPanel{Spacing=5};
         if (_editableFrameLimit.HasValue)
         {
             _moveBefore.Content = EditorLocalization.Get("AnimationTimelineMoveBefore");
@@ -129,18 +131,17 @@ internal sealed class AnimationPreviewWindow : Window
             _redo.Content = EditorLocalization.Get("AnimationTimelineRedo");
             _apply.Content = EditorLocalization.Get("AnimationTimelineApply");
             _cancel.Content = EditorLocalization.Get("Cancel");
-            bottom.Children.Add(new TextBlock { Text = EditorLocalization.Get("AnimationTimelineEditHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
-            bottom.Children.Add(new WrapPanel { Children = { _moveBefore, _moveAfter, _duplicate, _remove, _undo, _redo } });
+            frameControls.Children.Add(new TextBlock { Text = EditorLocalization.Get("AnimationTimelineEditHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
+            frameControls.Children.Add(new WrapPanel { Children = { _moveBefore, _moveAfter, _duplicate, _remove, _undo, _redo } });
             _draftLoop.Content = EditorLocalization.Get("AnimationLoop");
             _draftMotion.Content = EditorLocalization.Get("AnimationMotionOnly");
             _draftPingPong.Content = EditorLocalization.Get("AnimationPingPong");
             _draftReverse.Content = EditorLocalization.Get("AnimationReverse");
-            bottom.Children.Add(new TextBlock { Text = EditorLocalization.Get("AnimationTimelinePlaybackSettings"), FontWeight = FontWeight.SemiBold });
             var playback = new WrapPanel { Children = {
                 new TextBlock { Text = EditorLocalization.Get("AnimationRate"), VerticalAlignment = VerticalAlignment.Center },
                 _draftFps, _draftLoop, _draftMotion, _draftPingPong, _draftReverse } };
-            bottom.Children.Add(playback);
-            bottom.Children.Add(new WrapPanel { Children = {
+            playbackControls.Children.Add(playback);
+            frameControls.Children.Add(new WrapPanel { Children = {
                 new TextBlock { Text = EditorLocalization.Get("AnimationTimelineHold"), VerticalAlignment = VerticalAlignment.Center },
                 _draftHold } });
             ToolTip.SetTip(_draftHold, EditorLocalization.Get("AnimationTimelineHoldHelp"));
@@ -149,7 +150,10 @@ internal sealed class AnimationPreviewWindow : Window
             _removeMarker.Content = EditorLocalization.Get("AnimationTimelineRemoveMarker");
             _markerName.PlaceholderText = EditorLocalization.Get("AnimationTimelineMarkerName");
             ToolTip.SetTip(_markerName, EditorLocalization.Get("AnimationTimelineMarkerHelp"));
-            bottom.Children.Add(new WrapPanel { Children = { _markerName, _setMarker, _removeMarker } });
+            var markerControls=new StackPanel {Spacing=4,Children={_markerName,new WrapPanel{Children={_setMarker,_removeMarker}}}};
+            settings.Children.Add(StudioDialog.Section(EditorLocalization.Get("AnimationTimelineEdit"),frameControls));
+            settings.Children.Add(StudioDialog.Section(EditorLocalization.Get("AnimationTimelinePlaybackSettings"),playbackControls));
+            settings.Children.Add(StudioDialog.Section(EditorLocalization.Get("AnimationTimelineMarkerName"),markerControls));
             _markerName.TextChanged += (_, _) => { if (!_syncingDraftSettings) RefreshMarkerButtons(); };
             _setMarker.Click += (_, _) => ChangeDraftMarker(false);
             _removeMarker.Click += (_, _) => ChangeDraftMarker(true);
@@ -159,7 +163,7 @@ internal sealed class AnimationPreviewWindow : Window
             _draftMotion.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
             _draftPingPong.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
             _draftReverse.IsCheckedChanged += (_, _) => ChangeDraftPlayback();
-            bottom.Children.Add(new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _apply, _cancel } });
+            _apply.Classes.Add("primary");
             _moveBefore.Click += (_, _) => ChangeDraft(DraftAction.Before);
             _moveAfter.Click += (_, _) => ChangeDraft(DraftAction.After);
             _duplicate.Click += (_, _) => ChangeDraft(DraftAction.Duplicate);
@@ -169,11 +173,26 @@ internal sealed class AnimationPreviewWindow : Window
             _apply.Click += (_, _) => { if (_draftChanged && ValidDraftRate() && ValidDraftHold()) Close(new EditResult(_clip, _cursor.CurrentIndex)); };
             _cancel.Click += (_, _) => Close(null);
         }
-        var body = new DockPanel { Margin = new Thickness(12) };
-        DockPanel.SetDock(bottom, Dock.Bottom);
-        body.Children.Add(bottom);
-        body.Children.Add(new Border { Background = new SolidColorBrush(Color.Parse("#151E28")), Margin = new Thickness(0,0,0,8), Child = _image });
-        Content = body;
+        // The large image and timeline remain visible while editing the right-hand properties.
+        var body=new Grid{Margin=new Thickness(12),ColumnDefinitions=new(_editableFrameLimit.HasValue?"*,6,300":"*"),
+            RowDefinitions=new(_editableFrameLimit.HasValue?"*,Auto,Auto":"*,Auto"),ColumnSpacing=5,RowSpacing=8};
+        var preview=new Border{Name="StudioAnimationCanvas",Background=Brush.Parse("#141B26"),BorderBrush=Brush.Parse("#303947"),
+            BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5),Child=_image};
+        body.Children.Add(preview);
+        if(_editableFrameLimit.HasValue)
+        {
+            body.ColumnDefinitions[0].MinWidth=330;body.ColumnDefinitions[2].MinWidth=230;
+            var divider=StudioDialog.Divider(body,1,0,"StudioAnimationDivider");
+            var inspector=new ScrollViewer{Name="StudioAnimationInspectorScroll",Content=settings,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            Grid.SetColumn(inspector,2);body.Children.Add(inspector);
+            var focus=StudioPaneFocus.Create(this,body,divider,inspector,"StudioAnimationFocus");
+            var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={focus,_cancel,_apply}};
+            Grid.SetRow(actions,2);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
+        }
+        var timeline=StudioDialog.Section(EditorLocalization.Get("AnimationPreviewTimeline"),bottom);timeline.Name="StudioAnimationTimeline";
+        Grid.SetRow(timeline,1);Grid.SetColumnSpan(timeline,_editableFrameLimit.HasValue?3:1);body.Children.Add(timeline);
+        Content=body;
         _play.Click += (_, _) => { if (_timer.IsEnabled) Pause(); else Play(); };
         _previous.Click += (_, _) => Seek(Math.Max(0, _cursor.SequenceIndex - 1));
         _next.Click += (_, _) => Seek(Math.Min(_cursor.SequenceLength - 1, _cursor.SequenceIndex + 1));
@@ -314,7 +333,7 @@ internal sealed class AnimationPreviewWindow : Window
             _thumbnailsLoaded = true;
         }
         foreach (var cell in _thumbnails)
-            cell.Button.BorderBrush = cell.Position == _cursor.SequenceIndex ? Brushes.DeepSkyBlue : Brushes.Transparent;
+            cell.Button.BorderBrush = cell.Position == _cursor.SequenceIndex ? StudioSelectedFrameBrush : Brushes.Transparent;
     }
 
     /// <summary>First visit of an authored index in the current playback sequence, even under ping-pong and reverse.</summary>
@@ -505,3 +524,4 @@ internal sealed class AnimationPreviewWindow : Window
     internal TileSourceRect? CurrentRegion => _cursor.CurrentRegion;
     internal int CurrentPosition => _cursor.SequenceIndex;
 }
+
