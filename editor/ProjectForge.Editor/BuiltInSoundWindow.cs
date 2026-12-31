@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.Audio;
@@ -20,8 +21,8 @@ internal sealed class BuiltInSoundWindow : Window
     private readonly ComboBox _category=new(){Name="ReadySoundCategory",MinWidth=155};
     private readonly TextBox _search=new(){Name="ReadySoundSearch",MaxLength=128};
     private readonly ListBox _list=new(){Name="ReadySoundList"};
-    private readonly TextBlock _count=new(){Opacity=.8};
-    private readonly TextBlock _title=new(){FontSize=21,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _count=new(){Name="StudioReadySoundCount",Opacity=.8};
+    private readonly TextBlock _title=new(){Name="StudioReadySoundTitle",FontSize=16,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _details=new(){TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
     private readonly StackPanel _waveform=new(){Orientation=Orientation.Horizontal,Spacing=2,Height=88,
@@ -38,28 +39,29 @@ internal sealed class BuiltInSoundWindow : Window
 
     internal BuiltInSoundWindow()
     {
-        Name="BuiltInSoundWindow";Title=T("ReadySoundTitle");Width=760;Height=495;MinWidth=580;MinHeight=375;
+        Name="BuiltInSoundWindow";Title=T("ReadySoundTitle");Width=800;Height=510;MinWidth=580;MinHeight=375;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _category.ItemsSource=new[]{new CategoryRow(null,T("PrototypeGalleryAll"))}.Concat(
             Enum.GetValues<BuiltInSoundCatalog.Category>().Select(c=>new CategoryRow(c,T(BuiltInSoundCatalog.CategoryKey(c))))).ToArray();
         _category.SelectedIndex=0;
         _search.PlaceholderText=T("ReadySoundSearch");
-        var filters=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=8};
-        filters.Children.Add(_category);Grid.SetColumn(_search,1);filters.Children.Add(_search);
-        var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text=T("ReadySoundHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.85},filters,_count}};
-        var preview=new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),
-            Child=_waveform};
-        var details=new ScrollViewer{Content=new StackPanel{Spacing=10,Children={_title,_details,preview,
-            new WrapPanel{Children={_play,_stop}},_status}}};
-        var body=new Grid{ColumnDefinitions=new("1*,1*"),ColumnSpacing=12};
-        body.Children.Add(_list);Grid.SetColumn(details,1);body.Children.Add(details);
+        _import.Classes.Add("primary");
+        _list.ItemTemplate=new FuncDataTemplate<SoundRow>((row,_)=>row is null?null:new StackPanel
+        {
+            Name="StudioReadySoundRow",Tag=row.Entry.Id,Spacing=2,Margin=new Thickness(3),
+            Children={new TextBlock{Text=T(BuiltInSoundCatalog.NameKey(row.Entry)),FontWeight=FontWeight.SemiBold,
+                TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis},
+                new TextBlock{Text=T(BuiltInSoundCatalog.CategoryKey(row.Entry.Group))+" · "+EditorLocalization.Format("StudioReadySoundDuration",row.Entry.Milliseconds),
+                    FontSize=11,Foreground=Brush.Parse("#B4C1D3")}}
+        });
+        var filters=new StackPanel{Spacing=6,Children={_search,_category}};
+        var preview=StudioAssetCatalog.Surface(_waveform);
+        var detail=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_details),preview,
+            new WrapPanel{Children={_play,_stop}},_status}};
         var cancel=new Button{Name="ReadySoundCancel",Content=T("Cancel"),IsCancel=true};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
-            Spacing=8,Children={cancel,_import}};
-        var root=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=12,Margin=new Thickness(16)};
-        root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);
-        Content=root;
+        var footer=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,_import}};
+        Content=StudioAssetCatalog.Build(this,Title!,new TextBlock{Text=T("ReadySoundHelp"),TextWrapping=TextWrapping.Wrap},
+            _search,filters,_list,_count,_title,detail,footer,"StudioReadySound");
         _category.SelectionChanged+=(_,_)=>Refresh();
         _search.TextChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>{if(!_refreshing)ShowSelection();};
@@ -97,7 +99,7 @@ internal sealed class BuiltInSoundWindow : Window
         _refreshing=true;
         try{_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();}
         finally{_refreshing=false;}
-        _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
+        _count.Text=EditorLocalization.Format("StudioReadySoundCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
         ShowSelection();
     }
 
