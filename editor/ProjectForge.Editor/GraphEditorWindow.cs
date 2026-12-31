@@ -2060,6 +2060,7 @@ internal sealed partial class GraphEditorWindow : Window
     private void RefreshInspector()
     {
         ResetPropertiesScrollForSelection();
+        ValidateReadySoundSelection();
         _inspector.Children.Clear();
         if (_groupNodes.Count > 1)
         {
@@ -2165,7 +2166,7 @@ internal sealed partial class GraphEditorWindow : Window
             }
             var clips = _audioOptions;
             keyChoice = new ComboBox { Name="GraphAudioClipInput",ItemsSource = clips, SelectedIndex = Array.FindIndex(clips, a =>
-                a.Key == SceneGraphDraft.ReadValue(node, "asset_path")), HorizontalAlignment = HorizontalAlignment.Stretch };
+                a.Key == ReadySoundInspectorPath(node)), HorizontalAlignment = HorizontalAlignment.Stretch };
             _inspector.Children.Add(Label(T("GraphAudioClip")));
             _inspector.Children.Add(keyChoice);
             // The import is explicit; choosing a ready sound only changes the local picker until Apply.
@@ -2174,6 +2175,7 @@ internal sealed partial class GraphEditorWindow : Window
                 var ready=new Button{Name="GraphReadySound",Content=T("ReadySoundTitle"),IsEnabled=!_readySoundImportBusy};
                 ToolTip.SetTip(ready,T("ReadySoundGraphHint"));
                 var picker=keyChoice;
+                TrackReadySoundSelection(id,picker);
                 ready.Click+=async(_,_)=>await ImportReadyGraphSoundAsync(id,directory,picker,ready);
                 _inspector.Children.Add(ready);
             }
