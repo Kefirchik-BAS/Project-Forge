@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using ProjectForge.VisualLogic;
@@ -9,6 +10,51 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
+    private bool _studioFocusMode;
+    private Action<bool>? _setStudioFocus;
+
+    /// <summary>Temporarily use the entire graph workspace without rebuilding the inspector or altering the authored draft.</summary>
+    private Control BuildStudioFocusToggle(Grid body,GridSplitter divider,Control sidebar)
+    {
+        var toggle=new ToggleButton {Name="GraphStudioFocusToggle",Content=T("GraphStudioFocus"),Padding=new Thickness(7,4)};
+        toggle.Classes.Add("studio-mode");
+        ToolTip.SetTip(toggle,T("GraphStudioFocusHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(toggle,T("GraphStudioFocus"));
+        var inspectorColumn=body.ColumnDefinitions[2];var dividerColumn=body.ColumnDefinitions[1];
+        GridLength inspectorWidth=inspectorColumn.Width,dividerWidth=dividerColumn.Width;
+        double inspectorMin=inspectorColumn.MinWidth,spacing=body.ColumnSpacing;
+        void SetFocus(bool active)
+        {
+            if(active==_studioFocusMode||_saving||_canvasPointerBusy||
+                _groupDeletePending||_groupDisconnectPending||_variablePastePending)
+            {toggle.IsChecked=_studioFocusMode;return;}
+            _studioFocusMode=active;
+            if(active)
+            {
+                inspectorWidth=inspectorColumn.Width;dividerWidth=dividerColumn.Width;
+                inspectorMin=inspectorColumn.MinWidth;spacing=body.ColumnSpacing;
+                sidebar.IsVisible=divider.IsVisible=false;
+                inspectorColumn.MinWidth=0;inspectorColumn.Width=new GridLength(0);
+                dividerColumn.Width=new GridLength(0);body.ColumnSpacing=0;
+            }
+            else
+            {
+                inspectorColumn.Width=inspectorWidth;inspectorColumn.MinWidth=inspectorMin;
+                dividerColumn.Width=dividerWidth;body.ColumnSpacing=spacing;
+                sidebar.IsVisible=divider.IsVisible=true;
+            }
+            toggle.IsChecked=active;
+            UpdateStudioStructureDock();
+        }
+        _setStudioFocus=SetFocus;
+        toggle.Click+=(_,_)=>SetFocus(!_studioFocusMode);
+        KeyDown+=(_,e)=>{
+            if(e.Handled||e.Key!=Key.F11||e.KeyModifiers!=KeyModifiers.None)return;
+            SetFocus(!_studioFocusMode);e.Handled=true;
+        };
+        return toggle;
+    }
+
     /// <summary>Graph paper is a single tiled drawing, not hundreds of hit-testable line controls.
     /// The grid is a visual aid only; existing alignment magnets and authored coordinates are unchanged.</summary>
     private static IBrush BuildStudioGraphGrid()

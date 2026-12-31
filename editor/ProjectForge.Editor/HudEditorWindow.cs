@@ -116,8 +116,8 @@ internal sealed partial class HudEditorWindow : Window
         grid.ColumnDefinitions[0].MinWidth=175;
         grid.ColumnDefinitions[2].MinWidth=235;
         grid.ColumnDefinitions[4].MinWidth=210;
-        StudioDialog.Divider(grid,1,1,"HudListDivider");
-        StudioDialog.Divider(grid,3,1,"HudInspectorDivider");
+        var listDivider=StudioDialog.Divider(grid,1,1,"HudListDivider");
+        var inspectorDivider=StudioDialog.Divider(grid,3,1,"HudInspectorDivider");
         Grid.SetColumnSpan(help, 5); grid.Children.Add(help);
         var listPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6 };
         var find=new TextBox {Name="HudStudioFind",PlaceholderText=T("HudStudioSearch"),MaxLength=120};
@@ -173,7 +173,14 @@ internal sealed partial class HudEditorWindow : Window
             if(e.Key==Key.Enter){e.Handled=true;FindElement(e.KeyModifiers.HasFlag(KeyModifiers.Shift)?-1:1);}
             else if(e.Key==Key.Escape&&!string.IsNullOrEmpty(find.Text)){find.Text="";e.Handled=true;}
         };
-        KeyDown+=(_,e)=>{if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){find.Focus();find.SelectAll();e.Handled=true;}};
+        KeyDown+=(_,e)=>{
+            if(e.Handled||e.Key!=Key.F||e.KeyModifiers!=KeyModifiers.Control)return;
+            if(_hudFocusMode)_setHudFocus?.Invoke(false);
+            if(!_hudFocusMode)Avalonia.Threading.Dispatcher.UIThread.Post(()=>{
+                if(IsVisible&&!_hudFocusMode){find.Focus();find.SelectAll();}
+            },Avalonia.Threading.DispatcherPriority.Loaded);
+            e.Handled=true;
+        };
         // Always expose basic creation and selection actions; the ready library is the first scrollable group.
         Button Compact(Button command, string shortKey, string? name = null)
         {
@@ -241,6 +248,7 @@ internal sealed partial class HudEditorWindow : Window
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var propertiesPane=StudioDialog.Section(T("HeadingInspector"),scroll);
         Grid.SetColumn(propertiesPane,4); Grid.SetRow(propertiesPane,1);grid.Children.Add(propertiesPane);
+        ConfigureHudStudioFocus(grid,elementsPane,propertiesPane,listDivider,inspectorDivider);
         var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 4 };
         var snap = new CheckBox { Name = "HudStudioSnapEnabled", Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));

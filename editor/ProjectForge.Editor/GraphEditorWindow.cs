@@ -742,7 +742,9 @@ internal sealed partial class GraphEditorWindow : Window
         _status.VerticalAlignment=VerticalAlignment.Center;
         footer.Children.Add(help);
         Grid.SetColumn(_status,1);footer.Children.Add(_status);
-        Grid.SetColumn(zoomBar,2);footer.Children.Add(zoomBar);
+        var viewControls=new StackPanel {Orientation=Orientation.Horizontal,Spacing=4,VerticalAlignment=VerticalAlignment.Center,
+            Children={BuildStudioFocusToggle(body,divider,sidebarSurface),zoomBar}};
+        Grid.SetColumn(viewControls,2);footer.Children.Add(viewControls);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
         _save.Classes.Add("primary");
@@ -786,7 +788,12 @@ internal sealed partial class GraphEditorWindow : Window
             if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
             {
                 if (_rulesPanel?.IsVisible == true) { _ruleFilter.Focus(); _ruleFilter.SelectAll(); }
-                else ShowGraphSidebar(GraphSidebarSection.Navigation, focusSearch: true);
+                else
+                {
+                    // An explicit search request restores the hidden navigation controls before taking keyboard focus.
+                    if (_studioFocusMode) _setStudioFocus?.Invoke(false);
+                    if (!_studioFocusMode) ShowGraphSidebar(GraphSidebarSection.Navigation, focusSearch: true);
+                }
                 e.Handled = true; return;
             }
             if (e.Key == Key.F3 && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == KeyModifiers.Shift))

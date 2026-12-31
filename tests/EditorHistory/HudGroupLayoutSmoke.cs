@@ -164,6 +164,32 @@ public partial class MainWindow
             await Until(() => layer.Bounds.Height > 1 && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
                 "HUD studio did not show the actual 16:9 preview.");
             CaptureTestWindow(editor, "hud-studio-anchor");
+            // The same real canvas expands, with no draft edit, aspect change or replacement inspector.
+            var focus=Find<ToggleButton>(editor,"HudStudioFocusToggle");
+            var beforeFocus=layer.Document!();
+            double normalWidth=layer.Bounds.Width,normalListWidth=list.Bounds.Width;
+            var filter=Find<TextBox>(editor,"HudStudioFind");filter.Text="Здоровье";
+            focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!list.IsEffectivelyVisible&&!propertyFields.IsEffectivelyVisible&&layer.Bounds.Width>normalWidth+100,
+                "HUD focus did not free the side panel space.");
+            if(focus.IsChecked!=true||aspect.SelectedIndex!=1||layer.Selected?.Invoke()!=c.Id||
+                !ReferenceEquals(beforeFocus,layer.Document!())||Math.Abs(layer.Bounds.Width-layer.Bounds.Height*16d/9)>3)
+                throw new Exception("HUD focus changed authored layout, selection or ratio.");
+            CaptureTestWindow(editor,"hud-studio-focus");
+            focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>list.IsEffectivelyVisible&&propertyFields.IsEffectivelyVisible&&
+                Math.Abs(layer.Bounds.Width-normalWidth)<3&&Math.Abs(list.Bounds.Width-normalListWidth)<3,
+                "HUD focus did not restore both panel widths.");
+            if(focus.IsChecked==true||filter.Text!="Здоровье"||!ReferenceEquals(beforeFocus,layer.Document!())||layer.Selected?.Invoke()!=c.Id)
+                throw new Exception("HUD focus lost the selected element, search or draft.");
+            editor.RaiseEvent(new KeyEventArgs {RoutedEvent=InputElement.KeyDownEvent,Key=Key.F11});
+            await Until(()=>focus.IsChecked==true&&!list.IsEffectivelyVisible,"HUD F11 did not enter focus.");
+            editor.RaiseEvent(new KeyEventArgs {RoutedEvent=InputElement.KeyDownEvent,Key=Key.F,KeyModifiers=KeyModifiers.Control});
+            await Until(()=>focus.IsChecked!=true&&filter.IsEffectivelyVisible&&Math.Abs(layer.Bounds.Width-normalWidth)<3,
+                "HUD Ctrl+F did not restore the layer search.");
+            if(!ReferenceEquals(beforeFocus,layer.Document!())||layer.Selected?.Invoke()!=c.Id||filter.Text!="Здоровье")
+                throw new Exception("HUD search from focus changed the selected object or draft.");
+            filter.Text="";
             // The chosen 6B workspace opens a bounded geometry review and jumps to an exact element and screen aspect.
             var sizeCheck = Find<Button>(editor, "HudStudioCheckSizes");
             var beforeReview = layer.Document!();

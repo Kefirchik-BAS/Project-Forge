@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.Input;
 using Avalonia.Media;
 using ProjectForge.GameUI;
 
@@ -18,6 +19,9 @@ internal sealed partial class HudEditorWindow
     private readonly StackPanel _studioHudImage = new() { Name = "HudStudioImageGroup", Spacing = 3 };
     private readonly StackPanel _studioHudBackground = new() { Spacing = 3 };
     private readonly CheckBox _studioHudGuides = new() { Name = "HudStudioAnchorGuides", IsChecked = true };
+    private readonly ToggleButton _hudFocusToggle = new() {Name="HudStudioFocusToggle",Padding=new Thickness(9,3)};
+    private bool _hudFocusMode;
+    private Action<bool>? _setHudFocus;
     private readonly Button _hudReanchor = new() {Name="HudStudioReanchor",HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
 
     /// <summary>Keep the workspace header compact; the complete original usage hint remains available in place.</summary>
@@ -29,9 +33,56 @@ internal sealed partial class HudEditorWindow
         ToolTip.SetTip(toggle, T("HudHelp"));
         Avalonia.Automation.AutomationProperties.SetName(toggle, T("HudStudioHelp"));
         toggle.IsCheckedChanged += (_, _) => help.IsVisible = toggle.IsChecked == true;
-        var line = new Grid { ColumnDefinitions = new("*,Auto"), Children = { title, toggle } };
-        Grid.SetColumn(toggle, 1);
+        _hudFocusToggle.Content=T("HudStudioFocus");
+        _hudFocusToggle.Classes.Add("studio-mode");
+        ToolTip.SetTip(_hudFocusToggle,T("HudStudioFocusHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(_hudFocusToggle,T("HudStudioFocus"));
+        var line = new Grid { ColumnDefinitions = new("*,Auto,Auto"),ColumnSpacing=5, Children = { title, _hudFocusToggle, toggle } };
+        Grid.SetColumn(_hudFocusToggle,1);Grid.SetColumn(toggle, 2);
         return new StackPanel { Spacing = 4, Children = { line, help } };
+    }
+
+    /// <summary>Temporarily widen the live HUD preview, keeping the same list, inspector, element data and input fields.</summary>
+    private void ConfigureHudStudioFocus(Grid layout,Control elements,Control properties,Control listDivider,Control inspectorDivider)
+    {
+        int[] columns=[0,1,3,4];
+        Control[] panels=[elements,listDivider,inspectorDivider,properties];
+        var widths=new GridLength[columns.Length];
+        var minimums=new double[columns.Length];
+        double originalSpacing=layout.ColumnSpacing;
+        void SetFocus(bool active)
+        {
+            if(active==_hudFocusMode||_manipulation.GestureActive)
+            {_hudFocusToggle.IsChecked=_hudFocusMode;return;}
+            _hudFocusMode=active;
+            if(active)
+            {
+                originalSpacing=layout.ColumnSpacing;
+                for(int i=0;i<columns.Length;i++)
+                {
+                    var column=layout.ColumnDefinitions[columns[i]];
+                    widths[i]=column.Width;minimums[i]=column.MinWidth;
+                    panels[i].IsVisible=false;column.MinWidth=0;column.Width=new GridLength(0);
+                }
+                layout.ColumnSpacing=0;
+            }
+            else
+            {
+                for(int i=0;i<columns.Length;i++)
+                {
+                    var column=layout.ColumnDefinitions[columns[i]];
+                    column.Width=widths[i];column.MinWidth=minimums[i];panels[i].IsVisible=true;
+                }
+                layout.ColumnSpacing=originalSpacing;
+            }
+            _hudFocusToggle.IsChecked=active;
+        }
+        _setHudFocus=SetFocus;
+        _hudFocusToggle.Click+=(_,_)=>SetFocus(!_hudFocusMode);
+        KeyDown+=(_,e)=>{
+            if(e.Handled||e.Key!=Key.F11||e.KeyModifiers!=KeyModifiers.None)return;
+            SetFocus(!_hudFocusMode);e.Handled=true;
+        };
     }
 
     /// <summary>Use the actual existing fields in compact responsive pairs, retaining their original validation and values.</summary>
