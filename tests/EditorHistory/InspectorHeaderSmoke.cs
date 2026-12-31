@@ -312,6 +312,8 @@ public partial class MainWindow
             await VerifyStudioRecipeSearchAsync(baseline);
             await VerifyStudioMotionSoundChoicesAsync(baseline);
             await VerifyStudioGroupEffectRemovalAsync(baseline);
+            await VerifyStudioGroupFormationAsync(baseline,a.Id,b.Id,c.Id);Unchanged();
+            await VerifyStudioGroupColliderRemovalAsync(baseline,a.Id,b.Id,c.Id);Unchanged();
         }
         finally
         {
@@ -321,6 +323,105 @@ public partial class MainWindow
         }
     }
 
+
+    /// <summary>Arrange three exact scene origins in different formations, apply the arc through the inspector and undo.</summary>
+    private async Task VerifyStudioGroupFormationAsync(ForgeSceneManifest scene,Guid firstId,Guid secondId,Guid thirdId)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        if(!ReferenceEquals(scene,_currentScene))throw new Exception("Formation fixture changed.");
+        var ids=new[]{firstId,secondId,thirdId};var selected=ids.Select(id=>scene.Entities.Single(e=>e.Id==id)).ToArray();
+        var targets=GroupVariationPlan.Prepare(scene,selected,new HashSet<Guid>());
+        var request=new GroupFormationRequest(GroupFormationKind.Line,GroupFormationOrder.Scene,GroupFormationFacing.Preserve,0,0,100,64,2,100,90,180);
+        var line=GroupFormationPlan.Review(targets,request);
+        if(!line.CanApply||line.Rows[0].After?.PositionX!=0||line.Rows[0].After?.PositionY!=-100||line.Rows[2].After?.PositionY!=100)
+            throw new Exception("Rotated line formation lost its center.");
+        var grid=GroupFormationPlan.Review(targets,request with{Kind=GroupFormationKind.Grid,Angle=0,StepX=64});
+        if(!grid.CanApply||grid.Rows[0].After?.PositionX!=-32||grid.Rows[0].After?.PositionY!=-32||
+            grid.Rows[1].After?.PositionX!=32||grid.Rows[2].After?.PositionY!=32)
+            throw new Exception("Grid formation did not preserve exact spacing.");
+        var blocked=GroupFormationPlan.Review(GroupVariationPlan.Prepare(scene,selected,new HashSet<Guid>{firstId}),request);
+        if(blocked.CanApply||blocked.Changes.Count!=0)throw new Exception("Protected formation applied a partial arrangement.");
+        byte[] bytes=File.ReadAllBytes(scene.SceneFilePath);_fixedObjects.Remove(firstId);RefreshHierarchy(selectionIds:ids);GroupTransformExpander.IsExpanded=true;
+        for(int i=0;i<80&&(!GroupFormationButton.IsVisible||!GroupFormationButton.IsEnabled);i++)await Task.Delay(25);
+        Click(GroupFormationButton);for(int i=0;i<120&&!OwnedWindows.OfType<GroupFormationWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+        var dialog=OwnedWindows.OfType<GroupFormationWindow>().Single(w=>w.IsVisible);
+        try{
+            Field<ComboBox>(dialog,"GroupFormationKind").SelectedIndex=(int)GroupFormationKind.Arc;
+            Field<TextBox>(dialog,"GroupFormationX").Text="0";Field<TextBox>(dialog,"GroupFormationY").Text="0";
+            Field<TextBox>(dialog,"GroupFormationRadius").Text="100";Field<TextBox>(dialog,"GroupFormationSweep").Text="180";
+            Field<ComboBox>(dialog,"GroupFormationFacing").SelectedIndex=(int)GroupFormationFacing.Outward;await Task.Delay(80);
+            var apply=Field<Button>(dialog,"GroupFormationApply");var search=Field<TextBox>(dialog,"GroupFormationSearch");
+            var list=Field<ListBox>(dialog,"GroupFormationRows");search.Text=secondId.ToString("D");await Task.Delay(60);
+            if(!apply.IsEnabled||list.Items.OfType<GroupFormationRow>().Single().Id!=secondId)
+                throw new Exception("Formation UUID search lost exact review.");
+            search.Text="";await Task.Delay(60);CaptureTestWindow(dialog,"studio-group-dashboard-formation");
+            Click(apply);for(int i=0;i<120&&(dialog.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
+            if(dialog.IsVisible||ReferenceEquals(scene,_currentScene)||!UndoMenu.IsEnabled||!HasChanges||
+                !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(bytes))throw new Exception("Formation was not a single unsaved edit.");
+            var next=_currentScene!;var poses=ids.Select(id=>ForgeSceneTransform2D.Read(next.Entities.Single(e=>e.Id==id))).ToArray();
+            if(poses[0].PositionX!=100||poses[0].PositionY!=0||poses[0].RotationDegrees!=0||
+                poses[1].PositionX!=0||poses[1].PositionY!=100||poses[1].RotationDegrees!=90||
+                poses[2].PositionX!=-100||poses[2].PositionY!=0||poses[2].RotationDegrees!=180||
+                !SelectedIds().ToHashSet().SetEquals(ids)||
+                next.Entities.Any(e=>!e.Components.Where(c=>c.TypeId!="forge.transform2d").SequenceEqual(scene.Entities.Single(old=>old.Id==e.Id).Components.Where(c=>c.TypeId!="forge.transform2d"))))
+                throw new Exception("Arc formation changed exact positions, selection or unrelated components.");
+            MoveHistory(false);if(!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Formation undo was not exact.");
+            MoveHistory(true);if(!ReferenceEquals(next,_currentScene))throw new Exception("Formation redo changed snapshot.");
+            MoveHistory(false);
+        }finally{if(dialog.IsVisible)dialog.Close();}
+    }
+
+    /// <summary>Apply exact group collider removal through the inspector, preserve unrelated components and undo once.</summary>
+    private async Task VerifyStudioGroupColliderRemovalAsync(ForgeSceneManifest scene,Guid firstId,Guid secondId,Guid thirdId)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        if(!ReferenceEquals(scene,_currentScene))throw new Exception("Collider removal fixture changed.");
+        var ids=new[]{firstId,secondId,thirdId};var selected=ids.Select(id=>scene.Entities.Single(e=>e.Id==id)).ToArray();
+        var empty=new HashSet<Guid>();var guard=GroupComponentRemovalGuard.From(null);
+        var graphBlocked=GroupColliderRemovalPlan.Review(scene,selected,empty,empty,new GroupComponentRemovalGuard(true,"preview",new HashSet<Guid>{firstId}));
+        if(graphBlocked.CanApply||!ReferenceEquals(graphBlocked.Scene,scene)||graphBlocked.Rows[0].Blocked!="GroupColliderRemoveReferenced")
+            throw new Exception("Graph-addressed collider was not protected.");
+        var playerScene=new ScenePlayer(firstId,60).Write(scene);
+        var playerBlocked=GroupColliderRemovalPlan.Review(playerScene,selected,empty,empty,guard);
+        if(playerBlocked.CanApply||playerBlocked.Rows[0].Blocked!="GroupColliderRemovePlayer")throw new Exception("Player collider was not protected.");
+        var owner=SceneDistanceJoint2D.Write(SceneBox2D.Write(selected[0],new SceneBox2D(44,40,Dynamic:true)),new SceneDistanceJoint2D(secondId));
+        var jointScene=scene with{Entities=[owner,selected[1],selected[2]]};
+        var joints=GroupColliderRemovalPlan.Review(jointScene,jointScene.Entities,empty,empty,guard);
+        if(joints.CanApply||joints.Rows[0].Blocked!="GroupColliderRemoveJoint"||joints.Rows[1].Blocked!="GroupColliderRemoveJoint"||
+            !ReferenceEquals(joints.Scene,jointScene))throw new Exception("Collider removal could retire an authored joint.");
+        var unknown=GroupColliderRemovalPlan.Review(scene,selected,empty,empty,GroupComponentRemovalGuard.Unknown);
+        if(unknown.CanApply||unknown.Rows[0].Blocked!="GroupColliderRemoveGraphUnavailable")
+            throw new Exception("Unverified graph did not protect collider removal.");
+        byte[] bytes=File.ReadAllBytes(scene.SceneFilePath);
+        _fixedObjects.Remove(firstId);RefreshHierarchy(selectionIds:ids);GroupPhysicsExpander.IsExpanded=true;
+        for(int i=0;i<80&&(!GroupColliderRemoveButton.IsVisible||!GroupColliderRemoveButton.IsEnabled);i++)await Task.Delay(25);
+        if(!GroupColliderRemoveButton.IsEnabled)throw new Exception("Group collider removal action unavailable.");
+        Click(GroupColliderRemoveButton);
+        for(int i=0;i<120&&!OwnedWindows.OfType<GroupColliderRemovalWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+        var dialog=OwnedWindows.OfType<GroupColliderRemovalWindow>().Single(w=>w.IsVisible);
+        try{
+            var list=Field<ListBox>(dialog,"GroupColliderRemoveRows");var search=Field<TextBox>(dialog,"GroupColliderRemoveSearch");
+            var apply=Field<Button>(dialog,"GroupColliderRemoveApply");
+            search.Text=secondId.ToString("D");await Task.Delay(80);
+            if(list.Items.Count!=1||list.Items.OfType<GroupColliderRemovalRow>().Single().Id!=secondId||!apply.IsEnabled)
+                throw new Exception("Collider removal UUID filter lost exact target or full-scope application.");
+            search.Text="";Field<ComboBox>(dialog,"GroupColliderRemoveFilter").SelectedIndex=1;await Task.Delay(80);
+            if(list.Items.Count!=2)throw new Exception("Collider removal eligible filter incorrect.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-collider-removal");
+            Click(apply);
+            for(int i=0;i<120&&(dialog.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
+            if(dialog.IsVisible||ReferenceEquals(scene,_currentScene)||!UndoMenu.IsEnabled||!HasChanges||
+                _currentScene!.Entities.Any(e=>SceneBox2D.Read(e).HasValue)||!ReferenceEquals(_currentScene.Entities.Single(e=>e.Id==thirdId),selected[2])||
+                !SelectedIds().ToHashSet().SetEquals(ids)||!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(bytes))
+                throw new Exception("Explicit removal did not preserve unrelated objects, group, history or saved bytes.");
+            var removed=_currentScene;MoveHistory(false);
+            if(!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("One undo did not restore collider group.");
+            MoveHistory(true);if(!ReferenceEquals(removed,_currentScene))throw new Exception("Collider removal redo changed snapshot.");
+            MoveHistory(false);
+        }finally{if(dialog.IsVisible)dialog.Close();}
+    }
 
     /// <summary>Exercise exact C# source and binding reviews plus dependency filtering without publishing anything.</summary>
     private async Task VerifyStudioCodeNavigationAsync()
@@ -402,11 +503,11 @@ public partial class MainWindow
         var denied=GroupEffectEditPlan.Review(fixture,selected,request,empty,empty);
         if(denied.CanApply||!ReferenceEquals(fixture,denied.Scene)||denied.Rows[0].Blocked!="GroupEffectRemoveGraphUnavailable")
             throw new Exception("Unverified graph did not block effect removal.");
-        var graphGuard=new GroupEffectRemovalGuard(true,"test",new HashSet<Guid>{second.Id});
+        var graphGuard=new GroupComponentRemovalGuard(true,"test",new HashSet<Guid>{second.Id});
         var guarded=GroupEffectEditPlan.Review(fixture,selected,request,empty,empty,graphGuard);
         if(guarded.CanApply||!ReferenceEquals(fixture,guarded.Scene)||guarded.Rows[1].Blocked!="GroupEffectRemoveReferenced")
             throw new Exception("Graph-addressed effect target was not protected.");
-        var guard=GroupEffectRemovalGuard.From(null);
+        var guard=GroupComponentRemovalGuard.From(null);
         var dialog=new GroupEffectEditWindow(fixture,selected,empty,empty,guard);
         var closed=dialog.ShowDialog<GroupEffectEditReview?>(this);
         GroupEffectEditReview? result=null;

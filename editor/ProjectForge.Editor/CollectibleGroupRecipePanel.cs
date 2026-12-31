@@ -29,7 +29,7 @@ internal sealed class CollectibleGroupRecipePanel:StackPanel
         _visible=_eligible;
         _items=new ListBox{Name=controlPrefix+"Items",ItemsSource=_eligible,SelectionMode=SelectionMode.Multiple,Height=190,
             ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<PickupChoice>((item,_)=>item is null?null:new TextBlock{Text=item.Label,TextWrapping=TextWrapping.Wrap})};
-        var search=new TextBox{Name=controlPrefix+"Search",PlaceholderText=L("ArchiveSearchHint"),MaxLength=180};
+        var search=new TextBox{Name=controlPrefix+"Search",PlaceholderText=L("StudioIdentitySearchHint"),MaxLength=180};
         _count=new TextBlock{Name=controlPrefix+"SearchCount",FontSize=11,TextWrapping=TextWrapping.Wrap};
         _key=new TextBox{Name=controlPrefix+"Key",Text=CollectibleScriptSettings.Default.CounterKey,MaxLength=GraphSessionState.MaxKeyLength};
         _quantity=new TextBox{Name=controlPrefix+"Amount",Text="1",MaxLength=3};

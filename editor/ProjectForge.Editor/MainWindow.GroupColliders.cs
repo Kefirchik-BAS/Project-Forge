@@ -11,6 +11,9 @@ public partial class MainWindow
             scene.Entities.Any(entity => IsSelected(entity.Id) && !entity.Components.Any(c => c.TypeId == SceneBox2D.TypeId));
         GroupColliderButton.IsVisible = group && missing;
         GroupColliderButton.IsEnabled = GroupColliderMenu.IsEnabled = editable && missing;
+        bool present=group&&_currentScene is {} current&&current.Entities.Any(entity=>IsSelected(entity.Id)&&entity.Components.Any(c=>c.TypeId==SceneBox2D.TypeId));
+        GroupColliderRemoveButton.IsVisible=present;
+        GroupColliderRemoveButton.IsEnabled=GroupColliderRemoveMenu.IsEnabled=editable&&present;
     }
 
     /// <summary>Evaluate the same exact target group and asset snapshots before committing newly created boxes.</summary>
@@ -53,5 +56,37 @@ public partial class MainWindow
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GroupColliderTitle"), error); }
         finally { _confirming = false; }
+    }
+
+    /// <summary>Remove only reviewed colliders from an unchanged scene and graph snapshot, with exactly one Undo.</summary>
+    private async void OnGroupColliderRemoveClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var project,out var scene,out var selected))return;
+        if(selected.Length>GroupColliderPlan.Limit){SetStatus(EditorLocalization.Get("GroupColliderInvalid"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();var locked=_fixedObjects.ToHashSet();var hidden=_hiddenObjects.ToHashSet();
+        bool ScopeValid()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&ids.SetEquals(SelectedIds())&&
+            locked.SetEquals(_fixedObjects)&&hidden.SetEquals(_hiddenObjects)&&!_saving&&!_switching&&!_bindingBusy&&!_boundPreviewBusy&&
+            _runtimeService is null&&!_dragEntityId.HasValue&&_marquee is null&&_hierarchyDrag is null&&!_isPanning&&
+            _placementAsset is null&&!_spritePickerMode&&_dockPointer is null&&!_importingSprites;
+        _confirming=true;
+        try
+        {
+            var guard=await GroupComponentRemovalGuard.ReadAsync(project,scene);
+            if(!ScopeValid())return;
+            var review=GroupColliderRemovalPlan.Review(scene,selected,locked,hidden,guard);
+            var approved=await new GroupColliderRemovalWindow(review).ShowDialog<GroupColliderRemovalReview?>(this);
+            if(approved is null)return;
+            var current=await GroupComponentRemovalGuard.ReadAsync(project,scene);
+            if(!ScopeValid()||!guard.SameRevision(current))
+            {SetStatus(EditorLocalization.Get("GroupColliderRemoveChanged"),warning:true);return;}
+            var next=GroupColliderRemovalPlan.Review(scene,selected,locked,hidden,current);
+            if(!next.CanApply||!approved.Rows.SequenceEqual(next.Rows))
+            {SetStatus(EditorLocalization.Get("GroupColliderRemoveChanged"),warning:true);return;}
+            RememberScene();_currentScene=next.Scene;RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+            SetStatus(EditorLocalization.Format("GroupColliderRemoveDone",next.Rows.Count(row=>row.Remove)));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupColliderRemoveTitle"),error);}
+        finally{_confirming=false;}
     }
 }

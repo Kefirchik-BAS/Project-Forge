@@ -10,7 +10,8 @@ public partial class MainWindow
     {
         bool group = _currentProject is not null && _groupSelection.Length > 1;
         bool editable = group && !_groupSelection.Any(_fixedObjects.Contains);
-        GroupRenameButton.IsVisible = GroupVariationButton.IsVisible = group;
+        GroupRenameButton.IsVisible = GroupVariationButton.IsVisible = GroupFormationButton.IsVisible = group;
+        GroupFormationButton.IsEnabled=GroupFormationMenu.IsEnabled=editable;
         GroupRenameButton.IsEnabled = GroupRenameMenu.IsEnabled = GroupVariationButton.IsEnabled = GroupVariationMenu.IsEnabled = editable;
         GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = GroupAppearanceButton.IsVisible = GroupMaterialsButton.IsVisible = group;
         GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled = GroupAppearanceButton.IsEnabled = GroupAppearanceMenu.IsEnabled = GroupMaterialsButton.IsEnabled = GroupMaterialsMenu.IsEnabled =
@@ -80,6 +81,37 @@ public partial class MainWindow
         RememberScene();_currentScene=scene with{Entities=next};
         RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
         SetStatus(EditorLocalization.Format("GroupVariationDone",changes.Count));
+    }
+
+    /// <summary>Arrange exact independent origins after comparing the complete preview against the unchanged scene.</summary>
+    private async void OnGroupFormationClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var project,out var scene,out var selected))return;
+        if(selected.Length>GroupVariationPlan.Limit){SetStatus(EditorLocalization.Get("GroupFormationInvalid"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
+        GroupFormationReview? approved;
+        _confirming=true;
+        try{approved=await new GroupFormationWindow(GroupVariationPlan.Prepare(scene,selected,hidden)).ShowDialog<GroupFormationReview?>(this);}
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupFormationTitle"),error);return;}
+        finally{_confirming=false;}
+        if(approved is not {CanApply:true})return;
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var currentProject,out var currentScene,out var currentSelected)||
+            !ReferenceEquals(project,currentProject)||!ReferenceEquals(scene,currentScene)||!ids.SetEquals(currentSelected.Select(e=>e.Id))||
+            !hidden.SetEquals(_hiddenObjects)||!locked.SetEquals(_fixedObjects))
+        {SetStatus(EditorLocalization.Get("GroupTransformStale"),warning:true);return;}
+        try
+        {
+            var review=GroupFormationPlan.Review(GroupVariationPlan.Prepare(scene,selected,hidden),approved.Request);
+            if(!review.CanApply||!approved.Rows.SequenceEqual(review.Rows))
+            {SetStatus(EditorLocalization.Get("GroupTransformStale"),warning:true);return;}
+            var next=scene.Entities.Select(entity=>review.Changes.TryGetValue(entity.Id,out var pose)?ForgeSceneTransform2D.Write(entity,pose):entity).ToArray();
+            ProjectService.ValidateLinkedPrefabScene(next);
+            RememberScene();_currentScene=scene with{Entities=next};RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+            SetStatus(EditorLocalization.Format("GroupFormationDone",review.Changes.Count));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupFormationTitle"),error);}
     }
 
     /// <summary>Open a group dialog, then commit a complete validated plan as one undoable edit.</summary>
