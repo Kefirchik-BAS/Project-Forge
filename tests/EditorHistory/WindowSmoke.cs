@@ -21551,10 +21551,20 @@ public partial class MainWindow
             studioHub.UpdateLayout();
             var studioResults=Find<ListBox>(studioHub,"StudioProjectResults");
             await UntilDock(()=>studioResults.ItemCount==1&&Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings bilingual search failed");
-            Find<TextBox>(studioHub,"StudioProjectSearch").Text="ширина width";
-            await UntilDock(()=>studioResults.ItemCount==1&&Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings parameter search failed");
+            var studioSearch=Find<TextBox>(studioHub,"StudioProjectSearch");
+            studioSearch.Text="ширина width";
+            // Both the previous export result and this query contain one row; wait for its exact identity, not only the count.
+            await UntilDock(()=>studioResults.ItemCount==1&&studioResults.SelectedItem is ListBoxItem {Content:StackPanel row}&&
+                row.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("StudioSettingsGeneral")&&
+                Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings parameter search did not return the general page");
             Find<Button>(studioHub,"StudioProjectOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilDock(()=>studioResults.ItemCount==15&&Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings reset failed");
+            await UntilDock(()=>string.IsNullOrWhiteSpace(studioSearch.Text)&&Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible&&
+                Find<TextBox>(studioHub,"StudioProjectWindowWidth").IsEffectivelyVisible,"Project settings parameter destination failed");
+            var studioCategories=Find<ListBox>(studioHub,"StudioProjectCategories");
+            studioCategories.SelectedIndex=7;
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==15,"Project settings all-section catalog failed");
+            studioCategories.SelectedIndex=0;
+            await UntilDock(()=>Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings general page reset failed");
             studioHub.UpdateLayout();CaptureTestWindow(studioHub,"studio-project-settings");
             studioHub.Close();
             var palette=await OpenPalette();
