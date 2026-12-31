@@ -3,9 +3,12 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Exact recorded usage candidate in a known scene. This report never writes a scene or source package.</summary>
+internal sealed record ProjectScriptUsageEvent(Guid Id,string Name);
+
 internal sealed record ProjectScriptUsageRow(Guid SceneId,string SceneName,string SceneFile,bool CurrentDraft,
-    string OwnerName,SceneGraphDraft.ScriptUsageInstance Instance,string EventNames,bool MissingOwner,int PackageEvents)
+    string OwnerName,SceneGraphDraft.ScriptUsageInstance Instance,ProjectScriptUsageEvent[] LocalEvents,bool MissingOwner,int PackageEvents,string? SavedGraphDigest)
 {
+    internal string EventNames=>string.Join(" · ",LocalEvents.Select(e=>e.Name));
     internal bool Incomplete=>MissingOwner||Instance.MissingEvents>0||Instance.SourceEvents.Length!=PackageEvents;
 }
 
@@ -37,6 +40,7 @@ public sealed partial class ProjectService
             {
                 bool isCurrent=scene.SceneId==current.SceneId;
                 GraphDocument? graph=isCurrent?currentGraph:null;
+                string? graphDigest=null;
                 if(!isCurrent)
                 {
                     string path=GraphFilePath(project,scene.SceneId,false);
@@ -52,6 +56,7 @@ public sealed partial class ProjectService
                         await stream.ReadExactlyAsync(bytes).ConfigureAwait(false);
                         if(stream.ReadByte()!=-1)throw new InvalidDataException("Graph changed during loading.");
                         graph=GraphJson.Parse(bytes);
+                        graphDigest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
                     }
                 }
                 if(graph is null)continue;
@@ -70,7 +75,7 @@ public sealed partial class ProjectService
                 {
                     var owner=scene.Entities.SingleOrDefault(e=>e.Id==instance.Owner);
                     rows.Add(new(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),isCurrent,
-                        owner?.Name??"",instance,string.Join(" · ",instance.LocalEvents.Select(id=>eventNames[id])),owner is null,sourceEvents.Count));
+                        owner?.Name??"",instance,instance.LocalEvents.Select(id=>new ProjectScriptUsageEvent(id,eventNames[id])).ToArray(),owner is null,sourceEvents.Count,graphDigest));
                 }
             }
             catch(Exception error) when(IsInspectionInputError(error)){unreadable++;}

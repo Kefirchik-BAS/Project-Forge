@@ -109,7 +109,8 @@ internal sealed partial class GraphEditorWindow
     }
 
     /// <summary>Browse reusable local packages without mutating the scene; attachment retains its existing review.</summary>
-    private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false)
+    private async Task<ProjectObjectScriptLibrary.Entry?> PickObjectScriptLibraryAsync(Window owner,ForgeSceneEntity? entity,bool readyOnly=false,
+        Action<ProjectScriptUsageNavigation>? navigate=null)
     {
         readyOnly=readyOnly&&entity is not null;
         var favorites=_readyScriptFavorites??=ReadyObjectScriptFavorites.LoadDefault();
@@ -364,7 +365,12 @@ internal sealed partial class GraphEditorWindow
         usage.Click+=async(_,_)=>{
             if(busy||list.SelectedItem is not ProjectObjectScriptLibrary.Entry {IsBuiltIn:false,Package:not null} entry)return;
             busy=true;reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=attach.IsEnabled=usage.IsEnabled=false;
-            try{await ShowProjectScriptUsagesAsync(dialog,entry);}
+            try
+            {
+                var target=await ShowProjectScriptUsagesAsync(dialog,entry);
+                if(target is not null&&navigate is not null&&dialog.IsVisible)
+                {navigate(target);dialog.Close(null);}
+            }
             catch(Exception error){status.Text=error.Message;}
             finally{busy=false;if(dialog.IsVisible){reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=true;Selection();}}
         };

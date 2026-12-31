@@ -16,7 +16,7 @@ internal sealed partial class GraphEditorWindow
     }
 
     /// <summary>Inventory tracked local script instances and identify possible files by exact original event IDs.</summary>
-    private async Task<Guid?> ShowTrackedScriptsAsync(Window owner)
+    private async Task<Guid?> ShowTrackedScriptsAsync(Window owner,Action<ProjectScriptUsageNavigation>? navigate=null)
     {
         var review=_draft.InspectScriptTracking();
         ProjectObjectScriptLibrary.Listing catalog=new([],false);
@@ -188,14 +188,15 @@ internal sealed partial class GraphEditorWindow
             detail.Children.Add(Label(T("ObjTrackSourceHint")));
             var sourcePicker=new ComboBox{Name="TrackedScriptsSource",ItemsSource=row.Candidates,SelectedIndex=-1,HorizontalAlignment=HorizontalAlignment.Stretch};
             var compare=MakeButton("ObjTrackCompareFile",()=>{});compare.Name="TrackedScriptsCompare";compare.IsEnabled=false;
-            sourcePicker.SelectionChanged+=(_,_)=>compare.IsEnabled=!busy&&sourcePicker.SelectedItem is ProjectObjectScriptLibrary.Entry;
+            var usage=MakeButton("ObjUsageTitle",()=>{});usage.Name="TrackedScriptsProjectUsage";usage.IsEnabled=false;
+            sourcePicker.SelectionChanged+=(_,_)=>usage.IsEnabled=compare.IsEnabled=!busy&&sourcePicker.SelectedItem is ProjectObjectScriptLibrary.Entry;
             if(row.Candidates.Length==0)detail.Children.Add(Label(T("ObjTrackNoMatchHint")));
-            else{detail.Children.Add(sourcePicker);detail.Children.Add(compare);}
+            else{detail.Children.Add(sourcePicker);detail.Children.Add(compare);detail.Children.Add(usage);}
             compare.Click+=async(_,_)=>
             {
                 if(busy||sourcePicker.SelectedItem is not ProjectObjectScriptLibrary.Entry entry||
                     !ReferenceEquals(review.Source,_draft.Document))return;
-                busy=true;UpdateActions();compare.IsEnabled=false;go.IsEnabled=false;
+                busy=true;UpdateActions();usage.IsEnabled=compare.IsEnabled=go.IsEnabled=false;
                 try
                 {
                     if(await ReviewScriptFileAsync(dialog,entry))
@@ -205,6 +206,20 @@ internal sealed partial class GraphEditorWindow
                 }
                 catch(Exception failure){status.Text=failure.Message;}
                 finally{busy=false;UpdateActions();RenderDetail();}
+            };
+            usage.Click+=async(_,_)=>
+            {
+                if(busy||sourcePicker.SelectedItem is not ProjectObjectScriptLibrary.Entry entry||
+                    !ReferenceEquals(review.Source,_draft.Document))return;
+                busy=true;UpdateActions();usage.IsEnabled=compare.IsEnabled=go.IsEnabled=false;
+                try
+                {
+                    var target=await ShowProjectScriptUsagesAsync(dialog,entry);
+                    if(target is not null&&navigate is not null&&dialog.IsVisible)
+                    {navigate(target);dialog.Close(null);}
+                }
+                catch(Exception failure){status.Text=failure.Message;}
+                finally{busy=false;if(dialog.IsVisible){UpdateActions();RenderDetail();}}
             };
             var forget=MakeButton("ObjTrackForgetOne",()=>{});forget.Name="TrackedScriptsForgetOne";
             forget.IsEnabled=!busy;forget.Click+=async(_,_)=>await ForgetAsync([row]);
