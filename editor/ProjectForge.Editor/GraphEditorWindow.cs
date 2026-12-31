@@ -43,8 +43,8 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ComboBox _cameraZone = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _insertCameraZone;
     private readonly ComboBox _variablePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly TextBox _variableName = new() { MaxLength = 80 };
-    private readonly TextBox _variableInitial = new() { Text = "0" };
+    private readonly TextBox _variableName = new() { Name="GraphVariableNameField", MaxLength = 80 };
+    private readonly TextBox _variableInitial = new() { Name="GraphVariableInitialField", Text = "0" };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
     private readonly TextBox _findText = new() { Name = "FindGraphNodeText", MaxLength = 120 };
     private readonly ComboBox _findResults = new() { Name = "FindGraphNodeResults", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -533,6 +533,7 @@ internal sealed partial class GraphEditorWindow : Window
         advanced.Children.Add(_disconnect);
         _undo = MakeButton("GraphUndo", () => { _draft.Undo(false); _groupNodes.Clear(); _armed = null; Refresh(); });
         _redo = MakeButton("GraphRedo", () => { _draft.Undo(true); _groupNodes.Clear(); _armed = null; Refresh(); });
+        _undo.Name="GraphUndoButton";
         toolbar.Children.Insert(0, _redo); toolbar.Children.Insert(0, _undo);
         toolbar.Children.Insert(2, MakeButton("GraphCheck", Validate));
         var connectionAudit = MakeButton("GraphAuditTitle", async () => await ShowConnectionAuditAsync());
@@ -684,11 +685,14 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(_variableName); side.Children.Add(_variableInitial);
         int InitialValue() => int.TryParse(_variableInitial.Text, out int value) ? value :
             throw new InvalidOperationException(T("GraphIntInvalid"));
-        side.Children.Add(MakeButton("GraphAddVariable", () => TryEdit(() =>
+        var addVariable=MakeButton("GraphAddVariable", () => TryEdit(() =>
         {
-            _draft.AddVariable(_variableName.Text ?? "", InitialValue());
+            Guid added=_draft.AddVariable(_variableName.Text ?? "", InitialValue());
             _variableName.Text = ""; _variableInitial.Text = "0"; Refresh();
-        })));
+            RevealCreatedStructureNode(added,"GraphStructureVariables");
+        }));
+        addVariable.Name="GraphAddVariableButton";
+        side.Children.Add(addVariable);
         side.Children.Add(MakeButton("GraphUpdateVariable", () => TryEdit(() =>
         {
             if (_variablePicker.SelectedItem is not Choice selected) throw new InvalidOperationException(T("GraphVariableInvalid"));

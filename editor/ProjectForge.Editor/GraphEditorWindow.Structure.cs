@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -29,7 +30,7 @@ internal sealed partial class GraphEditorWindow
         _structureFilter.PlaceholderText=T("GraphStructureFilter");
         _structureGo=MakeButton("GraphStructureGo",async()=>await NavigateStructureAsync());
         _structureGo.Name="GraphStructureGo";_structureGo.IsEnabled=false;
-        var panel=new StackPanel{Spacing=4,Children={_structureFilter,_structureTree,_structureGo}};
+        var panel=new StackPanel{Spacing=4,Children={BuildStructureCreateButton(),_structureFilter,_structureTree,_structureGo}};
         _structureSection=new Expander{Name="GraphStructureSection",Header=T("GraphStructureTitle"),IsExpanded=false,
             HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=panel};
         ToolTip.SetTip(_structureSection,T("GraphStructureHelp"));
@@ -40,6 +41,73 @@ internal sealed partial class GraphEditorWindow
             if(args.Property==Expander.IsExpandedProperty&&_structureSection.IsExpanded)RefreshStructureNavigator();
         };
         return _structureSection;
+    }
+
+    /// <summary>Creation uses the same graph draft and its existing transactions, not a separate library or model.</summary>
+    private bool CanCreateFromStructure() => IsVisible && _structureSection?.IsEffectivelyVisible == true &&
+        !_saving && !_closePromptPending && !_quickAddPending && !_groupDeletePending &&
+        !_groupDisconnectPending && !_variablePastePending && !_canvasPointerBusy;
+
+    /// <summary>Expose creation beside the declarations without crowding the graph toolbar.</summary>
+    private Button BuildStructureCreateButton()
+    {
+        var button = new Button { Name="GraphStructureCreate", Content=T("GraphStructureCreate"),
+            HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Center };
+        button.Classes.Add("primary");
+        ToolTip.SetTip(button,T("GraphStructureCreateHelp"));
+        var menu = new ContextMenu();
+        var addEvent = new MenuItem { Name="GraphStructureNewEvent", Header=T("GraphStructureNewEvent") };
+        addEvent.Click += async (_,_) =>
+        {
+            if (!CanCreateFromStructure()) return;
+            menu.Close();
+            await ShowQuickAddAsync(_scroll.Offset.X/_zoom-_originX+30,
+                _scroll.Offset.Y/_zoom-_originY+30, eventsOnly:true);
+        };
+        var addFunction = new MenuItem { Name="GraphStructureNewFunction", Header=T("GraphAddFunction") };
+        addFunction.Click += (_,_) =>
+        {
+            if (!CanCreateFromStructure()) return;
+            menu.Close();
+            TryEdit(() =>
+            {
+                ShowRules(false); ShowGraphSidebar(GraphSidebarSection.Properties);
+                AddLocalFunction();
+                if (_selected is Guid id) RevealCreatedStructureNode(id, "GraphStructureFunctions");
+            });
+        };
+        var addVariable = new MenuItem { Name="GraphStructureNewVariable", Header=T("GraphStructureNewVariable") };
+        addVariable.Click += (_,_) =>
+        {
+            if (!CanCreateFromStructure()) return;
+            menu.Close();
+            _variablePicker.SelectedIndex=-1;
+            _variableName.Text=""; _variableInitial.Text="0";
+            ShowGraphSidebar(GraphSidebarSection.Data);
+            // The common inspector restores its saved scroll offset at Loaded, so focus afterwards.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!IsVisible || _sidebarSection!=GraphSidebarSection.Data || _variablePicker.SelectedItem is not null) return;
+                _variableName.BringIntoView(); _variableName.Focus();
+            },DispatcherPriority.Loaded);
+        };
+        menu.Items.Add(addEvent); menu.Items.Add(addFunction); menu.Items.Add(addVariable);
+        button.ContextMenu=menu;
+        button.Click += (_,_) => { if (CanCreateFromStructure()) menu.Open(button); };
+        return button;
+    }
+
+    /// <summary>After a successful insertion, clear stale filtering and select the new exact declaration where visible.</summary>
+    private void RevealCreatedStructureNode(Guid id, string groupName)
+    {
+        if (!_studioStructureDocked && _sidebarSection!=GraphSidebarSection.Navigation) return;
+        _structureFilter.Text="";
+        RefreshStructureNavigator();
+        if (_structureTree.Items.OfType<TreeViewItem>().FirstOrDefault(item=>item.Name==groupName) is not {} group ||
+            group.Items.OfType<TreeViewItem>().FirstOrDefault(item=>item.Tag is StructureEntry row && row.Id==id) is not {} created) return;
+        group.IsExpanded=true;
+        _structureTree.SelectedItem=created;
+        created.BringIntoView();
     }
 
     private IEnumerable<TreeViewItem> StructureRows(IEnumerable<object?> items)

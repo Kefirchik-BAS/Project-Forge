@@ -69,7 +69,7 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
     /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
-    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null, bool fromRule = false)
+    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null, bool fromRule = false, bool eventsOnly = false)
     {
         if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
             !double.IsFinite(x) || !double.IsFinite(y)) return;
@@ -79,7 +79,7 @@ internal sealed partial class GraphEditorWindow
             var original = _draft.Document;
             if (wireEdge is not null && !original.Connections.Any(edge => ReferenceEquals(edge, wireEdge)))
             { _status.Text = T("GraphQuickConnectStale"); return; }
-            (Guid Id, string Port)? output=wireEdge is not null ? (wireEdge.FromNodeId, wireEdge.FromPortId) : dragOutput??_armed;
+            (Guid Id, string Port)? output=eventsOnly ? null : wireEdge is not null ? (wireEdge.FromNodeId, wireEdge.FromPortId) : dragOutput??_armed;
             bool linked=output is { } armed&&original.Connections.Any(e=>e.FromNodeId==armed.Id&&e.FromPortId==armed.Port);
             bool Connectable(PaletteChoice item)=>output is { } source&&(linked?
                 _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
@@ -88,20 +88,21 @@ internal sealed partial class GraphEditorWindow
             if ((dragOutput is not null || fromRule) && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
             var ready=fromRule&&output is { } route?ReadyFunctionChoices(route.Id,route.Port):[];
             int readyCategory=PaletteCategories.Length;
-            string[] categories=PaletteCategories.Select(T).Concat(ready.Length>0?[T("GraphFunctionLibraryBuiltIn")]:Array.Empty<string>()).ToArray();
+            string[] categories=eventsOnly ? [T("GraphPaletteEvents")] : PaletteCategories.Select(T).Concat(ready.Length>0?[T("GraphFunctionLibraryBuiltIn")]:Array.Empty<string>()).ToArray();
             PaletteChoice[] Choices(int index,string? query)
             {
+                if (eventsOnly) return PaletteChoices(1,query);
                 var standard=index==readyCategory?[]:PaletteChoices(index,query);
                 if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory)return standard;
                 var terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
                 return standard.Concat(ready.Where(item=>terms.All(term=>ContainsPaletteTerm(item.Label,term)||
                     FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
             }
-            var dialog = new Window { Name = "GraphQuickAddWindow", Title = T("GraphQuickAddTitle"), Width = 660, Height = 530,
+            var dialog = new Window { Name = "GraphQuickAddWindow", Title = T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"), Width = 660, Height = 530,
                 MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
             var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = categories,
-                SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                SelectedIndex = 0, IsEnabled=!eventsOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
                 T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
             connect.IsEnabled = !fromRule;
@@ -232,7 +233,12 @@ internal sealed partial class GraphEditorWindow
                     Refresh();FocusNode(id);_status.Text=T(linked?"GraphInsertConnectionDone":"GraphQuickConnectDone");
                 });
             }
-            else TryEdit(() => AddPaletteChoice(chosen, x, y, focus: true));
+            else TryEdit(() =>
+            {
+                if (eventsOnly) { ShowRules(false); ShowGraphSidebar(GraphSidebarSection.Properties); }
+                AddPaletteChoice(chosen, x, y, focus: true);
+                if (eventsOnly && _selected is Guid created) RevealCreatedStructureNode(created, "GraphStructureEvents");
+            });
             if (fromRule) _ruleRows.Focus(); else _scroll.Focus();
         }
         catch (Exception error) { if (IsVisible) _status.Text = error.Message; }

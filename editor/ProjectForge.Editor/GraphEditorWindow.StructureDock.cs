@@ -12,6 +12,7 @@ internal sealed partial class GraphEditorWindow
     private readonly ToggleButton _structureDockToggle = new() { Name = "GraphStructureDockToggle" };
     private Border? _structureDockSurface;
     private Grid? _structureDockLayout;
+    private Control? _structureWorkspace;
     private bool? _studioStructureRequested;
     private bool _studioStructureDocked;
 
@@ -44,10 +45,12 @@ internal sealed partial class GraphEditorWindow
         _structureDockSurface = StudioSurface(_structureDock);
         _structureDockSurface.IsVisible = false;
         _structureDockLayout = new Grid { ColumnDefinitions = new("0,*") };
+        _structureWorkspace=workspace;
         Grid.SetColumn(workspace, 1);
         _structureDockLayout.Children.Add(_structureDockSurface);
         _structureDockLayout.Children.Add(workspace);
         _structureDockLayout.SizeChanged += (_, _) => UpdateStudioStructureDock();
+        SizeChanged += (_, _) => UpdateStudioStructureDock();
         return _structureDockLayout;
     }
 
@@ -56,6 +59,10 @@ internal sealed partial class GraphEditorWindow
     {
         if (_structureDockLayout is null || _structureDockSurface is null || _structureSection is null) return;
         double width = _structureDockLayout.Bounds.Width;
+        // A monitor can clamp the client area while a dialog's requested Width is larger.
+        // Limit the nested graph workspace to the actual arranged root, not its old desired width.
+        if (Content is Control root && root.Bounds.Width>0) width=Math.Min(width,root.Bounds.Width);
+        if (ClientSize.Width>16) width=Math.Min(width,ClientSize.Width-16);
         if (width <= 0) return;
         bool canDock = width >= 980;
         bool show = canDock && (_studioStructureRequested ?? width >= 1200);
@@ -87,7 +94,11 @@ internal sealed partial class GraphEditorWindow
                 _structureTree.Height = 235;
             }
         }
+        // A newly docked column must not leave the right inspector beyond the real window edge.
+        double workspaceWidth=Math.Max(0,width-(show?202:0));
+        if (_structureWorkspace is {} workspace && workspace.MaxWidth!=workspaceWidth)
+            workspace.MaxWidth=workspaceWidth;
         // Keep the search and explicit Go button below the tree inside the visible panel.
-        if (show) _structureTree.Height = Math.Max(120, _structureDockLayout.Bounds.Height - 135);
+        if (show) _structureTree.Height = Math.Max(120, _structureDockLayout.Bounds.Height - 171);
     }
 }
