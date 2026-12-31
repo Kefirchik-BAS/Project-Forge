@@ -163,7 +163,29 @@ public partial class MainWindow
             return DraftName()!=project.Name || (startup.SelectedItem as SceneChoice)?.Id!=savedStart ||
                 !TryWindow(out var settings)||settings!=project.GameWindow;
         }
-        bool choosing=false;
+        bool choosing=false,allowClose=false;
+        /// <summary>One reversible review for switching tools, normal dismissal, Escape and the window close button.</summary>
+        async Task<bool> ReviewDiscardAsync(bool closing)
+        {
+            if(choosing||busy)return false;
+            choosing=true;
+            try
+            {
+                var review=new Window {Name="StudioProjectDiscardDraft",Title=L("StudioProjectDiscardTitle"),Width=460,Height=192,
+                    MinWidth=380,MinHeight=170,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var content=new StackPanel {Margin=new Thickness(14),Spacing=12};
+                content.Children.Add(new TextBlock {Text=L(closing?"StudioProjectDiscardCloseHelp":"StudioProjectDiscardHelp"),TextWrapping=TextWrapping.Wrap});
+                var back=new Button {Name="StudioProjectKeepDraft",Content=L("StudioProjectKeepDraft")};
+                back.Classes.Add("primary");back.Click+=(_,_)=>review.Close(false);
+                var discard=new Button {Name=closing?"StudioProjectDiscardAndClose":"StudioProjectDiscardAndOpen",
+                    Content=L(closing?"StudioProjectDiscardAndClose":"StudioProjectDiscardAndOpen")};
+                discard.Click+=(_,_)=>review.Close(true);
+                content.Children.Add(new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Children={back,discard}});
+                review.Content=content;review.Opened+=(_,_)=>back.Focus();
+                return await review.ShowDialog<bool>(window);
+            }
+            finally{choosing=false;}
+        }
         async Task ChooseAsync()
         {
             if(busy||choosing||GeneralPage()||Selected() is not {} item||!Available(item))return;
@@ -178,27 +200,9 @@ public partial class MainWindow
                 window.UpdateLayout();field.BringIntoView();field.Focus();
                 return;
             }
-            if(HasGeneralDraft())
-            {
-                choosing=true;
-                try
-                {
-                    // Switching to another tool closes this settings window. Do not lose edits silently.
-                    var review=new Window {Name="StudioProjectDiscardDraft",Title=L("StudioProjectDiscardTitle"),Width=460,Height=192,
-                        MinWidth=380,MinHeight=170,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-                    var content=new StackPanel {Margin=new Thickness(14),Spacing=12};
-                    content.Children.Add(new TextBlock {Text=L("StudioProjectDiscardHelp"),TextWrapping=TextWrapping.Wrap});
-                    var back=new Button {Name="StudioProjectKeepDraft",Content=L("StudioProjectKeepDraft")};
-                    back.Classes.Add("primary");back.Click+=(_,_)=>review.Close(false);
-                    var discard=new Button {Name="StudioProjectDiscardAndOpen",Content=L("StudioProjectDiscardAndOpen")};
-                    discard.Click+=(_,_)=>review.Close(true);
-                    content.Children.Add(new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Children={back,discard}});
-                    review.Content=content;review.Opened+=(_,_)=>back.Focus();
-                    if(!await review.ShowDialog<bool>(window))return;
-                }
-                finally{choosing=false;}
-            }
+            if(HasGeneralDraft()&&!await ReviewDiscardAsync(false))return;
             if(busy||!ReferenceEquals(Selected(),item)||!Available(item))return;
+            allowClose=true;
             window.Close(item);
         }
         // Search all real tools in either language; when cleared, restore the selected category and its editable fields.
@@ -249,7 +253,21 @@ public partial class MainWindow
         results.DoubleTapped+=async (_,_)=>await ChooseAsync();open.Click+=async (_,_)=>await ChooseAsync();close.Click+=(_,_)=>{if(!busy)window.Close();};
         categories.SelectionChanged+=(_,_)=>{if(!string.IsNullOrEmpty(query.Text))query.Text="";RefreshPages();};
         query.TextChanged+=(_,_)=>RefreshPages();
-        window.Closing+=(_,e)=>{if(busy)e.Cancel=true;};
+        window.Closing+=async (_,e)=>
+        {
+            if(busy||choosing){e.Cancel=true;return;}
+            if(allowClose||!HasGeneralDraft())return;
+            // Cancel synchronously before showing the review; only the expressly confirmed close
+            // can pass this handler. The draft remains in the same live controls on return.
+            e.Cancel=true;
+            // Let Avalonia finish processing the cancelled close before opening an owned modal.
+            await Task.Yield();
+            if(window.IsVisible&&!busy&&await ReviewDiscardAsync(true))
+            {
+                allowClose=true;
+                window.Close();
+            }
+        };
         window.KeyDown+=async (_,e)=>{
             if(busy)return;
             if(e.Key==Key.Escape){e.Handled=true;if(string.IsNullOrEmpty(query.Text))window.Close();else query.Text="";}

@@ -66,7 +66,7 @@ internal sealed partial class GraphEditorWindow
         if (width <= 0) return;
         bool canDock = width >= 980;
         bool show = canDock && (_studioStructureRequested ?? true);
-        double dockWidth=Math.Clamp(Math.Round(width*0.17),166,198);
+        double dockWidth=Math.Clamp(Math.Round(width*0.18),198,222);
         _structureDockToggle.IsEnabled = canDock;
         _structureDockToggle.IsChecked = show;
         if (show != _studioStructureDocked)
@@ -78,6 +78,8 @@ internal sealed partial class GraphEditorWindow
                 _structureHome.IsVisible = false;
                 _structureDock.Children.Add(_structureSection);
                 _structureSection.IsExpanded = true;
+                _structureSection.VerticalAlignment=VerticalAlignment.Stretch;
+                _structureTree.Height=double.NaN;
                 _structureDockLayout.ColumnDefinitions[0].Width = new GridLength(dockWidth);
                 _structureDockLayout.ColumnSpacing = 4;
                 _structureDockSurface.IsVisible = true;
@@ -92,6 +94,7 @@ internal sealed partial class GraphEditorWindow
                 _structureDockLayout.ColumnSpacing = 0;
                 _structureHome.Children.Add(_structureSection);
                 _structureHome.IsVisible = true;
+                _structureSection.VerticalAlignment=VerticalAlignment.Top;
                 _structureTree.Height = 235;
             }
         }
@@ -101,7 +104,6 @@ internal sealed partial class GraphEditorWindow
         double workspaceWidth=Math.Max(0,width-(show?dockWidth+4:0));
         if (_structureWorkspace is {} workspace && workspace.MaxWidth!=workspaceWidth)
             workspace.MaxWidth=workspaceWidth;
-        // Keep the search and explicit Go button below the tree inside the visible panel.
-        if (show) _structureTree.Height = Math.Max(120, _structureDockLayout.Bounds.Height - 171);
+        // The docked tree occupies the remaining bounded grid row; search and Go keep their own measured rows.
     }
 }
