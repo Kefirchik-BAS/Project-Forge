@@ -38,6 +38,7 @@ internal sealed partial class HudEditorWindow
     {
         if (_layoutApply is null || _layoutUndo is null) return;
         var selection=_manipulation.LayoutSelection();int count=selection.Count;
+        _hudReanchor.IsEnabled=_list.SelectedIndex>=0&&count<=1&&!_manipulation.GestureActive;
         _layoutSelection.Text = count > 1 ? EditorLocalization.Format("HudGroupLayoutCount", count) : T("HudGroupLayoutSelect");
         if (count > 1 && _layoutMode.SelectedIndex is >=8 and <=10 && _list.SelectedIndex >= 0)
         {

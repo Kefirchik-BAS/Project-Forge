@@ -18,6 +18,7 @@ internal sealed partial class HudEditorWindow
     private readonly StackPanel _studioHudImage = new() { Name = "HudStudioImageGroup", Spacing = 3 };
     private readonly StackPanel _studioHudBackground = new() { Spacing = 3 };
     private readonly CheckBox _studioHudGuides = new() { Name = "HudStudioAnchorGuides", IsChecked = true };
+    private readonly Button _hudReanchor = new() {Name="HudStudioReanchor",HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
 
     /// <summary>Keep the workspace header compact; the complete original usage hint remains available in place.</summary>
     private Control BuildHudStudioHeader()
@@ -67,9 +68,12 @@ internal sealed partial class HudEditorWindow
             _manipulation.ShowAnchorGuides = _studioHudGuides.IsChecked == true;
             _manipulation.InvalidateVisual();
         };
+        _hudReanchor.Content=T("HudReanchor");ToolTip.SetTip(_hudReanchor,T("HudReanchorHelp"));
+        _hudReanchor.Click+=(_,_)=>OpenHudReanchorMenu();
         var geometry = new StackPanel { Spacing = 4, Children =
         {
             StudioHudField("HudAnchor", _anchor),
+            _hudReanchor,
             new TextBlock { Text = T("HudStudioInsets"), FontSize = 11 },
             StudioHudPair("HudX", _numbers[0], "HudY", _numbers[1], "X", "Y"),
             StudioHudPair("HudWidth", _numbers[2], "HudHeight", _numbers[3], T("HudStudioWidthShort"), T("HudStudioHeightShort")),
@@ -115,6 +119,36 @@ internal sealed partial class HudEditorWindow
         checkSizes.HorizontalAlignment = HorizontalAlignment.Stretch;
         ToolTip.SetTip(checkSizes, T("HudStudioCheckSizesHelp"));
         return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, checkSizes, _studioHudFields, _initialPreview } };
+    }
+
+    /// <summary>Offer an explicit anchor change without moving the element in the currently selected screen format.</summary>
+    private void OpenHudReanchorMenu()
+    {
+        if(!_hudReanchor.IsEnabled||_manipulation.GestureActive||!Apply()||
+            _list.SelectedIndex<0||_list.SelectedIndex>=Items.Length||_manipulation.LayoutSelection().Count>1)return;
+        var source=_draft;var selected=Items[_list.SelectedIndex];var previewSize=_manipulation.Bounds.Size;var menu=new ContextMenu();
+        string[] labels=["HudTopLeft","HudTopRight","HudBottomLeft","HudBottomRight","HudCenter"];
+        foreach(var anchor in Enum.GetValues<HudAnchor>())
+        {
+            var item=new MenuItem {Name="HudStudioReanchor"+anchor,Tag=anchor,Header=T(labels[(int)anchor]),IsEnabled=anchor!=selected.Anchor};
+            item.Click+=(_,_)=>{
+                // The menu is bound to the exact draft, selection and current preview; no other element can be changed.
+                if(_manipulation.GestureActive||!ReferenceEquals(source,_draft)||_list.SelectedIndex<0||
+                    _list.SelectedIndex>=Items.Length||Items[_list.SelectedIndex].Id!=selected.Id||
+                    _manipulation.LayoutSelection().Count>1||_manipulation.Bounds.Size!=previewSize)return;
+                try
+                {
+                    var candidate=HudGroupLayout.Reanchor(_draft,selected.Id,anchor,previewSize.Width,previewSize.Height);
+                    if(ReferenceEquals(candidate,_draft))return;
+                    _layoutBefore=_draft;_layoutAfter=candidate;_draft=candidate;
+                    Refresh(_list.SelectedIndex);
+                    _status.Text=T("HudReanchorDone");
+                }
+                catch(InvalidOperationException issue){_status.Text=issue.Message;}
+            };
+            menu.Items.Add(item);
+        }
+        _hudReanchor.ContextMenu=menu;menu.Open(_hudReanchor);
     }
 
     /// <summary>Stable roles used by both the layer list and selected-item inspector.</summary>

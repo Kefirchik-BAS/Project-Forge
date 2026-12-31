@@ -147,6 +147,8 @@ public partial class MainWindow
             if(!header.GetVisualDescendants().Contains(ownerButton)||!header.GetVisualDescendants().Contains(rootPicker)||
                 phraseScroll.HorizontalScrollBarVisibility!=ScrollBarVisibility.Auto||phraseScroll.VerticalScrollBarVisibility!=ScrollBarVisibility.Disabled||
                 Steps().Max(button=>button.Bounds.Y)-Steps().Min(button=>button.Bounds.Y)>2||
+                Steps().Any(button=>button.Content is not TextBlock {TextWrapping:TextWrapping.Wrap,MaxLines:2}||button.Bounds.Height<40)||
+                !fit.IsEffectivelyVisible||fit.Bounds.Width>36||
                 !Equals(inspectorCard.Tag,door.Id)||!Equals(inspectorImage.Tag,door.Id)||inspectorImage.Source is null||
                 inspectorImage.Bounds.Width>56||inspectorImage.Bounds.Height>56||
                 ToolTip.GetTip(inspectorCard)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||

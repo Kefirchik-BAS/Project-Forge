@@ -9,13 +9,50 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     private readonly MechanicFavorites _mechanicFavorites = MechanicFavorites.LoadDefault();
+    private bool _mechanicsOpening;
 
     private async void OnMechanicsClick(object? sender, RoutedEventArgs args) => await ShowMechanicsAsync();
+
+    /// <summary>Read exact saved event ownership; unknown or malformed metadata is not an empty assignment list.</summary>
+    private static async Task<MechanicsWindow.ObjectLogicSnapshot?> ReadMechanicObjectLogicAsync(
+        ForgeProjectManifest project,ForgeSceneManifest scene,Guid owner)
+    {
+        try
+        {
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(source is null)return new(null,[]);
+            var ids=SceneGraphDraft.ObjectRuleOwners(source.Document).Where(pair=>pair.Value==owner)
+                .Select(pair=>pair.Key).ToHashSet();
+            var entries=source.Document.Nodes.Where(node=>ids.Contains(node.Id)).ToArray();
+            if(entries.Length!=ids.Count||entries.Select(node=>node.Id).Distinct().Count()!=ids.Count||
+                entries.Any(node=>!SceneGraphDraft.IsEvent(node.NodeTypeId)))return null;
+            var notes=GraphNodeNotes.Read(source.Document);
+            var events=source.Document.Events.ToLookup(item=>item.EntryNodeId);
+            var captions=entries.Select(entry=>{
+                string type=GraphEditorWindow.NodeLabel(entry.NodeTypeId);
+                string? title=notes.GetValueOrDefault(entry.Id);
+                if(string.IsNullOrWhiteSpace(title))title=events[entry.Id].FirstOrDefault()?.Name;
+                string fullName=string.IsNullOrWhiteSpace(title)?type:title;
+                return (Entry:entry.Id,Type:type,Title:fullName,Caption:GraphNodeNotes.Preview(fullName,48));
+            }).ToArray();
+            var duplicated=captions.GroupBy(item=>item.Caption,StringComparer.OrdinalIgnoreCase)
+                .Where(group=>group.Count()>1).Select(group=>group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new(source.Digest,captions.Select(item=>new MechanicsWindow.LogicLink(item.Entry,
+                duplicated.Contains(item.Caption)?item.Caption+" ["+item.Entry.ToString("N")[..8]+"]":item.Caption,
+                item.Title+" · "+item.Type+"\n"+item.Entry.ToString("D"))).ToArray());
+        }
+        catch(Exception error) when(error is IOException or InvalidOperationException or InvalidDataException or UnauthorizedAccessException or
+            System.Text.Json.JsonException or ArgumentException or NotSupportedException)
+        {
+            System.Diagnostics.Debug.WriteLine(error.Message);return null;
+        }
+    }
 
     /// <summary>Browse and apply a catalog entry as one scene edit, retaining unrelated components.</summary>
     private async Task ShowMechanicsAsync()
     {
-        if (_dragEntityId.HasValue || _switching || _saving || _confirming) return;
+        if (_mechanicsOpening || _dragEntityId.HasValue || _switching || _saving || _confirming) return;
+        var sourceProject = _currentProject;
         var scene = _currentScene;
         var entity = scene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
         bool Multiple() => SelectedIds().Skip(1).Any();
@@ -23,10 +60,17 @@ public partial class MainWindow
         bool SameSelection() => scene is not null && entity is not null && ReferenceEquals(scene, _currentScene) &&
             _selectedEntityId == entity.Id && !Multiple() && !_dragEntityId.HasValue && !_switching && !_saving && !_confirming;
         bool StillCurrent() => SameSelection() && !Locked();
+        _mechanicsOpening=true;
         try
         {
+            MechanicsWindow.ObjectLogicSnapshot? objectLogic=null;
+            if(sourceProject is not null&&scene is not null&&entity is not null&&!Multiple())
+            {
+                objectLogic=await ReadMechanicObjectLogicAsync(sourceProject,scene,entity.Id);
+                if(!SameSelection()||!ReferenceEquals(sourceProject,_currentProject))return;
+            }
             bool portalAvailable = scene is not null && _sceneRows.Any(row => row.Id is Guid id && id != scene.SceneId);
-            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites, portalAvailable, _currentProject?.ProjectFilePath).ShowDialog<MechanicsWindow.Selection?>(this);
+            var choice = await new MechanicsWindow(scene, entity, Locked(), Multiple(), _mechanicFavorites, portalAvailable, sourceProject?.ProjectFilePath, objectLogic).ShowDialog<MechanicsWindow.Selection?>(this);
             if (choice is null || !SameSelection() || scene is null || entity is null) return;
             if (choice is MechanicsWindow.SelectJointOwner navigation)
             {
@@ -38,6 +82,17 @@ public partial class MainWindow
                 return;
             }
             if (!StillCurrent()) return;
+            if(choice is MechanicsWindow.OpenObjectLogic logic)
+            {
+                // A stale catalog must never bind graph authoring to another project or selected object.
+                if(sourceProject is null||!ReferenceEquals(sourceProject,_currentProject))return;
+                if(logic.Entry is Guid entry)
+                {
+                    if(logic.Digest is not null)await ShowSceneGraphAsync(initialNode:entry,expectedDigest:logic.Digest);
+                }
+                else await ShowSceneGraphAsync(initialObject:entity.Id,initialObjectStart:logic.Start);
+                return;
+            }
             if (choice is MechanicsWindow.EditExistingParticles edit)
             {
                 // A direct edit cannot create or replace an emitter that disappeared while the modal was open.
@@ -195,6 +250,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
+        finally{_mechanicsOpening=false;}
     }
 
     /// <summary>Validate the complete proposed scene and publish a single reversible catalog edit.</summary>

@@ -413,8 +413,11 @@ internal sealed class MechanicsWindow : Window
     internal sealed record ApplyPreset(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed) : Selection;
     internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
     internal sealed record SelectJointOwner(Guid Owner) : Selection;
+    internal sealed record OpenObjectLogic(GraphEditorWindow.ObjectScriptStart Start,Guid? Entry=null,string? Digest=null) : Selection;
+    internal sealed record LogicLink(Guid Entry,string Caption,string Detail);
+    internal sealed record ObjectLogicSnapshot(string? Digest,LogicLink[] Links);
 
-    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites, bool portalAvailable = false, string? projectPath = null)
+    internal MechanicsWindow(ForgeSceneManifest? scene, ForgeSceneEntity? entity, bool locked, bool multiple, MechanicFavorites favorites, bool portalAvailable = false, string? projectPath = null, ObjectLogicSnapshot? objectLogic = null)
     {
         Title = T("MechanicsTitle"); Width = 830; Height = 610; MinWidth = 640; MinHeight = 480;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -504,6 +507,38 @@ internal sealed class MechanicsWindow : Window
                 ToolTip.SetTip(label, row.Detail); assigned.Children.Add(label);
             }
         }
+        // The native component catalog and visual object scripts are separate authoring surfaces,
+        // but the same selected object can be carried between them without a search or a scene edit.
+        var logic = new Button {Name="MechanicStudioObjectLogic",Content="⚡ "+(objectLogic is null?T("StudioMechanicObjectLogic"):
+            EditorLocalization.Format("StudioMechanicObjectLogicCount",objectLogic.Links.Length)),
+            IsVisible=scene is not null&&entity is not null&&!multiple&&!string.IsNullOrWhiteSpace(projectPath),
+            IsEnabled=!locked,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left};
+        ToolTip.SetTip(logic,T("StudioMechanicObjectLogicHelp"));
+        var logicMenu=new ContextMenu();
+        // Explicit owner metadata provides the real authored events, including independent scripts.
+        // Show only a compact set here; the object navigator always lists every event and link.
+        var ruleRoutes=new List<(MenuItem Item,LogicLink Link)>();
+        if(objectLogic?.Digest is not null)
+        {
+            foreach(var link in objectLogic.Links.Take(8))
+            {
+                var item=new MenuItem {Name="MechanicStudioAttachedRule",Tag=link.Entry,Header="⚡ "+link.Caption};
+                ToolTip.SetTip(item,link.Detail);logicMenu.Items.Add(item);ruleRoutes.Add((item,link));
+            }
+            if(ruleRoutes.Count>0)logicMenu.Items.Add(new Separator());
+        }
+        var logicRoutes=new List<(MenuItem Item,GraphEditorWindow.ObjectScriptStart Start)>();
+        void AddLogicRoute(string name,string label,GraphEditorWindow.ObjectScriptStart start)
+        {
+            var item=new MenuItem {Name=name,Header=T(label)};
+            logicMenu.Items.Add(item);logicRoutes.Add((item,start));
+        }
+        AddLogicRoute("MechanicStudioBrowseLogic","StudioMechanicOpenLogic",GraphEditorWindow.ObjectScriptStart.Browse);
+        AddLogicRoute("MechanicStudioReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
+        AddLogicRoute("MechanicStudioReadyMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);
+        AddLogicRoute("MechanicStudioReadyScripts","ObjScriptReadyDirect",GraphEditorWindow.ObjectScriptStart.ReadyLibrary);
+        logic.ContextMenu=logicMenu;assigned.Children.Add(logic);
+        logic.Click+=(_,_)=>{if(logic.IsEnabled)logicMenu.Open(logic);};
         var list = new ListBox { Name = "MechanicList" };
         list.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<MechanicPreset>((preset, _) =>
         {
@@ -798,6 +833,30 @@ internal sealed class MechanicsWindow : Window
                 if (OverviewDraftDirty()) await OpenOverviewAsync();
                 else await NavigateOverviewAsync(link.Id);
             };
+        /// <summary>Leave the component catalog only after expressly discarding a changed draft.</summary>
+        async Task OpenLogicAsync(GraphEditorWindow.ObjectScriptStart start,Guid? entry=null,string? digest=null)
+        {
+            if(!logic.IsVisible||!logic.IsEnabled||scene is null||entity is null||multiple||locked)return;
+            if(OverviewDraftDirty())
+            {
+                var review=new Window {Name="MechanicStudioLogicDiscard",Title=T("StudioMechanicDiscardTitle"),
+                    Width=460,Height=180,MinWidth=380,MinHeight=160,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var keep=new Button {Name="MechanicStudioKeepDraft",Content=T("StudioMechanicKeepDraft")};
+                keep.Classes.Add("primary");keep.Click+=(_,_)=>review.Close(false);
+                var discard=new Button {Name="MechanicStudioDiscardAndOpen",Content=T("StudioProjectDiscardAndOpen")};
+                discard.Click+=(_,_)=>review.Close(true);
+                review.Content=new StackPanel {Margin=new Thickness(14),Spacing=12,Children={
+                    new TextBlock {Text=T("StudioMechanicDiscardHelp"),TextWrapping=TextWrapping.Wrap},
+                    new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right,Children={keep,discard}}}};
+                review.Opened+=(_,_)=>keep.Focus();
+                if(!await review.ShowDialog<bool>(this))return;
+            }
+            Close(new OpenObjectLogic(start,entry,digest));
+        }
+        foreach(var route in logicRoutes)
+            route.Item.Click+=async (_,_)=>await OpenLogicAsync(route.Start);
+        foreach(var route in ruleRoutes)
+            route.Item.Click+=async (_,_)=>await OpenLogicAsync(GraphEditorWindow.ObjectScriptStart.Browse,route.Link.Entry,objectLogic!.Digest);
         configure.Click+=async (_,_)=>{
             var result=await new MechanicProfileWindow(profile,profilePath).ShowDialog<MechanicProfile?>(this);
             if(result is null) return;

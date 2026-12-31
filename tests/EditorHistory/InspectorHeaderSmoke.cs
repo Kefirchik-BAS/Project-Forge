@@ -224,6 +224,83 @@ public partial class MainWindow
             await CheckDirect("InspectorLogicMechanics","MechanicRecipesWindow");
             await CheckDirect("InspectorLogicLibrary","ObjectScriptLibraryWindow");
             await CheckDirect("InspectorLogicReadyScripts","ObjectScriptLibraryWindow");
+            // The component catalog now opens the same object-scoped graph tools, but never silently loses a numeric draft.
+            var mechanicAction=ShowMechanicsAsync();
+            MechanicsWindow? catalog=null;
+            try
+            {
+                await Until(()=>(catalog=OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,
+                    "Object mechanic catalog did not open.");
+                T Find<T>(Control parent,string name) where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+                var list=Find<ListBox>(catalog!,"MechanicList");
+                var logicButton=Find<Button>(catalog!,"MechanicStudioObjectLogic");
+                if(!logicButton.IsEffectivelyVisible||!logicButton.IsEnabled||
+                    !Equals(logicButton.Content,"⚡ "+EditorLocalization.Format("StudioMechanicObjectLogicCount",2)))
+                    throw new Exception("Exact object logic count is not reachable from the mechanic catalog.");
+                var assignedRules=logicButton.ContextMenu!.Items.OfType<MenuItem>().Where(item=>item.Name=="MechanicStudioAttachedRule").ToArray();
+                if(assignedRules.Length!=2||!assignedRules.Select(item=>item.Tag).ToHashSet().SetEquals(new object[]{firstRule,secondRule})||
+                    assignedRules.Any(item=>!Equals(item.Header,Equals(item.Tag,firstRule)?"⚡ Проверка A":"⚡ Обновление A")||
+                        ToolTip.GetTip(item)?.ToString()?.Contains(((Guid)item.Tag!).ToString("D"),StringComparison.Ordinal)!=true))
+                    throw new Exception("Mechanic catalog does not show the actual authored event identities.");
+                Find<ComboBox>(catalog!,"MechanicCategories").SelectedIndex=0;
+                var bodyPreset=MechanicPreset.All.Single(item=>item.Id=="DynamicBody");
+                await Until(()=>list.Items.OfType<MechanicPreset>().Contains(bodyPreset),"The dynamic body preset is absent from the complete catalog.");
+                list.SelectedItem=bodyPreset;
+                var draft=Find<TextBox>(catalog!,"MechanicValue");
+                await Until(()=>Equals(list.SelectedItem,bodyPreset)&&draft.IsVisible&&!string.IsNullOrWhiteSpace(draft.Text),
+                    "The mechanic draft fixture did not select the collider.");
+                string pendingValue=draft.Text=="56"?"57":"56";
+                draft.Text=pendingValue;
+                async Task<Window> ReviewLogic(string routeName)
+                {
+                    Click(logicButton);
+                    await Until(()=>logicButton.ContextMenu is {IsOpen:true},"Mechanic logic menu did not open.");
+                    var menu=logicButton.ContextMenu!;
+                    var route=menu.Items.OfType<MenuItem>().Single(item=>item.Name==routeName);
+                    menu.Close();route.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    await Until(()=>catalog!.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="MechanicStudioLogicDiscard"),
+                        "Leaving a dirty mechanic for logic did not request consent.");
+                    return catalog!.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicStudioLogicDiscard");
+                }
+                var review=await ReviewLogic("MechanicStudioBrowseLogic");
+                Click(Find<Button>(review,"MechanicStudioKeepDraft"));
+                await Until(()=>!review.IsVisible&&catalog!.IsVisible&&draft.Text==pendingValue,
+                    "Returning from graph navigation did not keep the mechanic draft.");
+                review=await ReviewLogic("MechanicStudioReadyMechanics");
+                Click(Find<Button>(review,"MechanicStudioDiscardAndOpen"));
+                await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(g=>g.IsVisible&&g.OwnedWindows.Any(d=>d.IsVisible&&d.Name=="ObjectScriptsWindow")),
+                    "Mechanic catalog did not open the visual object navigator.");
+                var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(g=>g.IsVisible);
+                var form=graph.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                var selected=form.GetLogicalDescendants().OfType<ListBox>().Single(box=>box.Name=="ObjectScriptsObjects").SelectedItem;
+                if(!(selected?.ToString()??"").Contains(a.Id.ToString("N")[..8],StringComparison.Ordinal))
+                    throw new Exception("Mechanic catalog redirected to another object's logic.");
+                await Until(()=>form.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow"),
+                    "Mechanic catalog did not open its ready visual mechanics.");
+                CaptureTestWindow(form.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow"),"studio-mechanic-visual-catalog");
+                form.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow").Close(null);
+                form.Close(null);graph.Close(false);
+            }
+            finally
+            {
+                if(catalog?.IsVisible==true)
+                {
+                    foreach(var dialog in catalog.OwnedWindows.Where(w=>w.IsVisible).ToArray())dialog.Close(false);
+                    catalog.Close();
+                }
+                foreach(var graph in OwnedWindows.OfType<GraphEditorWindow>().Where(g=>g.IsVisible).ToArray())
+                {
+                    foreach(var form in graph.OwnedWindows.Where(w=>w.IsVisible).ToArray())
+                    {
+                        foreach(var nested in form.OwnedWindows.Where(w=>w.IsVisible).ToArray())nested.Close(null);
+                        form.Close(null);
+                    }
+                    graph.Close(false);
+                }
+                await mechanicAction;
+            }
+            await Until(()=>!_confirming,"Mechanic logic session did not finish.");
+            Unchanged();
             // The sticky label identifies the current object, not a partially typed unpublished rename.
             SelectedObjectNameInput.Text = "Unapplied name";
             if (InspectorHeaderName.Text != a.Name) throw new Exception("Header showed unpublished name.");
