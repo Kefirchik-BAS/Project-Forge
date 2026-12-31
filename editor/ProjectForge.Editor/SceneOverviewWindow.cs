@@ -116,8 +116,8 @@ internal sealed class SceneOverviewMap:Control
         }
         var view=map.ToMap(_snapshot.Viewport);
         context.DrawRectangle(ViewFill,ViewEdge,view);
-        if((_draftRegion??_region) is {} region)
-            context.DrawRectangle(Brush.Parse("#30FFC879"),TargetEdge,map.ToMap(region));
+        if((_draftRegion??_region) is {} reviewedRegion)
+            context.DrawRectangle(Brush.Parse("#30FFC879"),TargetEdge,map.ToMap(reviewedRegion));
         foreach(var p in _points)
         {
             var position=map.ToMap(p.Origin);bool selected=p.Id==_selected||_regionIds.Contains(p.Id);
