@@ -1432,7 +1432,14 @@ public partial class MainWindow
                 !Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(EditorLocalization.Get("ObjScriptGenreRecommended"))||
                 !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
                 throw new Exception("Mixed genres lost an exact recommendation or edited the graph.");
-            CaptureTestWindow(library,"studio-script-genre-recommendations");
+            // Wait for the deferred Avalonia layout and a realized catalogue row before capturing the actual chooser.
+            if(Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS")=="1")
+            {
+                await Until(()=>libraryList.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.Name=="StudioScriptGenreBadge"&&
+                    label.IsEffectivelyVisible&&label.Bounds.Width>0&&label.Bounds.Height>0),"Genre recommendation row did not render.");
+                await Task.Delay(150);
+                CaptureTestWindow(library,"studio-script-genre-recommendations");
+            }
             var genreSearch=Find<TextBox>(library,"ObjectScriptLibrarySearch");
             genreSearch.Text="parameter-velocity";
             await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Incompatible genre recommendation was not blocked.");
