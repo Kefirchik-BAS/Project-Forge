@@ -566,6 +566,16 @@ public partial class MainWindow
             await Choose("TerrainGrass");
             if(dialog.LastImportedAsset!=connected||Directory.GetFiles(folder).Length!=2)
                 throw new Exception("Identical connected surface atlas was duplicated.");
+            var studioDivider=Find<Control>(dialog,"StudioTileDivider");
+            var studioInspector=Find<ScrollViewer>(dialog,"StudioTileInspectorScroll");
+            Find<Button>(dialog,"StudioTileFocus").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(studioDivider.IsVisible||studioInspector.IsVisible)throw new Exception("Tile Studio focus");
+            Find<Button>(dialog,"StudioTileFocus").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            if(!studioDivider.IsVisible||!studioInspector.IsVisible||!Find<Button>(dialog,"TileMapSave").Classes.Contains("primary")||
+                !Find<Button>(dialog,"TileMapUndo").IsEnabled)
+                throw new Exception("Tile Studio layout restoration changed the draft");
+            CaptureTestWindow(dialog,"studio-tile-map");
             Find<Button>(dialog,"TileMapSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||saved.Cells.Count!=4||
                 saved.Cells.Any(c=>c.Layer!=2)||saved.InvalidRegionAssets(directory).Any())

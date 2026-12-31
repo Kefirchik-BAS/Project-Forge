@@ -4563,6 +4563,8 @@ internal static class EditorLocalization
             ["ObjInlineDuplicate"] = ("Полное имя должно быть уникальным и не длиннее 80 символов.", "Full name must be unique and at most 80 characters."),
             ["GraphStudioGraph"] = ("Граф", "Graph"),
             ["GraphStudioStructure"] = ("Структура", "Structure"),
+            ["StudioCanvasFocusHelp"] = ("Временно скрыть инспектор, чтобы увеличить рабочее полотно. F11 возвращает раскладку.", "Temporarily hide the inspector for more canvas space. F11 restores the layout."),
+            ["StudioCanvasRestore"] = ("Вернуть панели", "Restore panels"),
             ["GraphStudioFocus"] = ("Фокус", "Focus"),
             ["GraphStudioFocusHelp"] = ("Временно скрыть боковые панели и отдать место графу. F11 возвращает раскладку, Ctrl+F открывает поиск.", "Temporarily hide side panels to give the graph more room. F11 restores the layout; Ctrl+F opens search."),
             ["HudStudioFocus"] = ("Фокус", "Focus"),
