@@ -300,6 +300,7 @@ public partial class MainWindow
             await VerifyStudioSelectionReviewsAsync(baseline,a);
             await VerifyStudioObjectLayersAsync(a);
             await VerifyStudioPrefabReviewsAsync(baseline,a);
+            await VerifyStudioGameAuthoringAsync(baseline,root);
         }
         finally
         {
@@ -307,6 +308,126 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+
+    /// <summary>Exercise the actual game-authoring previews, view-only input/issue filters and exact export result paths.</summary>
+    private async Task VerifyStudioGameAuthoringAsync(ForgeSceneManifest scene,DirectoryInfo root)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        var briefing=new GameBriefingWindow(scene);
+        var briefingClosed=briefing.ShowDialog<SceneGameBriefing?>(this);
+        try
+        {
+            Field<TextBox>(briefing,"GameBriefingObjective").Text="Найти выход";
+            Field<TextBox>(briefing,"GameBriefingInstructions").Text="Открыть дверь\nПройти в следующий зал";
+            await Task.Delay(80);
+            if(!Field<Button>(briefing,"GameBriefingApply").IsEnabled||
+                Field<TextBlock>(briefing,"GameBriefingPreview").Text?.Contains("Найти выход",StringComparison.Ordinal)!=true)
+                throw new Exception("Briefing preview omitted authored content.");
+            CaptureTestWindow(briefing,"studio-group-dashboard-game-briefing");
+            Field<TextBox>(briefing,"GameBriefingInstructions").Text="1\n2\n3\n4\n5";await Task.Delay(80);
+            if(Field<Button>(briefing,"GameBriefingApply").IsEnabled)throw new Exception("Invalid briefing line count accepted.");
+            Click(Field<Button>(briefing,"GameBriefingClear"));await Task.Delay(80);
+            if(Field<TextBox>(briefing,"GameBriefingObjective").Text!=""||Field<TextBox>(briefing,"GameBriefingInstructions").Text!="")
+                throw new Exception("Briefing clear did not clear exact draft.");
+            Click(Field<Button>(briefing,"GameBriefingCancel"));if(await briefingClosed is not null)throw new Exception("Briefing cancel returned a change.");
+        }
+        finally{if(briefing.IsVisible)briefing.Close(null);await briefingClosed;}
+        var endings=new GameEndingWindow(scene);var endingClosed=endings.ShowDialog<SceneGameEnding?>(this);
+        try
+        {
+            Field<TextBox>(endings,"GameEndingWin").Text="Всё готово!";
+            Field<TextBox>(endings,"GameEndingLose").Text="Попробуйте ещё раз.";
+            await Task.Delay(80);
+            if(Field<TextBlock>(endings,"GameEndingWinPreview").Text!="Всё готово!"||
+                Field<TextBlock>(endings,"GameEndingLosePreview").Text!="Попробуйте ещё раз.")
+                throw new Exception("Ending cards do not show exact values.");
+            CaptureTestWindow(endings,"studio-group-dashboard-game-endings");
+            Click(Field<Button>(endings,"GameEndingClearLose"));await Task.Delay(80);
+            if(Field<TextBlock>(endings,"GameEndingLosePreview").Text!=EditorLocalization.Get("GameAuthorDefaultMessage"))
+                throw new Exception("Default ending preview unavailable.");
+            Click(Field<Button>(endings,"GameEndingApply"));
+            if(await endingClosed is not {Win:"Всё готово!",Lose:""})throw new Exception("Ending clear changed another caption.");
+        }
+        finally{if(endings.IsVisible)endings.Close(null);await endingClosed;}
+        var draft=SceneGraphDraft.Create("Control labels",ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene));
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid Entry(string type,string key)
+        {
+            var entry=draft.AddNode(type,10,160);draft.SetProperties(entry,key,null,0);
+            var message=draft.AddNode(GraphNodeTypes.Message,280,160);draft.SetProperties(message,"Message",null,0);
+            draft.Connect(entry,"out",message);draft.Connect(message,"out",end);return entry;
+        }
+        Guid press=Entry(GraphNodeTypes.KeyDown,"E"),release=Entry(GraphNodeTypes.KeyUp,"R");
+        var labels=new GameInputLabelsWindow(scene,draft.Document);var labelsClosed=labels.ShowDialog<GameInputLabel[]?>(this);
+        try
+        {
+            var bindings=GameInputLabels.Bindings(draft.Document);
+            var pressField=Field<TextBox>(labels,"GameInputLabel"+Array.FindIndex(bindings,x=>x.EntryId==press));
+            var releaseField=Field<TextBox>(labels,"GameInputLabel"+Array.FindIndex(bindings,x=>x.EntryId==release));
+            pressField.Text="Взаимодействие";releaseField.Text="Сброс";await Task.Delay(80);
+            Field<ComboBox>(labels,"GameInputLabelsFilter").SelectedIndex=2;
+            Field<TextBox>(labels,"GameInputLabelsSearch").Text=release.ToString("D");await Task.Delay(80);
+            if(!Field<Button>(labels,"GameInputLabelsApply").IsEnabled||
+                Field<TextBlock>(labels,"GameInputLabelsPreview").Text?.Contains("E — Взаимодействие",StringComparison.Ordinal)!=true||
+                Field<TextBlock>(labels,"GameInputLabelsPreview").Text?.Contains("R — Сброс",StringComparison.Ordinal)!=true)
+                throw new Exception("Filtered input labels lost hidden changes.");
+            CaptureTestWindow(labels,"studio-group-dashboard-game-inputs");
+            Click(Field<Button>(labels,"GameInputLabelsApply"));var result=await labelsClosed;
+            if(result is null||result.Length!=2||result.Single(x=>x.EntryId==press).Text!="Взаимодействие"||
+                result.Single(x=>x.EntryId==release).Text!="Сброс")throw new Exception("Input filter altered exact bindings.");
+        }
+        finally{if(labels.IsVisible)labels.Close(null);await labelsClosed;}
+        var choices=new[]{new GameExportSceneChoice(scene.SceneId,scene.Name,"scene.forgeScene",true,true)};
+        const string sprite="Assets/Sprites/Missing.png";
+        var blocked=new GameExportReadiness(choices,1,0,0,[
+            new GameExportIssue("EXPORT_ASSET_MISSING",sprite,"InspectSpriteMissing",true,SpritePath:sprite),
+            new GameExportIssue("EXPORT_WINDOWS_PACKAGE","Engine/","ExportRequiresWindows",false)],3){HasProjectIssues=true,HasInspectionIssues=true};
+        var ready=new GameExportReadiness(choices,1,0,0,[],0);
+        int scans=0;
+        var export=new GameExportReadinessWindow(_=>Task.FromResult(Interlocked.Increment(ref scans)==1?blocked:ready),false);
+        var exportClosed=export.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            var refresh=Field<Button>(export,"ExportReadinessRefresh");
+            for(int i=0;i<100&&!refresh.IsEnabled;i++)await Task.Delay(25);
+            var report=Field<TextBox>(export,"ExportReadinessReport");string full=report.Text??"";
+            var rows=Field<ListBox>(export,"ExportReadinessIssueRows");
+            Field<ComboBox>(export,"ExportReadinessIssueFilter").SelectedIndex=4;
+            Field<TextBox>(export,"ExportReadinessIssueSearch").Text="Missing.png";await Task.Delay(80);
+            rows.SelectedItem=rows.Items.OfType<GameExportIssue>().Single();await Task.Delay(80);
+            if(Field<Button>(export,"ExportReadinessContinue").IsEnabled||!Field<Button>(export,"ExportReadinessSpriteUses").IsEnabled||
+                report.Text!=full||Field<SelectableTextBlock>(export,"ExportReadinessIssueDetail").Text?.Contains(sprite,StringComparison.Ordinal)!=true)
+                throw new Exception("Export filter changed full report or selected wrong typed issue.");
+            CaptureTestWindow(export,"studio-group-dashboard-game-export-blocked");
+            Click(refresh);for(int i=0;i<100&&!refresh.IsEnabled;i++)await Task.Delay(25);
+            if(!Field<Button>(export,"ExportReadinessContinue").IsEnabled||Field<Button>(export,"ExportReadinessSpriteUses").IsEnabled||
+                rows.Items.Count!=0)throw new Exception("Refreshed export did not clear old issue targets.");
+            CaptureTestWindow(export,"studio-group-dashboard-game-export-ready");
+            Click(Field<Button>(export,"ExportReadinessContinue"));
+            if(await exportClosed is not {Entry:var entry}||entry!=scene.SceneId)throw new Exception("Export chose wrong scene.");
+        }
+        finally{if(export.IsVisible)export.Close(null);await exportClosed;}
+        string folder=Directory.CreateDirectory(Path.Combine(root.FullName,"StudioExportPreview")).FullName;
+        string exe=Path.Combine(folder,"Game.exe");string? copied=null;
+        var success=new GameExportSuccessWindow(GameExportCompletionReceipt.Capture(folder,exe,true),false,
+            copyPath:path=>{copied=path;return Task.FromResult(true);});
+        var successClosed=success.ShowDialog(this);
+        try
+        {
+            await Task.Delay(80);
+            if(Field<TextBox>(success,"GameExportPublishedFolder").Text!=folder||Field<TextBox>(success,"GameExportPublishedPath").Text!=exe||
+                Field<Button>(success,"GameExportLaunch").IsEnabled||copied is not null)throw new Exception("Export result did not preserve safe exact paths.");
+            CaptureTestWindow(success,"studio-group-dashboard-game-export-success");
+            Click(Field<Button>(success,"GameExportCopyFolder"));await Task.Delay(80);
+            if(copied!=folder)throw new Exception("Copy folder did not use exact receipt path.");
+            Click(Field<Button>(success,"GameExportCopyPath"));await Task.Delay(80);
+            if(copied!=exe)throw new Exception("Copy executable did not use exact receipt path.");
+            Click(Field<Button>(success,"GameExportSuccessClose"));await successClosed;
+        }
+        finally{if(success.IsVisible)success.Close();await successClosed;}
     }
 
     /// <summary>Review filtered prefab revisions, complete batch scope, explicit reset marks and exact branch identities.</summary>
