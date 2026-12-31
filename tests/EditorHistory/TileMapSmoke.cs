@@ -713,6 +713,32 @@ public partial class MainWindow
         overviewDraft.Undo(false);
         if(TileMapOverviewPlan.Rows(overviewDraft.Overview(),2).Length!=1)
             throw new Exception("Tile overview did not reflect Undo.");
+        // Layer transfer: signed visible scope, conflicts, exact copy/move and one-step history.
+        var transferMap=new SceneTileMap(32,[new(-17,-16,tile,true,Layer:0),
+            new(-17,-16,alternate,Layer:2),new(-16,-16,alternate,Layer:0),
+            new(30,30,tile,Layer:0),new(-15,-16,tile,Layer:2)]);
+        var transferDraft=new TileMapDraft(transferMap);
+        var transferRequest=new TileLayerRequest(0,2,false,false,false,-18,-17,32,transferDraft.Revision);
+        var blockedTransfer=transferDraft.ReviewLayer(transferRequest);
+        if(blockedTransfer.CanApply||blockedTransfer.Conflicts.Length!=1||blockedTransfer.SourceCount!=2||
+            transferDraft.CanUndo||transferDraft.Revision!=0)
+            throw new Exception("Tile layer conflict review mutated draft");
+        var copyTransfer=transferDraft.ReviewLayer(transferRequest with{Overwrite=true});
+        if(!copyTransfer.CanApply||!transferDraft.TransferLayer(copyTransfer)||
+            transferDraft.ValueAt((-17,-16),2)!=new TileCell(-17,-16,tile,true,Layer:2)||
+            transferDraft.ValueAt((-17,-16),0) is null||transferDraft.ValueAt((30,30),2) is not null||
+            transferDraft.ValueAt((-15,-16),2) is null)
+            throw new Exception("Tile layer copy changed source, outside region or destination holes");
+        Reject(()=>transferDraft.TransferLayer(copyTransfer));
+        transferDraft.Undo(false);
+        if(!transferDraft.Finish(32).Cells.SequenceEqual(transferMap.Cells)||transferDraft.CanUndo)
+            throw new Exception("Tile layer transfer Undo");
+        var moveTransfer=transferDraft.ReviewLayer(transferRequest with{Move=true,WholeMap=true,Overwrite=true,Revision=transferDraft.Revision});
+        if(!moveTransfer.CanApply||moveTransfer.Removed!=3||!transferDraft.TransferLayer(moveTransfer)||
+            transferDraft.Finish(32).Cells.Any(c=>c.Layer==0)||transferDraft.ValueAt((30,30),2) is null)
+            throw new Exception("Tile layer whole-map move");
+        transferDraft.Undo(false);
+        if(!transferDraft.Finish(32).Cells.SequenceEqual(transferMap.Cells))throw new Exception("Tile layer move exact Undo");
         Reject(()=>new SceneTileMap(32,[new(0,0,tile),new(0,0,alternate)]));
         Reject(()=>new SceneTileMap(32,[new(313,0,tile)]));
         Reject(()=>new SceneTileMap(2,[]));
