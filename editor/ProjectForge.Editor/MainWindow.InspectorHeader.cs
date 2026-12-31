@@ -85,24 +85,32 @@ public partial class MainWindow
     {
         if (_hierarchyDrag is not null || !TryInspectorHeaderTarget(out var scene, out var entity)) return;
         var menu=new ContextMenu();
+        foreach(var item in InspectorLogicChoices(scene,entity))menu.Items.Add(item);
+        InspectorLogicAdd.ContextMenu=menu;menu.Open(InspectorLogicAdd);
+    }
+
+    /// <summary>One set of exact object-script starts shared by the inspector and viewport.</summary>
+    private IReadOnlyList<MenuItem> InspectorLogicChoices(ForgeSceneManifest scene,ForgeSceneEntity entity,Func<bool>? stillAvailable=null)
+    {
+        var items=new List<MenuItem>();
         void Add(string name,string label,GraphEditorWindow.ObjectScriptStart start)
         {
             var item=new MenuItem{Name=name,Header=EditorLocalization.Get(label)};
             item.Click+=async(_,_)=>
             {
                 // A stale menu must not bind a template to a different object or unsaved scene.
-                if(_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
                     !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
                 await ShowSceneGraphAsync(initialObject:entity.Id,initialObjectStart:start);
             };
-            menu.Items.Add(item);
+            items.Add(item);
         }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
         Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);
         Add("InspectorLogicReadyScripts","ObjScriptReadyDirect",GraphEditorWindow.ObjectScriptStart.ReadyLibrary);
         Add("InspectorLogicLibrary","InspectorLogicLibrary",GraphEditorWindow.ObjectScriptStart.Library);
-        InspectorLogicAdd.ContextMenu=menu;menu.Open(InspectorLogicAdd);
+        return items;
     }
 
     /// <summary>Use the same guarded authoring command for the sticky and original activity checkboxes.</summary>

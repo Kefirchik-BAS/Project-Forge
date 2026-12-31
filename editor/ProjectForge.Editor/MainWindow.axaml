@@ -691,6 +691,9 @@
                 <Button x:Name="StudioZoom" Content="100%" Click="OnStudioZoom" MinWidth="52" Padding="4,3" FontSize="12" ToolTip.Tip="{DynamicResource StudioZoomResetHint}"/>
                 <Button x:Name="StudioZoomIn" Content="+" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomInHint}" AutomationProperties.Name="{DynamicResource StudioZoomInHint}"/>
                       </StackPanel>
+                      <Button x:Name="StudioSelectionActions" Margin="4,0,0,0" Padding="6,3" FontSize="12"
+                              IsVisible="False" Click="OnStudioSelectionActions" AutomationProperties.Name="{DynamicResource StudioSelectionActionsHint}"
+                              ToolTip.Tip="{DynamicResource StudioSelectionActionsHint}"/>
                     </WrapPanel>
                   </Grid>
                 </Border>

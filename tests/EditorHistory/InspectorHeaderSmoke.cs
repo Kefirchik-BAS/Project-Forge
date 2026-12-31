@@ -61,6 +61,38 @@ public partial class MainWindow
                 GroupRenameButton.Bounds.Right>GroupVariationButton.Bounds.Left+1)
                 throw new Exception("Group filters or variation tools are not reachable at narrow inspector width.");
             CaptureEditorView("studio-group-dashboard");
+            // The context toolbar exposes actual editing actions without depending on an expanded inspector.
+            ApplyPanelProfile(layout with{Right=255,Inspector=false});
+            await Task.Delay(150);
+            if(!Reachable(StudioSelectionActions)||!Equals(StudioSelectionActions.Content,EditorLocalization.Format("StudioSelectionGroup",3)+" ▾"))
+                throw new Exception("Viewport actions disappeared when the inspector was collapsed.");
+            Click(StudioSelectionActions);await Task.Delay(100);
+            var selectionMenu=StudioSelectionActions.ContextMenu??throw new Exception("Viewport menu was not opened.");
+            var categories=selectionMenu.Items.OfType<MenuItem>().ToArray();
+            MenuItem GroupAction(string key)=>categories.SelectMany(item=>item.Items.OfType<MenuItem>()).Single(item=>Equals(item.Tag,key));
+            var rename=GroupAction("GroupRenameTitle");_ = GroupAction("GroupColliderTitle");
+            if(!selectionMenu.IsOpen)throw new Exception("Viewport menu was not visible.");
+            selectionMenu.Close();
+            CaptureEditorView("studio-group-dashboard-viewport-actions");
+            RefreshHierarchy(c.Id);await Task.Delay(80);
+            // Even a retained item cannot act on a different group or open a stale dialog.
+            rename.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));await Task.Delay(80);
+            if(_confirming||OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog))throw new Exception("Stale viewport action opened a dialog.");
+            var singleMenu=CreateViewportSelectionMenu()??throw new Exception("Single selection has no viewport menu.");
+            if(!Equals(StudioSelectionActions.Content,EditorLocalization.Get("StudioSelectionObject")+" ▾")||
+                !singleMenu.Items.OfType<MenuItem>().Any(item=>Equals(item.Tag,"InspectorObjectScriptsLabel")))
+                throw new Exception("Viewport selection did not switch to object actions.");
+            _fixedObjects.Add(a.Id);RefreshHierarchy(selectionIds:ids);
+            var protectedMenu=CreateViewportSelectionMenu()??throw new Exception("Protected selection lost its safe context menu.");
+            if(protectedMenu.Items.OfType<MenuItem>().SelectMany(item=>item.Items.OfType<MenuItem>()).Any(item=>Equals(item.Tag,"GroupTransformTitle")))
+                throw new Exception("Viewport context offered a protected group edit.");
+            _fixedObjects.Remove(a.Id);
+            RefreshHierarchy(selectionIds:[]);await Task.Delay(80);
+            if(StudioSelectionActions.IsVisible||CreateViewportSelectionMenu() is not null)
+                throw new Exception("Viewport menu retained actions with no selection.");
+            ApplyPanelProfile(layout with{Right=255,Inspector=true});
+            RefreshHierarchy(selectionIds:ids);GroupComponentPicker.SelectedItem=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().Single(row=>row.TypeId==SceneBox2D.TypeId);
+            await Task.Delay(150);Unchanged();
             Click(GroupVariationButton);
             for(int i=0;i<100&&!OwnedWindows.OfType<GroupVariationWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
             var variation=OwnedWindows.OfType<GroupVariationWindow>().Single(w=>w.IsVisible);
@@ -257,6 +289,7 @@ public partial class MainWindow
             await VerifyStudioResourceReviewAsync(Path.GetDirectoryName(project.ProjectFilePath)!,a);
             await VerifyStudioAnimationSourceCatalogsAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioColliderOverviewAsync(a);
+            await VerifyStudioSelectionReviewsAsync(baseline,a);
         }
         finally
         {
@@ -264,6 +297,68 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Exercise view-only selection searches and exact added/removed review without mutating a scene.</summary>
+    private async Task VerifyStudioSelectionReviewsAsync(ForgeSceneManifest scene,ForgeSceneEntity source)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        var entities=Enumerable.Range(0,270).Select(i=>source with{Id=Guid.NewGuid(),Name="Объект "+i,Enabled=i!=269}).ToArray();
+        var sample=scene with{Entities=entities};
+        var similar=new SceneSimilarSelectionWindow(sample,entities[0],[entities[269].Id],[entities[268].Id]);
+        var similarClosed=similar.ShowDialog<SimilarSceneChoice?>(this);
+        try
+        {
+            var criterion=Field<ComboBox>(similar,"SimilarSceneCriterion");
+            criterion.SelectedItem=criterion.Items.OfType<SimilarSceneCriterion>().Single(item=>item.Kind==SimilarSceneKind.Component&&item.Value==SceneBox2D.TypeId);
+            var rows=Field<ListBox>(similar,"SimilarSceneRows");
+            await Task.Delay(100);
+            if(rows.Items.Count!=SceneSimilarSelectionWindow.MaximumRows)throw new Exception("Similar scene catalog exceeded its bounded display.");
+            Field<TextBox>(similar,"SimilarSceneSearch").Text=entities[269].Id.ToString("D");
+            Field<ComboBox>(similar,"SimilarSceneViewFilter").SelectedIndex=3;await Task.Delay(100);
+            if(rows.Items.OfType<SimilarSceneRow>().Single().Id!=entities[269].Id||
+                !Field<Button>(similar,"SimilarSceneApply").IsEnabled)
+                throw new Exception("Similar scene search failed beyond the initial visible sample.");
+            CaptureTestWindow(similar,"studio-group-dashboard-similar-filter");
+            Field<CheckBox>(similar,"SimilarSceneExcludeProtected").IsChecked=true;await Task.Delay(80);
+            if(rows.Items.Count!=0||!Field<Button>(similar,"SimilarSceneApply").IsEnabled)
+                throw new Exception("Similar filter changed the full eligible reviewed selection.");
+            Click(Field<Button>(similar,"SimilarSceneApply"));
+            var selection=await similarClosed;
+            if(selection is null||selection.Ids.Length!=268||selection.Ids.Contains(entities[269].Id)||selection.Ids.Contains(entities[268].Id))
+                throw new Exception("Similar filter altered accepted UUIDs or ignored protection.");
+        }
+        finally{if(similar.IsVisible)similar.Close(null);await similarClosed;}
+        var current=new[]{entities[0].Id,entities[1].Id};
+        var first=new SceneSelectionSet(Guid.NewGuid(),sample.SceneId,"Первый набор",new[]{entities[1].Id,entities[2].Id}.Order().ToArray());
+        var second=new SceneSelectionSet(Guid.NewGuid(),sample.SceneId,"Второй набор",[entities[3].Id]);
+        var combine=new SelectionSetCombineWindow(sample,current,[first,second],new HashSet<Guid>(),new HashSet<Guid>());
+        var combineClosed=combine.ShowDialog<SelectionSetCombineChoice?>(this);
+        try
+        {
+            var sets=combine.GetLogicalDescendants().OfType<CheckBox>().Where(x=>x.Name=="SelectionCombineSet").ToArray();
+            sets.Single(box=>Equals(box.Tag,first.Id)).IsChecked=true;
+            var search=Field<TextBox>(combine,"SelectionCombineSetSearch");
+            search.Text=second.Id.ToString("D");
+            var mode=Field<ComboBox>(combine,"SelectionCombineMode");
+            mode.SelectedIndex=(int)SelectionSetCombineMode.Replace;
+            var filter=Field<ComboBox>(combine,"SelectionCombineResultFilter");filter.SelectedIndex=3;await Task.Delay(100);
+            var rows=Field<ListBox>(combine,"SelectionCombineRows");
+            if(sets.Single(box=>Equals(box.Tag,first.Id)).IsVisible||sets.Single(box=>Equals(box.Tag,first.Id)).IsChecked!=true||
+                rows.Items.OfType<ForgeSceneEntity>().Single().Id!=entities[0].Id||
+                !Field<Button>(combine,"SelectionCombineApply").IsEnabled)
+                throw new Exception("Set search or removal view changed checked sets or exact plan.");
+            CaptureTestWindow(combine,"studio-group-dashboard-selection-removed");
+            filter.SelectedIndex=1;await Task.Delay(80);
+            if(rows.Items.OfType<ForgeSceneEntity>().Single().Id!=entities[2].Id)throw new Exception("Added view returned an incorrect UUID.");
+            Click(Field<Button>(combine,"SelectionCombineApply"));
+            var choice=await combineClosed;
+            if(choice is null||!choice.Sets.SequenceEqual(new[]{first.Id})||
+                !choice.Result.SequenceEqual(new[]{entities[1].Id,entities[2].Id}))
+                throw new Exception("Selection preview filters changed the applied complete UUID set.");
+        }
+        finally{if(combine.IsVisible)combine.Close(null);await combineClosed;}
     }
 
     /// <summary>Review newly proposed collider geometry and filter authored mechanics without editing the scene.</summary>
