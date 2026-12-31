@@ -428,6 +428,89 @@ public partial class MainWindow
         }
         finally{if(dialog.IsVisible)dialog.Close(null);}
         if(_cameraOffset!=new Point(275,-150)||_selectedEntityId!=b.Id||HasChanges)throw new Exception("Map cancel changed navigation.");
+        dialog=await Open();
+        try
+        {
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=1;
+            Field<CheckBox>(dialog,"SceneOverviewRegionMode").IsChecked=true;
+            var map=Field<SceneOverviewMap>(dialog,"SceneOverviewMap");
+            await Until(()=>map.RegionMode&&map.Bounds.Width>100,"Region mode not ready.");
+            var area=new Rect(-10,-120,250,350);
+            map.ChooseRegion(map.Projection.ToMap(area.TopLeft),map.Projection.ToMap(area.BottomRight));
+            var select=Field<Button>(dialog,"SceneOverviewSelect");
+            await Until(()=>select.IsEnabled&&Equals(select.Content,EditorLocalization.Format("SceneOverviewSelectRegion",2)),"Region did not select exact shown object origins.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-scene-overview-region");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=2;Click(select);
+            await Until(()=>!select.IsEnabled&&dialog.IsVisible,"Region retained stale group after filter change.");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=1;
+            await Until(()=>select.IsEnabled,"Region did not restore filtered selection.");
+            Click(select);await Until(()=>!_confirming&&!dialog.IsVisible,"Region navigation did not finish.");
+            if(!SelectedIds().ToHashSet().SetEquals(new[]{a.Id,c.Id})||
+                Math.Abs(_cameraOffset.X+area.Center.X*_cameraZoom)>1e-8||Math.Abs(_cameraOffset.Y+area.Center.Y*_cameraZoom)>1e-8||
+                _cameraZoom!=1.25||!ReferenceEquals(before,_currentScene)||!_hiddenObjects.Contains(b.Id)||!_fixedObjects.Contains(b.Id)||HasChanges)
+                throw new Exception("Region selection changed scene, protections or camera zoom.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        var selectedBefore=SelectedIds().ToHashSet();
+        // Fitting the reviewed region changes only working-view scale and centre.
+        var fitArea=new Rect(-10,-120,250,350);
+        double expectedZoom=Math.Clamp(Math.Min(Math.Max(1,SceneCanvas.Bounds.Width-48)/fitArea.Width,
+            Math.Max(1,SceneCanvas.Bounds.Height-48)/fitArea.Height),.01,4);
+        dialog=await Open();
+        try
+        {
+            Field<CheckBox>(dialog,"SceneOverviewRegionMode").IsChecked=true;
+            var map=Field<SceneOverviewMap>(dialog,"SceneOverviewMap");
+            await Until(()=>map.RegionMode&&map.Bounds.Width>100,"Region fit not ready.");
+            map.ChooseRegion(map.Projection.ToMap(fitArea.TopLeft),map.Projection.ToMap(fitArea.BottomRight));
+            var fit=Field<Button>(dialog,"SceneOverviewFit");
+            await Until(()=>Equals(fit.Content,EditorLocalization.Get("SceneOverviewFitRegion")),"Fit command not context-aware.");
+            Click(fit);await Until(()=>!_confirming&&!dialog.IsVisible,"Fit region did not finish.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        if(Math.Abs(_cameraZoom-expectedZoom)>1e-8||Math.Abs(_cameraOffset.X+fitArea.Center.X*_cameraZoom)>1e-8||
+            Math.Abs(_cameraOffset.Y+fitArea.Center.Y*_cameraZoom)>1e-8||!SelectedIds().ToHashSet().SetEquals(selectedBefore)||HasChanges)
+            throw new Exception("Fit region changed exact selection or history; wrong working-view geometry.");
+        string? storedRoot=_viewportBookmarksTestRoot;
+        _viewportBookmarksTestRoot=Path.Combine(root.FullName,"MapNavigationBookmarks");
+        try
+        {
+            var store=CurrentBookmarkStore(project.ProjectId);var bookmark=new ViewportBookmark(Guid.NewGuid(),before.SceneId,"Площадь",350,-125,.75);
+            var viewSnapshot=store.Add(store.Read(),bookmark);
+            viewSnapshot=store.Add(viewSnapshot,bookmark with{Id=Guid.NewGuid(),SceneId=Guid.NewGuid(),Name="Другая сцена"});
+            dialog=await Open();
+            try
+            {
+                Field<Expander>(dialog,"SceneOverviewExactNavigation").IsExpanded=true;
+                var x=Field<TextBox>(dialog,"SceneOverviewExactX");var y=Field<TextBox>(dialog,"SceneOverviewExactY");
+                var go=Field<Button>(dialog,"SceneOverviewExactGo");x.Text="NaN";
+                await Until(()=>!go.IsEnabled,"Map allowed non-finite exact coordinates.");
+                x.Text="-925,5";y.Text="713.25";
+                await Until(()=>go.IsEnabled&&Field<TextBlock>(dialog,"SceneOverviewExactStatus").Text==EditorLocalization.Get("SceneOverviewExactOutside"),"Exact map navigation failed to review outside point.");
+                if(!Field<ComboBox>(dialog,"SceneOverviewBookmarks").Items.OfType<ViewportBookmark>().SequenceEqual(new[]{bookmark}))
+                    throw new Exception("Map bookmark catalog included a different scene.");
+                CaptureTestWindow(dialog,"studio-group-dashboard-map-exact");
+                Click(go);await Until(()=>!_confirming&&!dialog.IsVisible,"Exact map navigation did not finish.");
+            }
+            finally{if(dialog.IsVisible)dialog.Close(null);}
+            if(_cameraOffset!=new Point(925.5*_cameraZoom,-713.25*_cameraZoom)||Math.Abs(_cameraZoom-expectedZoom)>1e-8||
+                !SelectedIds().ToHashSet().SetEquals(selectedBefore)||HasChanges)throw new Exception("Exact map coordinates unexpectedly changed scale or group.");
+            dialog=await Open();
+            try
+            {
+                Field<Expander>(dialog,"SceneOverviewExactNavigation").IsExpanded=true;
+                var list=Field<ComboBox>(dialog,"SceneOverviewBookmarks");list.SelectedIndex=0;
+                var go=Field<Button>(dialog,"SceneOverviewBookmarkGo");
+                await Until(()=>go.IsEnabled,"Map bookmark recall not available.");Click(go);
+                await Until(()=>!_confirming&&!dialog.IsVisible,"Map bookmark recall did not finish.");
+            }
+            finally{if(dialog.IsVisible)dialog.Close(null);}
+            if(_cameraZoom!=.75||_cameraOffset!=new Point(-262.5,93.75)||!SelectedIds().ToHashSet().SetEquals(selectedBefore)||
+                !ReferenceEquals(before,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||HasChanges||
+                store.Read().Digest!=viewSnapshot.Digest)throw new Exception("Map bookmark recall changed source scene, group or saved views.");
+        }
+        finally{_viewportBookmarksTestRoot=storedRoot;}
+
     }
 
     /// <summary>Review real sprite thumbnails, ordered basket and exact colliders in the actual resource creation workflow.</summary>
@@ -613,6 +696,48 @@ public partial class MainWindow
         finally{if(direct.IsVisible)direct.Close(null);}
         if(!ReferenceEquals(stable,_currentScene)||!File.ReadAllBytes(stable.SceneFilePath).SequenceEqual(stableBytes)||HasChanges)
             throw new Exception("Direct sprite preview changed scene or source before confirmation.");
+        RefreshHierarchy();await Task.Delay(45);
+        if(!InspectorEmptyActions.IsEffectivelyVisible||!InspectorEmptyCreate.IsEffectivelyVisible||InspectorMaterialRow.IsVisible)
+            throw new Exception("Empty inspector shows stale material or lacks authoring actions.");
+        CaptureEditorView("studio-group-dashboard-empty-inspector");
+        Click(InspectorEmptyCreate);
+        var emptyMenu=InspectorEmptyCreate.ContextMenu??throw new Exception("Empty inspector creation menu missing.");
+        if(!Command(emptyMenu,"BatchSpriteTitle").IsEnabled||!Command(emptyMenu,"RoomLayoutTitle").IsEnabled)
+            throw new Exception("Empty inspector lacks reviewed creation workflows.");
+        emptyMenu.Close();
+        Click(InspectorEmptyMap);
+        await Until(()=>OwnedWindows.OfType<SceneOverviewWindow>().Any(w=>w.IsVisible),"Empty inspector map action missing.");
+        var mapDialog=OwnedWindows.OfType<SceneOverviewWindow>().Single(w=>w.IsVisible);
+        Click(Field<Button>(mapDialog,"SceneOverviewCancel"));await Until(()=>!_confirming&&!mapDialog.IsVisible,"Empty inspector map cancel failed.");
+        RefreshHierarchy(stable.Entities[1].Id);
+        if(InspectorEmptyActions.IsVisible||!InspectorMaterialRow.IsVisible)throw new Exception("Object selection did not restore real inspector.");
+        Click(AddParameter);
+        var componentMenu=InspectorScrollViewer.ContextMenu??throw new Exception("Component menu missing.");
+        var catalogue=componentMenu.Items.OfType<MenuItem>().Single(i=>i.Name=="InspectorComponentCatalog");
+        Invoke(catalogue);
+        await Until(()=>OwnedWindows.OfType<InspectorComponentCatalogWindow>().Any(w=>w.IsVisible),"Component catalog did not open.");
+        var components=OwnedWindows.OfType<InspectorComponentCatalogWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            var query=Field<TextBox>(components,"ComponentCatalogSearch");var actions=Field<ListBox>(components,"ComponentCatalogRows");
+            var open=Field<Button>(components,"ComponentCatalogOpen");
+            query.Text="zz-no-component";await Until(()=>actions.ItemCount==0&&!open.IsEnabled,"No-result component search accepted an old row.");
+            query.Text="интенсивность радиус";
+            await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(i=>i.Key=="LightHeading"),"Component search did not match actual help text.");
+            actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(i=>i.Key=="LightHeading");
+            await Until(()=>open.IsEnabled&&Field<TextBlock>(components,"ComponentCatalogDescription").Text==EditorLocalization.Get("HelpLightHeading"),"Component purpose preview missing.");
+            CaptureTestWindow(components,"studio-group-dashboard-component-catalog");
+            Click(open);await Until(()=>!components.IsVisible,"Component catalog choice did not finish.");
+        }
+        finally{if(components.IsVisible)components.Close(null);}
+        var lightCard=InspectorScrollViewer.GetLogicalDescendants().OfType<Border>().Single(b=>b.Child is Expander{Tag:"LightHeading"});
+        await Until(()=>lightCard.IsVisible,"Component catalog did not reveal the exact section.");
+        if(!ReferenceEquals(stable,_currentScene)||SceneLighting2D.Read(stable.Entities[1]) is not null||HasChanges)
+            throw new Exception("Opening component settings changed scene data.");
+        await Until(()=>InspectorScrollViewer.ContextMenu?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,EditorLocalization.Get("InspectorResetReveals")))==true,
+            "Component section opened but the refreshed reset command did not arrive.");
+        var reset=InspectorScrollViewer.ContextMenu!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,EditorLocalization.Get("InspectorResetReveals")));
+        Invoke(reset);await Until(()=>!lightCard.IsVisible,"Component test reset did not close the revealed section.");
 
     }
 
@@ -783,6 +908,8 @@ public partial class MainWindow
         MoveHistory(false);if(!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Room grid not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(built,_currentScene)||!await SaveCurrentAsync())throw new Exception("Room grid redo/save failed.");
         var maskedPlacement=RoomLayoutPlan.Review(maskedRequest with{X=-1000},built.Entities.Length);
+        string? roomTemplateRoot=_roomLayoutTemplatesTestRoot;
+        _roomLayoutTemplatesTestRoot=Path.Combine(root.FullName,"RoomPlans");
         var maskMenu=CreateViewportCreationMenu()??throw new Exception("Masked room menu missing.");
         maskMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"RoomLayoutTitle")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<RoomLayoutWindow>().Any(w=>w.IsVisible),"Masked room window missing.");
@@ -808,6 +935,18 @@ public partial class MainWindow
                 !Field<ListBox>(maskedDialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(maskedPlacement.Floors)||
                 !ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Masked room preview differs from exact geometry.");
             CaptureTestWindow(maskedDialog,"studio-group-dashboard-room-mask");
+            Field<Expander>(maskedDialog,"RoomLayoutSavedExpander").IsExpanded=true;
+            var savedName=Field<TextBox>(maskedDialog,"RoomLayoutSavedName");savedName.Text="Галерея";
+            var savePlan=Field<Button>(maskedDialog,"RoomLayoutSavedSave");
+            await Until(()=>savePlan.IsEnabled,"Valid custom room plan could not be saved.");
+            Click(savePlan);
+            var store=CurrentRoomLayoutTemplates(_currentProject!.ProjectId);
+            var savedPlan=store.Read().Items.Single();
+            if(savedPlan.Name!="Галерея"||savedPlan.Request.X!=0||savedPlan.Request.Y!=0||
+                savedPlan.Request.RoomMask!=maskedRequest.RoomMask||savedPlan.Request.FloorMaterial!=maskedRequest.FloorMaterial||
+                !ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Saved layout changed the scene, lost mask/material or retained placement coordinates.");
+            savedName.Text="галерея";await Until(()=>!savePlan.IsEnabled,"Duplicate case-insensitive custom plan accepted.");
+            CaptureTestWindow(maskedDialog,"studio-group-dashboard-room-template");
             Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(built,_currentScene),"Masked room not applied.");
         }
         finally{if(maskedDialog.IsVisible)maskedDialog.Close(null);}
@@ -821,6 +960,36 @@ public partial class MainWindow
             throw new Exception("Masked room application changed earlier objects or geometry.");
         MoveHistory(false);if(!ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Masked room not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(maskedBuilt,_currentScene)||!await SaveCurrentAsync())throw new Exception("Masked room redo/save failed.");
+        try
+        {
+            var stored=CurrentRoomLayoutTemplates(_currentProject!.ProjectId);var expected=stored.Read();
+            var reuseMenu=CreateViewportCreationMenu()??throw new Exception("Reusable room menu missing.");
+            reuseMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"RoomLayoutTitle")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>OwnedWindows.OfType<RoomLayoutWindow>().Any(w=>w.IsVisible),"Reusable room window missing.");
+            var reuse=OwnedWindows.OfType<RoomLayoutWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                Field<Expander>(reuse,"RoomLayoutSavedExpander").IsExpanded=true;
+                Field<TextBox>(reuse,"RoomLayoutX").Text="750";Field<TextBox>(reuse,"RoomLayoutY").Text="-500";
+                var list=Field<ComboBox>(reuse,"RoomLayoutSavedPlans");list.SelectedIndex=0;
+                var loadPlan=Field<Button>(reuse,"RoomLayoutSavedUse");
+                await Until(()=>loadPlan.IsEnabled,"Saved plan was not restored after closing its window.");
+                Click(loadPlan);
+                var actual=RoomLayoutPlan.Review(maskedRequest with{X=750,Y=-500},maskedBuilt.Entities.Length);
+                var parts=Field<ListBox>(reuse,"RoomLayoutWalls").Items;
+                await Until(()=>Field<Button>(reuse,"RoomLayoutApply").IsEnabled&&parts.OfType<RoomWall>().SequenceEqual(actual.Walls)&&parts.OfType<RoomFloor>().SequenceEqual(actual.Floors),
+                    "Custom plan reload changed the planned geometry or new placement centre.");
+                if(stored.Read().Digest!=expected.Digest||!ReferenceEquals(maskedBuilt,_currentScene)||HasChanges)throw new Exception("Plan loading modified saved preferences or scene.");
+                Click(Field<Button>(reuse,"RoomLayoutSavedRemove"));
+                if(stored.Read().Items.Count!=0||!Field<Button>(reuse,"RoomLayoutApply").IsEnabled)
+                    throw new Exception("Deleting a saved plan changed the current draft or retained storage.");
+                Click(Field<Button>(reuse,"RoomLayoutCancel"));
+                await Until(()=>!_confirming&&!reuse.IsVisible,"Reusable layout cancellation did not finish.");
+            }
+            finally{if(reuse.IsVisible)reuse.Close(null);}
+            if(!ReferenceEquals(maskedBuilt,_currentScene)||HasChanges)throw new Exception("Saved room plan cancellation changed source scene.");
+        }
+        finally{_roomLayoutTemplatesTestRoot=roomTemplateRoot;}
 
     }
 

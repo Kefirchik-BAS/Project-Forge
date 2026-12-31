@@ -775,7 +775,25 @@
               <TextBlock Text="⋮⋮" FontSize="13" Foreground="#C5D1DE" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False"/>
             </Border>
           </Grid>
-          <TextBlock x:Name="InspectorNoSelectionText" Text="{DynamicResource StudioInspectorNoSelection}" Foreground="#B4C1D2" TextWrapping="Wrap" Margin="4,8"/>
+          <TextBlock x:Name="InspectorNoSelectionText" Text="{DynamicResource StudioInspectorNoSelection}" Foreground="#B4C1D2" TextWrapping="Wrap" Margin="4,8,4,2"/>
+          <Border x:Name="InspectorEmptyActions" IsVisible="False" Classes="property-section" Padding="8">
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource InspectorEmptyNext}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource ForgeAccent}" TextWrapping="Wrap"/>
+              <TextBlock x:Name="InspectorEmptyCount" FontSize="11" Foreground="#B4C1D2" TextWrapping="Wrap"/>
+              <Button x:Name="InspectorEmptyCreate" Classes="primary" Content="{DynamicResource InspectorEmptyCreate}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnInspectorEmptyActionClick" Padding="8,5">
+                <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontWeight="SemiBold"/></DataTemplate></Button.ContentTemplate>
+              </Button>
+              <Button x:Name="InspectorEmptyAssets" Content="{DynamicResource InspectorEmptyAssets}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnInspectorEmptyActionClick" Padding="8,5">
+                <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Button.ContentTemplate>
+              </Button>
+              <Button x:Name="InspectorEmptyFind" Content="{DynamicResource SceneObjectFindMenu}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnInspectorEmptyActionClick" Padding="8,5">
+                <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Button.ContentTemplate>
+              </Button>
+              <Button x:Name="InspectorEmptyMap" Content="{DynamicResource SceneOverviewTitle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="OnInspectorEmptyActionClick" Padding="8,5">
+                <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate></Button.ContentTemplate>
+              </Button>
+            </StackPanel>
+          </Border>
           <Grid x:Name="InspectorHeaderActions" IsVisible="False" ColumnDefinitions="*,*,*" ColumnSpacing="4">
             <CheckBox x:Name="InspectorHeaderEnabled" Content="{DynamicResource InspectorHeaderInGame}" FontSize="11" MinWidth="0" Padding="2,3" IsEnabled="False"
                       ToolTip.Tip="{DynamicResource InspectorHeaderRuntimeHelp}" Click="OnInspectorHeaderEnabledClick"/>
@@ -1052,7 +1070,7 @@
             </StackPanel>
           </Border>
           </StackPanel></Expander></Border>
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+          <Grid x:Name="InspectorMaterialRow" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="4">
             <Button x:Name="MaterialOpenInspector" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                 Click="OnMaterialsClick" Padding="8,6" ToolTip.Tip="{DynamicResource MaterialHelp}"
                 AutomationProperties.Name="{DynamicResource MaterialsTitle}">

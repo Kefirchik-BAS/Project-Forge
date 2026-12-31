@@ -100,6 +100,7 @@ public partial class MainWindow
     private void RefreshParameterMenu(ForgeSceneEntity? entity)
     {
         var menu = new ContextMenu();
+        var choices=new List<InspectorComponentChoice>();
         var identity = InspectorIdentity(entity?.Id);
         string query = InspectorSearch.Text?.Trim() ?? "";
         bool searching = query.Length != 0 && identity is not null;
@@ -155,7 +156,9 @@ public partial class MainWindow
                 if (card.IsVisible && newSearch) section.IsExpanded = true;
             }
             if (used || entity is null || !matches) continue;
-            var option = new MenuItem { Header = EditorLocalization.Get(key) };
+            var option = new MenuItem { Header = EditorLocalization.Get(key),Tag=key };
+            ToolTip.SetTip(option,EditorLocalization.Get("Help"+key));
+            choices.Add(new(key,EditorLocalization.Get(key),"Help"+key,option));
             option.Click += (_, _) =>
             {
                 if (identity is not { } target || InspectorIdentity(_selectedEntityId) != target) return;
@@ -185,8 +188,27 @@ public partial class MainWindow
                 await ShowSceneGraphAsync(initialObject:targetKey.Entity);
             };
             menu.Items.Add(parameters);
+            choices.Add(new("OwnParameters",EditorLocalization.Get("OwnParameters"),"OwnHint",parameters));
         }
         var canAdd = menu.Items.Count > 0;
+        if(identity is {} catalogIdentity&&choices.Count>0)
+        {
+            var catalog=new MenuItem{Name="InspectorComponentCatalog",Header=EditorLocalization.Get("InspectorComponentCatalogTitle")};
+            ToolTip.SetTip(catalog,EditorLocalization.Get("InspectorComponentCatalogHelp"));
+            var available=choices.ToArray();
+            catalog.Click+=async(_,_)=>
+            {
+                if(!TryInspectorHeaderTarget(out var originalScene,out var originalEntity)||
+                    InspectorIdentity(originalEntity.Id)!=catalogIdentity||!ReferenceEquals(InspectorScrollViewer.ContextMenu,menu))return;
+                menu.Close();
+                var choice=await new InspectorComponentCatalogWindow(originalEntity.Name,available).ShowDialog<InspectorComponentChoice?>(this);
+                if(choice is null||!available.Contains(choice)||!ReferenceEquals(originalScene,_currentScene)||
+                    !TryInspectorHeaderTarget(out _,out var actual)||InspectorIdentity(actual.Id)!=catalogIdentity||
+                    !ReferenceEquals(InspectorScrollViewer.ContextMenu,menu)||!choice.Command.IsEnabled)return;
+                choice.Command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            };
+            menu.Items.Insert(0,new Separator());menu.Items.Insert(0,catalog);
+        }
         InspectorSearchStatus.IsVisible = (searching || favoritesOnly) && visibleMatches == 0;
         InspectorSearchStatus.Text = EditorLocalization.Get(favoritesOnly && !InspectorWorkspacePreferences.FavoriteSections.Any(_openedParameters.IsFavorite)
             ? "InspectorFavoritesEmpty" : canAdd ? "InspectorSearchAddMatch" : favoritesOnly ? "InspectorFavoritesNoMatch" : "InspectorSearchNoMatch");

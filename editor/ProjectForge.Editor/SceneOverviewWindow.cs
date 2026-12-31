@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -10,7 +11,7 @@ namespace ProjectForge.Editor;
 /// <summary>One authored object origin and its exact selection identity; not a collision or visual outline.</summary>
 internal sealed record SceneOverviewPoint(Guid Id,string Name,Point Origin,bool Hidden,bool Locked,bool Enabled,bool Collider,bool Player,bool Camera);
 internal sealed record SceneOverviewTileRegion(Rect Bounds,int Count,int Solid);
-internal sealed record SceneOverviewChoice(Point Center,Guid? SelectId);
+internal sealed record SceneOverviewChoice(Point Center,Guid? SelectId,Guid[]? SelectIds=null,Rect? FitBounds=null,ViewportBookmark? Bookmark=null);
 internal sealed record SceneOverviewSnapshot(SceneOverviewPoint[] Points,SceneOverviewTileRegion[] Tiles,Rect World,Rect Viewport);
 
 /// <summary>Project the current scene without decoding sprites or changing its entity or tile history.</summary>
@@ -83,14 +84,24 @@ internal sealed class SceneOverviewMap:Control
         SelectionEdge=new(Brush.Parse("#72DBF0"),2),TargetEdge=new(ColliderColor,2);
     private readonly SceneOverviewSnapshot _snapshot;
     private SceneOverviewPoint[] _points=[];
+    private HashSet<Guid> _regionIds=[];
+    private Rect? _region,_draftRegion;
+    private IPointer? _dragPointer;private Point? _dragStart;private SceneOverviewProjection _dragProjection;
+    private bool _regionMode;
+    internal bool RegionMode
+    {
+        get=>_regionMode;
+        set{if(_regionMode==value)return;_regionMode=value;CancelDrag();}
+    }
     private Guid? _selected;
     private Point? _target;
     internal Action<Point,Guid?>? Chosen;
+    internal Action<Rect>? RegionChosen;
     internal SceneOverviewMap(SceneOverviewSnapshot snapshot){_snapshot=snapshot;ClipToBounds=true;MinHeight=160;}
     internal SceneOverviewProjection Projection=>SceneOverviewProjection.Fit(_snapshot.World,Bounds.Size);
     /// <summary>Replace only the filtered presentation and pending destination.</summary>
-    internal void Update(SceneOverviewPoint[] points,Guid? selected,Point? target)
-    {_points=points;_selected=selected;_target=target;InvalidateVisual();}
+    internal void Update(SceneOverviewPoint[] points,Guid? selected,Point? target,Rect? region=null,Guid[]? regionIds=null)
+    {_points=points;_selected=selected;_target=target;_region=region;_regionIds=(regionIds??[]).ToHashSet();InvalidateVisual();}
     /// <summary>Draw bounded tile regions, origins, current view and pending destination without image decodes.</summary>
     public override void Render(DrawingContext context)
     {
@@ -106,9 +117,11 @@ internal sealed class SceneOverviewMap:Control
         }
         var view=map.ToMap(_snapshot.Viewport);
         context.DrawRectangle(ViewFill,ViewEdge,view);
+        if((_draftRegion??_region) is {} reviewedRegion)
+            context.DrawRectangle(Brush.Parse("#30FFC879"),TargetEdge,map.ToMap(reviewedRegion));
         foreach(var p in _points)
         {
-            var position=map.ToMap(p.Origin);bool selected=p.Id==_selected;
+            var position=map.ToMap(p.Origin);bool selected=p.Id==_selected||_regionIds.Contains(p.Id);
             IBrush brush=p.Hidden||!p.Enabled?Muted:p.Player?PlayerColor:p.Camera?CameraColor:p.Collider?ColliderColor:ObjectColor;
             context.DrawEllipse(brush,selected?SelectionEdge:null,position,selected?6:3,selected?6:3);
         }
@@ -132,13 +145,51 @@ internal sealed class SceneOverviewMap:Control
         if(nearest.Point is {} selected)Chosen?.Invoke(selected.Origin,selected.Id);
         else Chosen?.Invoke(world,null);
     }
-    /// <summary>Use ordinary left-click map navigation; do not capture or edit any scene object.</summary>
+    /// <summary>Convert a dragged map rectangle to an exact bounded world region.</summary>
+    private static Rect? GetRegion(SceneOverviewProjection map,Point start,Point end)
+    {
+        if(map.ToWorld(start) is not {} a)return null;
+        end=new Point(Math.Clamp(end.X,map.Area.Left,map.Area.Right),Math.Clamp(end.Y,map.Area.Top,map.Area.Bottom));
+        if(Math.Abs(end.X-start.X)<3||Math.Abs(end.Y-start.Y)<3)return null;
+        var b=new Point(map.World.X+(end.X-map.Area.X)/map.Scale,map.World.Y+(end.Y-map.Area.Y)/map.Scale);
+        return new Rect(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Abs(a.X-b.X),Math.Abs(a.Y-b.Y));
+    }
+    /// <summary>Choose the same region that pointer release reviews; no scene data is edited.</summary>
+    internal void ChooseRegion(Point start,Point end)
+    {if(RegionMode&&GetRegion(Projection,start,end) is {} region)RegionChosen?.Invoke(region);}
+    /// <summary>Cancel a transient drag without modifying the already reviewed region.</summary>
+    private void CancelDrag()
+    {
+        var pointer=_dragPointer;_dragPointer=null;_dragStart=null;_draftRegion=null;
+        if(pointer?.Captured==this)pointer.Capture(null);InvalidateVisual();
+    }
+    /// <summary>Point mode is ordinary navigation; region mode captures only a map-local drag.</summary>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
         if(!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)return;
-        Choose(e.GetPosition(this));e.Handled=true;
+        var point=e.GetPosition(this);
+        if(!RegionMode){Choose(point);e.Handled=true;return;}
+        if(Projection.ToWorld(point) is null)return;
+        CancelDrag();_dragStart=point;_dragProjection=Projection;_dragPointer=e.Pointer;e.Pointer.Capture(this);e.Handled=true;
     }
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        if(_dragStart is not {} start||e.Pointer!=_dragPointer)return;
+        if(Projection!=_dragProjection){CancelDrag();return;}
+        _draftRegion=GetRegion(_dragProjection,start,e.GetPosition(this));InvalidateVisual();e.Handled=true;
+    }
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if(_dragStart is not {} start||e.Pointer!=_dragPointer)return;
+        var end=e.GetPosition(this);bool valid=Projection==_dragProjection;
+        CancelDrag();if(valid)ChooseRegion(start,end);e.Handled=true;
+    }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {base.OnPointerCaptureLost(e);CancelDrag();}
+
 }
 
 /// <summary>Inspect the whole 2D scene; choose navigation only, never unhide, unlock or edit objects.</summary>
@@ -151,14 +202,21 @@ internal sealed class SceneOverviewWindow:Window
     private readonly ListBox _list=new(){Name="SceneOverviewObjects"};
     private readonly TextBlock _count=new(){Name="SceneOverviewCount",TextWrapping=TextWrapping.Wrap,FontSize=11};
     private readonly TextBlock _destination=new(){Name="SceneOverviewDestination",TextWrapping=TextWrapping.Wrap};
+    private readonly CheckBox _regionMode=new(){Name="SceneOverviewRegionMode",IsChecked=false};
+    private const int RegionSelectionLimit=256;
+    private readonly Button _fit=new(){Name="SceneOverviewFit",IsEnabled=false};
     private readonly Button _move=new(){Name="SceneOverviewMove",IsEnabled=false};
     private readonly Button _select=new(){Name="SceneOverviewSelect",IsEnabled=false};
     private SceneOverviewPoint[] _visible=[];
     private Point? _target;
     private Guid? _id;
+    private Rect? _region;
+    private Guid[] _regionIds=[];
+    private string _shownQuery="";
+    private int _shownFilter;
     private bool _refreshing;
     private static string T(string key)=>EditorLocalization.Get(key);
-    internal SceneOverviewWindow(SceneOverviewSnapshot snapshot,Guid? selected)
+    internal SceneOverviewWindow(SceneOverviewSnapshot snapshot,Guid? selected,ViewportBookmark[]? bookmarks=null,bool bookmarksUnavailable=false)
     {
         _snapshot=snapshot;_map=new(snapshot){Name="SceneOverviewMap"};Title=T("SceneOverviewTitle");
         Width=1000;Height=690;MinWidth=720;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -173,27 +231,104 @@ internal sealed class SceneOverviewWindow:Window
                 new TextBlock{Text=EditorLocalization.Format("SceneOverviewPosition",p.Origin.X,p.Origin.Y)+" · "+State(p),FontSize=11,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=p.Id.ToString("D"),FontSize=10,Opacity=.7,TextWrapping=TextWrapping.Wrap}}};
         });
-        var objects=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
-        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(_list,2);objects.Children.Add(_list);
-        Grid.SetRow(_count,3);objects.Children.Add(_count);
+        // Coordinates are independent from object filters and remain drafts until their explicit navigation command.
+        var cx=new TextBox{Name="SceneOverviewExactX",Text=snapshot.Viewport.Center.X.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
+        var cy=new TextBox{Name="SceneOverviewExactY",Text=snapshot.Viewport.Center.Y.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
+        var exact=new Button{Name="SceneOverviewExactGo",Content=T("SceneOverviewExactGo")};
+        var exactStatus=new TextBlock{Name="SceneOverviewExactStatus",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        bool TryExact(out Point point)
+        {
+            point=default;
+            bool Parse(string? input,out double number)=>double.TryParse(input?.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&
+                double.IsFinite(number)&&Math.Abs(number)<=ViewportBookmarkStore.MaxCenter;
+            if(!Parse(cx.Text,out var x)||!Parse(cy.Text,out var y))return false;
+            point=new Point(x,y);return true;
+        }
+        void ReviewExact()
+        {
+            exact.IsEnabled=TryExact(out var point);
+            exactStatus.Text=exact.IsEnabled?(snapshot.World.Contains(point)?T("SceneOverviewExactHint"):T("SceneOverviewExactOutside")):T("SceneOverviewExactInvalid");
+        }
+        cx.TextChanged+=(_,_)=>ReviewExact();cy.TextChanged+=(_,_)=>ReviewExact();
+        exact.Click+=(_,_)=>{if(TryExact(out var point))Close(new SceneOverviewChoice(point,null));};
+        var coordinateRow=new Grid{ColumnDefinitions=new("Auto,*,Auto,*"),ColumnSpacing=5};
+        coordinateRow.Children.Add(new TextBlock{Text="X",VerticalAlignment=VerticalAlignment.Center});
+        Grid.SetColumn(cx,1);coordinateRow.Children.Add(cx);
+        var ylabel=new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(ylabel,2);coordinateRow.Children.Add(ylabel);
+        Grid.SetColumn(cy,3);coordinateRow.Children.Add(cy);
+        var bookmarkRows=bookmarks??[];
+        var bookmarkList=new ComboBox{Name="SceneOverviewBookmarks",ItemsSource=bookmarkRows,HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=bookmarkRows.Length>0?0:-1};
+        var bookmarkGo=new Button{Name="SceneOverviewBookmarkGo",Content=T("ViewportBookmarkGo")};
+        var bookmarkInfo=new TextBlock{Name="SceneOverviewBookmarkInfo",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        void ReviewBookmark()
+        {
+            bookmarkGo.IsEnabled=bookmarkList.SelectedItem is ViewportBookmark b&&bookmarkRows.Contains(b);
+            bookmarkInfo.Text=bookmarkList.SelectedItem is ViewportBookmark view?EditorLocalization.Format("ViewportBookmarkPosition",view.CenterX,view.CenterY,view.Zoom*100):
+                T(bookmarksUnavailable?"ViewportBookmarkInvalid":"ViewportBookmarkEmpty");
+        }
+        bookmarkList.SelectionChanged+=(_,_)=>ReviewBookmark();
+        bookmarkGo.Click+=(_,_)=>{if(bookmarkList.SelectedItem is ViewportBookmark b&&bookmarkRows.Contains(b))
+            Close(new SceneOverviewChoice(new Point(b.CenterX,b.CenterY),null,Bookmark:b));};
+        var navigation=new Expander{Name="SceneOverviewExactNavigation",Header=T("SceneOverviewExactNavigation"),
+            IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            Content=new StackPanel{Spacing=5,Children={coordinateRow,exactStatus,exact,
+                new TextBlock{Text=T("SceneOverviewSavedViews"),FontWeight=FontWeight.SemiBold},bookmarkList,bookmarkInfo,bookmarkGo}}};
+        ReviewExact();ReviewBookmark();
+        var objects=new Grid{RowDefinitions=new("Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
+        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(navigation,2);objects.Children.Add(navigation);
+        Grid.SetRow(_list,3);objects.Children.Add(_list);Grid.SetRow(_count,4);objects.Children.Add(_count);
         var mapBody=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=6};
-        mapBody.Children.Add(new TextBlock{Text=T("SceneOverviewLegend")+(snapshot.World.Intersects(snapshot.Viewport)?"":"\n"+T("SceneOverviewOutsideView")),FontSize=11,TextWrapping=TextWrapping.Wrap});
+        _regionMode.Content=T("SceneOverviewRegionMode");
+        ToolTip.SetTip(_regionMode,T("SceneOverviewRegionHelp"));
+        mapBody.Children.Add(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=T("SceneOverviewLegend")+(snapshot.World.Intersects(snapshot.Viewport)?"":"\n"+T("SceneOverviewOutsideView")),FontSize=11,TextWrapping=TextWrapping.Wrap},
+            _regionMode}});
         Grid.SetRow(_map,1);mapBody.Children.Add(_map);Grid.SetRow(_destination,2);mapBody.Children.Add(_destination);
         var root=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("326,6,*"),RowSpacing=8,ColumnSpacing=6};
         var help=new TextBlock{Text=T("SceneOverviewHelp"),TextWrapping=TextWrapping.Wrap};Grid.SetColumnSpan(help,3);root.Children.Add(help);
         var left=StudioDialog.Section(T("SceneOverviewObjectsTitle"),objects);Grid.SetRow(left,1);root.Children.Add(left);
         StudioDialog.Divider(root,1,1,"SceneOverviewDivider");
         var right=StudioDialog.Section(T("SceneOverviewMapTitle"),mapBody);Grid.SetRow(right,1);Grid.SetColumn(right,2);root.Children.Add(right);
+        _fit.Content=T("SceneOverviewFitScene");ToolTip.SetTip(_fit,T("SceneOverviewFitHelp"));
         _move.Content=T("SceneOverviewMove");_move.Classes.Add("primary");_select.Content=T("SceneOverviewSelect");
         var cancel=new Button{Name="SceneOverviewCancel",Content=T("Cancel"),IsCancel=true};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_select,_move}};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_fit,_select,_move}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
         _search.TextChanged+=(_,_)=>Filter();_filter.SelectionChanged+=(_,_)=>Filter();
-        _list.SelectionChanged+=(_,_)=>{if(!_refreshing&&_list.SelectedItem is SceneOverviewPoint p)SetTarget(p.Origin,p.Id);};
+        _list.SelectionChanged+=(_,_)=>{
+            if(_refreshing||_list.SelectedItem is not SceneOverviewPoint p)return;
+            if(_regionMode.IsChecked==true)
+            {
+                _regionMode.IsChecked=false;_refreshing=true;
+                try{_list.SelectedItem=p;}finally{_refreshing=false;}
+            }
+            SetTarget(p.Origin,p.Id);
+        };
         _map.Chosen=(point,id)=>{_refreshing=true;try{_list.SelectedItem=id.HasValue?_visible.FirstOrDefault(p=>p.Id==id):null;}finally{_refreshing=false;}SetTarget(point,id);};
+        _regionMode.IsCheckedChanged+=(_,_)=>{
+            _map.RegionMode=_regionMode.IsChecked==true;
+            _region=null;_regionIds=[];_target=null;_id=null;_refreshing=true;
+            try{_list.SelectedItem=null;}finally{_refreshing=false;}RefreshTarget();
+        };
+        _map.RegionChosen=region=>{
+            _region=region;_target=region.Center;_id=null;_refreshing=true;
+            try{_list.SelectedItem=null;}finally{_refreshing=false;}
+            ReviewRegion();RefreshTarget();
+        };
+        bool CurrentFilter()=>_shownQuery==(_search.Text?.Trim()??"")&&_shownFilter==_filter.SelectedIndex;
         cancel.Click+=(_,_)=>Close(null);
-        _move.Click+=(_,_)=>{Filter();if(_target is {} point)Close(new SceneOverviewChoice(point,null));};
-        _select.Click+=(_,_)=>{Filter();if(_target is {} point&&_id is {} id&&_visible.Any(p=>p.Id==id))Close(new SceneOverviewChoice(point,id));};
+        _fit.Click+=(_,_)=>{
+            if(!CurrentFilter()){Filter();return;}
+            var bounds=_region??_snapshot.World;
+            Close(new SceneOverviewChoice(bounds.Center,null,FitBounds:bounds));
+        };
+        _move.Click+=(_,_)=>{if(!CurrentFilter()){Filter();return;}if(_target is {} point)Close(new SceneOverviewChoice(point,null));};
+        _select.Click+=(_,_)=>{
+            if(!CurrentFilter()){Filter();return;}
+            if(_target is not {} point)return;
+            if(_region.HasValue&&_regionIds.Length is >=1 and <=RegionSelectionLimit)Close(new SceneOverviewChoice(point,null,_regionIds.ToArray()));
+            else if(_id is {} id&&_visible.Any(p=>p.Id==id))Close(new SceneOverviewChoice(point,id));
+        };
         Filter();
         if(selected is {} chosen&&_visible.FirstOrDefault(p=>p.Id==chosen) is {} item)_list.SelectedItem=item;
     }
@@ -209,7 +344,7 @@ internal sealed class SceneOverviewWindow:Window
     /// <summary>Search exact IDs or names and filter the displayed points; total map extent stays fixed.</summary>
     private void Filter()
     {
-        string query=_search.Text?.Trim()??"";
+        string query=_search.Text?.Trim()??"";_shownQuery=query;_shownFilter=_filter.SelectedIndex;
         _visible=_snapshot.Points.Where(p=>(query.Length==0||p.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)||p.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase))&&
             (_filter.SelectedIndex switch{1=>p.Enabled&&!p.Hidden,2=>p.Hidden,3=>!p.Enabled,4=>p.Collider,_=>true})).ToArray();
         _refreshing=true;
@@ -217,17 +352,31 @@ internal sealed class SceneOverviewWindow:Window
         finally{_refreshing=false;}
         if(_id.HasValue&&_list.SelectedItem is null){_target=null;_id=null;}
         _count.Text=EditorLocalization.Format("SceneOverviewCount",_visible.Length,_snapshot.Points.Length,_snapshot.Tiles.Sum(r=>r.Count));
-        RefreshTarget();
+        ReviewRegion();RefreshTarget();
     }
     /// <summary>Store a pending destination and optional precise identity in the dialog only.</summary>
     private void SetTarget(Point point,Guid? id)
-    {_target=point;_id=id;RefreshTarget();}
+    {_target=point;_id=id;_region=null;_regionIds=[];RefreshTarget();}
+    /// <summary>Only shown exact origins inside the reviewed region become candidate selection IDs.</summary>
+    private void ReviewRegion()
+    {_regionIds=_region is {} area?_visible.Where(p=>area.Contains(p.Origin)).Select(p=>p.Id).ToArray():[];}
     /// <summary>Synchronize explicit navigation buttons and the crosshair with the valid pending choice.</summary>
     private void RefreshTarget()
     {
         var item=_id is {} id?_visible.FirstOrDefault(p=>p.Id==id):null;
-        _move.IsEnabled=_target.HasValue;_select.IsEnabled=_target.HasValue&&item is not null;
-        _destination.Text=_target is {} p?EditorLocalization.Format("SceneOverviewTarget",p.X,p.Y)+(item is null?"":" · "+item.Name):T("SceneOverviewNoTarget");
-        _map.Update(_visible,_id,_target);
+        _move.IsEnabled=_target.HasValue;
+        _fit.IsEnabled=true;_fit.Content=T(_region.HasValue?"SceneOverviewFitRegion":"SceneOverviewFitScene");
+        _select.IsEnabled=_target.HasValue&&(_region.HasValue?_regionIds.Length is >=1 and <=RegionSelectionLimit:item is not null);
+        _select.Content=_region.HasValue?EditorLocalization.Format("SceneOverviewSelectRegion",_regionIds.Length):T("SceneOverviewSelect");
+        if(_region is {} region)
+        {
+            var selectedIds=_regionIds.ToHashSet();
+            int protectedCount=_visible.Count(p=>selectedIds.Contains(p.Id)&&(p.Hidden||p.Locked));
+            _destination.Text=EditorLocalization.Format("SceneOverviewRegionDetails",region.Width,region.Height,region.Center.X,region.Center.Y,_regionIds.Length,protectedCount)+
+                (_regionIds.Length>RegionSelectionLimit?" · "+T("SceneOverviewRegionLimit"):"");
+        }
+        else _destination.Text=_target is {} p?EditorLocalization.Format("SceneOverviewTarget",p.X,p.Y)+(item is null?"":" · "+item.Name):
+            T(_regionMode.IsChecked==true?"SceneOverviewRegionHelp":"SceneOverviewNoTarget");
+        _map.Update(_visible,_id,_target,_region,_regionIds);
     }
 }

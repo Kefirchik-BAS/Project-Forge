@@ -11,6 +11,13 @@ public partial class MainWindow
         // Keep component discovery and filtering above the scroll region, but never offer an
         // object-specific component action when there is no unique authoring target.
         InspectorNoSelectionText.IsVisible = selected.Length == 0;
+        InspectorMaterialRow.IsVisible=selected.Length==1;
+        InspectorEmptyCreate.ContextMenu?.Close();InspectorEmptyCreate.ContextMenu=null;
+        InspectorEmptyActions.IsVisible=selected.Length==0&&_currentProject is not null&&_currentScene is not null;
+        InspectorEmptyCount.Text=_currentScene is {} current&&current.Entities.Length>0
+            ?EditorLocalization.Format("InspectorEmptySceneCount",current.Entities.Length):EditorLocalization.Get("InspectorEmptyClearScene");
+        InspectorEmptyFind.IsVisible=_currentScene?.Entities.Length>0;
+        InspectorEmptyMap.IsVisible=_currentScene is {} mapScene&&ScenePrimitives3D.Read(mapScene).Length==0;
         InspectorSearchBar.IsVisible=StudioInspectorFilterToggle.IsVisible=selected.Length==1;
         InspectorComponentBar.IsVisible=selected.Length>0;
         AddParameter.IsVisible = selected.Length == 1;
@@ -51,6 +58,20 @@ public partial class MainWindow
         InspectorReadyAppearance.IsEnabled = InspectorReadyAppearance.IsVisible && !locked;
         ToolTip.SetTip(InspectorHeaderVisibility, EditorLocalization.Get(hidden ? "InspectorHeaderShowHelp" : "InspectorHeaderHideHelp"));
         ToolTip.SetTip(InspectorHeaderLock, EditorLocalization.Get(locked ? "InspectorHeaderUnlockHelp" : "InspectorHeaderLockHelp"));
+    }
+
+    /// <summary>Offer concrete entry points when nothing is selected; every action reuses its existing guarded workflow.</summary>
+    private void OnInspectorEmptyActionClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanOpenViewportAuthoringTools()||SelectedIds().Length!=0)return;
+        if(sender==InspectorEmptyCreate)
+        {
+            if(CreateViewportCreationMenu() is not {} menu)return;
+            InspectorEmptyCreate.ContextMenu=menu;menu.Open(InspectorEmptyCreate);
+        }
+        else if(sender==InspectorEmptyAssets)OnFloatingResourceBrowserClick(this,args);
+        else if(sender==InspectorEmptyFind&&_currentScene?.Entities.Length>0)OnSceneObjectFinderClick(this,args);
+        else if(sender==InspectorEmptyMap&&CanOpenSceneOverview())OnSceneOverviewClick(this,args);
     }
 
     /// <summary>Keep both runtime checkboxes in sync without writing history or resetting other inspector inputs.</summary>
