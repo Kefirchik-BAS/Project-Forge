@@ -1906,9 +1906,9 @@ public partial class MainWindow
             sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
         var before=graph.Document;
         var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None&&!SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
-        if(catalogue.Length!=38||GraphRuleRecipeCatalog.All().Count!=76||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
+        if(catalogue.Length!=42||GraphRuleRecipeCatalog.All().Count!=88||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
             GraphRuleRecipeCatalog.Compatible(graph,a).Length!=catalogue.Length||
-            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus" or "KeyTint" or "ReleaseTint" or "MoveCamera")))
+            GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus" or "KeyTint" or "ReleaseTint" or "MoveCamera" or "MoveTint" or "StopClearTint")))
             throw new Exception("Recipe compatibility catalogue differs.");
         var allMechanics=GraphMechanicRecipeCatalog.All();
         if(allMechanics.Length!=30||allMechanics.Select(m=>m.Id).Distinct().Count()!=30||
@@ -2001,7 +2001,7 @@ public partial class MainWindow
             animationMarkers:new Dictionary<Guid,IReadOnlySet<Guid>>{{a,new HashSet<Guid>{marker}}});
         var before=graph.Document;
         var recipes=GraphRuleRecipeCatalog.All().Where(r=>r.Animation!=GraphRuleRecipeCatalog.AnimationUse.None).ToArray();
-        if(recipes.Length!=9||recipes.Any(r=>!GraphRuleRecipeCatalog.Compatible(graph,a).Any(x=>x.Id==r.Id))||
+        if(recipes.Length!=11||recipes.Any(r=>!GraphRuleRecipeCatalog.Compatible(graph,a).Any(x=>x.Id==r.Id))||
             GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "FinishNext" or "MarkerSound" or "MarkerBurst" or "MarkerLight" or "TriggerClip"))
             throw new Exception("Animation recipe compatibility differs.");
         foreach(var recipe in recipes)
@@ -2045,10 +2045,10 @@ public partial class MainWindow
     {
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
         var recipes=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter!=GraphRuleRecipeCatalog.ParameterUse.None).ToArray();
-        if(recipes.Length!=17)throw new Exception("Parameter recipe catalogue size.");
+        if(recipes.Length!=20)throw new Exception("Parameter recipe catalogue size.");
         foreach(var recipe in recipes)
         {
-            var graph=SceneGraphDraft.Create("Parameter recipes",[a],sceneEntities:[a,b],sceneLights:[a],sceneAnimations:[a],sceneEmitters:[a]);
+            var graph=SceneGraphDraft.Create("Parameter recipes",[a],sceneEntities:[a,b],sceneLights:[a],sceneAnimations:[a],sceneEmitters:[a],dynamicBodies:[a],angularBodies:[a],transformTargets:[a]);
             var num=graph.SaveObjectParameter(a,"A","Charge",3,minimum:2,maximum:4);
             var flag=graph.SaveObjectParameter(a,"A","Active",0,toggle:true);
             var other=graph.SaveObjectParameter(b,"B","Charge",3,minimum:2,maximum:4);
@@ -2057,7 +2057,7 @@ public partial class MainWindow
             var before=graph.Document;
             if(!GraphRuleRecipeCatalog.Compatible(graph,a).Any(r=>r.Id==recipe.Id)||
                 GraphRuleRecipeCatalog.Parameters(graph,a,recipe).Single().Key!=chosen||
-                GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "ParameterLight" or "ParameterLightRadius" or "ParameterLightCone" or "ParameterLightColor" or "ParameterLightTint" or "ParameterLightSwitch" or "ParameterAnimation" or "ParameterParticles" or "SwitchVisibility"))
+                GraphRuleRecipeCatalog.Compatible(graph,b).Any(r=>r.Id is "ParameterLight" or "ParameterLightRadius" or "ParameterLightCone" or "ParameterLightColor" or "ParameterLightTint" or "ParameterLightSwitch" or "ParameterAnimation" or "ParameterParticles" or "SwitchVisibility" or "ParameterRotation" or "ParameterScale" or "ParameterAngularSpeed"))
                 throw new Exception("Exact parameter compatibility broken for "+recipe.Id);
             foreach(var bad in new[]{other,shared})
             {
@@ -2103,6 +2103,9 @@ public partial class MainWindow
                     "ParameterLightColor"=>(GraphGameCommandKind.SetLightColor,4),
                     "ParameterLightTint"=>(GraphGameCommandKind.SetLightTint,4),
                     "ParameterParticles"=>(GraphGameCommandKind.ParticleBurst,4),
+                    "ParameterRotation"=>(GraphGameCommandKind.SetRotation2D,4),
+                    "ParameterScale"=>(GraphGameCommandKind.SetScale2D,4),
+                    "ParameterAngularSpeed"=>(GraphGameCommandKind.SetAngularVelocity2D,4),
                     "ParameterAnimation"=>(GraphGameCommandKind.ControlAnimation,(int)GraphAnimationAction.Resume),
                     "ParameterLightSwitch"=>(GraphGameCommandKind.SetLightIntensity,100),
                     "ParameterVisibility"=>(GraphGameCommandKind.SetVisible,0),
@@ -2110,7 +2113,7 @@ public partial class MainWindow
                 };
                 if(command.Kind!=expected||command.EntityId!=a||
                     (expected==GraphGameCommandKind.SetVisible?!command.Visible:command.Value!=value)||
-                    Tick().Length!=0)throw new Exception("Parameter watcher did not dispatch once to exact owner.");
+                    (recipe.Id=="ParameterScale"&&command.SecondaryValue!=value)||Tick().Length!=0)throw new Exception("Parameter watcher did not dispatch once to exact owner.");
                 if(chosen==flag)
                 {
                     instance.KeyChanged("J",true,GraphCompiler.MaxNodes);
@@ -2658,7 +2661,7 @@ public partial class MainWindow
             dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a],sceneEmitters:[a]);
         var recipeSource=recipes.Document;
         var available=GraphRuleRecipeCatalog.Compatible(recipes,a).Where(r=>SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
-        if(available.Length!=12||GraphRuleRecipeCatalog.Compatible(recipes,plain).Any(r=>SceneGraphDraft.IsContactEvent(r.Event)))
+        if(available.Length!=15||GraphRuleRecipeCatalog.Compatible(recipes,plain).Any(r=>SceneGraphDraft.IsContactEvent(r.Event)))
             throw new Exception("Ready pair recipe catalogue or compatibility differs.");
         foreach(var recipe in available)
         {
