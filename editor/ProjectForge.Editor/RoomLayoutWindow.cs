@@ -182,7 +182,7 @@ internal sealed class RoomLayoutWindow:Window
             Review();
         };
         reset.Click+=(_,_)=>{cx.Text=centerX.ToString("0.########",CultureInfo.InvariantCulture);cy.Text=centerY.ToString("0.########",CultureInfo.InvariantCulture);};
-        cancel.Click+=(_,_)=>Close(null);apply.Click+=(_,_)=>{if(current is {CanApply:true} approved)Close(approved);};
+        cancel.Click+=(_,_)=>Close(null);apply.Click+=(_,_)=>{Review();if(current is {CanApply:true} approved)Close(approved);};
         var main=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("342,6,*"),RowSpacing=8,ColumnSpacing=6};
         var header=new TextBlock{Text=T("RoomLayoutHelp"),TextWrapping=TextWrapping.Wrap};
         Grid.SetColumnSpan(header,3);main.Children.Add(header);

@@ -578,7 +578,8 @@ public partial class MainWindow
                 !Field<ListBox>(gridDialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(placement.Floors))
                 throw new Exception("Room grid preset not reflected in exact plan and controls.");
             var report=Field<TextBlock>(gridDialog,"RoomLayoutReport");
-            Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="0";
+            Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="0";Click(apply);
+            if(!gridDialog.IsVisible)throw new Exception("Stale room grid approval closed the window.");
             await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutOuterPartitionConflict"),"Exterior doorway across partition was not rejected.");
             Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="-130";
             Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="160";
