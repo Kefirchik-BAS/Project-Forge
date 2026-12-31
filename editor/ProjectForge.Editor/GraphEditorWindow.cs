@@ -1352,7 +1352,7 @@ internal sealed partial class GraphEditorWindow : Window
         var overview = CardTitle(node);
         if (!string.IsNullOrWhiteSpace(summary.Text)) overview += "\n" + summary.Text;
         if (!string.IsNullOrEmpty(cardTip) && !overview.Contains(cardTip,StringComparison.Ordinal)) overview += "\n" + cardTip;
-        ToolTip.SetTip(card, new TextBlock { Text=overview, MaxWidth=390, TextWrapping=TextWrapping.Wrap });
+        ToolTip.SetTip(card, overview);
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
         foreach (var port in cardPorts)
