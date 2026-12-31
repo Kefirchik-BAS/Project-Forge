@@ -78,6 +78,9 @@ public sealed record HudDocument
 /// <summary>Renderer-neutral screen rectangle and scaled font. The renderer adapter owns drawing.</summary>
 public readonly record struct HudPlacement(HudText Element, double X, double Y, double Width, double Height, double FontSize);
 
+/// <summary>Geometry warning for the exact HUD element. Clamping can be intentional; a warning is not an error.</summary>
+public readonly record struct HudSizeIssue(Guid ElementId, bool InsetsClamped, bool RotationClipped);
+
 /// <summary>Bounded, resolution-independent layout for static authored text.</summary>
 public static class HudLayout
 {
@@ -179,6 +182,42 @@ public static class HudLayout
             return new HudPlacement(item, Math.Clamp(x, 0, Math.Max(0, viewportWidth - width)),
                 Math.Clamp(y, 0, Math.Max(0, viewportHeight - height)), width, height, item.FontSize * scale);
         }).ToArray();
+    }
+
+    /// <summary>Report authored insets that the runtime has clamped and rotated bounds that cross the screen.
+    /// The report uses the real runtime placement; it does not change authoring or rendering.</summary>
+    public static HudSizeIssue[] InspectSize(HudDocument document, double viewportWidth, double viewportHeight)
+    {
+        const double epsilon = 1e-6;
+        double scale = Math.Min(viewportWidth / ReferenceWidth, viewportHeight / ReferenceHeight);
+        var issues = new List<HudSizeIssue>();
+        foreach (var placement in Arrange(document, viewportWidth, viewportHeight))
+        {
+            var item = placement.Element;
+            double offsetX = item.Anchor switch
+            {
+                HudAnchor.TopRight or HudAnchor.BottomRight => viewportWidth - placement.X - placement.Width,
+                HudAnchor.Center => placement.X - (viewportWidth - placement.Width) / 2,
+                _ => placement.X
+            };
+            double offsetY = item.Anchor switch
+            {
+                HudAnchor.BottomLeft or HudAnchor.BottomRight => viewportHeight - placement.Y - placement.Height,
+                HudAnchor.Center => placement.Y - (viewportHeight - placement.Height) / 2,
+                _ => placement.Y
+            };
+            bool clamped = Math.Abs(offsetX - item.OffsetX * scale) > epsilon ||
+                Math.Abs(offsetY - item.OffsetY * scale) > epsilon;
+            double angle = item.Rotation * Math.PI / 180;
+            double c = Math.Abs(Math.Cos(angle)), sin = Math.Abs(Math.Sin(angle));
+            double halfWidth = (placement.Width * c + placement.Height * sin) / 2;
+            double halfHeight = (placement.Width * sin + placement.Height * c) / 2;
+            double centerX = placement.X + placement.Width / 2, centerY = placement.Y + placement.Height / 2;
+            bool clipped = centerX - halfWidth < -epsilon || centerY - halfHeight < -epsilon ||
+                centerX + halfWidth > viewportWidth + epsilon || centerY + halfHeight > viewportHeight + epsilon;
+            if (clamped || clipped) issues.Add(new(item.Id, clamped, clipped));
+        }
+        return issues.ToArray();
     }
 
     /// <summary>Validates an opaque RGB color for both text and button backgrounds.</summary>

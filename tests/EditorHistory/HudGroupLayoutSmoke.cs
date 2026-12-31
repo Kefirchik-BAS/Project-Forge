@@ -31,7 +31,7 @@ public partial class MainWindow
             Binding = new HudBinding { Source = HudValueSource.Health }, Minimum = 0, Maximum = 100,
             Fill = "#397E6D", Background = "#263142" };
         var topRight = a with { Id = Guid.NewGuid(), Text = "Инвентарь", Anchor = HudAnchor.TopRight, OffsetX = 28, OffsetY = 28 };
-        var bottomLeft = a with { Id = Guid.NewGuid(), Text = "Цель", Anchor = HudAnchor.BottomLeft, OffsetX = 28, OffsetY = 28 };
+        var bottomLeft = a with { Id = Guid.NewGuid(), Text = "Цель", Anchor = HudAnchor.BottomLeft, OffsetX = 28, OffsetY = 28, Rotation = 60 };
         var centerText = a with { Id = Guid.NewGuid(), Text = "⊕", Anchor = HudAnchor.Center, OffsetX = 0, OffsetY = 0 };
         var original = HudDocument.Empty with { Texts = [a, topRight, bottomLeft, centerText], Buttons = [b], Meters = [c] };
         var project = await _projectService.CreateAsync(root.FullName, "HUD studio anchor");
@@ -114,6 +114,35 @@ public partial class MainWindow
             await Until(() => layer.Bounds.Height > 1 && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
                 "HUD studio did not show the actual 16:9 preview.");
             CaptureTestWindow(editor, "hud-studio-anchor");
+            // The chosen 6B workspace opens a bounded geometry review and jumps to an exact element and screen aspect.
+            var sizeCheck = Find<Button>(editor, "HudStudioCheckSizes");
+            var beforeReview = layer.Document!();
+            sizeCheck.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? sizeDialog = null;
+            try
+            {
+                await Until(() => (sizeDialog = editor.OwnedWindows.FirstOrDefault(w => w.IsVisible && w.Name == "HudStudioSizeAudit")) is not null,
+                    "HUD size review did not open.");
+                var warnings = Find<ListBox>(sizeDialog!, "HudStudioSizeIssues");
+                var warningRows = warnings.Items.Cast<string>().ToArray();
+                if (warningRows.Length != 4 || warningRows.Any(row => !row.Contains(bottomLeft.Id.ToString("N")[..8], StringComparison.Ordinal)) ||
+                    warningRows.Any(row => !row.Contains(EditorLocalization.Get("HudStudioSizeClip"), StringComparison.Ordinal)))
+                    throw new Exception("HUD size review did not show the actual rotated edge at all four ratios.");
+                int portraitIndex = Array.FindIndex(warningRows, row => row.StartsWith("9:16", StringComparison.Ordinal));
+                if (portraitIndex < 0) throw new Exception("HUD portrait warning missing.");
+                warnings.SelectedIndex = portraitIndex;
+                CaptureTestWindow(sizeDialog!, "hud-studio-size-audit");
+                Find<Button>(sizeDialog!, "HudStudioSizeOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(() => !sizeDialog!.IsVisible && layer.Selected?.Invoke() == bottomLeft.Id && aspect.SelectedIndex == 4,
+                    "HUD size review did not navigate to the correct element and aspect.");
+                if (!ReferenceEquals(beforeReview, layer.Document!()))
+                    throw new Exception("HUD size review changed the authored document.");
+            }
+            finally { if (sizeDialog?.IsVisible == true) sizeDialog.Close(null); }
+            aspect.SelectedIndex = 1;
+            list.SelectedIndex = Array.FindIndex(Elements(original), item => item.Id == c.Id);
+            await Until(() => layer.Selected?.Invoke() == c.Id && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
+                "HUD size review fixture did not restore the normal preview.");
             var duplicate=Find<Button>(editor,"HudStudioDuplicate");
             if(!duplicate.IsEnabled)throw new Exception("Selected meter has no copy action.");
             duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

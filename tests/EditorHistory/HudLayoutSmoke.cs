@@ -32,6 +32,19 @@ internal static class HudLayoutSmoke
         if (portrait.Any(p => p.X < 0 || p.Y < 0 || p.X + p.Width > 540 || p.Y + p.Height > 960) ||
             portrait[0].FontSize != 11.25 || HudLayout.Arrange(document, double.NaN, 500).Length != 0)
             throw new Exception("HUD portrait layout");
+        // Size review is based on the actual runtime geometry, not a second approximate layout.
+        var safe = item with { Id = Guid.NewGuid(), Anchor = HudAnchor.TopLeft, OffsetX = 30, OffsetY = 30, Rotation = 0 };
+        var rotatedEdge = safe with { Id = Guid.NewGuid(), OffsetX = 0, OffsetY = 0, Rotation = 90 };
+        var clamped = safe with { Id = Guid.NewGuid(), OffsetX = 900, Rotation = 0 };
+        var audit = HudDocument.Empty with { Texts = [safe, rotatedEdge, clamped] };
+        byte[] beforeAudit = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(audit);
+        var expected = new[] { new HudSizeIssue(rotatedEdge.Id, false, true), new HudSizeIssue(clamped.Id, true, false) };
+        if (!HudLayout.InspectSize(audit, 960, 540).SequenceEqual(expected) ||
+            !HudLayout.InspectSize(audit, 1920, 1080).SequenceEqual(expected) ||
+            !HudLayout.InspectSize(audit, 1260, 540).SequenceEqual(expected.Take(1)) ||
+            HudLayout.InspectSize(audit, double.NaN, 540).Length != 0 ||
+            !System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(audit).SequenceEqual(beforeAudit))
+            throw new Exception("HUD size review must report exact clamping and rotation at the real viewport without edits");
         var button = new HudButton { Id = Guid.NewGuid(), Text = "Играть", Anchor = HudAnchor.Center,
             OffsetX = 0, OffsetY = 0, Width = 160, Height = 40, FontSize = 20, Color = "#FFFFFF", Background = "#345678" };
         var interactive = document with { Buttons = [button] };
