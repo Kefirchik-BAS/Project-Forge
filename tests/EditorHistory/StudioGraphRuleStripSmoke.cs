@@ -386,6 +386,70 @@ public partial class MainWindow
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Object workspace navigation changed the authored graph.");
 
+            // The common function catalog preserves the exact package identity while browsing and cancelling.
+            Click(Find<Button>(window,"GraphFunctionLibrary"));
+            Window? functionCatalog=null;
+            for(int i=0;i<100&&functionCatalog is null;i++)
+            {
+                functionCatalog=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphFunctionLibraryDialog");
+                if(functionCatalog is null)await Task.Delay(20);
+            }
+            if(functionCatalog is null)throw new Exception("Studio function catalog did not open.");
+            try
+            {
+                await Task.Delay(80);
+                var functionSearch=Find<TextBox>(functionCatalog,"GraphFunctionLibrarySearch");
+                var functionList=Find<ListBox>(functionCatalog,"GraphFunctionLibraryPicker");
+                var functionTitle=Find<TextBlock>(functionCatalog,"StudioFunctionTitle");
+                var functionInfo=Find<TextBlock>(functionCatalog,"GraphFunctionLibraryInfo");
+                var functionImport=Find<Button>(functionCatalog,"GraphFunctionLibraryImportCall");
+                if(functionList.ItemCount<60||!Find<GridSplitter>(functionCatalog,"StudioFunctionDivider").IsEffectivelyVisible||
+                    !functionImport.Classes.Contains("primary")||!functionImport.IsEnabled)
+                    throw new Exception("Studio function catalog lost the ready library, divider or direct insertion.");
+                functionSearch.Text="не существующая функция";
+                await Task.Delay(50);
+                if(functionList.ItemCount!=0||functionImport.IsEnabled)throw new Exception("Empty function search retained a stale insertion.");
+                functionSearch.Text=EditorLocalization.Get("GraphRecipeWrap");
+                await Task.Delay(80);
+                if(functionList.ItemCount<1||!functionImport.IsEnabled||!functionTitle.Text!.Contains(EditorLocalization.Get("GraphRecipeWrap"))||
+                    !functionInfo.Text!.Contains(EditorLocalization.Get("GraphFunctionLibraryInputs"))||
+                    !Find<StackPanel>(functionCatalog,"GraphFunctionLibraryFlow").IsEffectivelyVisible)
+                    throw new Exception("Studio function catalog did not show the selected ready package and exact preview.");
+                CaptureTestWindow(functionCatalog,"studio-functions-catalog");
+                Click(Find<Button>(functionCatalog,"GraphFunctionLibraryTest"));
+                Window? tester=null;
+                for(int i=0;i<100&&tester is null;i++)
+                {
+                    tester=functionCatalog.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphFunctionTestDialog");
+                    if(tester is null)await Task.Delay(20);
+                }
+                if(tester is null)throw new Exception("Isolated function preview did not open.");
+                try
+                {
+                    await Task.Delay(60);
+                    var first=Find<TextBox>(tester,"GraphFunctionTestInput0");
+                    var second=Find<TextBox>(tester,"GraphFunctionTestInput1");
+                    var firstDefault=first.Text;var secondDefault=second.Text;
+                    var run=Find<Button>(tester,"GraphFunctionTestRun");
+                    var report=Find<TextBlock>(tester,"GraphFunctionTestReport");
+                    first.Text="-1";second.Text="4";Click(run);
+                    if(!run.Classes.Contains("primary")||
+                        !Find<GridSplitter>(tester,"StudioFunctionTestDivider").IsEffectivelyVisible||
+                        !report.Text!.Contains(EditorLocalization.Get("GraphRecipeResult")+" = 3"))
+                        throw new Exception("Isolated Studio function preview did not show the actual result.");
+                    await Task.Delay(50);
+                    CaptureTestWindow(tester,"studio-function-test");
+                    Click(Find<Button>(tester,"StudioFunctionTestDefaults"));
+                    if(first.Text!=firstDefault||second.Text!=secondDefault||report.Text!=EditorLocalization.Get("GraphFunctionTestReady"))
+                        throw new Exception("Restoring function preview defaults changed values or retained a stale result.");
+                }
+                finally{tester.Close();}
+
+            }
+            finally{functionCatalog.Close();}
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Browsing the function catalog changed the authored scene graph.");
+
             // Creation is on the same declaration surface: only the selected declaration type is offered.
             if (dockToggle.IsChecked!=true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             for(int i=0;i<100&&!TreeReady();i++) await Task.Delay(20);
@@ -422,6 +486,14 @@ public partial class MainWindow
             if(eventList.ItemCount!=0)throw new Exception("Event picker offered a non-event action.");
             eventSearch.Text=GraphNodeTypes.Timer;
             if(eventList.ItemCount!=1)throw new Exception("Event picker did not find the exact timer type.");
+            bool TimerRowVisible()=>eventList.GetVisualDescendants().OfType<Grid>()
+                .Any(row=>row.Name=="StudioQuickAddRow"&&Equals(row.Tag,GraphNodeTypes.Timer)&&row.IsEffectivelyVisible&&row.Bounds.Height>16);
+            for(int i=0;i<100&&!TimerRowVisible();i++)await Task.Delay(20);
+            if(!TimerRowVisible()||!Find<GridSplitter>(eventPicker,"StudioQuickAddDivider").IsEffectivelyVisible||
+                Find<TextBlock>(eventPicker,"StudioQuickAddTitle").Text!=GraphEditorWindow.NodeLabel(GraphNodeTypes.Timer)||
+                Find<TextBlock>(eventPicker,"StudioQuickAddRole").Text!="⚡ "+EditorLocalization.Get("StudioGraphCardEvent")||
+                !Find<Button>(eventPicker,"GraphQuickAddConfirm").Classes.Contains("primary"))
+                throw new Exception("Studio event palette did not show the actual timer, role or primary action.");
             CaptureTestWindow(eventPicker,"studio-structure-event");
             Click(Find<Button>(eventPicker,"GraphQuickAddCancel"));
             await Task.Delay(100);

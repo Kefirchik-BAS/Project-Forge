@@ -98,8 +98,8 @@ internal sealed partial class GraphEditorWindow
                 return standard.Concat(ready.Where(item=>terms.All(term=>ContainsPaletteTerm(item.Label,term)||
                     FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
             }
-            var dialog = new Window { Name = "GraphQuickAddWindow", Title = T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"), Width = 660, Height = 530,
-                MinWidth = 390, MinHeight = 340, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+            var dialog = new Window { Name = "GraphQuickAddWindow", Title = T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"), Width = 760, Height = 550,
+                MinWidth = 570, MinHeight = 380, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
             var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = categories,
                 SelectedIndex = 0, IsEnabled=!eventsOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -112,8 +112,27 @@ internal sealed partial class GraphEditorWindow
                 ToolTip.SetTip(connect, wireEdge.FromNodeId.ToString("D") + " → " + wireEdge.ToNodeId.ToString("D"));
             }
             var list = new ListBox { Name = "GraphQuickAddResults" };
+            list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<QuickPaletteRow>((row,_)=>{
+                if(row is null)return null;
+                var kind=StudioCardRole(row.Choice.Type,GraphNodeTypes.Ports(row.Choice.Type).Any(port=>port.Id=="false"));
+                var colors=StudioRoleColors(kind);
+                var card=new Grid{Name="StudioQuickAddRow",Tag=row.Choice.Type,Margin=new Thickness(3),
+                    ColumnDefinitions=new("20,*"),ColumnSpacing=6};
+                card.Children.Add(new TextBlock{Text=StudioCardGlyph(kind),Foreground=Brush.Parse(colors.Item2),FontWeight=FontWeight.SemiBold});
+                var title=new StackPanel{Spacing=2};
+                title.Children.Add(new TextBlock{Text=row.Choice.Label,FontWeight=FontWeight.SemiBold,
+                    TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
+                title.Children.Add(new TextBlock{Text=row.Choice.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(row.Choice.Type)]),
+                    FontSize=11,Foreground=Brush.Parse("#B4C1D3")});
+                Grid.SetColumn(title,1);card.Children.Add(title);
+                ToolTip.SetTip(card,row.Caption+"\n"+row.Choice.Type);
+                return card;
+            });
+            var count=Label("");count.Name="StudioQuickAddCount";
+            var selectedTitle=new TextBlock{Name="StudioQuickAddTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
+            var selectedRole=new TextBlock{Name="StudioQuickAddRole",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
             var details = new TextBlock { Name = "GraphQuickAddDetails", TextWrapping = TextWrapping.Wrap };
-            var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };
+            var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };add.Classes.Add("primary");
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
             // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
             var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null && !fromRule,
@@ -129,7 +148,15 @@ internal sealed partial class GraphEditorWindow
                 add.IsEnabled = selected is not null && CurrentResults();
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
-                details.Text = selected is null ? T("GraphQuickAddEmpty") : selected.Function is { } function
+                selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
+                selectedRole.IsVisible=selected is not null;
+                if(selected is not null)
+                {
+                    var kind=StudioCardRole(selected.Type,GraphNodeTypes.Ports(selected.Type).Any(port=>port.Id=="false"));
+                    selectedRole.Text=StudioCardGlyph(kind)+" "+T("StudioGraphCard"+kind);
+                    selectedRole.Foreground=Brush.Parse(StudioRoleColors(kind).Item2);
+                }
+                details.Text = selected is null ? "" : selected.Function is { } function
                     ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
                     : GraphNodePurposeCatalog.Describe(selected.Type)+"\n"+FlowPurpose(selected.Type)+"\n"+selected.Label + " · " + selected.Type;
             }
@@ -140,6 +167,7 @@ internal sealed partial class GraphEditorWindow
                 var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item)).Select(item => new QuickPaletteRow(item,
                     (item.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(item.Type)])) + " · " + item.Label)).ToArray();
                 list.ItemsSource = rows;
+                count.Text=EditorLocalization.Format("StudioQuickAddCount",rows.Length);
                 list.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows,
                     row => prior is not null && row.Choice.Type == prior.Type && row.Choice.Function?.Id == prior.Function?.Id));
                 UpdateDetails();
@@ -158,6 +186,8 @@ internal sealed partial class GraphEditorWindow
             cancel.Click += (_, _) => dialog.Close(null);
             dialog.KeyDown += (_, e) =>
             {
+                if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control)
+                {search.Focus();search.SelectAll();e.Handled=true;return;}
                 if (e.KeyModifiers != KeyModifiers.None) return;
                 if (e.Key == Key.Escape) { e.Handled = true; dialog.Close(null); }
                 else if (e.Key == Key.Enter && (search.IsFocused || list.IsKeyboardFocusWithin))
@@ -169,11 +199,23 @@ internal sealed partial class GraphEditorWindow
                     if (list.SelectedItem is object selected) list.ScrollIntoView(selected);
                 }
             };
-            var body = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,Auto,Auto,*,Auto,Auto"), RowSpacing = 8 };
-            var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { disconnect, cancel, add } };
-            Control[] controls = [search, category, connect, list, details, actions];
-            for (int i = 0; i < controls.Length; i++) { Grid.SetRow(controls[i], i); body.Children.Add(controls[i]); }
-            dialog.Content = body;
+            var body=new Grid{Margin=new Thickness(12),ColumnDefinitions=new("290,6,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=5,RowSpacing=8};
+            body.ColumnDefinitions[0].MinWidth=185;body.ColumnDefinitions[2].MinWidth=240;
+            StudioDialog.Divider(body,1,0,"StudioQuickAddDivider");
+            var left=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=6};
+            left.Children.Add(search);Grid.SetRow(category,1);left.Children.Add(category);
+            Grid.SetRow(list,2);left.Children.Add(list);Grid.SetRow(count,3);left.Children.Add(count);
+            body.Children.Add(StudioDialog.Section(T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"),left));
+            var right=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6};
+            right.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,selectedRole}}));
+            connect.Content=new TextBlock{Text=connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
+            var connectSurface=StudioSurface(connect);connectSurface.IsVisible=offer;
+            var scroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                Content=new StackPanel{Spacing=6,Children={connectSurface,StudioSurface(details)}}};
+            Grid.SetRow(scroll,1);right.Children.Add(scroll);Grid.SetColumn(right,2);body.Children.Add(right);
+            var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={disconnect,cancel,add}};
+            Grid.SetRow(actions,1);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
+            dialog.Content=body;
             dialog.Opened += (_, _) => search.Focus();
             Rebuild();
             var chosen = await dialog.ShowDialog<PaletteChoice?>(this);
