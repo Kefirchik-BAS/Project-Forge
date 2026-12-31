@@ -48,7 +48,9 @@ public partial class MainWindow
             StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0 &&
             SceneHierarchyList.Items.OfType<ForgeSceneEntity>().FirstOrDefault(row => row.Id == items[0].Id) is { } first &&
             SceneHierarchyList.ContainerFromItem(first) is { Bounds.Height: > 0 }, "Compact Studio header or viewport did not settle.");
-        if(!WorkspaceGraphTool.IsEffectivelyVisible||!WorkspaceHudTool.IsEffectivelyVisible||
+        if(!Equals(LeftHierarchySection.Header,EditorLocalization.Format("SceneTitle",_currentScene!.Name))||
+            StudioPlaybackControls.IsVisible||PauseRuntimeButton.IsEffectivelyVisible||StopRuntimeButton.IsEffectivelyVisible||
+            !RunPreviewButton.IsEffectivelyVisible||!WorkspaceGraphTool.IsEffectivelyVisible||!WorkspaceHudTool.IsEffectivelyVisible||
             WorkspaceGraphTool.Bounds.Width<=0||WorkspaceHudTool.Bounds.Width<=0||SceneTitleButton.Bounds.Width<100||
             !StudioCommandSearch.IsEffectivelyVisible||!StudioWorkspace.IsEffectivelyVisible)
             throw new Exception("Primary Studio navigation is hidden or crowded at the reference size.");

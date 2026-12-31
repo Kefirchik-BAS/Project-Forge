@@ -1311,6 +1311,9 @@ public partial class MainWindow : Window
     private void RefreshHierarchyCore(Guid? selectedEntityId, bool preserveFilter, Guid[]? selectionIds, bool committedTranslation)
     {
         var all = _currentScene?.Entities ?? [];
+        // The hierarchy is explicitly scoped to the open scene, not the project list selection.
+        string heading=_currentScene is { } activeScene?EditorLocalization.Format("SceneTitle",activeScene.Name):EditorLocalization.Get("HeadingHierarchy");
+        if(!Equals(LeftHierarchySection.Header,heading))LeftHierarchySection.Header=heading;
         var requested = (selectionIds ?? (selectedEntityId is Guid id ? [id] : Array.Empty<Guid>())).ToHashSet();
         var query = SceneHierarchySearch.Text?.Trim() ?? "";
         var matches = HierarchySearch2D.Create(all, query);

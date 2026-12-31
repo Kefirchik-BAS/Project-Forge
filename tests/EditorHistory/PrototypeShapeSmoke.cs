@@ -576,10 +576,11 @@ public partial class MainWindow
             // deny the finish, consume one pickup, and win when the player returns to the finish.
             var readyChecklist=await OpenLevelChecklist();
             LevelRow(readyChecklist,"Run").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            await Until(()=>_runtimeService is not null&&_runtimePreview is not null,"First level checklist F5 failed to start.");
+            await Until(()=>_runtimeService is not null&&_runtimePreview is not null&&StudioPlaybackControls.IsVisible&&
+                PauseRuntimeButton.IsEnabled&&StopRuntimeButton.IsEnabled,"First level F5 or contextual playback controls failed to start.");
             Click(PauseRuntimeButton);await Task.Delay(60);
             var goalWorld=_runtimeService??throw new Exception("First level runtime missing.");
-            if(!_runtimePaused||goalWorld.GoalCount!=1||goalWorld.CollectedCount!=0||goalWorld.GameEnded)
+            if(!_runtimePaused||!StudioPlaybackControls.IsVisible||!StepRuntimeButton.IsEnabled||goalWorld.GoalCount!=1||goalWorld.CollectedCount!=0||goalWorld.GameEnded)
                 throw new Exception("First level initial native goal count incorrect.");
             goalWorld.SetPreviewFocus(true);
             void WalkGoal(int direction,Func<bool> reached,string error)
@@ -601,6 +602,7 @@ public partial class MainWindow
             await Task.Delay(100);CaptureTestWindow(_runtimePreview,"prototype-first-level-win");
         }
         finally{StopRuntime();}
+        await Until(()=>!StudioPlaybackControls.IsVisible&&!StopRuntimeButton.IsEnabled,"Idle toolbar retained active playback controls.");
         if(!ReferenceEquals(withGame,_currentScene)||!File.ReadAllBytes(pickupFile).SequenceEqual(pickupPng)||
             !File.ReadAllBytes(finishFile).SequenceEqual(finishPng)||
             !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))

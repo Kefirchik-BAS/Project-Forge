@@ -148,9 +148,13 @@
           <Button Classes="studio" x:Name="StudioRedo" Content="↷" IsEnabled="{Binding IsEnabled,ElementName=RedoMenu}" Click="OnStudioHistoryClick" ToolTip.Tip="{DynamicResource MenuRedo}" AutomationProperties.Name="{DynamicResource MenuRedo}"/>
           <Border Width="1" Background="#353F4E" Margin="4,5"/>
           <Button Classes="primary" Padding="12,5" MinHeight="30" x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" ToolTip.Tip="{DynamicResource HintRun}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Fill="#231A0F" Stroke="#231A0F" StrokeThickness="1.6" Data="M6,3 L21,12 6,21 Z"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
+          <!-- Playback transport is contextual: the idle toolbar exposes only the launch command. -->
+          <StackPanel x:Name="StudioPlaybackControls" Orientation="Horizontal" Spacing="3"
+                      IsVisible="{Binding IsEnabled,ElementName=StopRuntimeButton}">
         <Button Classes="studio" x:Name="PauseRuntimeButton" Content="{DynamicResource ButtonPause}" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" IsEnabled="False" Click="OnPauseRuntimeClick" ToolTip.Tip="{DynamicResource HintPause}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M7,4 H10 V20 H7 Z M14,4 H17 V20 H14 Z"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
         <Button Classes="studio" x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" IsEnabled="False" Click="OnStepRuntimeClick" ToolTip.Tip="{DynamicResource HintStep}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,4 L16,12 3,20 Z M19,4 V20"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
         <Button Classes="studio" x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" IsEnabled="False" Click="OnStopClick" ToolTip.Tip="{DynamicResource HintStop}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M5,5 H19 V19 H5 Z"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
+          </StackPanel>
           <Border Width="1" Background="#353F4E" Margin="4,5"/>
           <Button x:Name="StudioCommandSearch" AutomationProperties.Name="{DynamicResource PaletteTitle}" Click="OnPaletteClick" Background="#111720" BorderBrush="#394557" Padding="10,5" FontSize="12" ToolTip.Tip="{DynamicResource PaletteTitle}">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -226,7 +230,7 @@
               <DataTemplate>
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
                   <Path Width="15" Height="15" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M4,3 H10 V9 H4 Z M7,9 V19 H13 M13,16 H20 V22 H13 Z M7,12 H16 V9 M13,3 H20 V9 H13 Z"/>
-                  <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="1" Text="{Binding}" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </Grid>
               </DataTemplate>
             </Expander.HeaderTemplate><StackPanel Spacing="6">

@@ -53,6 +53,18 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            var graphHelp=Find<ToggleButton>(window,"GraphStudioHelpToggle");
+            var graphStatus=Find<TextBlock>(window,"GraphStudioStatus");
+            if(graphHelp.IsChecked==true||graphStatus.Text!=EditorLocalization.Get("GraphStudioHintShort")||
+                ToolTip.GetTip(graphHelp)?.ToString()!=EditorLocalization.Get("GraphHelp"))
+                throw new Exception("Studio graph did not keep its ordinary status compact.");
+            graphHelp.IsChecked=true;graphHelp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(graphStatus.Text!=EditorLocalization.Get("GraphHelp")||graphHelp.IsChecked!=true)
+                throw new Exception("Contextual graph navigation help did not open.");
+            graphHelp.IsChecked=false;graphHelp.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(graphStatus.Text!=EditorLocalization.Get("GraphStudioHintShort")||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Contextual graph help changed authored data.");
             var rootPicker = Find<ComboBox>(window, "StudioGraphRuleRoot");
             var phrase = Find<WrapPanel>(window, "StudioGraphRulePhrase");
             var edit = Find<Button>(window, "StudioGraphRuleEdit");
@@ -129,6 +141,11 @@ public partial class MainWindow
                 ToolTip.GetTip(ownerButton)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
                 ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("Changing the rule did not show the exact authored event, object and asset.");
+            var noteSection=Find<Expander>(window,"GraphNodeNoteExpander");
+            var repeatOption=window.GetVisualDescendants().OfType<CheckBox>().Single(box=>Equals(box.Content,EditorLocalization.Get("GraphTimerRepeat")));
+            if(noteSection.GetVisualParent() is not StackPanel inspector||repeatOption.GetVisualParent()!=inspector||
+                inspector.Children.IndexOf(repeatOption)>=inspector.Children.IndexOf(noteSection))
+                throw new Exception("Primary timer parameters are hidden behind supporting note tools.");
             await FitChecked(timer, branch, yes, end);
             var yesStep=Steps().Single(button => Equals(button.Tag, yes));
             Click(yesStep);
