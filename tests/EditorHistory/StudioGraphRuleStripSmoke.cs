@@ -24,7 +24,7 @@ public partial class MainWindow
         var door = ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Дверь 01", Enabled=true }, ForgeTransform2D.Default),doorAsset);
         var crate = ForgeSceneTransform2D.Write(new ForgeSceneEntity { Id=Guid.NewGuid(), Name="Ящик 02", Enabled=true }, ForgeTransform2D.Default);
         scene = scene with { Entities = [door,crate] };
-        var draft = new SceneGraphDraft(MessageGraph("Открыть дверь"), []);
+        var draft = new SceneGraphDraft(MessageGraph("Открыть дверь"), [], sceneEntities:[door.Id,crate.Id]);
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
         var yes = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message).Id;
         var end = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.End).Id;
@@ -39,6 +39,8 @@ public partial class MainWindow
         draft.Connect(timer, "out", branch);
         var loose = draft.AddNode(GraphNodeTypes.Message, 3100, 2500);
         draft.SetProperties(loose, "Несвязанный узел", null, 0);
+        var linkedDoor = draft.AddNode(GraphNodeTypes.SetVisible,3550,2500);
+        draft.SetProperties(linkedDoor,"",door.Id,0,visible:true);
         draft.Move(start, 30, 30);
         draft.Move(yes, 570, 30);
         draft.Move(end, 860, 180);
@@ -196,6 +198,26 @@ public partial class MainWindow
                     top.X>=0&&top.Y>=0&&bottom.X<=objects.ClientSize.Width+1&&bottom.Y<=objects.ClientSize.Height+1);
                 if(selectedTitle.Text!=door.Name||!AllQuickVisible()||!ready.IsEnabled||!custom.IsEnabled)
                     throw new Exception("Object quick actions were not visible with the exact selected object.");
+                var referenceKind=Find<ComboBox>(objects,"ObjectScriptsReferenceKind");
+                var referenceRows=Find<ListBox>(objects,"ObjectScriptsReferences");
+                var previewTitle=Find<TextBlock>(objects,"ObjectScriptsReferenceTitle");
+                var rulePreview=Find<TextBlock>(objects,"ObjectScriptsReferencePreview");
+                bool References(params Guid[] ids)=>referenceRows.Items.Count==ids.Length&&ids.All(id=>
+                    referenceRows.Items.Cast<object>().Any(row=>row.ToString()!.Contains(Short(id))));
+                if(!References(timer,linkedDoor)||referenceKind.SelectedIndex!=0)
+                    throw new Exception("Object reference list lost the exact attached rule or the independent linked node.");
+                referenceKind.SelectedIndex=1;
+                await Task.Delay(50);
+                if(!References(timer)||previewTitle.Text!=EditorLocalization.Get("ObjectScriptsAttachedReference")||
+                    !rulePreview.Text!.Contains(EditorLocalization.Get("RuleElse")))
+                    throw new Exception("Attached rule group did not show the actual authored owner and both branches.");
+                CaptureTestWindow(objects,"studio-object-attached");
+                referenceKind.SelectedIndex=2;
+                await Task.Delay(50);
+                if(!References(linkedDoor)||previewTitle.Text!=EditorLocalization.Get("ObjectScriptsLinkedNode")||
+                    !Find<Button>(objects,"ObjectScriptsOpenGraph").IsEnabled)
+                    throw new Exception("Independent linked node was incorrectly classified as an attached rule.");
+                referenceKind.SelectedIndex=0;
                 actualObjects.SelectedIndex=1;
                 await Task.Delay(50);
                 if(selectedTitle.Text!=crate.Name||!AllQuickVisible()) throw new Exception("Quick actions lost the selected object.");
