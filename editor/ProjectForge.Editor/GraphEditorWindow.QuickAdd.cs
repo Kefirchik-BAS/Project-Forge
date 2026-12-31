@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -10,6 +11,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private bool _quickAddPending;
+    private Action? _refreshPaletteAfterFavorite;
 
     /// <summary>Both palettes share the same exact node/function catalogue, category visibility and search rules.</summary>
     private PaletteChoice[] PaletteChoices(int categoryIndex, string? search)
@@ -126,7 +128,7 @@ internal sealed partial class GraphEditorWindow
                     ColumnDefinitions=new("20,*"),ColumnSpacing=6};
                 card.Children.Add(new TextBlock{Text=StudioCardGlyph(kind),Foreground=Brush.Parse(colors.Item2),FontWeight=FontWeight.SemiBold});
                 var title=new StackPanel{Spacing=2};
-                title.Children.Add(new TextBlock{Text=row.Choice.Label,FontWeight=FontWeight.SemiBold,
+                title.Children.Add(new TextBlock{Text=(row.Choice.Function is null&&_workspace.Favorites.Contains(row.Choice.Type)?"★  ":"")+row.Choice.Label,FontWeight=FontWeight.SemiBold,
                     TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
                 title.Children.Add(new TextBlock{Text=row.Choice.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(row.Choice.Type)]),
                     FontSize=11,Foreground=Brush.Parse("#B4C1D3")});
@@ -138,6 +140,9 @@ internal sealed partial class GraphEditorWindow
             var selectedTitle=new TextBlock{Name="StudioQuickAddTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
             var selectedRole=new TextBlock{Name="StudioQuickAddRole",MinHeight=18,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
             var details = new TextBlock { Name = "GraphQuickAddDetails", MinHeight=65, TextWrapping = TextWrapping.Wrap };
+            var favorite=new Button{Name="StudioQuickAddFavorite",HorizontalAlignment=HorizontalAlignment.Left,IsEnabled=false};
+            var favoriteStatus=new TextBlock{Name="StudioQuickFavoriteStatus",TextWrapping=TextWrapping.Wrap,FontSize=11};
+            ToolTip.SetTip(favorite,T("StudioQuickFavoriteHelp"));
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };add.Classes.Add("primary");
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
             // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
@@ -146,8 +151,8 @@ internal sealed partial class GraphEditorWindow
             bool disconnectRequested = false;
             disconnect.Click += (_, _) => { if (disconnect.IsVisible && disconnect.IsEnabled) { disconnectRequested = true; dialog.Close(null); } };
             ToolTip.SetTip(disconnect,T("GraphQuickWireDisconnectHint"));
-            string shownQuery = ""; int shownCategory = 0;bool shownConnect=false;
-            bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex&&shownConnect==(connect.IsChecked==true);
+            string shownQuery = ""; int shownCategory = 0,shownRole=0;bool shownConnect=false;
+            bool CurrentResults() => shownQuery == (search.Text ?? "") && shownCategory == category.SelectedIndex&&shownRole==roleFilter.SelectedIndex&&shownConnect==(connect.IsChecked==true);
             // The preview uses the same port contract and localized labels as the actual card.
             void PreviewPorts(PaletteChoice? selected)
             {
@@ -170,6 +175,8 @@ internal sealed partial class GraphEditorWindow
                 add.IsEnabled = selected is not null && CurrentResults();
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
+                favorite.IsEnabled=selected is {Function:null}&&CurrentResults()&&SceneGraphDraft.Types.Contains(selected.Type);
+                favorite.Content=T(selected is not null&&_workspace.Favorites.Contains(selected.Type)?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
                 selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
                 PreviewPorts(selected);
                 selectedRole.Text="—";
@@ -188,9 +195,9 @@ internal sealed partial class GraphEditorWindow
             void Rebuild()
             {
                 var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
-                shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownConnect=connect.IsChecked==true;
+                shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownRole=roleFilter.SelectedIndex;shownConnect=connect.IsChecked==true;
                 var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item))
-                    .Where(item=>roleFilter.SelectedIndex<=0 || StudioCardRole(item.Type,GraphNodeTypes.Ports(item.Type).Any(p=>p.Id=="false"))==roles[roleFilter.SelectedIndex-1])
+                    .Where(item=>shownRole<=0 || shownRole<=roles.Length&&StudioCardRole(item.Type,GraphNodeTypes.Ports(item.Type).Any(p=>p.Id=="false"))==roles[shownRole-1])
                     .Select(item => new QuickPaletteRow(item,
                     (item.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(item.Type)])) + " · " + item.Label)).ToArray();
                 list.ItemsSource = rows;
@@ -206,10 +213,24 @@ internal sealed partial class GraphEditorWindow
             }
             // Use the synchronous text property notification; a fast confirmation must not observe the previous result set.
             search.PropertyChanged += (_, change) => { if(change.Property==TextBox.TextProperty)Rebuild(); };
-            roleFilter.SelectionChanged += (_,_)=>Rebuild();
+            roleFilter.PropertyChanged+=(_,change)=>{if(change.Property==SelectingItemsControl.SelectedIndexProperty)Rebuild();};
             category.SelectionChanged += (_, _) => Rebuild();
             connect.IsCheckedChanged += (_,_)=>Rebuild();
             list.SelectionChanged += (_, _) => UpdateDetails();
+            favorite.Click+=(_,_)=>{
+                if(!CurrentResults()){Rebuild();return;}
+                if(list.SelectedItem is not QuickPaletteRow row||row.Choice.Function is not null||!favorite.IsEnabled||
+                    !SceneGraphDraft.Types.Contains(row.Choice.Type))return;
+                try
+                {
+                    var updatedFavorites=_workspace.Favorites.ToHashSet(StringComparer.Ordinal);
+                    if(!updatedFavorites.Add(row.Choice.Type))updatedFavorites.Remove(row.Choice.Type);
+                    var updated=_workspace with{Favorites=updatedFavorites.Order(StringComparer.Ordinal).ToArray()};
+                    updated.Save();_workspace=updated;
+                    _refreshPaletteAfterFavorite?.Invoke();Rebuild();favoriteStatus.Text=T("StudioQuickFavoriteSaved");
+                }
+                catch(Exception error){favoriteStatus.Text=error.Message;}
+            };
             add.Click += (_, _) => Confirm();
             cancel.Click += (_, _) => dialog.Close(null);
             dialog.KeyDown += (_, e) =>
@@ -236,7 +257,7 @@ internal sealed partial class GraphEditorWindow
             Grid.SetRow(list,2);left.Children.Add(list);Grid.SetRow(count,3);left.Children.Add(count);
             body.Children.Add(StudioDialog.Section(T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"),left));
             var right=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6};
-            right.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,selectedRole}}));
+            right.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,selectedRole,favorite,favoriteStatus}}));
             connect.Content=new TextBlock{Text=connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
             var connectSurface=StudioSurface(connect);connectSurface.IsVisible=offer;
             var scroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,

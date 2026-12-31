@@ -439,6 +439,10 @@ public partial class MainWindow
             map.ChooseRegion(map.Projection.ToMap(area.TopLeft),map.Projection.ToMap(area.BottomRight));
             var select=Field<Button>(dialog,"SceneOverviewSelect");
             await Until(()=>select.IsEnabled&&Equals(select.Content,EditorLocalization.Format("SceneOverviewSelectRegion",2)),"Region did not select exact shown object origins.");
+            var regionList=Field<ListBox>(dialog,"SceneOverviewObjects");
+            await Until(()=>regionList.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==a.Name&&x.IsEffectivelyVisible)&&
+                regionList.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==c.Name&&x.IsEffectivelyVisible),
+                "Filtered scene map objects not visible.");
             CaptureTestWindow(dialog,"studio-group-dashboard-scene-overview-region");
             Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=2;Click(select);
             await Until(()=>!select.IsEnabled&&dialog.IsVisible,"Region retained stale group after filter change.");
@@ -607,6 +611,11 @@ public partial class MainWindow
             if(repeatedMarkers.Length!=6||Enumerable.Range(0,3).Any(i=>!ReferenceEquals(repeatedMarkers[i],repeatedMarkers[i+3]))||
                 reviewed.Select(r=>r.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=6)
                 throw new Exception("Repeat did not reuse unique thumbnails or distinct object names.");
+            var friendly=new[]{PrototypeShape.Square,PrototypeShape.Diamond,PrototypeShape.Circle}.Select(shape=>EditorLocalization.Get(PrototypeShapeAsset.NameKey(shape))).ToArray();
+            if(!reviewed.Take(3).Select(r=>r.Name).SequenceEqual(friendly)||
+                !reviewed.Skip(3).Select(r=>r.Name).SequenceEqual(friendly.Select(name=>name+" (2)"))||
+                SpriteBatchLayout.NameStem(reviewed[0].Asset with{Digest=new string('0',64)})!=Path.GetFileNameWithoutExtension(square))
+                throw new Exception("Friendly prototype names must be distinct, localized and verified by original bytes.");
             CaptureTestWindow(dialog,"studio-group-dashboard-sprite-batch-ring");
 
             Click(apply);await operation;
@@ -946,6 +955,10 @@ public partial class MainWindow
                 savedPlan.Request.RoomMask!=maskedRequest.RoomMask||savedPlan.Request.FloorMaterial!=maskedRequest.FloorMaterial||
                 !ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Saved layout changed the scene, lost mask/material or retained placement coordinates.");
             savedName.Text="галерея";await Until(()=>!savePlan.IsEnabled,"Duplicate case-insensitive custom plan accepted.");
+            var savedPicker=Field<ComboBox>(maskedDialog,"RoomLayoutSavedPlans");
+            await Until(()=>savedPicker.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text=="Галерея"&&x.IsEffectivelyVisible)&&
+                Field<TextBlock>(maskedDialog,"RoomLayoutSavedNameHint").IsVisible,
+                "Saved room plan name or duplicate explanation not visible.");
             CaptureTestWindow(maskedDialog,"studio-group-dashboard-room-template");
             Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(built,_currentScene),"Masked room not applied.");
         }

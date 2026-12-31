@@ -531,6 +531,15 @@ public partial class MainWindow
                 !Find<Button>(eventPicker,"GraphQuickAddConfirm").Classes.Contains("primary"))
                 throw new Exception("Studio event palette did not show the actual timer, role or primary action.");
             await Task.Delay(80); // Capture the settled selected role and complete compiler-port description.
+            var favorite=Find<Button>(eventPicker,"StudioQuickAddFavorite");
+            var favoriteBefore=favorite.Content;
+            if(!favorite.IsEnabled)throw new Exception("Timer type could not be favorited from the event palette.");
+            Click(favorite);
+            if(Equals(favorite.Content,favoriteBefore)||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Quick palette favorite did not toggle or changed authored logic.");
+            CaptureTestWindow(eventPicker,"studio-structure-event-favorite");
+            Click(favorite);
+            if(!Equals(favorite.Content,favoriteBefore))throw new Exception("Quick palette favorite could not be restored.");
             CaptureTestWindow(eventPicker,"studio-structure-event");
             Click(Find<Button>(eventPicker,"GraphQuickAddCancel"));
             await Task.Delay(100);

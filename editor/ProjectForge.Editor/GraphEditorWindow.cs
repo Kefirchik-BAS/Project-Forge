@@ -334,6 +334,7 @@ internal sealed partial class GraphEditorWindow : Window
             RefreshInsert();
             paletteCount.Text=EditorLocalization.Format("GraphPaletteCount",results.Length);
         }
+        _refreshPaletteAfterFavorite=()=>RefreshPalette();
         category.SelectionChanged+=(_,_)=>RefreshPalette();
         paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
         choice.SelectionChanged+=(_,_)=>{

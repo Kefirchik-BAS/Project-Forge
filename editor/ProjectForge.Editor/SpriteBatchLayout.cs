@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Media.Imaging;
 
@@ -66,6 +67,29 @@ internal static class SpriteBatchLayout
         double.IsFinite(request.CenterX) && double.IsFinite(request.CenterY) &&
         Math.Abs(request.CenterX) <= 10000 && Math.Abs(request.CenterY) <= 10000;
 
+    /// <summary>Use a localized readable name for an exact original generated sprite, never infer its shape from the filename alone.</summary>
+    internal static string NameStem(SpriteBatchAsset asset)
+    {
+        string path=asset.Entry.RelativePath;
+        string stem=Path.GetFileNameWithoutExtension(path).Trim();
+        if(asset.Size==new PixelSize(PrototypeShapeAsset.Size,PrototypeShapeAsset.Size)&&
+            path.StartsWith("Assets/Sprites/Prototype-",StringComparison.Ordinal)&&path.EndsWith(".png",StringComparison.Ordinal))
+        {
+            int split=stem.LastIndexOf('-');
+            if(split>10&&stem.Length-split==13&&stem[(split+1)..].All(char.IsAsciiHexDigit))
+            {
+                string kind=stem[10..split];
+                if(Enum.TryParse<PrototypeShape>(kind,out var shape)&&Enum.GetName(shape)==kind)
+                {
+                    using var png=PrototypeShapeAsset.Encode(shape);
+                    if(Convert.ToHexString(SHA256.HashData(png.ToArray()))==asset.Digest)
+                        return EditorLocalization.Get(PrototypeShapeAsset.NameKey(shape));
+                }
+            }
+        }
+        return string.IsNullOrWhiteSpace(stem)?EditorLocalization.Get("BatchSpriteDefaultName"):stem;
+    }
+
     /// <summary>Review actual marker sizes and choose unique, bounded names in stable basket order.</summary>
     internal static SpriteBatchReview Build(ForgeSceneManifest scene, SpriteBatchRequest request, SpriteBatchAsset[] assets)
     {
@@ -74,6 +98,7 @@ internal static class SpriteBatchLayout
         if(scene.Entities.Length>MaximumSceneObjects-request.ObjectCount)
             throw new InvalidDataException(EditorLocalization.Get("BatchSpriteSceneLimit"));
         // Only unique assets are inspected; the authored basket order repeats using those same validated references.
+        var nameStems=assets.ToDictionary(asset=>asset.Entry,NameStem);
         assets=Enumerable.Range(0,request.Repeat).SelectMany(_=>assets).ToArray();
         var sizes = assets.Select(asset => SpritePreviewGeometry.BaseSize(asset.Size)).ToArray();
         if(request.Collider&&sizes.Any(size=>size.Width<0.1||size.Height<0.1))
@@ -116,8 +141,7 @@ internal static class SpriteBatchLayout
             }
             if (Math.Abs(x) + sizes[i].Width / 2 > 10000 || Math.Abs(y) + sizes[i].Height / 2 > 10000)
                 throw new InvalidDataException(EditorLocalization.Get("BatchSpriteBounds"));
-            string stem = Path.GetFileNameWithoutExtension(assets[i].Entry.RelativePath).Trim();
-            if (string.IsNullOrWhiteSpace(stem)) stem = EditorLocalization.Get("BatchSpriteDefaultName");
+            string stem = nameStems[assets[i].Entry];
             if (stem.Length > GroupRenamePlan.MaximumNameLength - 12)
             {
                 stem = stem[..(GroupRenamePlan.MaximumNameLength - 12)];

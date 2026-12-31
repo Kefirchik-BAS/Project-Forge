@@ -39,12 +39,15 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetColumn(usePreset,1);presetPanel.Children.Add(usePreset);
         form.Children.Add(new TextBlock{Text=T("RoomLayoutPresetLabel"),FontWeight=FontWeight.SemiBold});
         form.Children.Add(presetPanel);
-        var savedPlans=new ComboBox{Name="RoomLayoutSavedPlans",HorizontalAlignment=HorizontalAlignment.Stretch};
+        var savedPlans=new ComboBox{Name="RoomLayoutSavedPlans",HorizontalAlignment=HorizontalAlignment.Stretch,
+            PlaceholderText=T("RoomLayoutTemplateChoose"),
+            ItemTemplate=new FuncDataTemplate<RoomLayoutTemplate>((item,_)=>item is null?null:new TextBlock{Text=item.Name,TextTrimming=TextTrimming.CharacterEllipsis})};
         var savedName=new TextBox{Name="RoomLayoutSavedName",PlaceholderText=T("RoomLayoutTemplateName"),MaxLength=RoomLayoutTemplateStore.MaxName};
         var savedUse=new Button{Name="RoomLayoutSavedUse",Content=T("RoomLayoutTemplateUse")};
         var savedSave=new Button{Name="RoomLayoutSavedSave",Content=T("RoomLayoutTemplateSave")};
         var savedRemove=new Button{Name="RoomLayoutSavedRemove",Content=T("RoomLayoutTemplateRemove")};
         var savedStatus=new TextBlock{Name="RoomLayoutSavedStatus",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        var savedNameHint=new TextBlock{Name="RoomLayoutSavedNameHint",TextWrapping=TextWrapping.Wrap,FontSize=11,IsVisible=false};
         RoomLayoutTemplateSnapshot? templates=null;
         if(templateStore is not null)
         {
@@ -56,7 +59,7 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetColumn(savedUse,1);savedListRow.Children.Add(savedUse);
         var savedNameRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={savedName}};
         Grid.SetColumn(savedSave,1);savedNameRow.Children.Add(savedSave);
-        var savedForm=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("RoomLayoutTemplateList"),FontWeight=FontWeight.SemiBold},savedListRow,savedNameRow,savedRemove,
+        var savedForm=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("RoomLayoutTemplateList"),FontWeight=FontWeight.SemiBold},savedListRow,savedNameRow,savedNameHint,savedRemove,
             new TextBlock{Text=T("RoomLayoutTemplateHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85},savedStatus}};
         form.Children.Add(new Expander{Name="RoomLayoutSavedExpander",Header=T("RoomLayoutTemplateTitle"),Content=savedForm,
             IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
@@ -160,14 +163,18 @@ internal sealed class RoomLayoutWindow:Window
         {
             var name=RoomLayoutTemplateStore.ValidName(savedName.Text);
             savedUse.IsEnabled=savedRemove.IsEnabled=templates is not null&&savedPlans.SelectedItem is RoomLayoutTemplate;
-            savedSave.IsEnabled=templates is not null&&current is {CanApply:true}&&name is not null&&
-                templates.Items.Count<RoomLayoutTemplateStore.TotalLimit&&!templates.Items.Any(item=>string.Equals(item.Name,name,StringComparison.OrdinalIgnoreCase));
+            bool duplicate=templates is not null&&name is not null&&templates.Items.Any(item=>string.Equals(item.Name,name,StringComparison.OrdinalIgnoreCase));
+            bool full=templates is not null&&templates.Items.Count>=RoomLayoutTemplateStore.TotalLimit;
+            savedSave.IsEnabled=templates is not null&&current is {CanApply:true}&&name is not null&&!full&&!duplicate;
+            savedNameHint.Text=duplicate?T("RoomLayoutTemplateDuplicate"):full?T("RoomLayoutTemplateFull"):"";
+            savedNameHint.IsVisible=duplicate||full;
             savedName.IsEnabled=templates is not null;
         }
         void RefreshTemplates(Guid? selected=null)
         {
-            savedPlans.ItemsSource=templates?.Items.ToArray()??[];
-            savedPlans.SelectedItem=templates?.Items.FirstOrDefault(item=>item.Id==selected);
+            var rows=templates?.Items.ToArray()??[];
+            savedPlans.ItemsSource=rows;
+            savedPlans.SelectedIndex=Array.FindIndex(rows,item=>item.Id==selected);
             TemplateButtons();
         }
         void TemplateFailure(Exception error){savedStatus.Text=error.Message;templates=null;RefreshTemplates();}
