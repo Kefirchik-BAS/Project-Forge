@@ -49,7 +49,11 @@ internal sealed partial class GraphEditorWindow
             var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};row.Children.Add(input);Grid.SetColumn(swatch,1);row.Children.Add(swatch);return row;
         }
         var xRow=InputRow(x,xSwatch);var yRow=InputRow(y,ySwatch);
-        fields.Children.Add(xLabel);fields.Children.Add(xRow);fields.Children.Add(yLabel);fields.Children.Add(yRow);
+        string[] mirrorLabels=[T("RuleMirrorNone"),T("RuleMirrorX"),T("RuleMirrorY"),T("RuleMirrorBoth")];
+        var mirrorX=new ComboBox{Name="MechanicMirrorX",ItemsSource=mirrorLabels,HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
+        var mirrorY=new ComboBox{Name="MechanicMirrorY",ItemsSource=mirrorLabels,HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
+        fields.Children.Add(xLabel);fields.Children.Add(xRow);fields.Children.Add(mirrorX);
+        fields.Children.Add(yLabel);fields.Children.Add(yRow);fields.Children.Add(mirrorY);
         var parameterSurface=StudioDialog.Section(T("StudioMechanicParameters"),fields);right.Children.Add(parameterSurface);
         var preview=Label("");preview.Name="MechanicPreview";
         right.Children.Add(StudioDialog.Section(T("StudioRecipeReview"),preview));
@@ -69,6 +73,9 @@ internal sealed partial class GraphEditorWindow
         string Step(SceneGraphDraft.RuleAction step)=>step.Type==GraphNodeTypes.SetVisible?T(step.Visible?"ObjShow":"ObjHide"):
             NodeLabel(step.Type)+(step.Type==GraphNodeTypes.ControlAnimation?" · "+AnimationActionLabel(step.Text!):
                 GraphNodeTypes.IsPairPhysics2DCommand(step.Type)?$" · X: {step.Amount}, Y: {step.SecondaryAmount}":
+                step.Type==GraphNodeTypes.SetMirror?$" · {mirrorLabels[step.Amount]}":
+                step.Type==GraphNodeTypes.SetScale2D?$" · {step.Amount}%":
+                step.Type==GraphNodeTypes.SetAngularVelocity2D?" · "+EditorLocalization.Format("MechanicAngularValue",step.Amount):
                 step.Type==GraphNodeTypes.SetTint?$" · #{step.Amount:X6}":
                 SceneGraphDraft.RuleVisualNumber(step.Type)?" · "+step.Amount:"");
         void Review()
@@ -87,8 +94,13 @@ internal sealed partial class GraphEditorWindow
                     ySwatch.Background=okY?new SolidColorBrush(Color.FromUInt32(0xff000000u|(uint)second)):null;
                     if(!okX||!okY)throw new InvalidOperationException(T("MechanicTintInvalid"));
                 }
+                else if(mechanic.Values==GraphMechanicRecipeCatalog.Settings.Mirror)
+                {
+                    first=mirrorX.SelectedIndex;second=mirrorY.SelectedIndex;
+                    if(first is <0 or >3||second is <0 or >3)throw new InvalidOperationException(T("GraphMirrorInvalid"));
+                }
                 else if((mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None&&!int.TryParse(x.Text,out first))||
-                    (mechanic.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Opacity)&&!int.TryParse(y.Text,out second))
+                    (mechanic.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Opacity or GraphMechanicRecipeCatalog.Settings.Scale or GraphMechanicRecipeCatalog.Settings.AngularSpeed)&&!int.TryParse(y.Text,out second))
                     throw new InvalidOperationException(T("ObjInvalid"));
                 string key=(keys.SelectedItem as ChoiceKey)?.Code??"";
                 Guid? other=pair.IsVisible?(pair.SelectedItem as Choice)?.Id:null;
@@ -131,11 +143,16 @@ internal sealed partial class GraphEditorWindow
                 var others=otherIds.Select(id=>_scene.Entities.Single(e=>e.Id==id)).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
                     .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")+"]")).ToArray();
                 pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
-                xLabel.IsVisible=xRow.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
-                yLabel.IsVisible=yRow.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity;
-                parameterSurface.IsVisible=keys.IsVisible||pair.IsVisible||x.IsVisible||y.IsVisible;
-                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityStart",_=>"MechanicOpacity"});
-                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityEnd",_=>"MechanicVelocityY"});
+                bool mirror=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Mirror;
+                xLabel.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
+                yLabel.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity or GraphMechanicRecipeCatalog.Settings.Mirror or GraphMechanicRecipeCatalog.Settings.Scale or GraphMechanicRecipeCatalog.Settings.AngularSpeed;
+                xRow.IsVisible=x.IsVisible=xLabel.IsVisible&&!mirror;
+                yRow.IsVisible=y.IsVisible=yLabel.IsVisible&&!mirror;
+                mirrorX.IsVisible=mirrorY.IsVisible=mirror;
+                mirrorX.SelectedIndex=mirror?mechanic!.DefaultX:-1;mirrorY.SelectedIndex=mirror?mechanic!.DefaultY:-1;
+                parameterSurface.IsVisible=keys.IsVisible||pair.IsVisible||xLabel.IsVisible||yLabel.IsVisible;
+                xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityStart",GraphMechanicRecipeCatalog.Settings.Mirror=>"MechanicMirrorStart",GraphMechanicRecipeCatalog.Settings.Scale=>"MechanicScaleStart",GraphMechanicRecipeCatalog.Settings.AngularSpeed=>"MechanicSpinStart",_=>"MechanicOpacity"});
+                yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityEnd",GraphMechanicRecipeCatalog.Settings.Mirror=>"MechanicMirrorEnd",GraphMechanicRecipeCatalog.Settings.Scale=>"MechanicScaleEnd",GraphMechanicRecipeCatalog.Settings.AngularSpeed=>"MechanicSpinEnd",_=>"MechanicVelocityY"});
                 bool tint=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Tint;
                 xSwatch.IsVisible=ySwatch.IsVisible=tint;
                 x.Text=tint?$"#{mechanic!.DefaultX:X6}":(mechanic?.DefaultX??0).ToString();
@@ -158,6 +175,7 @@ internal sealed partial class GraphEditorWindow
         }
         search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
         keys.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};x.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};y.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};
+        mirrorX.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};mirrorY.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};
         libraryName.TextChanged+=(_,_)=>{if(!busy)libraryStatus.Text="";EnableSave();};
         add.Click+=(_,_)=>{if(busy||!ReferenceEquals(source,_draft.Document))return;Review();if(prepared is not null&&add.IsEnabled)dialog.Close(prepared);};
         save.Click+=async(_,_)=>{
