@@ -178,6 +178,28 @@ public partial class MainWindow
             var yesStep=Steps().Single(button => Equals(button.Tag, yes));
             bool PhraseCardVisible(Button card)=>card.Bounds.X+1>=phraseScroll.Offset.X&&
                 card.Bounds.Right<=phraseScroll.Offset.X+phraseScroll.Viewport.Width+1;
+            var previousPhrase=Find<Button>(window,"StudioGraphRulePrevious");
+            var nextPhrase=Find<Button>(window,"StudioGraphRuleNext");
+            var elseStep=Steps().Last(button=>button.Content is TextBlock item&&item.Text!.StartsWith(EditorLocalization.Get("RuleElse")));
+            for(int i=0;i<100&&(!nextPhrase.IsEnabled||!Steps().Take(3).All(PhraseCardVisible));i++)await Task.Delay(20);
+            if(!nextPhrase.IsEffectivelyVisible||!nextPhrase.IsEnabled||previousPhrase.IsEnabled||
+                !Steps().Take(3).All(PhraseCardVisible))
+                throw new Exception("Studio phrase did not expose the first three rule roles and visible forward navigation.");
+            for(int i=0;i<12&&!PhraseCardVisible(elseStep);i++)
+            {
+                if(!nextPhrase.IsEnabled)break;
+                double beforeOffset=phraseScroll.Offset.X;
+                Click(nextPhrase);await Task.Delay(50);
+                if(phraseScroll.Offset.X<=beforeOffset)throw new Exception("Forward phrase navigation did not advance.");
+            }
+            if(!PhraseCardVisible(elseStep)||!previousPhrase.IsEnabled||
+                !Equals(Find<Grid>(window,"GraphStudioSelectedNode").Tag,timer)||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Overview arrows did not reveal the Else branch independently of selection or graph draft.");
+            CaptureTestWindow(window,"studio-graph-rule-else-navigation");
+            for(int i=0;i<12&&previousPhrase.IsEnabled;i++){Click(previousPhrase);await Task.Delay(50);}
+            if(phraseScroll.Offset.X>1||!PhraseCardVisible(Steps()[0])||previousPhrase.IsEnabled)
+                throw new Exception("Backward phrase navigation did not return to first authored event.");
             Click(yesStep);
             for(int i=0;i<100&&!PhraseCardVisible(yesStep);i++)await Task.Delay(20);
             if(!PhraseCardVisible(yesStep))throw new Exception("Selected action card was clipped by retained phrase scrolling.");
