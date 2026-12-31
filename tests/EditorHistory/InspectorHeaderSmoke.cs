@@ -49,12 +49,24 @@ public partial class MainWindow
                 !InspectorLogicAdd.IsVisible || !InspectorLogicAdd.IsEnabled || InspectorLogicActions.Bounds.Width<=0 ||
                 InspectorLogicAdd.Bounds.Right>InspectorLogicActions.Bounds.Width+1)
                 throw new Exception("Inspector header selection controls or responsive dock layout.");
-            // The sticky component action is reachable at the minimum inspector width and reuses the real catalog.
-            if (!AddParameter.IsEffectivelyVisible || !AddParameter.IsEnabled || InspectorNoSelectionText.IsVisible ||
-                InspectorSectionCommands.IsEffectivelyVisible ||
-                AddParameter.TranslatePoint(new Point(AddParameter.Bounds.Width/2, AddParameter.Bounds.Height/2), this) is not Point center ||
-                this.InputHitTest(center) is not Visual hit || !hit.GetSelfAndVisualAncestors().Contains(AddParameter))
-                throw new Exception("Sticky component catalog is not actually reachable.");
+            // A native layout/scroll pass may still be queued after ShowProject/RefreshHierarchy,
+            // especially under concurrent Windows builds. Wait for the real hit target, not a fixed timing.
+            bool CatalogReachable()
+            {
+                return AddParameter.IsEffectivelyVisible && AddParameter.IsEnabled && !InspectorNoSelectionText.IsVisible &&
+                    !InspectorSectionCommands.IsEffectivelyVisible && AddParameter.Bounds.Width>0 && AddParameter.Bounds.Height>0 &&
+                    AddParameter.TranslatePoint(new Point(AddParameter.Bounds.Width/2, AddParameter.Bounds.Height/2), this) is Point center &&
+                    this.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(AddParameter);
+            }
+            for(int i=0;i<200&&!CatalogReachable();i++)await Task.Delay(25);
+            if(!CatalogReachable())
+            {
+                var point=AddParameter.TranslatePoint(new Point(AddParameter.Bounds.Width/2,AddParameter.Bounds.Height/2),this);
+                var actualHit=point is Point p?this.InputHitTest(p):null;
+                throw new Exception($"Sticky component catalog is not actually reachable: visible={AddParameter.IsEffectivelyVisible}, " +
+                    $"enabled={AddParameter.IsEnabled}, empty={InspectorNoSelectionText.IsVisible}, tools={InspectorSectionCommands.IsEffectivelyVisible}, " +
+                    $"bounds={AddParameter.Bounds}, center={point}, hit={actualHit}.");
+            }
             foreach (var field in new[]{TransformXInput,TransformYInput,TransformScaleXInput,TransformScaleYInput,TransformRotationInput})
             {
                 if (!field.IsEffectivelyVisible || !field.IsEnabled || field.Bounds.Width < 30 ||
