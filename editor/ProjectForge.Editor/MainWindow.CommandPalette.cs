@@ -117,6 +117,7 @@ public partial class MainWindow
         if (GroupEffectEditMenu.IsEnabled) yield return Tool("GroupEffectEditTitle", "группа создать настроить компоненты свет тень частицы group configure add effects shadow light particle", OnGroupEffectEditClick);
         if (GroupEffectMenu.IsEnabled) yield return Tool("GroupEffectTitle", "группа копировать свет частицы эффекты group copy light particles effect", OnGroupEffectClick);
         if (GroupColliderCopyMenu.IsEnabled) yield return Tool("GroupColliderCopyTitle", "группа копировать форма коллайдер маска смещение group copy collider geometry mask offset", OnGroupColliderCopyClick);
+        if (GroupColliderGeometryMenu.IsEnabled) yield return Tool("GroupGeometryTitle", "группа размеры коллизий ширина высота смещения collider geometry resize offset", OnGroupColliderGeometryClick);
         if (GroupPhysicsMenu.IsEnabled) yield return Tool("GroupPhysicsTitle", "группа коллизия фильтр физика плотность трение group physics collider collision filter density friction", OnGroupPhysicsClick);
         if (GroupEnableMenu.IsEnabled) yield return Tool("GroupEnableTitle", "группа активировать включить runtime group enable active", OnGroupEnableClick);
         if (GroupDisableMenu.IsEnabled) yield return Tool("GroupDisableTitle", "группа деактивировать выключить runtime group disable inactive", OnGroupDisableClick);
