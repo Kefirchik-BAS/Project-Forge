@@ -46,6 +46,21 @@ public partial class MainWindow
             ObjectArrayPlan.Cells(new("1","4","0","0",ObjectArrayPattern.Line)) is not null||
             ObjectArrayPlan.Cells(new("1","4","-100","0",ObjectArrayPattern.Ring)) is not null)
             throw new Exception("Object array pattern offsets are not exact.");
+        var triangle=ObjectArrayPlan.Cells(new("3","4","80","60",ObjectArrayPattern.Triangle));
+        var arc=ObjectArrayPlan.Cells(new("ignored","3","100","-180",ObjectArrayPattern.Arc));
+        var jitterRequest=new ObjectArrayRequest("3","4","-80","60",ObjectArrayPattern.Jitter,"1234","25");
+        var jitter=ObjectArrayPlan.Cells(jitterRequest);
+        if(triangle is not {Length:8}||!triangle.Contains(new ObjectArrayCell(1,0,40,60))||
+            !triangle.Contains(new ObjectArrayCell(2,1,160,120))||
+            arc is not {Length:2}||!arc.SequenceEqual(new[]{new ObjectArrayCell(0,1,-100,-100),new ObjectArrayCell(0,2,-200,0)})||
+            jitter is not {Length:11}||!jitter.SequenceEqual(ObjectArrayPlan.Cells(jitterRequest)!)||
+            jitter.SequenceEqual(ObjectArrayPlan.Cells(jitterRequest with{Seed="1235"})!)||
+            jitter.Any(cell=>Math.Abs(cell.X+cell.Column*80)>20.000000001||Math.Abs(cell.Y-cell.Row*60)>15.000000001)||
+            ObjectArrayPlan.Cells(jitterRequest with{JitterPercent="46"}) is not null||
+            ObjectArrayPlan.Cells(jitterRequest with{Seed="-1"}) is not null||
+            ObjectArrayPlan.Cells(new("5","3","80","60",ObjectArrayPattern.Triangle)) is not null||
+            ObjectArrayPlan.Cells(new("ignored","3","100","360",ObjectArrayPattern.Arc)) is not null)
+            throw new Exception("Triangle, arc or deterministic scatter geometry is incorrect.");
         var circleReview=ObjectArrayPlan.Review(before,ids.ToHashSet(),new("1","4","100","0",ObjectArrayPattern.Ring),null);
         var circleCopies=ObjectArrayPlan.Create(circleReview);
         if(!circleReview.CanApply||circleCopies.Length!=6||circleCopies.Select(e=>e.Id).Distinct().Count()!=6||
@@ -115,6 +130,30 @@ public partial class MainWindow
         await Task.Delay(100);
         CaptureTestWindow(dialog, "object-array-preview");
         await CloseDialog(dialog, "ObjectArrayCancel"); Unchanged();
+
+        dialog=await Open();
+        Find<ComboBox>(dialog,"ObjectArrayPattern").SelectedIndex=(int)ObjectArrayPattern.Jitter;
+        Find<TextBox>(dialog,"ObjectArraySeed").Text="345";
+        Find<TextBox>(dialog,"ObjectArrayJitter").Text="30";
+        var previewRows=Find<ListBox>(dialog,"ObjectArrayPreview");
+        await Until(()=>previewRows.Items.OfType<ObjectArrayRow>().Count()==6&&
+            Find<Button>(dialog,"ObjectArrayApply").IsEnabled,"Jitter preview unavailable.");
+        await Task.Delay(50);
+        var firstJitter=previewRows.Items.OfType<ObjectArrayRow>().ToArray();
+        Click(Find<Button>(dialog,"ObjectArraySeedNext"),Button.ClickEvent);
+        await Until(()=>previewRows.Items.OfType<ObjectArrayRow>().Count()==6&&!firstJitter.Select(row=>row.Pose)
+            .SequenceEqual(previewRows.Items.OfType<ObjectArrayRow>().Select(row=>row.Pose)),"Seed preview not refreshed.");
+        var secondJitter=previewRows.Items.OfType<ObjectArrayRow>().ToArray();
+        if(firstJitter.Length!=6||secondJitter.Length!=6||firstJitter.Select(row=>row.Pose).SequenceEqual(secondJitter.Select(row=>row.Pose))||
+            Find<TextBox>(dialog,"ObjectArraySeed").Text!="346"||!Find<Button>(dialog,"ObjectArrayApply").IsEnabled)
+            throw new Exception("Seed variant did not update the exact preview.");
+        await Task.Delay(80);CaptureTestWindow(dialog,"object-array-jitter");
+        await CloseDialog(dialog,"ObjectArrayApply");
+        var placed=_currentScene!.Entities.Skip(2).ToArray();
+        if(placed.Length!=secondJitter.Length||!placed.Select(ForgeSceneTransform2D.Read).SequenceEqual(secondJitter.Select(row=>row.Pose))||
+            placed.Chunk(2).Any(pair=>pair[1].ParentId!=pair[0].Id||SceneDistanceJoint2D.Read(pair[0])?.Target!=pair[1].Id))
+            throw new Exception("Jitter placement differed from reviewed geometry or internal links.");
+        MoveHistory(false);Unchanged();Select();
 
         dialog = await Open();
         await Until(() => Find<Button>(dialog, "ObjectArrayApply").IsEnabled, "Ordinary array unavailable.");

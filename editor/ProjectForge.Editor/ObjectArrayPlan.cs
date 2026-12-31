@@ -5,11 +5,11 @@ using ProjectForge.Gameplay;
 namespace ProjectForge.Editor;
 
 /// <summary>Placement shapes share the same copy validation and per-cell identity remapping.</summary>
-internal enum ObjectArrayPattern { Grid, Border, Checkerboard, Staggered, Line, Ring }
+internal enum ObjectArrayPattern { Grid, Border, Checkerboard, Staggered, Line, Ring, Triangle, Arc, Jitter }
 
 /// <summary>Rows/columns or count include the original; ring radius uses StepX. Preview lists only new objects.</summary>
 internal sealed record ObjectArrayRequest(string Rows, string Columns, string StepX, string StepY,
-    ObjectArrayPattern Pattern = ObjectArrayPattern.Grid);
+    ObjectArrayPattern Pattern = ObjectArrayPattern.Grid, string Seed = "1", string JitterPercent = "25");
 internal readonly record struct ObjectArrayCell(int Row,int Column,double X,double Y);
 internal sealed record ObjectArrayRow(int Row, int Column, ForgeSceneEntity Source, ForgeTransform2D Pose, string Name)
 {
@@ -67,8 +67,9 @@ internal static class ObjectArrayPlan
     /// <summary>Generate deterministic offsets around the unchanged first group; disabled inputs are ignored.</summary>
     internal static ObjectArrayCell[]? Cells(ObjectArrayRequest request)
     {
-        bool linear=request.Pattern is ObjectArrayPattern.Line or ObjectArrayPattern.Ring;
+        bool linear=request.Pattern is ObjectArrayPattern.Line or ObjectArrayPattern.Ring or ObjectArrayPattern.Arc;
         bool ring=request.Pattern==ObjectArrayPattern.Ring;
+        bool arc=request.Pattern==ObjectArrayPattern.Arc;
         if(!Enum.IsDefined(request.Pattern))return null;
         int rows=1;
         double dy=0;
@@ -77,13 +78,13 @@ internal static class ObjectArrayPlan
         if((!linear&&(!int.TryParse(request.Rows,NumberStyles.None,CultureInfo.InvariantCulture,out rows)||rows is <1 or >32))||
             !int.TryParse(request.Columns,NumberStyles.None,CultureInfo.InvariantCulture,out int columns)||columns is <1 or >32||
             !Parse(request.StepX,out double dx)||(!ring&&!Parse(request.StepY,out dy)))return null;
-        if(ring)
+        if(ring||arc)
         {
-            if(columns<2||dx<=0)return null;
+            if(columns<2||dx<=0||arc&&(dy==0||Math.Abs(dy)>=360))return null;
             // Original is at the rightmost point of the ring; translations keep each branch's orientation.
             var ringCells=Enumerable.Range(1,columns-1).Select(c=>
             {
-                double angle=2*Math.PI*c/columns;
+                double angle=arc?dy*Math.PI/180*c/(columns-1):2*Math.PI*c/columns;
                 return new ObjectArrayCell(0,c,Math.Round(dx*(Math.Cos(angle)-1),9),Math.Round(dx*Math.Sin(angle),9));
             }).ToArray();
             return ringCells.Any(cell=>cell.X==0&&cell.Y==0)||
@@ -96,6 +97,10 @@ internal static class ObjectArrayPlan
         }
         if(rows*columns<2||columns>1&&dx==0||rows>1&&dy==0||
             request.Pattern==ObjectArrayPattern.Staggered&&rows>1&&dx==0)return null;
+        if(request.Pattern==ObjectArrayPattern.Triangle&&rows>columns)return null;
+        uint seed=0;int jitter=0;
+        if(request.Pattern==ObjectArrayPattern.Jitter&&(!uint.TryParse(request.Seed,NumberStyles.None,CultureInfo.InvariantCulture,out seed)||
+            !int.TryParse(request.JitterPercent,NumberStyles.None,CultureInfo.InvariantCulture,out jitter)||jitter is <0 or >45))return null;
         var cells=new List<ObjectArrayCell>(rows*columns-1);
         for(int r=0;r<rows;r++)
         for(int c=0;c<columns;c++)
@@ -103,10 +108,30 @@ internal static class ObjectArrayPlan
             if(r==0&&c==0)continue;
             if(request.Pattern==ObjectArrayPattern.Border&&r>0&&r<rows-1&&c>0&&c<columns-1)continue;
             if(request.Pattern==ObjectArrayPattern.Checkerboard&&(r+c)%2!=0)continue;
-            double offset=request.Pattern==ObjectArrayPattern.Staggered&&r%2!=0?dx/2:0;
-            cells.Add(new(r,c,c*dx+offset,r*dy));
+            if(request.Pattern==ObjectArrayPattern.Triangle&&c>=columns-r)continue;
+            double offset=request.Pattern==ObjectArrayPattern.Triangle?r*dx/2:request.Pattern==ObjectArrayPattern.Staggered&&r%2!=0?dx/2:0;
+            double x=c*dx+offset,y=r*dy;
+            if(request.Pattern==ObjectArrayPattern.Jitter)
+            {
+                // Stable per-cell integer hash, independent of .NET Random versions or enumeration order.
+                if(columns>1)x=Math.Round(x+Math.Abs(dx)*jitter/100*Jitter(seed,r,c,0),9);
+                if(rows>1)y=Math.Round(y+Math.Abs(dy)*jitter/100*Jitter(seed,r,c,1),9);
+            }
+            cells.Add(new(r,c,x,y));
         }
-        return cells.Count>0?cells.ToArray():null;
+        return cells.Count>0&&!cells.Any(cell=>cell.X==0&&cell.Y==0)&&
+            cells.Select(cell=>(cell.X,cell.Y)).Distinct().Count()==cells.Count?cells.ToArray():null;
+    }
+
+    /// <summary>Stable signed jitter in [-1,1], bounded by the selected percentage of each grid step.</summary>
+    private static double Jitter(uint seed,int row,int column,int axis)
+    {
+        unchecked
+        {
+            uint v=seed^(uint)(row+1)*0x9E3779B9u^(uint)(column+1)*0x85EBCA6Bu^(uint)(axis+1)*0xC2B2AE35u;
+            v^=v>>16;v*=0x7FEB352Du;v^=v>>15;v*=0x846CA68Bu;v^=v>>16;
+            return v/(double)uint.MaxValue*2-1;
+        }
     }
 
     /// <summary>Review the exact positions and names, without clipping coordinates or skipping objects.</summary>
