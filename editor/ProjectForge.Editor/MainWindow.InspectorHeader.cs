@@ -20,6 +20,7 @@ public partial class MainWindow
                 ? EditorLocalization.Format("InspectorHeaderGroupCount", selected.Length) : "";
             ToolTip.SetTip(InspectorHeaderName, null);
             InspectorHeaderActions.IsVisible = false;
+            InspectorReadyAppearance.IsVisible = InspectorReadyAppearance.IsEnabled = false;
             RefreshObjectResourceSourceAction(null);
             InspectorObjectScripts.IsVisible = InspectorObjectScripts.IsEnabled = false;
             InspectorLogicActions.IsVisible = InspectorLogicAdd.IsVisible = InspectorLogicAdd.IsEnabled = false;
@@ -39,6 +40,10 @@ public partial class MainWindow
         InspectorHeaderVisibility.Content = EditorLocalization.Get(hidden ? "RevealObjects" : "HideObjects");
         InspectorHeaderLock.Content = EditorLocalization.Get(locked ? "UnlockObjects" : "LockObjects");
         InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = true;
+        // A sprite-less object exposes its next natural authoring action without opening another inspector section.
+        InspectorReadyAppearance.IsVisible = ForgeSceneSprite2D.ReadAssetPath(entity) is null &&
+            SceneSpriteAnimation.Read(entity) is null && _currentScene is {} scene && ScenePrimitives3D.Read(scene).Length==0;
+        InspectorReadyAppearance.IsEnabled = InspectorReadyAppearance.IsVisible && !locked;
         ToolTip.SetTip(InspectorHeaderVisibility, EditorLocalization.Get(hidden ? "InspectorHeaderShowHelp" : "InspectorHeaderHideHelp"));
         ToolTip.SetTip(InspectorHeaderLock, EditorLocalization.Get(locked ? "InspectorHeaderUnlockHelp" : "InspectorHeaderLockHelp"));
     }

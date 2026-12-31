@@ -62,6 +62,55 @@
       <Setter Property="SelectionBrush" Value="#81592D"/>
       <Setter Property="SelectionForegroundBrush" Value="White"/>
     </Style>
+    <!-- Keep empty inputs legible against graphite, and distinguish keyboard focus from hover.
+         Match the verified Fluent 12.2.2 template parts; validation and disabled states stay native. -->
+    <Style Selector="TextBox:not(:disabled)">
+      <Setter Property="PlaceholderForeground" Value="#A8B6C8"/>
+    </Style>
+    <Style Selector="TextBox:not(:disabled) /template/ TextBlock#PART_Placeholder">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="TextBox:not(:disabled):not(:error):pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="#738397"/>
+    </Style>
+    <Style Selector="TextBox:not(:disabled):not(:error):focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="#111720"/>
+      <Setter Property="Foreground" Value="#F7F7FA"/>
+      <Setter Property="BorderBrush" Value="#414D5E"/>
+      <Setter Property="CornerRadius" Value="5"/>
+    </Style>
+    <Style Selector="ComboBox:not(:disabled)">
+      <Setter Property="PlaceholderForeground" Value="#A8B6C8"/>
+    </Style>
+    <Style Selector="ComboBox:not(:disabled) /template/ TextBlock#PlaceholderTextBlock">
+      <Setter Property="Opacity" Value="1"/>
+    </Style>
+    <Style Selector="ComboBox:not(:disabled):not(:error):pointerover /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="#738397"/>
+      <Setter Property="Background" Value="#202A37"/>
+    </Style>
+    <Style Selector="ComboBox:not(:disabled):not(:error):focus-visible /template/ Border#HighlightBackground">
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <!-- Accent indicators also match the Studio panel-selection palette, including mixed group state. -->
+    <Style Selector="CheckBox:not(:disabled):checked /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+    </Style>
+    <Style Selector="CheckBox:not(:disabled):checked:pointerover /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate:pointerover /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="#FFD395"/>
+      <Setter Property="BorderBrush" Value="#FFD395"/>
+    </Style>
+    <Style Selector="CheckBox:not(:disabled):checked:pressed /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate:pressed /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="#D99A60"/>
+      <Setter Property="BorderBrush" Value="#D99A60"/>
+    </Style>
+    <Style Selector="CheckBox:not(:disabled):checked /template/ Path#CheckGlyph, CheckBox:not(:disabled):indeterminate /template/ Path#CheckGlyph">
+      <Setter Property="Fill" Value="#221A1A"/>
+    </Style>
     <Style Selector="ListBoxItem">
       <Setter Property="MinHeight" Value="31"/>
       <Setter Property="Padding" Value="9,5"/>

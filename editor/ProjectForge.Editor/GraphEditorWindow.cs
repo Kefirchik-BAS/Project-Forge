@@ -254,7 +254,7 @@ internal sealed partial class GraphEditorWindow : Window
         // An unopened graph starts clean; recipe insertion below is an authored draft change.
         _baseline = restored?.Baseline ?? _draft.Document;
         Title = T("GraphEditor") + " · " + scene.Name;
-        Width = 1120; Height = 750; MinWidth = 780; MinHeight = 520;
+        Width = 1320; Height = 750; MinWidth = 780; MinHeight = 520;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _canvasLayout=new LayoutTransformControl { Child=_canvas,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top };
         _scroll = new ScrollViewer
