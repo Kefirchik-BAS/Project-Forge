@@ -122,7 +122,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>One exact object and its separately reviewed symbolic resource and contact bindings.</summary>
     internal sealed record ObjectScriptGroupTarget(Guid Target,
         IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? Animations=null,
-        IReadOnlyDictionary<Guid,Guid>? Partners=null,IReadOnlyDictionary<Guid,string>? Keys=null);
+        IReadOnlyDictionary<Guid,Guid>? Partners=null,IReadOnlyDictionary<Guid,string>? Keys=null,IReadOnlyDictionary<Guid,int>? Values=null);
 
     /// <summary>Validate independent copies of a self-contained package without implicit bindings.</summary>
     internal void ValidateObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets)
@@ -155,6 +155,23 @@ internal sealed partial class SceneGraphDraft
         return entries;
     }
 
+    /// <summary>Review complete explicit private defaults by variable UUID, preserving parameter declarations and bounds.</summary>
+    internal static GraphDocument ReviewObjectScriptValues(GraphDocument package,IReadOnlyDictionary<Guid,int> values)
+    {
+        if(values.Count!=package.Variables.Length||package.Variables.Any(variable=>!values.ContainsKey(variable.Id)))
+            throw GraphObjectScriptPackageFile.Invalid();
+        var templates=GraphObjectScriptPackageFile.PortableParameters(package);
+        var declarations=package.Variables.Select(variable=>
+        {
+            int value=values[variable.Id];
+            if(templates.TryGetValue(variable.Id,out var template)&&(value<template.Minimum||value>template.Maximum))
+                throw new InvalidOperationException(EditorLocalization.Format(IsColorParameter(package,variable.Id,template)?
+                    "ObjScriptInvalidColor":"ObjScriptInvalidValue",variable.Name));
+            return variable with{DefaultValue=JsonSerializer.SerializeToElement(value)};
+        }).ToArray();
+        return package with{Variables=declarations};
+    }
+
     /// <summary>Apply exact event-entry keyboard choices only; all other source properties and identities remain unchanged.</summary>
     internal static GraphDocument ReviewObjectScriptKeys(GraphDocument package,IReadOnlyDictionary<Guid,string> keys)
     {
@@ -182,7 +199,8 @@ internal sealed partial class SceneGraphDraft
             var target=targets[i];
             try
             {
-                var reviewed=target.Keys is null?package:ReviewObjectScriptKeys(package,target.Keys);
+                var reviewed=target.Values is null?package:ReviewObjectScriptValues(package,target.Values);
+                if(target.Keys is not null)reviewed=ReviewObjectScriptKeys(reviewed,target.Keys);
                 entries[i]=staged.AttachObjectScript(reviewed,target.Target,track:track,sourceFile:sourceFile??package,
                     animationBindings:target.Animations,pairBindings:target.Partners);
             }
