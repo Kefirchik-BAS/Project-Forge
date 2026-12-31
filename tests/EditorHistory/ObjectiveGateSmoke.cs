@@ -623,6 +623,12 @@ public partial class MainWindow
            !beforeSync.Events.Any(e=>e.EntryNodeId==usage.LocalEvents[0]))||
            SceneGraphDraft.FindScriptUsages(beforeSync,new HashSet<Guid>{Guid.NewGuid()}).Length!=0)
             throw new Exception("Script usage report inferred a name or lost exact event anchors");
+        var usageScene=scene with{Entities=[..scene.Entities,b with{Id=thirdTarget,Name="Third"}]};
+        var usageReport=await ProjectService.ReadProjectScriptUsagesAsync(project,usageScene,beforeSync,[scene,usageScene],revision);
+        if(usageReport.Incomplete||usageReport.TotalScenes!=1||usageReport.Rows.Length!=2||
+           usageReport.Rows.Any(row=>!row.CurrentDraft||row.MissingOwner||row.SavedGraphDigest is not null||
+             row.LocalEvents.Length!=1||row.LocalEvents[0].Id!=row.Instance.LocalEvents[0]))
+            throw new Exception("Project script usage report lost current scene draft or duplicate scene identity");
         valuesDraft.ForgetScriptTracking(tracking,[originalLink.Anchor]);
         var unlinked=valuesDraft.Document;
         if(!ReferenceEquals(unlinked.Nodes,beforeSync.Nodes)||!ReferenceEquals(unlinked.Variables,beforeSync.Variables)||

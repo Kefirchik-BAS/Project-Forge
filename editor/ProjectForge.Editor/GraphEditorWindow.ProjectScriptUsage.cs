@@ -3,22 +3,68 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
-    /// <summary>Show a read-only project-wide report for a reviewed local file, not names or detached copies.</summary>
-    private async Task ShowProjectScriptUsagesAsync(Window owner,ProjectObjectScriptLibrary.Entry entry)
+    /// <summary>A navigation choice refers to the exact reviewed graph and source anchors, never to display names.</summary>
+    private sealed record ProjectScriptUsageNavigation(GraphDocument CurrentSnapshot,Guid SceneId,Guid Owner,Guid Anchor,
+        Guid Node,Guid[] SourceEvents,string? SavedGraphDigest);
+
+    private sealed record ScriptUsageEventChoice(Guid Id,string Caption)
     {
-        if(entry.IsBuiltIn||entry.Package is null)return;
+        public override string ToString()=>Caption;
+    }
+
+    /// <summary>Open the exact current node or saved scene tab without replacing another unsaved draft.</summary>
+    private async Task NavigateProjectScriptUsageAsync(ProjectScriptUsageNavigation target)
+    {
+        if(!IsVisible||_saving||_closePromptPending||!ReferenceEquals(target.CurrentSnapshot,_draft.Document))return;
+        try
+        {
+            bool Matches(GraphDocument graph)=>SceneGraphDraft.FindScriptUsages(graph,target.SourceEvents.ToHashSet()).Any(instance=>
+                instance.Owner==target.Owner&&instance.Anchor==target.Anchor&&instance.LocalEvents.Contains(target.Node));
+            if(target.SceneId==_scene.SceneId)
+            {
+                if(Matches(_draft.Document)&&_cards.ContainsKey(target.Node))
+                {
+                    _armed=null;FocusNode(target.Node);ShowGraphSidebar(GraphSidebarSection.Properties);
+                }
+                else _status.Text=T("ObjUsageStaleTarget");
+                return;
+            }
+            var session=_clipboardSession;
+            if(session is null||target.SavedGraphDigest is null){_status.Text=T("ObjUsageStaleTarget");return;}
+            var scene=_targets.SingleOrDefault(candidate=>candidate.SceneId==target.SceneId);
+            if(scene is null){_status.Text=T("ObjUsageStaleTarget");return;}
+            var fresh=await ProjectService.ReadSceneGraphSourceAsync(_project,scene);
+            if(!IsVisible||_saving||_closePromptPending||!ReferenceEquals(target.CurrentSnapshot,_draft.Document))return;
+            var existing=session.Find(target.SceneId);
+            if(fresh is null||fresh.Digest!=target.SavedGraphDigest||
+                (existing is not null&&(existing.Source?.Digest!=target.SavedGraphDigest||
+                 (existing.Draft is not null&&!ReferenceEquals(existing.Draft.Document,existing.Baseline))))||
+                !Matches(fresh.Document))
+            {
+                _status.Text=T("ObjUsageStaleTarget");return;
+            }
+            SwitchTab(session,scene,fresh,target.Node);
+        }
+        catch(Exception error){_status.Text=error.Message;}
+    }
+
+    /// <summary>Show a read-only project-wide report for a reviewed local file, not names or detached copies.</summary>
+    private async Task<ProjectScriptUsageNavigation?> ShowProjectScriptUsagesAsync(Window owner,ProjectObjectScriptLibrary.Entry entry)
+    {
+        if(entry.IsBuiltIn||entry.Package is null)return null;
         var snapshot=_draft.Document;
         var package=await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,entry);
         var report=await ProjectService.ReadProjectScriptUsagesAsync(_project,_scene,snapshot,_targets,package);
-        if(!owner.IsVisible||!ReferenceEquals(snapshot,_draft.Document))return;
+        if(!owner.IsVisible||!ReferenceEquals(snapshot,_draft.Document))return null;
         // A renamed or edited file must be explicitly reselected, even if a report was just prepared.
         _=await ProjectObjectScriptLibrary.ReadSelectedAsync(_project,entry);
-        if(!owner.IsVisible||!ReferenceEquals(snapshot,_draft.Document))return;
+        if(!owner.IsVisible||!ReferenceEquals(snapshot,_draft.Document))return null;
         var dialog=new Window{Name="ProjectScriptUsageWindow",Title=T("ObjUsageTitle"),Width=860,Height=590,MinWidth=560,MinHeight=400,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
@@ -69,6 +115,23 @@ internal sealed partial class GraphEditorWindow
             detail.Children.Add(Label(Counts(row)));
             if(row.Incomplete)detail.Children.Add(Label(T("ObjUsageReviewHint")));
             if(row.EventNames.Length>0)detail.Children.Add(Label(row.EventNames,true));
+            if(row.LocalEvents.Length>0)
+            {
+                var events=new ComboBox{Name="ProjectScriptUsageEvent",ItemsSource=row.LocalEvents.Select(evt=>
+                    new ScriptUsageEventChoice(evt.Id,evt.Name+" · "+evt.Id.ToString("N")[..8])).ToArray(),SelectedIndex=0,
+                    HorizontalAlignment=HorizontalAlignment.Stretch};
+                detail.Children.Add(events);
+                var go=MakeButton("ObjUsageOpenEvent",()=>
+                {
+                    if(events.SelectedItem is ScriptUsageEventChoice eventChoice&&ReferenceEquals(snapshot,_draft.Document))
+                        dialog.Close(new ProjectScriptUsageNavigation(snapshot,row.SceneId,row.Instance.Owner,row.Instance.Anchor,
+                            eventChoice.Id,row.Instance.SourceEvents,row.SavedGraphDigest));
+                });
+                go.Name="ProjectScriptUsageOpenEvent";
+                go.IsEnabled=row.CurrentDraft||_clipboardSession is not null&&row.SavedGraphDigest is not null;
+                if(!go.IsEnabled)ToolTip.SetTip(go,T("ObjUsageOpenUnavailable"));
+                detail.Children.Add(go);
+            }
             // Exact IDs are selectable for locating an instance even when names repeat or a local entry was removed.
             detail.Children.Add(Label(T("ObjUsageIdentity"),true));
             var identities=new TextBox{Name="ProjectScriptUsageIdentity",IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,
@@ -91,6 +154,6 @@ internal sealed partial class GraphEditorWindow
         }
         search.TextChanged+=(_,_)=>Filter();filter.SelectionChanged+=(_,_)=>Filter();results.SelectionChanged+=(_,_)=>Render();
         Filter();
-        await dialog.ShowDialog(owner);
+        return await dialog.ShowDialog<ProjectScriptUsageNavigation?>(owner);
     }
 }

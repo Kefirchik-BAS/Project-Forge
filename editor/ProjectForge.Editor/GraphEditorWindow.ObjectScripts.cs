@@ -75,6 +75,7 @@ internal sealed partial class GraphEditorWindow
     {
         if (_saving || start!=ObjectScriptStart.Browse&&
             (initial is not Guid exact||!_scene.Entities.Any(e=>e.Id==exact))) return;
+        ProjectScriptUsageNavigation? usageNavigation=null;
         var dialog = new Window { Name="ObjectScriptsWindow", Title = T("ObjScripts"), Width = 900, Height = 650,
             MinHeight = 440, MinWidth = 630, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("264,6,*"), ColumnSpacing = 5 };
@@ -302,7 +303,8 @@ internal sealed partial class GraphEditorWindow
             fileBusy=true;UpdateFileActions();
             try
             {
-                var package=await PickObjectScriptLibraryAsync(dialog,null);
+                var package=await PickObjectScriptLibraryAsync(dialog,null,navigate:navigation=>usageNavigation=navigation);
+                if(usageNavigation is not null){if(dialog.IsVisible)dialog.Close(null);return;}
                 if(package is not null&&dialog.IsVisible&&ReferenceEquals(source,_draft.Document)&&
                     await ReviewScriptFileAsync(dialog,package))
                 {
@@ -319,7 +321,8 @@ internal sealed partial class GraphEditorWindow
             fileBusy=true;UpdateFileActions();
             try
             {
-                var entry=await ShowTrackedScriptsAsync(dialog);
+                var entry=await ShowTrackedScriptsAsync(dialog,navigation=>usageNavigation=navigation);
+                if(usageNavigation is not null){if(dialog.IsVisible)dialog.Close(null);return;}
                 bool changed=!ReferenceEquals(source,_draft.Document);
                 if(changed){_armed=null;Refresh();}
                 if(entry.HasValue||changed)dialog.Close(entry);
@@ -370,7 +373,8 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var entity=_scene.Entities.Single(e=>e.Id==target.Id);
-                var package=await PickObjectScriptLibraryAsync(dialog,entity,readyOnly);
+                var package=await PickObjectScriptLibraryAsync(dialog,entity,readyOnly,navigate:navigation=>usageNavigation=navigation);
+                if(usageNavigation is not null){if(dialog.IsVisible)dialog.Close(null);return;}
                 if(package is not null&&dialog.IsVisible&&ReferenceEquals(source,_draft.Document)&&
                     objects.SelectedItem is Choice selected&&selected.Id==target.Id&&
                     await AttachObjectScriptFileAsync(dialog,entity,package) is Guid entry)
@@ -942,7 +946,9 @@ internal sealed partial class GraphEditorWindow
                         break;
                 }
             };
-        if (await dialog.ShowDialog<Guid?>(this) is Guid selected)
+        var dialogSelection=await dialog.ShowDialog<Guid?>(this);
+        if(usageNavigation is not null){await NavigateProjectScriptUsageAsync(usageNavigation);return;}
+        if (dialogSelection is Guid selected)
         {
             _armed = null;
             if (!nodes.ContainsKey(selected)) Refresh();
