@@ -99,6 +99,19 @@ public partial class MainWindow
             ToolTip.GetTip(HierarchyFocusToolsToggle) is not string ||
             ToolTip.GetTip(HierarchyCollapseAllButton) is not string || ToolTip.GetTip(HierarchyExpandAllButton) is not string)
             throw new Exception("Compact Studio hierarchy controls clipped or left their assigned rows.");
+        // Navigate both directions through the compact links without touching scene data.
+        var linkScene = _currentScene;
+        if (!StudioChildrenLink.IsEffectivelyVisible || StudioParentLink.IsVisible)
+            throw new Exception("Missing direct child navigation");
+        StudioChildrenLink.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => StudioParentLink.IsEffectivelyVisible && SelectedIds().ToHashSet().SetEquals(new[] { items[2].Id, items[3].Id }),
+            "Child navigation lost object identities");
+        if (StudioParentCaption.Text != "↑  " + items[0].Name)
+            throw new Exception("Common parent name is missing");
+        StudioParentLink.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await Until(() => SelectedIds().SequenceEqual(new[] { items[0].Id }) && StudioChildrenLink.IsEffectivelyVisible,
+            "Parent navigation did not restore the selection");
+        if (!ReferenceEquals(linkScene, _currentScene)) throw new Exception("Navigation changed the document");
         // The four real tools have distinct gesture semantics. Changing tool and cancelling an actual preview
         // must never modify the scene, selection or history; the automatic mode remains the default.
         var toolBaseline=_currentScene!;
