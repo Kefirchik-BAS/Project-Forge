@@ -13,7 +13,8 @@ public partial class MainWindow
     private async Task VerifyStudioGraphRuleStripAsync(DirectoryInfo root)
     {
         static T Find<T>(Control parent, string name) where T : Control =>
-            parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+            parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x => x.Name == name) ??
+                throw new Exception($"Missing visual control {name} ({typeof(T).Name}).");
         var project = await _projectService.CreateAsync(root.FullName, "Studio graph rule");
         var scene = await _projectService.LoadMainSceneAsync(project);
         const string doorAsset = "Assets/Sprites/studio-door.png";
@@ -120,7 +121,7 @@ public partial class MainWindow
             if (!dockToggle.IsEnabled) throw new Exception("Structure dock is not reachable at desktop width.");
             if (dockToggle.IsChecked != true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             for (int i=0; i<100 && !Find<Grid>(window,"GraphStructureDock").IsEffectivelyVisible; i++) await Task.Delay(20);
-            var dock = Find<ContentControl>(window, "GraphStructureDock");
+            var dock = Find<Grid>(window, "GraphStructureDock");
             var tree = Find<TreeView>(window, "GraphStructureTree");
             var filter = Find<TextBox>(window,"GraphStructureFilter");
             if (!dock.IsEffectivelyVisible || !tree.IsEffectivelyVisible || !tree.GetVisualAncestors().Contains(dock) ||
