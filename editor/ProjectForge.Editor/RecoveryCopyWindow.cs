@@ -30,9 +30,8 @@ internal sealed class RecoveryCopyWindow : Window
         _write = write;
         _suggestedFileName = ProjectService.SuggestRecoveryFileName();
         Title = EditorLocalization.Get("RecoveryTitle");
-        Width = 650; MinWidth = 550; SizeToContent = SizeToContent.Height;
+        Width = 880; MinWidth = 650; Height=380; MinHeight=330;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#303440"));
         _path.Text = string.IsNullOrEmpty(suggestedFolder) ? "" : Path.Combine(suggestedFolder, _suggestedFileName);
         _path.PlaceholderText = EditorLocalization.Get("RecoveryPathPlaceholder");
         _browse.Content = EditorLocalization.Get("RecoveryBrowse");
@@ -40,29 +39,35 @@ internal sealed class RecoveryCopyWindow : Window
         _save.Classes.Add("primary");
         _copyPath.Content = EditorLocalization.Get("RecoveryCopyPathAction");
         _close.Content = EditorLocalization.Get("Cancel");
-        var panel = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
-        panel.Children.Add(new TextBlock
+        var panel = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
+        panel.Children.Add(StudioAssetCatalog.Surface(new TextBlock
         {
-            Text = EditorLocalization.Get("RecoveryDescription"), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White
-        });
-        panel.Children.Add(new TextBlock { Text = EditorLocalization.Get("RecoveryPathLabel"), Foreground = Brushes.White });
-        var destination = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        destination.Children.Add(_path);
-        Grid.SetColumn(_browse, 1); destination.Children.Add(_browse);
-        panel.Children.Add(destination);
-        panel.Children.Add(new TextBlock
-        {
-            Text = EditorLocalization.Get("RecoveryLimitations"), TextWrapping = TextWrapping.Wrap
-        });
-        panel.Children.Add(_message);
+            Text = EditorLocalization.Get("RecoveryDescription"), TextWrapping = TextWrapping.Wrap
+        }));
+        var columns=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        Grid.SetRow(columns,1);panel.Children.Add(columns);
+        StudioDialog.Divider(columns,1,0,"RecoveryCopyDivider");
+        var destination = new StackPanel { Spacing = 8, Children = {
+            new TextBlock{Text=EditorLocalization.Get("RecoveryPathLabel"),TextWrapping=TextWrapping.Wrap},
+            _path,_browse,_copyPath
+        }};
+        var scope=StudioDialog.Section(EditorLocalization.Get("RecoveryCopyDestination"),destination);
+        columns.Children.Add(scope);
+        var details=StudioDialog.Section(EditorLocalization.Get("RecoveryCopyScope"),new StackPanel{Spacing=8,Children={
+            new TextBlock{Text=EditorLocalization.Get("RecoveryLimitations"),TextWrapping=TextWrapping.Wrap},_message
+        }});
+        Grid.SetColumn(details,2);columns.Children.Add(details);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
-        actions.Children.Add(_copyPath); actions.Children.Add(_close); actions.Children.Add(_save); panel.Children.Add(actions);
+        actions.Children.Add(_close); actions.Children.Add(_save);
+        Grid.SetRow(actions,2);panel.Children.Add(actions);
         Content = panel;
+        _path.TextChanged += (_,_)=>UpdateControls();
         _browse.Click += Browse;
         _save.Click += Save;
         _copyPath.Click += CopyPath;
         _close.Click += (_, _) => { if (!_busy) Close(); };
         Closing += (_, args) => { if (_busy) args.Cancel = true; };
+        UpdateControls();
     }
 
     /// <summary>Choose an existing local directory, without asking the system file picker to overwrite anything.</summary>
@@ -89,7 +94,7 @@ internal sealed class RecoveryCopyWindow : Window
     /// <summary>Only the explicit Save click can request the write; failure keeps the dialog and draft open.</summary>
     private async void Save(object? sender, RoutedEventArgs args)
     {
-        if (_busy || _writtenPath is not null) return;
+        if (_busy || _writtenPath is not null || string.IsNullOrWhiteSpace(_path.Text)) return;
         SetBusy(true);
         _message.Foreground = Brushes.White;
         _message.Text = EditorLocalization.Get("RecoveryWriting");
@@ -139,10 +144,17 @@ internal sealed class RecoveryCopyWindow : Window
     /// <summary>Prevent concurrent writes or closing during a pending operation.</summary>
     private void SetBusy(bool busy)
     {
-        _busy = busy;
-        _path.IsEnabled = !busy;
-        _save.IsEnabled = _browse.IsEnabled = !busy && _writtenPath is null;
-        _copyPath.IsEnabled = !busy && _writtenPath is not null;
-        _close.IsEnabled = !busy;
+        _busy = busy; UpdateControls();
+    }
+
+    /// <summary>Allow saving only for a non-empty local destination; service validation remains authoritative.</summary>
+    private void UpdateControls()
+    {
+        _path.IsEnabled = !_busy;
+        _browse.IsEnabled = !_busy && _writtenPath is null;
+        _save.IsEnabled = _browse.IsEnabled && !string.IsNullOrWhiteSpace(_path.Text);
+        _copyPath.IsEnabled = !_busy && _writtenPath is not null;
+        _close.IsEnabled = !_busy;
     }
 }
+
