@@ -302,6 +302,8 @@ public partial class MainWindow
             await VerifyStudioPrefabReviewsAsync(baseline,a);
             await VerifyStudioGameAuthoringAsync(baseline,root);
             await VerifyStudioProjectMaintenanceAsync(_currentProject!,baseline,a,root);
+            await VerifyStudioRecoveryAsync(_currentProject!,baseline,root);
+            await VerifyStudioGraphReviewWindowsAsync(_currentProject!,baseline);
         }
         finally
         {
@@ -311,6 +313,62 @@ public partial class MainWindow
         }
     }
 
+
+    /// <summary>Review recovery without changing the saved scene; only explicit publication creates external files.</summary>
+    private async Task VerifyStudioRecoveryAsync(ForgeProjectManifest project,ForgeSceneManifest scene,DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        var source=Path.Combine(root.FullName,ProjectService.SuggestRecoveryFileName());
+        var output=Path.Combine(root.FullName,"RecoveryStudio-"+Guid.NewGuid().ToString("N")+".forgeScene");
+        var copy=new RecoveryCopyWindow("",path=>ProjectService.SaveSceneRecoveryCopyAsync(project,scene,null,path));
+        var cc=copy.ShowDialog(this);
+        try{
+            var save=Field<Button>(copy,"RecoveryCopySave");var path=Field<TextBox>(copy,"RecoveryCopyPath");
+            if(save.IsEnabled)throw new Exception("Recovery allowed an empty destination.");
+            path.Text=source;await Task.Delay(80);
+            if(!save.IsEnabled||File.Exists(source))throw new Exception("Recovery copy published before confirmation.");
+            CaptureTestWindow(copy,"studio-group-dashboard-recovery-copy");
+            Click(save);for(int i=0;i<200&&copy.WrittenPath is null;i++)await Task.Delay(25);
+            if(copy.WrittenPath!=source||!File.Exists(source)||!Field<Button>(copy,"RecoveryCopyPathAction").IsVisible)
+                throw new Exception("Recovery copy did not publish the exact destination.");
+            CaptureTestWindow(copy,"studio-group-dashboard-recovery-copy-done");
+            copy.Close();
+        }finally{if(copy.IsVisible)copy.Close();await cc;}
+        var extract=new RecoveryExtractWindow(project,()=>true);var ec=extract.ShowDialog(this);
+        try{
+            var inspect=Field<Button>(extract,"RecoveryExtractInspect");var save=Field<Button>(extract,"RecoveryExtractSave");
+            var input=Field<TextBox>(extract,"RecoveryExtractSource");var destination=Field<TextBox>(extract,"RecoveryExtractOutput");
+            var ack=Field<CheckBox>(extract,"RecoveryExtractAcknowledge");
+            if(inspect.IsEnabled||save.IsEnabled)throw new Exception("Recovery extraction enabled before source selection.");
+            input.Text=source;await Task.Delay(80);Click(inspect);
+            for(int i=0;i<200&&!ack.IsEnabled;i++)await Task.Delay(25);
+            if(!ack.IsEnabled||save.IsEnabled)throw new Exception("Recovery inspection skipped acknowledgment.");
+            destination.Text="";ack.IsChecked=true;await Task.Delay(80);
+            if(save.IsEnabled)throw new Exception("Recovery extraction accepted an empty destination.");
+            destination.Text=output;await Task.Delay(80);
+            if(!save.IsEnabled||File.Exists(output))throw new Exception("Recovery destination review was not read-only.");
+            CaptureTestWindow(extract,"studio-group-dashboard-recovery-extract");
+            input.Text=source+".changed";await Task.Delay(80);
+            if(save.IsEnabled||ack.IsChecked==true||File.Exists(output))throw new Exception("Changed recovery source retained authorization.");
+            input.Text=source;await Task.Delay(80);Click(inspect);
+            for(int i=0;i<200&&!ack.IsEnabled;i++)await Task.Delay(25);
+            destination.Text=output;ack.IsChecked=true;await Task.Delay(80);Click(save);
+            for(int i=0;i<200&&extract.WrittenPath is null;i++)await Task.Delay(25);
+            if(extract.WrittenPath!=output||!File.Exists(output)||save.IsEnabled)throw new Exception("Recovery extraction did not publish the exact reviewed output.");
+            CaptureTestWindow(extract,"studio-group-dashboard-recovery-extract-done");extract.Close();
+        }finally{if(extract.IsVisible)extract.Close();await ec;}
+    }
+
+
+    /// <summary>Open a temporary graph editor and review its analysis windows without publishing authored changes.</summary>
+    private async Task VerifyStudioGraphReviewWindowsAsync(ForgeProjectManifest project,ForgeSceneManifest scene)
+    {
+        var graph=new GraphEditorWindow(project,scene,null);
+        var closed=graph.ShowDialog<bool>(this);
+        try{await Task.Delay(100);await graph.VerifyStudioGraphReviewAsync((w,name)=>CaptureTestWindow(w,name));}
+        finally{if(graph.IsVisible)graph.Close(false);await closed;}
+    }
 
     /// <summary>Exercise filtered scene and issue catalogs without mutating project files.</summary>
     private async Task VerifyStudioProjectMaintenanceAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneEntity source,DirectoryInfo root)
@@ -1527,5 +1585,70 @@ public partial class MainWindow
                 throw new Exception("Inspector activity wrote files before explicit save.");
         }
         finally { ApplyPanelProfile(savedLayout); }
+    }
+}
+
+internal sealed partial class GraphEditorWindow
+{
+    /// <summary>Exercise actual graph tool windows using exact ports and UUIDs without saving a graph.</summary>
+    internal async Task VerifyStudioGraphReviewAsync(Action<Window,string> capture)
+    {
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task<Window> Opened(string name)
+        {
+            for(int i=0;i<100;i++){
+                if(OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name==name) is {} open)return open;
+                await Task.Delay(25);
+            }
+            throw new Exception("Graph review window did not open: "+name);
+        }
+        var original=_draft.Document;
+        try{
+            var variable=_draft.AddVariable("Счёт",0);
+            var first=_draft.AddNode(GraphNodeTypes.AddInt,350,250);
+            var second=_draft.AddNode(GraphNodeTypes.AddInt,350,450);
+            _draft.SetProperties(first,"",variable,1);_draft.SetProperties(second,"",variable,2);
+            var snapshot=_draft.Document;
+            var passport=ShowNodePassportAsync(new PaletteChoice(GraphNodeTypes.BranchIntGe,NodeLabel(GraphNodeTypes.BranchIntGe)));
+            var p=await Opened("GraphNodePassport");
+            try{
+                foreach(var port in GraphNodeTypes.Ports(GraphNodeTypes.BranchIntGe))
+                    if(string.IsNullOrWhiteSpace(Field<TextBlock>(p,"GraphPassportPort_"+port.Id).Text))throw new Exception("Compiler port omitted from passport.");
+                capture(p,"studio-group-dashboard-graph-passport");
+            }finally{p.Close();await passport;}
+            var usages=ShowVariableUsesAsync(variable);var v=await Opened("GraphVariableUsesWindow");
+            try{
+                var refs=Field<ListBox>(v,"GraphUseReferences");var search=Field<TextBox>(v,"GraphUseSearch");
+                if(refs.Items.OfType<UsageRow>().Count()!=2)throw new Exception("Graph uses omitted a node.");
+                search.Text=first.ToString("D");await Task.Delay(80);
+                if(refs.Items.OfType<UsageRow>().Single().Node!=first||Field<Button>(v,"GraphUseGo").IsEnabled)
+                    throw new Exception("UUID search selected the wrong reference or selected implicitly.");
+                refs.SelectedIndex=0;await Task.Delay(80);
+                if(!Field<Button>(v,"GraphUseRedirectOne").IsEnabled||
+                    Field<TextBlock>(v,"GraphUseDetail").Text?.Contains(first.ToString("D"),StringComparison.Ordinal)!=true)
+                    throw new Exception("Graph uses exact identity detail missing.");
+                capture(v,"studio-group-dashboard-graph-variable-uses");
+                Field<ComboBox>(v,"GraphUseScope").SelectedIndex=2;await Task.Delay(80);
+                if(refs.Items.Count!=0||Field<Button>(v,"GraphUseRedirectMany").IsEnabled)
+                    throw new Exception("HUD-only scope exposed graph redirects.");
+            }finally{v.Close();await usages;}
+            var audit=ShowConnectionAuditAsync();var a=await Opened("GraphConnectionAuditWindow");
+            try{
+                Field<TextBox>(a,"GraphAuditSearch").Text=second.ToString("D");
+                await Task.Delay(80);
+                var rows=Field<ListBox>(a,"GraphAuditFindings");
+                if(rows.Items.Count==0||rows.Items.OfType<ConnectionAuditRow>().Any(row=>row.Node!=second)||
+                    Field<Button>(a,"GraphAuditGo").IsEnabled)throw new Exception("Graph audit UUID search lost exact issue.");
+                rows.SelectedIndex=0;await Task.Delay(80);
+                if(!Field<Button>(a,"GraphAuditGo").IsEnabled||
+                    Field<TextBlock>(a,"GraphAuditDetail").Text?.Contains(second.ToString("D"),StringComparison.Ordinal)!=true)
+                    throw new Exception("Graph audit exact detail missing.");
+                capture(a,"studio-group-dashboard-graph-connection-audit");
+            }finally{a.Close();await audit;}
+            if(!ReferenceEquals(snapshot,_draft.Document))throw new Exception("View-only graph reviews mutated authored draft.");
+        }finally{
+            while(_draft.CanUndo&&!ReferenceEquals(original,_draft.Document))_draft.Undo(false);
+            Refresh();
+        }
     }
 }

@@ -15,12 +15,13 @@ internal sealed class RecoveryExtractWindow : Window
     private readonly TextBox _output = new() { Name = "RecoveryExtractOutput" };
     private readonly TextBox _summary = new()
     {
-        Name = "RecoveryExtractSummary", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 215
+        Name = "RecoveryExtractSummary", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap
     };
     private readonly TextBlock _comparison = new()
     {
         Name = "RecoveryExtractComparison", TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold, IsVisible = false
     };
+    private readonly TextBlock _stage = new() { Name = "RecoveryExtractStage", TextWrapping = TextWrapping.Wrap, FontWeight=FontWeight.SemiBold };
     private readonly TextBlock _message = new() { Name = "RecoveryExtractMessage", TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _warnings = new()
     {
@@ -45,9 +46,8 @@ internal sealed class RecoveryExtractWindow : Window
     internal RecoveryExtractWindow(ForgeProjectManifest project, Func<bool> stillCurrent)
     {
         _project = project; _stillCurrent = stillCurrent;
-        Title = T("RecoveryExtractTitle"); Width = 790; MinWidth = 640; Height = 650; MinHeight = 480;
+        Title = T("RecoveryExtractTitle"); Width = 980; MinWidth = 720; Height = 630; MinHeight = 460;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = new SolidColorBrush(Color.Parse("#303440"));
         _source.PlaceholderText = T("RecoveryPathPlaceholder");
         _output.PlaceholderText = T("RecoveryExtractOutputPlaceholder");
         _browseSource.Content = T("RecoveryExtractChoose");
@@ -58,21 +58,32 @@ internal sealed class RecoveryExtractWindow : Window
         _close.Content = T("RecoveryClose");
         _acknowledge.Content = new TextBlock { Text = T("RecoveryExtractAcknowledge"), TextWrapping = TextWrapping.Wrap };
         ScrollViewer.SetVerticalScrollBarVisibility(_summary, ScrollBarVisibility.Auto);
-        var panel = new StackPanel { Margin = new Thickness(18), Spacing = 10 };
-        panel.Children.Add(new TextBlock { Text = T("RecoveryExtractDescription"), TextWrapping = TextWrapping.Wrap });
-        panel.Children.Add(new TextBlock { Text = T("RecoveryExtractSourceLabel") });
-        panel.Children.Add(PathRow(_source, _browseSource, _inspect));
-        panel.Children.Add(_comparison);
-        panel.Children.Add(_summary);
-        panel.Children.Add(_warnings);
-        panel.Children.Add(new TextBlock { Text = T("RecoveryExtractOutputLabel") });
-        panel.Children.Add(PathRow(_output, _browseOutput));
-        panel.Children.Add(_acknowledge);
-        panel.Children.Add(_message);
+        var panel = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
+        panel.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock { Text = T("RecoveryExtractDescription"), TextWrapping = TextWrapping.Wrap }, _stage
+        }}));
+        var columns=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        Grid.SetRow(columns,1);panel.Children.Add(columns);
+        StudioDialog.Divider(columns,1,0,"RecoveryExtractDivider");
+        var inputs=new StackPanel{Spacing=8,Children={
+            new TextBlock{Text=T("RecoveryExtractSourceLabel")},_source,
+            new StackPanel{Orientation=Orientation.Horizontal,Spacing=6,Children={_browseSource,_inspect}},
+            new TextBlock{Text=T("RecoveryExtractOutputLabel"),TextWrapping=TextWrapping.Wrap},
+            _output,_browseOutput,_acknowledge,_message
+        }};
+        columns.Children.Add(StudioDialog.Section(T("RecoveryExtractSteps"),new ScrollViewer{Content=inputs,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled}));
+        var review=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5,Children={_comparison}};
+        Grid.SetRow(_summary,1);review.Children.Add(_summary);
+        var warningScroll=new ScrollViewer{MaxHeight=120,Content=_warnings,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        Grid.SetRow(warningScroll,2);review.Children.Add(warningScroll);
+        var preview=StudioDialog.Section(T("RecoveryExtractReview"),review);
+        Grid.SetColumn(preview,2);columns.Children.Add(preview);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        actions.Children.Add(_close); actions.Children.Add(_extract); panel.Children.Add(actions);
-        Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        actions.Children.Add(_close); actions.Children.Add(_extract);
+        Grid.SetRow(actions,2);panel.Children.Add(actions);
+        Content = panel;
         _source.TextChanged += (_, _) =>
         {
             // Avalonia can deliver TextChanged after the same field value was already inspected.
@@ -81,6 +92,7 @@ internal sealed class RecoveryExtractWindow : Window
             InvalidatePreview(); UpdateControls();
         };
         _acknowledge.IsCheckedChanged += (_, _) => UpdateControls();
+        _output.TextChanged += (_, _) => UpdateControls();
         _browseSource.Click += BrowseSource; _browseOutput.Click += BrowseOutput;
         _inspect.Click += Inspect; _extract.Click += Extract;
         _close.Click += (_, _) => { if (!_busy) Close(); };
@@ -90,15 +102,6 @@ internal sealed class RecoveryExtractWindow : Window
 
     /// <summary>Use the shared editor localization table for all visible text.</summary>
     private static string T(string key) => EditorLocalization.Get(key);
-
-    /// <summary>Keep the path field flexible while placing explicit browse/inspect actions beside it.</summary>
-    private static Grid PathRow(TextBox path, Button browse, Button? inspect = null)
-    {
-        var row = new Grid { ColumnDefinitions = new(inspect is null ? "*,Auto" : "*,Auto,Auto"), ColumnSpacing = 8 };
-        row.Children.Add(path); Grid.SetColumn(browse, 1); row.Children.Add(browse);
-        if (inspect is not null) { Grid.SetColumn(inspect, 2); row.Children.Add(inspect); }
-        return row;
-    }
 
     /// <summary>Source edits invalidate the exact comparison and the user's prior acknowledgment.</summary>
     private void InvalidatePreview()
@@ -118,10 +121,12 @@ internal sealed class RecoveryExtractWindow : Window
     {
         bool ready = !_busy && WrittenPath is null;
         bool matching = ready && _preview?.CanExtract == true && SourceMatchesInspection();
-        _source.IsEnabled = _browseSource.IsEnabled = _inspect.IsEnabled = ready;
+        _source.IsEnabled = _browseSource.IsEnabled = ready;
+        _inspect.IsEnabled=ready&&!string.IsNullOrWhiteSpace(_source.Text);
         _browseOutput.IsEnabled = _acknowledge.IsEnabled = matching;
         _output.IsEnabled = _browseOutput.IsEnabled || !_busy && WrittenPath is not null;
-        _extract.IsEnabled = matching && _acknowledge.IsChecked == true;
+        _extract.IsEnabled = matching && _acknowledge.IsChecked == true && !string.IsNullOrWhiteSpace(_output.Text);
+        _stage.Text=T(WrittenPath is not null?"RecoveryExtractStageDone":_busy?"RecoveryExtractStageBusy":matching?"RecoveryExtractStageOutput":"RecoveryExtractStageSource");
         _close.IsEnabled = !_busy;
     }
 
@@ -175,7 +180,7 @@ internal sealed class RecoveryExtractWindow : Window
     /// <summary>Explicitly parse and compare the selected envelope; no output file exists at this stage.</summary>
     private async void Inspect(object? sender, RoutedEventArgs args)
     {
-        if (_busy || WrittenPath is not null) return;
+        if (_busy || WrittenPath is not null || string.IsNullOrWhiteSpace(_source.Text)) return;
         string selected = _source.Text ?? "";
         InvalidatePreview(); _attemptedSourceText = selected; _busy = true; UpdateControls();
         try
@@ -226,7 +231,7 @@ internal sealed class RecoveryExtractWindow : Window
     /// <summary>Revalidation happens during staging; a changed preview must be inspected again before retry.</summary>
     private async void Extract(object? sender, RoutedEventArgs args)
     {
-        if (_busy || WrittenPath is not null || _preview is not { CanExtract: true } preview || _acknowledge.IsChecked != true) return;
+        if (_busy || WrittenPath is not null || _preview is not { CanExtract: true } preview || _acknowledge.IsChecked != true || string.IsNullOrWhiteSpace(_output.Text)) return;
         // A click can precede the deferred TextChanged notification. Never use an older source preview.
         if (!SourceMatchesInspection()) { InvalidatePreview(); UpdateControls(); return; }
         _busy = true; UpdateControls();
@@ -255,3 +260,4 @@ internal sealed class RecoveryExtractWindow : Window
         _message.Text = EditorLocalization.Format("RecoveryExtractError", error.Message);
     }
 }
+
