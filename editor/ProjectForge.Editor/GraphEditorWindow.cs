@@ -573,7 +573,7 @@ internal sealed partial class GraphEditorWindow : Window
         // The essentials are always reachable in graph mode, even when the advanced shelf is closed.
         // Reuse the same buttons and zoom value; the footer avoids covering any canvas cards.
         var zoomBar=new StackPanel {Name="GraphStudioZoomBar",Orientation=Orientation.Horizontal,Spacing=3,
-            VerticalAlignment=VerticalAlignment.Center,Children={zoomOut,zoomReset,zoomIn,zoomFit,_frameSelection}};
+            VerticalAlignment=VerticalAlignment.Center,Children={zoomOut,zoomReset,zoomIn,zoomFit,_frameSelection,BuildFlowButton()}};
         foreach(var button in zoomBar.Children.OfType<Button>())
         {button.FontSize=12;button.Padding=new Thickness(6,4);button.Margin=new Thickness(0);}
         _studioZoomBar=zoomBar;
@@ -1348,7 +1348,11 @@ internal sealed partial class GraphEditorWindow : Window
             string targetTip=(entity is null?T("GraphMissing")+" · "+target.ToString("D"):BehaviourTargetLabel(entity))+"\n"+SceneGraphDraft.ReadValue(node,"signal");
             cardTip=string.IsNullOrEmpty(cardTip)?targetTip:cardTip+"\n"+targetTip;
         }
-        if(cardTip is not null)ToolTip.SetTip(card,cardTip);
+        // Keep authored names and values legible when the canvas is zoomed out.
+        var overview = CardTitle(node);
+        if (!string.IsNullOrWhiteSpace(summary.Text)) overview += "\n" + summary.Text;
+        if (!string.IsNullOrEmpty(cardTip) && !overview.Contains(cardTip,StringComparison.Ordinal)) overview += "\n" + cardTip;
+        ToolTip.SetTip(card, new TextBlock { Text=overview, MaxWidth=390, TextWrapping=TextWrapping.Wrap });
         PlaceControl(summary, layout.Summary);
         content.Children.Add(summary);
         foreach (var port in cardPorts)
@@ -2018,13 +2022,15 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Emphasize adjacent connections without rebuilding geometry or changing branch colours.</summary>
     private void RefreshWireFocus()
     {
+        SyncFlowPath();
         bool Selected(Guid id) => _selected == id || (_selected is Guid lead && _groupNodes.Contains(lead) && _groupNodes.Contains(id));
         foreach (var line in _lines)
         {
             if (line.Tag is not GraphConnection edge) continue;
             bool adjacent = Selected(edge.FromNodeId) || Selected(edge.ToNodeId);
-            line.Opacity = _selected is null || adjacent ? 1 : 0.42;
-            line.StrokeThickness = adjacent ? 3.5 : 2.5;
+            bool traced = _flowPath?.Edges.Contains(edge.Id) == true;
+            line.Opacity = _flowPath is null ? (_selected is null || adjacent ? 1 : 0.42) : traced ? 1 : 0.16;
+            line.StrokeThickness = traced ? 4 : adjacent ? 3.5 : 2.5;
         }
     }
 
@@ -3138,8 +3144,13 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Center and fit only selected card bounds (including resized nodes) without altering selection or authored data.</summary>
     private void FrameSelectedNodes()
     {
-        var selected = (_groupNodes.Count > 1 ? _groupNodes.ToArray() : _selected is Guid id ? new[] { id } : [])
-            .Where(_cards.ContainsKey).Select(id => _cards[id]).ToArray();
+        FrameCardSet(_groupNodes.Count > 1 ? _groupNodes.ToArray() : _selected is Guid id ? new[] { id } : []);
+    }
+
+    /// <summary>Frame the supplied visible cards, preserving selection and all authored positions.</summary>
+    private void FrameCardSet(IEnumerable<Guid> ids)
+    {
+        var selected = ids.Where(_cards.ContainsKey).Select(id => _cards[id]).ToArray();
         var view = _scroll.Viewport;
         if (selected.Length == 0 || view.Width <= 56 || view.Height <= 56) return;
         double left = selected.Min(Canvas.GetLeft), top = selected.Min(Canvas.GetTop);
