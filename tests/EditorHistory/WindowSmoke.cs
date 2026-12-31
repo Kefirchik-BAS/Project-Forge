@@ -17197,6 +17197,98 @@ public partial class MainWindow
     }
 
 
+    /// <summary>Apply real general settings, preserve a dirty active scene, cancel drafts, and reject an out-of-date manifest.</summary>
+    private async Task VerifyStudioProjectGeneralAsync(DirectoryInfo root)
+    {
+        static T Find<T>(Control parent,string name) where T:Control=>
+            parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<200;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var project=await _projectService.CreateAsync(root.FullName,"Studio project general");
+        var second=await _projectService.CreateSceneAsync(project,"Second stage");
+        await ShowProjectAsync(project);
+        var saved=_currentScene!;
+        byte[] sceneBytes=File.ReadAllBytes(saved.SceneFilePath),secondBytes=File.ReadAllBytes(second.SceneFilePath);
+        ResetHistory();RememberScene();
+        _currentScene=ProjectService.RenameScene(saved,"Working scene");
+        ShowSceneChoices();RefreshHierarchy();
+        var working=_currentScene!;
+        bool dirty=HasChanges,undo=_history.CanUndo;
+        if(!dirty||!undo)throw new Exception("General project settings fixture failed to establish an unsaved edit.");
+        async Task<Window> Open()
+        {
+            StudioProjectMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectWindow"),"General settings did not open.");
+            return OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectWindow");
+        }
+        var editor=await Open();
+        try
+        {
+            var name=Find<TextBox>(editor,"StudioProjectDisplayName");
+            var startup=Find<ComboBox>(editor,"StudioProjectStartupScene");
+            var apply=Find<Button>(editor,"StudioProjectApplyGeneral");
+            var general=Find<Border>(editor,"StudioProjectGeneral");
+            var width=Find<TextBox>(editor,"StudioProjectWindowWidth");
+            var height=Find<TextBox>(editor,"StudioProjectWindowHeight");
+            var mode=Find<ComboBox>(editor,"StudioProjectGameWindowMode");
+            if(!general.IsEffectivelyVisible||name.Text!=project.Name||
+                startup.SelectedItem is not SceneChoice initial||initial.Id!=project.DefaultScene||apply.IsEnabled||
+                width.Text!="960"||height.Text!="640"||mode.SelectedIndex!=0)
+                throw new Exception("General settings did not show actual project name and start scene.");
+            name.Text="Studio project renamed";
+            startup.SelectedItem=startup.Items.OfType<SceneChoice>().Single(choice=>choice.Id==second.SceneId);
+            width.Text="10";
+            if(apply.IsEnabled)throw new Exception("Invalid game dimensions could be saved.");
+            width.Text="1100";height.Text="680";mode.SelectedIndex=1;
+            if(!apply.IsEnabled)throw new Exception("Changed general settings cannot be applied.");
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>_currentProject?.Name=="Studio project renamed"&&_currentProject.DefaultScene==second.SceneId&&apply.IsEnabled==false,
+                "General settings did not persist.");
+            var disk=await _projectService.OpenAsync(project.ProjectFilePath);
+            if(disk.ProjectId!=project.ProjectId||disk.ProjectFilePath!=project.ProjectFilePath||disk.Name!="Studio project renamed"||
+                disk.DefaultScene!=second.SceneId||disk.GameWindow!=new ForgeGameWindowSettings{Width=1100,Height=680,FullScreen=true}||
+                !ReferenceEquals(working,_currentScene)||HasChanges!=dirty||_history.CanUndo!=undo||
+                !File.ReadAllBytes(saved.SceneFilePath).SequenceEqual(sceneBytes)||!File.ReadAllBytes(second.SceneFilePath).SequenceEqual(secondBytes))
+                throw new Exception("General settings changed scene, identity, path or history.");
+            CaptureTestWindow(editor,"studio-project-general");
+            byte[] updated=File.ReadAllBytes(project.ProjectFilePath);
+            name.Text="Unapplied name";editor.Close();
+            await Until(()=>!editor.IsVisible&&IsEnabled,"General settings did not close.");
+            if(!updated.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))
+                throw new Exception("Cancelling general settings saved an unapplied draft.");
+            string optionsRoot=Path.Combine(root.FullName,"studio-player-options");
+            var preferences=new GamePlayerPreferencesStore(optionsRoot,project.ProjectId);
+            var first=preferences.Load(out bool unavailable,new GamePlayerPreferences(FullScreen:true));
+            if(unavailable||!first.FullScreen)throw new Exception("Authored first-launch preference was ignored.");
+            preferences.Save(new GamePlayerPreferences(FullScreen:false));
+            if(preferences.Load(out unavailable,new GamePlayerPreferences(FullScreen:true)).FullScreen||unavailable)
+                throw new Exception("Authored defaults overrode the player's explicit choice.");
+            var game=RuntimePreviewWindow.OpenGame(project.ProjectFilePath,optionsRoot,persistPlayerOptions:true);
+            try
+            {
+                if(game.Width!=1100||game.Height!=680||game.WindowState!=WindowState.Normal)
+                    throw new Exception("Standalone game window did not use authored dimensions or the player's window preference.");
+                game.Show();
+            }
+            finally{game.Close();}
+            editor=await Open();
+            name=Find<TextBox>(editor,"StudioProjectDisplayName");
+            apply=Find<Button>(editor,"StudioProjectApplyGeneral");
+            var status=Find<TextBlock>(editor,"StudioProjectGeneralStatus");
+            // Another editor explicitly changed the same manifest. A stale UI must never overwrite that revision.
+            await ProjectService.SaveProjectRevisionAsync(disk,disk with {EngineVersionRange="^0.2.0"});
+            var changed=File.ReadAllBytes(project.ProjectFilePath);
+            name.Text="Stale write";
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>status.Text==EditorLocalization.Get("SaveConflictProject")&&apply.IsEnabled,
+                "General settings did not report the exact stale manifest conflict.");
+            if(!changed.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath))||!ReferenceEquals(working,_currentScene))
+                throw new Exception("Stale settings overwrote newer data or the active scene.");
+        }
+        finally {if(editor.IsVisible)editor.Close();}
+    }
+
+
     /// <summary>Filter actual modal choices by compatibility without losing a hidden draft, changing the scene or writing preferences.</summary>
     private async Task VerifyMechanicCompatibilityFilterAsync(DirectoryInfo root)
     {
@@ -21455,11 +21547,14 @@ public partial class MainWindow
             StudioProjectMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             await UntilDock(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectWindow"),"Project settings did not open");
             var studioHub=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectWindow");
-            var studioResults=Find<ListBox>(studioHub,"StudioProjectResults");
             Find<TextBox>(studioHub,"StudioProjectSearch").Text="windows сборка";
+            studioHub.UpdateLayout();
+            var studioResults=Find<ListBox>(studioHub,"StudioProjectResults");
             await UntilDock(()=>studioResults.ItemCount==1&&Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings bilingual search failed");
-            Find<TextBox>(studioHub,"StudioProjectSearch").Text="";
-            await UntilDock(()=>studioResults.ItemCount==11,"Project settings reset failed");
+            Find<TextBox>(studioHub,"StudioProjectSearch").Text="ширина width";
+            await UntilDock(()=>studioResults.ItemCount==1&&Find<Button>(studioHub,"StudioProjectOpen").IsEnabled,"Project settings parameter search failed");
+            Find<Button>(studioHub,"StudioProjectOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilDock(()=>studioResults.ItemCount==15&&Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings reset failed");
             studioHub.UpdateLayout();CaptureTestWindow(studioHub,"studio-project-settings");
             studioHub.Close();
             var palette=await OpenPalette();
@@ -24888,6 +24983,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync), () => VerifyStudioGraphRuleStripAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHudStudioLayoutAsync), () => VerifyHudStudioLayoutAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioMechanicContextAsync), () => VerifyStudioMechanicContextAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioProjectGeneralAsync), () => VerifyStudioProjectGeneralAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectResourceSourcesAsync), () => VerifyObjectResourceSourcesAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyDragAsync), () => VerifyHierarchyDragAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));

@@ -36,57 +36,144 @@ public partial class MainWindow
 {
     private sealed record StudioDestination(int Group,string Key,string Keywords,Action<object?,RoutedEventArgs> Open,Control? Source=null);
 
-    /// <summary>Route through existing editor commands so validation, confirmations and undo stay in one place.</summary>
+    /// <summary>Show real project settings first, with categorized access to existing tools; never invent unsupported runtime defaults.</summary>
     private async void OnStudioProjectClick(object? sender,RoutedEventArgs args)
     {
-        if(!_layoutOpen||_currentProject is not {} project||_currentScene is not {} scene||_switching||_saving||_confirming)return;
+        if(!_layoutOpen||_currentProject is not {} project||_currentScene is not {} scene||_switching||_saving||_confirming||
+            _dragEntityId.HasValue||_runtimeService is not null||_boundPreviewBusy)return;
         string L(string key)=>EditorLocalization.Get(key);
-        string[] groups=[L("StudioAll"),L("StudioPlayer"),L("StudioScenes"),L("StudioAudio"),L("StudioRelease")];
+        string[] groups=[L("StudioSettingsGeneral"),L("StudioSettingsGraphics"),L("StudioSettingsInput"),
+            L("StudioSettingsPhysics"),L("StudioAudio"),L("StudioRelease"),L("StudioScenes"),L("StudioAll")];
         StudioDestination[] pages=[
-            new(1,"ControlMapTitle","input keyboard keys управление клавиши",OnSceneControlMapClick,SceneControlMapButton),
+            new(0,"StudioSettingsGeneral","name project startup scene window resolution width height fullscreen mode имя название начальная сцена окно разрешение размер ширина высота полноэкранный режим",(_,_)=>{}),
             new(1,"HudEditor","hud ui интерфейс игрока",OnSceneHudClick,WorkspaceHudTool),
-            new(1,"GameBriefingTitle","intro help обучение старт",OnGameBriefingClick,SceneGameBriefingButton),
-            new(1,"GameEndingTitle","ending финал конец",OnGameEndingClick,SceneGameEndingButton),
-            new(2,"SceneArchive","scenes сцены архив",OnSceneArchiveClick,SceneArchiveButton),
-            new(2,"SceneConnections","links переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
-            new(2,"SceneEvents","events события",OnSceneEventsClick),
-            new(3,"AudioAssets","sound music звук музыка",OnAudioAssetsClick),
-            new(3,"AudioAudit","sound check проверка звуков",OnAudioAuditClick),
-            new(4,"ProjectInspect","validation errors диагностика ошибки",OnProjectInspectClick),
-            new(4,"ExportGame","exe windows build сборка выпуск",OnExportGame)
+            new(1,"WorkspaceSettings","editor viewport grid редактор панели сетка",OnWorkspaceSettingsClick),
+            new(1,"MaterialsTitle","materials appearance материалы спрайты",OnMaterialsClick,WorkspaceMaterialsTool),
+            new(2,"ControlMapTitle","input keyboard keys управление клавиши",OnSceneControlMapClick,SceneControlMapButton),
+            new(2,"GameBriefingTitle","intro help обучение старт",OnGameBriefingClick,SceneGameBriefingButton),
+            new(3,"GroupPhysicsTitle","physics collider mass физика коллайдер масса",OnGroupPhysicsClick,GroupPhysicsMenu),
+            new(4,"AudioAssets","sound music звук музыка",OnAudioAssetsClick),
+            new(4,"AudioAudit","sound check проверка звуков",OnAudioAuditClick),
+            new(5,"ProjectInspect","validation errors диагностика ошибки",OnProjectInspectClick),
+            new(5,"ExportGame","exe windows build сборка выпуск",OnExportGame),
+            new(5,"GameEndingTitle","ending финал конец",OnGameEndingClick,SceneGameEndingButton),
+            new(6,"SceneArchive","scenes сцены архив",OnSceneArchiveClick,SceneArchiveButton),
+            new(6,"SceneConnections","links переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
+            new(6,"SceneEvents","events события триггеры",OnSceneEventsClick)
         ];
         bool Available(StudioDestination item)=>(item.Source?.IsEnabled??true)&&
-            (item.Group!=4||(_runtimeService is null&&!_boundPreviewBusy));
-        var window=new Window {Name="StudioProjectWindow",Title=L("StudioProject")+" · "+scene.Name,
-            Width=780,Height=550,MinWidth=590,MinHeight=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var root=new Grid {Margin=new Thickness(12),ColumnDefinitions=new("190,6,*"),RowDefinitions=new("Auto,*,Auto"),ColumnSpacing=4,RowSpacing=10};
+            (item.Group!=5||(_runtimeService is null&&!_boundPreviewBusy));
+        var window=new Window {Name="StudioProjectWindow",Title=L("StudioProject")+" · "+project.Name,
+            Width=810,Height=580,MinWidth=590,MinHeight=420,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var root=new Grid {Margin=new Thickness(10),ColumnDefinitions=new("190,6,*"),RowDefinitions=new("Auto,*,Auto"),ColumnSpacing=4,RowSpacing=8};
         root.ColumnDefinitions[0].MinWidth=135;root.ColumnDefinitions[2].MinWidth=275;
-        var query=new TextBox {Name="StudioProjectSearch",PlaceholderText=L("StudioProjectHint"),MaxLength=150};
+        var query=new TextBox {Name="StudioProjectSearch",PlaceholderText=L("StudioSettingsSearchTools"),MaxLength=150};
         Grid.SetColumnSpan(query,3);root.Children.Add(query);
-        var categories=new ListBox {Name="StudioProjectCategories",ItemsSource=groups,SelectedIndex=0};
+        var categories=new ListBox {Name="StudioProjectCategories",ItemsSource=groups,SelectedIndex=0,Background=Brush.Parse("#171E28"),BorderThickness=new Thickness(0)};
         var nav=StudioDialog.Section(L("StudioSections"),categories);
         Grid.SetRow(nav,1);root.Children.Add(nav);
         StudioDialog.Divider(root,1,1,"StudioProjectDivider");
         var results=new ListBox {Name="StudioProjectResults"};
-        var panel=StudioDialog.Section(L("StudioProject"),results);
-        Grid.SetColumn(panel,2);Grid.SetRow(panel,1);root.Children.Add(panel);
+        var listPanel=StudioDialog.Section(L("StudioSettingsTools"),results);
+        Grid.SetColumn(listPanel,2);Grid.SetRow(listPanel,1);root.Children.Add(listPanel);
+        var projectName=new TextBox {Name="StudioProjectDisplayName",Text=project.Name,MaxLength=256};
+        // Display labels include filenames and use saved UUIDs; damaged or duplicate identity rows are not selectable.
+        var startChoices=_sceneRows.Where(row=>row.Id is not null&&row.Id!=Guid.Empty)
+            .GroupBy(row=>row.Id).Where(group=>group.Count()==1).Select(group=>group.Single())
+            .Select(row=>new SceneChoice(row.File,(row.Name??row.File)+" ("+row.File+")",row.Id)).ToArray();
+        var startup=new ComboBox {Name="StudioProjectStartupScene",ItemsSource=startChoices,
+            SelectedItem=startChoices.FirstOrDefault(choice=>choice.Id==project.DefaultScene),HorizontalAlignment=HorizontalAlignment.Stretch};
+        ToolTip.SetTip(startup,L("SceneSetStartHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(projectName,L("StudioProjectName"));
+        Avalonia.Automation.AutomationProperties.SetName(startup,L("StudioSettingsStartScene"));
+        var authoredWindow=project.GameWindow??new ForgeGameWindowSettings();
+        var width=new TextBox {Name="StudioProjectWindowWidth",Text=authoredWindow.Width.ToString(System.Globalization.CultureInfo.InvariantCulture),MaxLength=4};
+        var height=new TextBox {Name="StudioProjectWindowHeight",Text=authoredWindow.Height.ToString(System.Globalization.CultureInfo.InvariantCulture),MaxLength=4};
+        var mode=new ComboBox {Name="StudioProjectGameWindowMode",ItemsSource=new[]{L("StudioSettingsWindowed"),L("StudioSettingsFullScreen")},
+            SelectedIndex=authoredWindow.FullScreen?1:0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        Avalonia.Automation.AutomationProperties.SetName(width,L("StudioSettingsWindowWidth"));
+        Avalonia.Automation.AutomationProperties.SetName(height,L("StudioSettingsWindowHeight"));
+        Avalonia.Automation.AutomationProperties.SetName(mode,L("StudioSettingsWindowMode"));
+        var windowStatus=new TextBlock {Text=L("StudioSettingsWindowInvalid"),IsVisible=false,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#FFA070")};
+        var apply=new Button {Name="StudioProjectApplyGeneral",Content=L("ButtonSave"),Margin=new Thickness(0,0,6,0)};
+        apply.Classes.Add("primary");
+        var note=new TextBlock {Name="StudioProjectGeneralStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#FFC070")};
+        static Control Field(string label,Control control)=>new StackPanel {Spacing=3,Children={new TextBlock
+            {Text=label,FontSize=12,Foreground=Brush.Parse("#B4C1D3")},control}};
+        static Control Value(string value)=>new TextBlock {Text=value,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#D9E3F1")};
+        var widthField=Field(L("StudioSettingsWindowWidth"),width);
+        var heightField=Field(L("StudioSettingsWindowHeight"),height);
+        var sizeFields=new Grid {ColumnDefinitions=new("*,*"),ColumnSpacing=6,Children={widthField,heightField}};
+        Grid.SetColumn(heightField,1);
+        var general=new StackPanel {Spacing=8,Children={
+            Field(L("StudioProjectName"),projectName),Field(L("StudioSettingsStartScene"),startup),
+            sizeFields,Field(L("StudioSettingsWindowMode"),mode),windowStatus,
+            new TextBlock {Text=L("StudioSettingsWindowHelp"),FontSize=11,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#B4C1D3")},
+            new TextBlock {Text=L("StudioSettingsGeneralHelp"),FontSize=11,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#B4C1D3")},
+            note,new Expander {Header=L("StudioSettingsAdvanced"),Name="StudioProjectAdvanced",IsExpanded=false,
+                HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+                Content=new StackPanel {Spacing=7,Children={
+                    Field(L("StudioSettingsProjectPath"),Value(project.ProjectFilePath)),
+                    Field(L("StudioSettingsProjectId"),Value(project.ProjectId.ToString("D"))),
+                    Field(L("StudioSettingsEngine"),Value(project.EngineVersionRange)),
+                    Field(L("StudioSettingsScripting"),Value(project.Scripting.Language+" · .NET "+project.Scripting.SdkVersion)),
+                    Field(L("StudioSettingsAssets"),Value(string.Join(", ",project.AssetRoots))),
+                    Field(L("StudioSettingsProfiles"),Value(string.Join(", ",project.BuildProfiles)))
+                }} }
+        }};
+        var generalPanel=StudioDialog.Section(L("StudioSettingsGeneral"),new ScrollViewer {Content=general});
+        generalPanel.Name="StudioProjectGeneral";
+        Grid.SetColumn(generalPanel,2);Grid.SetRow(generalPanel,1);root.Children.Add(generalPanel);
         var footer=new WrapPanel {HorizontalAlignment=HorizontalAlignment.Right};
         var open=new Button {Content=L("StudioGo"),Name="StudioProjectOpen",Margin=new Thickness(0,0,6,0)};
         open.Classes.Add("primary");
-        var close=new Button {Content=L("Cancel")};
-        footer.Children.Add(open);footer.Children.Add(close);
+        var close=new Button {Content=L("WorkspaceProfileClose")};
+        footer.Children.Add(apply);footer.Children.Add(open);footer.Children.Add(close);
         Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);root.Children.Add(footer);
         window.Content=root;
+        bool busy=false;
+        bool GeneralPage()=>categories.SelectedIndex==0&&string.IsNullOrWhiteSpace(query.Text);
         StudioDestination? Selected()=> (results.SelectedItem as ListBoxItem)?.Tag as StudioDestination;
+        bool TryWindow(out ForgeGameWindowSettings? settings)
+        {
+            settings=null;
+            if(!int.TryParse(width.Text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int w)||
+                !int.TryParse(height.Text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int h)||
+                w is <480 or >7680||h is <320 or >4320||mode.SelectedIndex is <0 or >1)return false;
+            var parsed=new ForgeGameWindowSettings {Width=w,Height=h,FullScreen=mode.SelectedIndex==1};
+            settings=project.GameWindow is null&&parsed==new ForgeGameWindowSettings()?null:parsed;
+            return true;
+        }
+        string DraftName()=>projectName.Text==project.Name?project.Name:(projectName.Text??"").Trim();
+        void RefreshApply()
+        {
+            bool valid=TryWindow(out var settings);
+            windowStatus.IsVisible=!valid;
+            apply.IsEnabled=!busy&&valid&&startup.SelectedItem is SceneChoice {Id:not null} choice&&
+                !string.IsNullOrWhiteSpace(projectName.Text)&&(DraftName()!=project.Name||choice.Id!=project.DefaultScene||settings!=project.GameWindow);
+        }
         void Choose()
         {
-            if(Selected() is {} item&&Available(item))window.Close(item);
+            if(busy||GeneralPage()||Selected() is not {} item||!Available(item))return;
+            if(item.Group==0)
+            {
+                string search=query.Text??"";
+                categories.SelectedIndex=0;query.Text="";RefreshPages();
+                // Move the keyboard directly into the requested real setting.
+                Control field=search.Contains("ширин",StringComparison.OrdinalIgnoreCase)||search.Contains("width",StringComparison.OrdinalIgnoreCase)?width:
+                    search.Contains("высот",StringComparison.OrdinalIgnoreCase)||search.Contains("height",StringComparison.OrdinalIgnoreCase)?height:
+                    search.Contains("сцен",StringComparison.OrdinalIgnoreCase)||search.Contains("scene",StringComparison.OrdinalIgnoreCase)?startup:
+                    search.Contains("режим",StringComparison.OrdinalIgnoreCase)||search.Contains("mode",StringComparison.OrdinalIgnoreCase)?mode:projectName;
+                window.UpdateLayout();field.Focus();
+                return;
+            }
+            window.Close(item);
         }
-        // Search both supported languages and allow several terms in any order.
+        // Search all real tools in either language; when cleared, restore the selected category and its editable fields.
         void RefreshPages()
         {
             var words=(query.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-            var rows=pages.Where(p=>(categories.SelectedIndex<=0||categories.SelectedIndex==p.Group)&&
+            var rows=pages.Where(p=>(words.Length>0||categories.SelectedIndex<=0||categories.SelectedIndex==7||categories.SelectedIndex==p.Group)&&
                 words.All(w=>EditorLocalization.DialogContains(p.Key,w)||groups[p.Group].Contains(w,StringComparison.OrdinalIgnoreCase)||
                     p.Keywords.Contains(w,StringComparison.OrdinalIgnoreCase))).Select(p=>{
                 var label=new TextBlock {Text=L(p.Key),TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold};
@@ -95,15 +182,46 @@ public partial class MainWindow
             }).ToArray();
             results.ItemsSource=rows.Length==0?new[]{new ListBoxItem {Content=L("RuleNone"),IsEnabled=false}}:rows;
             results.SelectedItem=rows.FirstOrDefault(r=>r.IsEnabled);
-            open.IsEnabled=Selected() is not null;
-            if(results.SelectedIndex>=0)results.ScrollIntoView(results.SelectedIndex);
+            generalPanel.IsVisible=GeneralPage();listPanel.IsVisible=!GeneralPage();open.IsVisible=!GeneralPage();apply.IsVisible=GeneralPage();
+            open.IsEnabled=!busy&&!GeneralPage()&&Selected() is not null;
+            if(results.SelectedIndex>=0&&listPanel.IsVisible)results.ScrollIntoView(results.SelectedIndex);
+            RefreshApply();
         }
-        results.SelectionChanged+=(_,_)=>open.IsEnabled=Selected() is not null;
-        results.DoubleTapped+=(_,_)=>Choose();open.Click+=(_,_)=>Choose();close.Click+=(_,_)=>window.Close();
-        categories.SelectionChanged+=(_,_)=>RefreshPages();query.TextChanged+=(_,_)=>RefreshPages();
+        // Save name and start UUID as one revision-checked manifest write, preserving the active scene and its history.
+        apply.Click+=async (_,_)=>{
+            if(busy||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
+                startup.SelectedItem is not SceneChoice {Id:Guid id} choice||!TryWindow(out var settings))return;
+            busy=true;_switching=true;root.IsEnabled=false;note.Text="";
+            try
+            {
+                var updated=await _projectService.UpdateGeneralSettingsAsync(project,projectName.Text??"",choice.File,id,settings);
+                project=updated;_currentProject=updated;
+                projectName.Text=updated.Name;ProjectNameText.Text=updated.Name;ProjectNameInput.Text=updated.Name;
+                window.Title=L("StudioProject")+" · "+updated.Name;
+                ShowSceneChoices();
+                note.Text=L("StudioSettingsSaved");
+                SetStatus(L("StudioSettingsSaved"));
+                // Recent projects are supplementary metadata, never a condition for the committed manifest.
+                try {_recentProjects.Add(updated.Name,updated.ProjectFilePath,updated.ProjectId);RefreshRecentProjects();}
+                catch(Exception error){Log(error.Message);}
+            }
+            catch(Exception error){note.Text=error.Message;Log(error.Message);}
+            finally {busy=false;_switching=false;root.IsEnabled=true;RefreshApply();}
+        };
+        projectName.TextChanged+=(_,_)=>{note.Text="";RefreshApply();};
+        startup.SelectionChanged+=(_,_)=>{note.Text="";RefreshApply();};
+        width.TextChanged+=(_,_)=>{note.Text="";RefreshApply();};
+        height.TextChanged+=(_,_)=>{note.Text="";RefreshApply();};
+        mode.SelectionChanged+=(_,_)=>{note.Text="";RefreshApply();};
+        results.SelectionChanged+=(_,_)=>open.IsEnabled=!busy&&!GeneralPage()&&Selected() is not null;
+        results.DoubleTapped+=(_,_)=>Choose();open.Click+=(_,_)=>Choose();close.Click+=(_,_)=>{if(!busy)window.Close();};
+        categories.SelectionChanged+=(_,_)=>{if(!string.IsNullOrEmpty(query.Text))query.Text="";RefreshPages();};
+        query.TextChanged+=(_,_)=>RefreshPages();
+        window.Closing+=(_,e)=>{if(busy)e.Cancel=true;};
         window.KeyDown+=(_,e)=>{
+            if(busy)return;
             if(e.Key==Key.Escape){e.Handled=true;if(string.IsNullOrEmpty(query.Text))window.Close();else query.Text="";}
-            else if(e.Key==Key.Enter&&(query.IsFocused||results.IsKeyboardFocusWithin)){e.Handled=true;Choose();}
+            else if(e.Key==Key.Enter&&(query.IsFocused||results.IsKeyboardFocusWithin)&&!GeneralPage()){e.Handled=true;Choose();}
             else if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){query.Focus();query.SelectAll();e.Handled=true;}
         };
         window.Opened+=(_,_)=>query.Focus();RefreshPages();

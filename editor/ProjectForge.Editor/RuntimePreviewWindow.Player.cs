@@ -110,7 +110,9 @@ internal sealed partial class RuntimePreviewWindow
         GamePlayerPreferencesStore? preferencesStore=persistPlayerOptions&&!preview
             ? new(saveRoot??Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),project.ProjectId):null;
         bool preferencesUnavailable=false;
-        var preferences=preferencesStore?.Load(out preferencesUnavailable)??new GamePlayerPreferences();
+        var authoredWindow=preview?null:project.GameWindow;
+        var defaults=new GamePlayerPreferences(FullScreen:authoredWindow?.FullScreen==true);
+        var preferences=preferencesStore?.Load(out preferencesUnavailable,defaults)??defaults;
         var runtime = StartWorld(scene, initialCheckpoint, null,preferences.EffectiveVolume);
         try
         {
@@ -119,6 +121,13 @@ internal sealed partial class RuntimePreviewWindow
             {
                 _gameDisplayName = ReadGameDisplayName(project.Name)
             };
+            if(authoredWindow is {} authored)
+            {
+                authored.Validate();
+                game.Width=authored.Width;
+                game.Height=authored.Height;
+                game.WindowState=preferences.FullScreen?WindowState.FullScreen:WindowState.Normal;
+            }
             game.ConfigureGamePlayerPreferences(preferencesStore,preferences,preferencesUnavailable);
             game.RefreshGameDisplayLabels();
             game.SetAuthoredGameEnding(scene);
