@@ -25990,8 +25990,7 @@ public partial class MainWindow
                         await TraceSmokeStageAsync(nameof(VerifyAnimationTransitionBoardAsync), () => VerifyAnimationTransitionBoardAsync(root));
                         await TraceSmokeStageAsync(nameof(VerifyNewAnimationClipAsync), () => VerifyNewAnimationClipAsync(root));
                     }
-                    if (Changes("Prefab", "Resource", "SpriteRegion", "BitmapCache"))
-                        await TraceSmokeStageAsync(nameof(VerifyPrefabCatalogAsync), () => VerifyPrefabCatalogAsync(root));
+                    // The mandatory prefab placement scenario already verifies the visual catalog on every canonical run.
                     if (Changes("AssetAudit", "Material", "SpriteUsage", "Resource"))
                         await TraceSmokeStageAsync(nameof(VerifyMaterialAuditAsync), () => VerifyMaterialAuditAsync(root));
                 }
