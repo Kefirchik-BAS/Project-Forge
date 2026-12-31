@@ -33,12 +33,25 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private readonly TextBlock _configStatus=new(){Name="PrototypeGalleryConfigStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
     private readonly ComboBox _placement=new(){Name="PrototypeGalleryPlacement",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly TextBlock _placementHelp=new(){Name="PrototypeGalleryPlacementHelp",TextWrapping=TextWrapping.Wrap,FontSize=12,Opacity=.85};
+    private readonly Button _suggestPlacement=new(){Name="PrototypeGallerySuggestedPlacement",IsVisible=false,HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly Button _terrainAtlas=new(){Name="PrototypeGalleryTerrainAtlas",IsVisible=false};
     private Bitmap? _coloredPreview;
     private readonly Button _import=new(){Name="PrototypeGalleryImport",MinWidth=105,IsEnabled=false};
     private readonly Button _importSet=new(){Name="PrototypeGalleryImportSet",MinWidth=140,IsEnabled=false};
     private readonly Button _place=new(){Name="PrototypeGalleryPlace",MinWidth=140,IsEnabled=false,IsDefault=true};
     private static string T(string key)=>EditorLocalization.Get(key);
+
+    /// <summary>Suggest the most natural existing placement role, without changing any authored selection or adding a component.</summary>
+    internal static PlacementKind? SuggestedPlacement(PrototypeShape shape)=>shape switch
+    {
+        PrototypeShape.Rock or PrototypeShape.Fence or PrototypeShape.Door or PrototypeShape.Tree or PrototypeShape.PropPine or PrototypeShape.PropCactus or
+        PrototypeShape.PropColumn or PrototypeShape.PropWell or PrototypeShape.PropBench or PrototypeShape.PropChair or PrototypeShape.PropTable or
+        PrototypeShape.PropBed or PrototypeShape.PropShelf=>PlacementKind.Solid,
+        PrototypeShape.Crate or PrototypeShape.Barrel or PrototypeShape.PropCart=>PlacementKind.Dynamic,
+        PrototypeShape.PushButton or PrototypeShape.PressurePlate or PrototypeShape.Portal or PrototypeShape.Chest or PrototypeShape.Lever=>PlacementKind.Trigger,
+        PrototypeShape.Lamp or PrototypeShape.CraftLantern=>PlacementKind.Light,
+        _=>null
+    };
 
     /// <summary>Build a compact categorized thumbnail list and a larger exact-image preview.</summary>
     internal PrototypeSpriteGalleryWindow(bool terrainBrushOnly=false,bool connectedTerrain=false,bool assignmentOnly=false,int initialTint=0xFFFFFF)
@@ -103,7 +116,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _placement.ItemsSource=Enum.GetValues<PlacementKind>().Select(kind=>new PlacementOption(kind,T("PrototypePlacement"+kind))).ToArray();
         _placement.SelectedIndex=0;
         var placementFields=new StackPanel{Spacing=4,IsVisible=!terrainBrushOnly&&!_assignmentOnly,Children=
-            {new TextBlock{Text=T("PrototypePlacementLabel")},_placement,_placementHelp}};
+            {new TextBlock{Text=T("PrototypePlacementLabel")},_placement,_suggestPlacement,_placementHelp}};
+        ToolTip.SetTip(_suggestPlacement,T("PrototypePlacementSuggestionHelp"));
         var settings=StudioAssetCatalog.Surface(new StackPanel{Spacing=8,Children={config,colors,placementFields,_configStatus,_terrainAtlas}});
         settings.IsVisible=!terrainBrushOnly;
         var details=new StackPanel{Spacing=8,Children={
@@ -115,6 +129,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
         _placement.SelectionChanged+=(_,_)=>RefreshConfiguration();
+        _suggestPlacement.Click+=(_,_)=>{
+            if(_terrainBrushOnly||_assignmentOnly||_list.SelectedItem is not Entry row||SuggestedPlacement(row.Shape) is not {} recommended)return;
+            _placement.SelectedItem=_placement.Items.Cast<PlacementOption>().Single(option=>option.Kind==recommended);
+        };
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
         _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&PrototypeShapeAsset.IsTerrain(row.Shape))
             Close(new Result(row.Shape,false,TerrainAtlas:true));};
@@ -181,6 +199,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         bool valid=ReadConfiguration(out _,out _);
         _place.IsEnabled=available&&valid&&_placement.SelectedItem is PlacementOption;_import.IsEnabled=available&&(!_assignmentOnly||valid);
         _placementHelp.Text=_placement.SelectedItem is PlacementOption option?T("PrototypePlacementHelp"+option.Kind):"";
+        var recommended=_list.SelectedItem is Entry row?SuggestedPlacement(row.Shape):null;
+        _suggestPlacement.IsVisible=!_terrainBrushOnly&&!_assignmentOnly&&recommended.HasValue;
+        _suggestPlacement.IsEnabled=recommended.HasValue&&(_placement.SelectedItem as PlacementOption)?.Kind!=recommended;
+        _suggestPlacement.Content=recommended is {} role?EditorLocalization.Format("PrototypePlacementSuggestion",T("PrototypePlacement"+role)):"";
         _configStatus.Text=T(_assignmentOnly?valid?"ReadySpriteTintHint":"ReadySpriteTintInvalid":valid?"PrototypeGalleryConfigHelp":"PrototypeGalleryConfigInvalid");
         _configStatus.Foreground=valid?Brush.Parse("#B8C3D0"):Brush.Parse("#FFA08C");
     }

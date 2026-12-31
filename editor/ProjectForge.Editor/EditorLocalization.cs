@@ -1744,6 +1744,8 @@ internal static class EditorLocalization
             ["PrototypeGalleryCount"] = ("Спрайтов: {0} из {1}", "Sprites: {0} of {1}"),
             ["PrototypeGalleryNoResults"] = ("Ничего не найдено", "No matches"),
             ["PrototypeGalleryPlace"] = ("Добавить в сцену", "Place in scene"),
+            ["PrototypePlacementSuggestion"] = ("Рекомендуем: {0}", "Suggested: {0}"),
+            ["PrototypePlacementSuggestionHelp"] = ("Подставить подходящее назначение. Компонент создаётся только после добавления объекта в сцену.", "Select a suitable purpose. The component is created only when you place the object."),
             ["PrototypePlacementLabel"] = ("Назначение нового объекта", "New object purpose"),
             ["PrototypePlacementDecoration"] = ("Декорация", "Decoration"),
             ["PrototypePlacementSolid"] = ("Твёрдое препятствие", "Solid obstacle"),
