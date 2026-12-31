@@ -43,7 +43,7 @@ internal sealed partial class GraphEditorWindow
         _graphToggle.Click += (_, _) => ShowRules(false);
         _rulesToggle.Click += (_, _) => ShowRules(_rulesToggle.IsChecked == true);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3,
-            Children = { _graphToggle, _rulesToggle } };
+            Children = { BuildStudioStructureToggle(), _graphToggle, _rulesToggle } };
         var scene = Label(_scene.Name, true);
         scene.VerticalAlignment = VerticalAlignment.Center;
         scene.TextTrimming = TextTrimming.CharacterEllipsis;

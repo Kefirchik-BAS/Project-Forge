@@ -54,7 +54,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Only the open navigation section builds an index; unchanged drafts/queries retain their actual controls.</summary>
     private void RefreshStructureNavigator()
     {
-        if(_structureSection?.IsExpanded!=true||_sidebarSection!=GraphSidebarSection.Navigation)return;
+        if(_structureSection?.IsExpanded!=true||(!_studioStructureDocked&&_sidebarSection!=GraphSidebarSection.Navigation))return;
         var document=_draft.Document;
         string query=_structureFilter.Text?.Trim()??"";
         if(ReferenceEquals(document,_structureDocument)&&query==_structureQuery)return;
@@ -122,7 +122,7 @@ internal sealed partial class GraphEditorWindow
             var visible=entries.Where(row=>Matches(row.Search)||row.Children.Any(c=>Matches(c.Search))).ToArray();
             if(query.Length!=0&&visible.Length==0)continue;
             var root=new TreeViewItem{Name=key,Header=EditorLocalization.Format("GraphStructureGroup",T(key),visible.Length),
-                IsExpanded=query.Length>0||expandedGroups.Contains(key)};
+                IsExpanded=query.Length>0||expandedGroups.Contains(key)||(_studioStructureDocked&&expandedGroups.Count==0&&key=="GraphStructureEvents")};
             foreach(var row in visible)root.Items.Add(Render(row,Matches(row.Search)));
             roots.Add(root);
         }

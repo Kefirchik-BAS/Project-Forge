@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ProjectForge.VisualLogic;
@@ -59,7 +60,7 @@ internal sealed partial class GraphEditorWindow
             MinHeight = 440, MinWidth = 630, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         var body = new Grid { Margin = new Thickness(12), ColumnDefinitions = new ColumnDefinitions("2*,3*"), ColumnSpacing = 12 };
         var left = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 6 };
-        var search = new TextBox { PlaceholderText = T("ObjFilter") };
+        var search = new TextBox { Name = "ObjectScriptsSearch", PlaceholderText = T("ObjFilter") };
         var objects = new ListBox { Name="ObjectScriptsObjects" };
         var preview = new StackPanel();
         left.Children.Add(search);
@@ -67,8 +68,17 @@ internal sealed partial class GraphEditorWindow
         Grid.SetRow(preview,2); left.Children.Add(preview);
         body.Children.Add(left);
         var right = new StackPanel { Spacing = 6 };
-        var scroll = new ScrollViewer { Content = right };
-        Grid.SetColumn(scroll,1); body.Children.Add(scroll);
+        var scroll = new ScrollViewer { Content = right, Name = "ObjectScriptsDetailsScroll" };
+        var detail = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 6 };
+        var selectedTitle = new TextBlock { Name = "ObjectScriptsSelectedTitle", FontWeight = FontWeight.SemiBold,
+            FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis };
+        var selectedSummary = new TextBlock { Name = "ObjectScriptsSelectedSummary", FontSize = 12, Opacity = .8,
+            TextTrimming = TextTrimming.CharacterEllipsis };
+        var quick = new Grid { Name = "ObjectScriptsQuickActions", RowDefinitions = new("Auto,Auto"),
+            ColumnDefinitions = new("*,*"), RowSpacing = 4, ColumnSpacing = 4 };
+        detail.Children.Add(StudioSurface(new StackPanel { Spacing = 4, Children = { selectedTitle, selectedSummary, quick } }));
+        Grid.SetRow(scroll,1); detail.Children.Add(scroll);
+        Grid.SetColumn(detail,1); body.Children.Add(detail);
         dialog.Content = body;
         var nodes = _draft.Document.Nodes.ToDictionary(n => n.Id);
         var ownership=SceneGraphDraft.ParameterOwners(_draft.Document);
@@ -238,15 +248,34 @@ internal sealed partial class GraphEditorWindow
         }
         attachLibrary.Click+=async(_,_)=>await AttachLibraryAsync();
         attachReady.Click+=async(_,_)=>await AttachLibraryAsync(true);
-        right.Children.Add(saveFile);right.Children.Add(attachReady);right.Children.Add(attachLibrary);right.Children.Add(attachFile);right.Children.Add(updateLibrary);right.Children.Add(updateFile);right.Children.Add(sync);right.Children.Add(fileStatus);
+        right.Children.Add(Label(T("ObjectScriptsFiles"),true));
+        var fileActions = new WrapPanel { Children = { saveFile, attachLibrary, attachFile, updateLibrary, updateFile, sync } };
+        right.Children.Add(fileActions);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));
         var recipes=new Button{Name="RuleRecipesButton",Content=T("RuleRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
-        right.Children.Add(recipes);
         var mechanics=new Button{Name="MechanicRecipesButton",Content=T("MechanicRecipes"),HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
-        right.Children.Add(mechanics);
         var title = new TextBox { Name="RuleTitle",PlaceholderText = T("ObjName"), MaxLength = 72 };
         right.Children.Add(title);
+        var newRule = MakeButton("ObjectScriptsNewRule", () => { title.BringIntoView(); title.Focus(); });
+        newRule.Name = "ObjectScriptsNewRule";
+        // Keep the four primary entry points visible even when the object has many parameters or links.
+        void QuickAction(Button button, int row, int column, string caption)
+        {
+            ToolTip.SetTip(button, button.Content?.ToString());
+            Avalonia.Automation.AutomationProperties.SetName(button, button.Content?.ToString() ?? T(caption));
+            button.ContentTemplate = new FuncDataTemplate<string>((text, _) => new TextBlock
+                { Text = text, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+            button.HorizontalAlignment = HorizontalAlignment.Stretch;
+            button.HorizontalContentAlignment = HorizontalAlignment.Center;
+            button.Padding = new Thickness(5, 6);
+            Grid.SetRow(button,row); Grid.SetColumn(button,column); quick.Children.Add(button);
+        }
+        QuickAction(attachReady,0,0,"ObjScriptReadyDirect");
+        QuickAction(mechanics,0,1,"MechanicRecipes");
+        QuickAction(recipes,1,0,"RuleRecipes");
+        QuickAction(newRule,1,1,"ObjectScriptsNewRule");
+        attachReady.Classes.Add("primary");
         ComboBox Pick(string label, string[] values,string? name=null)
         {
             right.Children.Add(Label(label));
@@ -563,12 +592,19 @@ internal sealed partial class GraphEditorWindow
             sentence.Text="";
             if (objects.SelectedItem is not Choice owner)
             {
+                selectedTitle.Text = T("PresetSelectObject");
+                selectedSummary.Text = "";
+                ToolTip.SetTip(selectedTitle, null);
+                newRule.IsEnabled = false;
                 refs.ItemsSource = null;
                 events.ItemsSource = null;
                 jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = mechanics.IsEnabled = false;
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
+            selectedTitle.Text = entity.Name;
+            ToolTip.SetTip(selectedTitle, entity.Name + "\n" + entity.Id.ToString("D"));
+            newRule.IsEnabled = true;
             preview.Children.Add(ObjectCard(entity));
             variables=_draft.Document.Variables.Where(v=>!ownership.TryGetValue(v.Id,out var binding)||binding.Entity==owner.Id).ToArray();
             writable=variables.Where(v=>ownership.ContainsKey(v.Id)).Select(v=>new Choice(v.Id,ownership[v.Id].Label)).ToArray();
@@ -592,7 +628,8 @@ internal sealed partial class GraphEditorWindow
             }
             ownedPanel.Children.Add(MakeButton("OwnNew",async ()=>await EditOwned(entity,null)));
             var matches = links[owner.Id].ToArray();
-            var entries = matches.SelectMany(n => roots.GetValueOrDefault(n.Id) ?? new List<Guid>()).Distinct();
+            var entries = matches.SelectMany(n => roots.GetValueOrDefault(n.Id) ?? new List<Guid>()).Distinct().ToArray();
+            selectedSummary.Text = EditorLocalization.Format("ObjectScriptsSummary", entries.Length, matches.Length);
             // Derive shortcuts from actual event reachability, including shared variables.
             var ownerEvents=entries.ToHashSet();
             var referenced=nodes.Values.Where(n=>roots.TryGetValue(n.Id,out var parents)&&parents.Any(ownerEvents.Contains))
