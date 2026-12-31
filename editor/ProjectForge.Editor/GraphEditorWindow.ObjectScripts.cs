@@ -101,10 +101,82 @@ internal sealed partial class GraphEditorWindow
             }
         }
         var refs = new ListBox { Name="ObjectScriptsReferences", Height = 130 };
+        var refFilter = new ComboBox { Name="ObjectScriptsReferenceKind", HorizontalAlignment=HorizontalAlignment.Stretch };
+        var refPreviewTitle = new TextBlock { Name="ObjectScriptsReferenceTitle", FontWeight=FontWeight.SemiBold, TextWrapping=TextWrapping.Wrap };
+        var refPreview = new TextBlock { Name="ObjectScriptsReferencePreview", TextWrapping=TextWrapping.Wrap, FontSize=12 };
+        var refSurface = StudioSurface(new StackPanel { Spacing=4, Children={refPreviewTitle,refPreview} });
+        Choice[] referenceChoices=[];
+        HashSet<Guid> attachedEntries=[], eventEntries=[];
+        Guid? shownOwner=null;
+        GraphDocument? shownDocument=null;
+        bool updatingRefFilter=false;
+
+        // Explicit ownership is separate from events merely reaching a node that references this object.
+        void ShowReferencePreview()
+        {
+            refPreview.Text="";
+            if (!ReferenceEquals(shownDocument,_draft.Document) || refs.SelectedItem is not Choice row ||
+                !referenceChoices.Any(choice=>choice.Id==row.Id) || !nodes.TryGetValue(row.Id,out var node))
+            {
+                refPreviewTitle.Text=T("ObjectScriptsReferenceEmpty");
+                return;
+            }
+            refPreviewTitle.Text=T(attachedEntries.Contains(row.Id)?"ObjectScriptsAttachedReference":
+                eventEntries.Contains(row.Id)?"ObjectScriptsLinkedEvent":"ObjectScriptsLinkedNode");
+            if (!eventEntries.Contains(row.Id))
+            {
+                refPreview.Text=NodeLabel(node.NodeTypeId)+" · "+(_draft.NodeNote(row.Id)??Summary(node));
+                return;
+            }
+            var steps=GraphRuleProjection.Read(shownDocument!,row.Id);
+            string Caption(GraphRuleProjection.Step step)
+            {
+                string prefix=step.Port switch{"true"=>T("RuleThen")+" → ","false"=>T("RuleElse")+" → ",_=>""};
+                string label=step.Kind switch
+                {
+                    GraphRuleProjection.StepKind.Reference=>T("RuleReference"),
+                    GraphRuleProjection.StepKind.Missing=>T("RuleMissing"),
+                    _=>nodes.TryGetValue(step.Node,out var value)?NodeLabel(value.NodeTypeId)+" · "+(_draft.NodeNote(value.Id)??Summary(value)):T("RuleMissing")
+                };
+                string line=prefix+label;
+                return line.Length>140?line[..139]+"…":line;
+            }
+            refPreview.Text=string.Join("\n",steps.Take(5).Select(Caption))+
+                (steps.Length>5?"\n"+EditorLocalization.Format("ObjectScriptsMoreSteps",steps.Length-5):"");
+        }
+
+        void RefreshReferenceRows()
+        {
+            var previous=(refs.SelectedItem as Choice)?.Id;
+            var shown=referenceChoices.Where(row=>refFilter.SelectedIndex switch
+            { 1=>attachedEntries.Contains(row.Id), 2=>!attachedEntries.Contains(row.Id), _=>true }).ToArray();
+            refs.ItemsSource=shown;
+            refs.SelectedIndex=shown.Length==0?-1:Math.Max(0,Array.FindIndex(shown,row=>row.Id==previous));
+            ShowReferencePreview();
+        }
+
+        void UpdateReferenceFilter(bool active)
+        {
+            int previous=Math.Max(0,refFilter.SelectedIndex);
+            updatingRefFilter=true;
+            try
+            {
+                refFilter.ItemsSource=new[]{
+                    EditorLocalization.Format("GraphStructureGroup",T("ObjectScriptsAllReferences"),referenceChoices.Length),
+                    EditorLocalization.Format("GraphStructureGroup",T("ObjectScriptsAttachedReferences"),attachedEntries.Count),
+                    EditorLocalization.Format("GraphStructureGroup",T("ObjectScriptsLinkedReferences"),referenceChoices.Length-attachedEntries.Count)};
+                refFilter.SelectedIndex=previous;
+                refFilter.IsEnabled=active;
+            }
+            finally { updatingRefFilter=false; }
+            RefreshReferenceRows();
+        }
+        refFilter.SelectionChanged+=(_,_)=>{if(!updatingRefFilter)RefreshReferenceRows();};
         var jump = MakeButton("GraphFindGo", () =>
         {
             if (refs.SelectedItem is Choice choice) dialog.Close(choice.Id);
         });
+        jump.Name="ObjectScriptsOpenGraph";
         var copy = MakeButton("ObjCopy", async () =>
         {
             if (refs.SelectedItem is not Choice row || objects.SelectedItem is not Choice owner) return;
@@ -118,6 +190,7 @@ internal sealed partial class GraphEditorWindow
         copy.IsEnabled = false;
         refs.SelectionChanged += (_,_) =>
         {
+            ShowReferencePreview();
             jump.IsEnabled = refs.SelectedItem is Choice;
             copy.IsEnabled = refs.SelectedItem is Choice row && nodes.TryGetValue(row.Id, out var selectedNode) &&
                 GraphObjectScriptPackageFile.PortableEvent(selectedNode)&&
@@ -125,11 +198,13 @@ internal sealed partial class GraphEditorWindow
                     SceneGraphDraft.ObjectRuleBranchOwner(_draft.Document,selectedNode.Id)==selectedOwner.Id);
         };
         var ownedPanel=new StackPanel {Spacing=4};
-        right.Children.Add(ownedPanel);
         right.Children.Add(Label(T("ObjLinks"), true));
+        right.Children.Add(refFilter);
         right.Children.Add(refs);
-        right.Children.Add(jump);
-        right.Children.Add(copy);
+        right.Children.Add(refSurface);
+        var refActions=new WrapPanel{Children={jump,copy}};
+        right.Children.Add(refActions);
+        right.Children.Add(ownedPanel);
         var fileStatus=Label("");
         bool fileBusy=false;
         var saveFile=MakeButton("ObjScriptSave",()=>{});
@@ -579,12 +654,11 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception e){status.Text=e.Message;}
         }
-        Guid? shownOwner=null;
-        GraphDocument? shownDocument=null;
         void ShowObject()
         {
             var selected=(objects.SelectedItem as Choice)?.Id;
             if(selected.HasValue && selected==shownOwner && ReferenceEquals(shownDocument,_draft.Document))return;
+            if(selected!=shownOwner)refs.SelectedIndex=-1;
             shownOwner=selected;shownDocument=_draft.Document;
             preview.Children.Clear();
             related.Children.Clear();
@@ -596,7 +670,8 @@ internal sealed partial class GraphEditorWindow
                 selectedSummary.Text = "";
                 ToolTip.SetTip(selectedTitle, null);
                 newRule.IsEnabled = false;
-                refs.ItemsSource = null;
+                referenceChoices=[]; attachedEntries.Clear(); eventEntries.Clear();
+                UpdateReferenceFilter(false);
                 events.ItemsSource = null;
                 jump.IsEnabled = create.IsEnabled = addThen.IsEnabled = addElse.IsEnabled = recipes.IsEnabled = mechanics.IsEnabled = false;
                 return;
@@ -650,9 +725,11 @@ internal sealed partial class GraphEditorWindow
                 return new Choice(id, NodeLabel(node.NodeTypeId) + " · " +
                     (_draft.NodeNote(id) ?? Summary(node)) + " [" + id.ToString("N")[..8] + "]");
             }).ToArray();
-            refs.ItemsSource = choices;
-            refs.SelectedIndex = choices.Length == 0 ? -1 : 0;
-            jump.IsEnabled = choices.Length > 0;
+            referenceChoices=choices;
+            eventEntries=entries.ToHashSet();
+            attachedEntries=entries.Where(id=>eventOwners.TryGetValue(id,out var actual)&&actual==owner.Id).ToHashSet();
+            UpdateReferenceFilter(true);
+            jump.IsEnabled = refs.SelectedItem is Choice;
             available = new[] { GraphNodeTypes.TriggerEnter, GraphNodeTypes.TriggerExit, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.Timer, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop }
                 .Where(type => _draft.ObjectEventAvailable(owner.Id, type)).ToArray();
             watches.Clear();
