@@ -591,6 +591,7 @@ internal sealed partial class GraphEditorWindow : Window
         var shelves=new StackPanel {Spacing=3, Children={paletteSurface,creation,advanced}};
         toolArea.Children.Add(new ScrollViewer {Content=shelves, MaxHeight=155,
             HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        toolArea.Children.Add(_eventBar);
         root.Children.Add(toolArea);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,280"), ColumnSpacing = 3 };
@@ -1015,6 +1016,7 @@ internal sealed partial class GraphEditorWindow : Window
         _originY = 25 - Math.Min(0, _draft.Document.Nodes.Select(n => n.Position.Y).DefaultIfEmpty().Min());
         _canvas.Width = Math.Max(1500, _draft.Document.Nodes.Select(n => n.Position.X + _originX + NodeWidth(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
         _canvas.Height = Math.Max(1000, _draft.Document.Nodes.Select(n => n.Position.Y + _originY + NodeHeight(n.NodeTypeId, n.Id) + 250).DefaultIfEmpty().Max());
+        if (_eventDocument != null && !ReferenceEquals(_eventDocument,_draft.Document)) DropRecordedEvent();
         bool retainedCanvas = CanRetainClickCanvas(unchangedClickDocument, oldOriginX, oldOriginY, oldWidth, oldHeight);
         if (!retainedCanvas)
         {
@@ -2055,6 +2057,7 @@ internal sealed partial class GraphEditorWindow : Window
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
             card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
+                _eventNodes.Contains(id) ? Brushes.MediumAquamarine :
                 scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
         bool group = _groupNodes.Count > 1;
         _delete.Content = T(group ? "GraphGroupDeleteTitle" : "GraphDeleteNode");
@@ -2107,6 +2110,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
         _inspector.Children.Add(BuildStudioInspectorHeading(node));
+        AddRecordedValues(id);
         var ruleOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
         foreach (var linkedId in LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ruleOwner)?new[]{ruleOwner}:Array.Empty<Guid>()).Distinct())
         {
@@ -3257,7 +3261,7 @@ public partial class MainWindow
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
     private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null, Guid? initialParameter = null,
-        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse)
+        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -3279,7 +3283,7 @@ public partial class MainWindow
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
             if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
                 graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
-            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart))
+            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart,recordedEvent))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
             RefreshOwnedParameters();
         }

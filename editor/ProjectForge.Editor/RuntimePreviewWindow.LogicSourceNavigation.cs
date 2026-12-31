@@ -13,6 +13,8 @@ internal sealed partial class RuntimePreviewWindow
     private readonly TextBlock _logicSourceStatus = new() { Name = "GraphSourceStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 4), IsVisible = false };
     private Func<Guid, Task<bool>>? _openLogicNode;
     private string? _logicSourceOtherScene;
+    // Capture the same event that populated the source picker, including a pinned historical event.
+    internal LogicDebugSnapshot? DisplayedGraphEvent { get; private set; }
     private GraphTraceNode[]? _logicSourceNodes, _displayedLogicSourceNodes;
     private string? _logicSourceLanguage;
     private bool _logicSourceBusy;
@@ -93,6 +95,7 @@ internal sealed partial class RuntimePreviewWindow
         var nodes = snapshot?.Trace ?? [];
         // Never rebuild a live dropdown under the pointer. The click guard uses the
         // latest trace so a node that disappeared while the list was open cannot be opened.
+        DisplayedGraphEvent = snapshot;
         _logicSourceNodes = nodes;
         string language = EditorLocalization.Get("GraphSourceSelect");
         if (!_logicSourcePicker.IsDropDownOpen && (_displayedLogicSourceNodes is null ||
