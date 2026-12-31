@@ -447,9 +447,21 @@ internal sealed class MechanicsWindow : Window
         };
         // The modal captures immutable authored state; evaluate compatibility lazily once, independently of numeric drafts.
         bool canFilter = scene is not null && entity is not null && !locked && !multiple;
+        Dictionary<string, (string? Blocked, string? Replace)>? availability = null;
+        Dictionary<string, (string? Blocked, string? Replace)> Availability() => availability ??=
+            canFilter ? MechanicPreset.All.ToDictionary(p => p.Id, p =>
+            {
+                string? blocked = p.Unavailable(scene, entity, locked, multiple, portalAvailable);
+                return (blocked, blocked is null ? p.ReplacementWarning(scene, entity) : null);
+            }, StringComparer.Ordinal) : new Dictionary<string, (string?, string?)>(StringComparer.Ordinal);
         HashSet<string>? compatibleIds = null;
-        HashSet<string> CompatibleIds() => compatibleIds ??= canFilter ? MechanicPreset.All.Where(p => p.Unavailable(scene, entity, locked, multiple, portalAvailable) is null &&
-            p.ReplacementWarning(scene, entity) is null).Select(p => p.Id).ToHashSet(StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string> CompatibleIds() => compatibleIds ??= Availability().Where(p => p.Value.Blocked is null && p.Value.Replace is null)
+            .Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+        int CompatibilityRank(MechanicPreset preset)
+        {
+            if (!canFilter || !Availability().TryGetValue(preset.Id, out var state)) return 0;
+            return state.Blocked is not null ? 2 : state.Replace is not null ? 1 : 0;
+        }
         var compatibleOnly = new CheckBox { Name = "MechanicCompatibleOnly", IsEnabled = canFilter, IsChecked = false,
             Content = new TextBlock { Text = T("PresetCompatibleOnly"), TextWrapping = TextWrapping.Wrap } };
         ToolTip.SetTip(compatibleOnly, T("PresetCompatibleHelp"));
@@ -472,17 +484,29 @@ internal sealed class MechanicsWindow : Window
             var heading=new TextBlock {Text=(favorites.Contains(preset.Id)?"★ ":"")+preset.Title,
                 FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
             card.Children.Add(heading);
-            // Reuse the exact same compatibility check as the filter. A missing selection is neutral.
-            bool ready=canFilter&&CompatibleIds().Contains(preset.Id);
-            var categoryLabel=new TextBlock {Text=T("Preset"+preset.Category)+(ready?"   ✓ "+T("StudioPresetReady"):""),
-                FontSize=11,TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse(ready?"#9BE2CA":"#B4C1D3")};
-            if(ready)ToolTip.SetTip(categoryLabel,T("PresetCompatibleHelp"));
+            // The context labels and filter use the same exact captured authored state.
+            var categoryLabel = new TextBlock { Text = T("Preset" + preset.Category), FontSize = 11,
+                TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#B4C1D3") };
             card.Children.Add(categoryLabel);
+            if (canFilter && Availability().TryGetValue(preset.Id, out var state))
+            {
+                string label = state.Blocked is not null ? "StudioPresetBlocked" : state.Replace is not null ? "StudioPresetReplace" : "StudioPresetReady";
+                var badge = new TextBlock { Name = "MechanicAvailabilityBadge", Tag = preset.Id, Text = (state.Blocked is not null ? "· " :
+                    state.Replace is not null ? "△ " : "✓ ") + T(label), FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                    Foreground = Brush.Parse(state.Blocked is not null ? "#B4C1D3" : state.Replace is not null ? "#FFC070" : "#9BE2CA") };
+                ToolTip.SetTip(badge, state.Blocked is not null ? T(state.Blocked) : state.Replace ?? T("PresetCompatibleHelp"));
+                card.Children.Add(badge);
+            }
             return card;
         });
-        left.Children.Add(categories); Grid.SetRow(search, 1); left.Children.Add(search);
+        left.Children.Add(search); Grid.SetRow(categories, 1); left.Children.Add(categories);
         Grid.SetRow(compatibility, 2); left.Children.Add(compatibility); Grid.SetRow(count, 3); left.Children.Add(count);
-        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 6); left.Children.Add(list); grid.Children.Add(left);
+        Grid.SetRow(overview, 4); left.Children.Add(overview); Grid.SetRow(list, 6); left.Children.Add(list);
+        var context = StudioDialog.Section(!multiple && entity is not null
+            ? EditorLocalization.Format("StudioMechanicForObject", entity.Name) : T("StudioMechanicCatalog"), left);
+        context.Name = "MechanicStudioContext";
+        ToolTip.SetTip(context, entity is not null && !multiple ? entity.Name + " [" + entity.Id.ToString("D") + "]" : T("MechanicsTitle"));
+        grid.Children.Add(context);
         var right = new StackPanel { Spacing = 10 };
         var title = new TextBlock { Name = "MechanicTitle", FontSize = 22, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var description = new TextBlock { Name = "MechanicDescription", TextWrapping = TextWrapping.Wrap };
@@ -519,10 +543,16 @@ internal sealed class MechanicsWindow : Window
                 TextWrapping=TextWrapping.Wrap});
         summaryPanel.Children.Add(title);summaryPanel.Children.Add(description);
         summaryPanel.Children.Add(favorite);summaryPanel.Children.Add(favoriteStatus);
-        right.Children.Add(new Border {Background=Brush.Parse("#232A35"),CornerRadius=new CornerRadius(6),
-            BorderBrush=Brush.Parse("#414D5E"),BorderThickness=new Thickness(1),Padding=new Thickness(12),Child=summaryPanel});
-        right.Children.Add(origin); right.Children.Add(valueLabel); right.Children.Add(value);
-        right.Children.Add(extraLabel); right.Children.Add(extra); right.Children.Add(defaultsButtons); right.Children.Add(warning); right.Children.Add(confirm); right.Children.Add(status);
+        right.Children.Add(new Border {Background=Brush.Parse("#1D2330"),CornerRadius=new CornerRadius(6),
+            BorderBrush=Brush.Parse("#303947"),BorderThickness=new Thickness(1),Padding=new Thickness(12),Child=summaryPanel});
+        var primaryField = new StackPanel { Spacing = 3, Children = { valueLabel, value } };
+        var secondaryField = new StackPanel { Spacing = 3, Children = { extraLabel, extra } };
+        var valuesGrid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 8, Children = { primaryField, secondaryField } };
+        Grid.SetColumn(secondaryField, 1);
+        var parameters = StudioDialog.Section(T("StudioMechanicParameters"),
+            new StackPanel { Spacing = 6, Children = { origin, valuesGrid, defaultsButtons } });
+        parameters.Name = "MechanicStudioParameters";
+        right.Children.Add(parameters); right.Children.Add(warning); right.Children.Add(confirm); right.Children.Add(status);
         var scroll = new ScrollViewer { Content = right }; Grid.SetColumn(scroll, 2); grid.Children.Add(scroll);
         MechanicPreset? current = null;
         bool updating = false;
@@ -605,6 +635,9 @@ internal sealed class MechanicsWindow : Window
             extraLabel.IsVisible = extra.IsVisible = p?.Secondary is not null;
             origin.IsVisible = false;
             defaultsButtons.IsVisible = p?.Primary is not null;
+            parameters.IsVisible = p?.Primary is not null;
+            secondaryField.IsVisible = p?.Secondary is not null;
+            Grid.SetColumnSpan(primaryField, p?.Secondary is null ? 2 : 1);
             if (p is not null)
             {
                 valueLabel.Text = p.Primary is { } primary ? T(primary.Label) : "";
@@ -624,7 +657,7 @@ internal sealed class MechanicsWindow : Window
             string key = categoryKeys[category];
             var results = MechanicPreset.All.Where(p => (category == 0 || p.Category == key ||
                 key == "Favorites" && favorites.Contains(p.Id) || key=="Suggested" && suggested.Contains(p.Id)) && p.Matches(query) &&
-                (compatibleOnly.IsChecked != true || CompatibleIds().Contains(p.Id))).OrderByDescending(p=>key=="Suggested" && canFilter && CompatibleIds().Contains(p.Id)).ToArray();
+                (compatibleOnly.IsChecked != true || CompatibleIds().Contains(p.Id))).OrderBy(CompatibilityRank).ToArray();
             var retain = results.FirstOrDefault(p => p == preferred) ?? results.FirstOrDefault(p => p == current) ?? results.FirstOrDefault();
             updating = true; list.ItemsSource = results; list.SelectedItem = retain; updating = false;
             count.Text = EditorLocalization.Format("PresetCount", results.Length, MechanicPreset.All.Length);

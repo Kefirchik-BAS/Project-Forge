@@ -17131,6 +17131,72 @@ public partial class MainWindow
             throw new Exception("Native joint preset simulation");
     }
 
+    /// <summary>Verify the object-first catalog ranks real compatibility without hiding or changing the remaining presets.</summary>
+    private async Task VerifyStudioMechanicContextAsync(DirectoryInfo root)
+    {
+        var project = await _projectService.CreateAsync(root.FullName, "Studio mechanic context");
+        var scene = await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name, double x) => ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            { Id = Guid.NewGuid(), Name = name, Enabled = true }, new ForgeTransform2D(x,0,0,1,1));
+        var player = Entity("Другой игрок", 0);
+        var target = SceneLighting2D.Write(SceneBox2D.Write(Entity("Ящик 01",100), new SceneBox2D(40,40,Dynamic:true)),
+            new PointLight2D(170,50,0xCC8844,25,60));
+        scene = new SceneCamera(player.Id,1,default).Write(new ScenePlayer(player.Id,155).Write(scene with { Entities=[player,target] }));
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project); RefreshHierarchy(target.Id); ResetHistory(); RefreshHierarchy(target.Id);
+        var before = _currentScene!;
+        byte[] source = File.ReadAllBytes(before.SceneFilePath);
+        static T Find<T>(Control parent, string name) where T:Control => parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<180;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var action = ShowMechanicsAsync();
+        MechanicsWindow? window = null;
+        try
+        {
+            await Until(()=> (window=OwnedWindows.OfType<MechanicsWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,"Studio mechanics did not open.");
+            var editor = window!;
+            var list = Find<ListBox>(editor,"MechanicList");
+            var filter = Find<CheckBox>(editor,"MechanicCompatibleOnly");
+            var context = Find<Border>(editor,"MechanicStudioContext");
+            var parameters = Find<Border>(editor,"MechanicStudioParameters");
+            int Rank(MechanicPreset preset)
+            {
+                if(preset.Unavailable(scene,target,false,false) is not null)return 2;
+                return preset.ReplacementWarning(scene,target) is not null?1:0;
+            }
+            var ranks = list.Items.OfType<MechanicPreset>().Select(Rank).ToArray();
+            if(ranks.Length != MechanicPreset.All.Length || ranks.Length == 0 || ranks[0] != 0 ||
+                !ranks.SequenceEqual(ranks.Order()) || filter.IsChecked == true ||
+                !context.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text==EditorLocalization.Format("StudioMechanicForObject",target.Name)))
+                throw new Exception("Studio mechanic catalog did not rank actual compatible options and preserve all results.");
+            var dynamicBody = MechanicPreset.All.Single(p=>p.Id=="DynamicBody");
+            list.SelectedItem=dynamicBody; list.ScrollIntoView(list.SelectedIndex);
+            await Until(()=>parameters.IsEffectivelyVisible && editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>
+                Equals(t.Tag,dynamicBody.Id) && t.Text=="✓ "+EditorLocalization.Get("StudioPresetReady")),"Compatible mechanic badge missing.");
+            var value=Find<TextBox>(editor,"MechanicValue");
+            var extra=Find<TextBox>(editor,"MechanicExtra");
+            if(value.Bounds.Width<30||extra.Bounds.Width<30||!value.IsEffectivelyVisible||!extra.IsEffectivelyVisible||
+                value.TranslatePoint(new Point(value.Bounds.Width,value.Bounds.Height),parameters) is not Point one||
+                extra.TranslatePoint(new Point(extra.Bounds.Width,extra.Bounds.Height),parameters) is not Point two||
+                one.X>parameters.Bounds.Width+1||two.X>parameters.Bounds.Width+1)
+                throw new Exception("Studio mechanic parameter fields clipped.");
+            CaptureTestWindow(editor,"studio-mechanic-context");
+            var replacement=MechanicPreset.All.Single(p=>p.Id=="Player");
+            list.SelectedItem=replacement; list.ScrollIntoView(list.SelectedIndex);
+            await Until(()=>Find<CheckBox>(editor,"MechanicReplacementConfirm").IsVisible &&
+                editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>Equals(t.Tag,replacement.Id)&&
+                    t.Text=="△ "+EditorLocalization.Get("StudioPresetReplace")),"Replacement status and consent missing.");
+            if(Find<Button>(editor,"MechanicApply").IsEnabled)
+                throw new Exception("Studio replacement could apply without explicit confirmation.");
+            filter.IsChecked=true;
+            await Until(()=>list.Items.OfType<MechanicPreset>().All(p=>Rank(p)==0),"Compatible-only filter lost actual safety predicate.");
+        }
+        finally { if(window?.IsVisible==true)window.Close();await action; }
+        if(!ReferenceEquals(before,_currentScene)||_history.CanUndo||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(source))
+            throw new Exception("Studio mechanics browsing modified authored scene.");
+    }
+
+
     /// <summary>Filter actual modal choices by compatibility without losing a hidden draft, changing the scene or writing preferences.</summary>
     private async Task VerifyMechanicCompatibilityFilterAsync(DirectoryInfo root)
     {
@@ -24820,6 +24886,8 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync), () => VerifyStudioGraphRuleStripAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyHudStudioLayoutAsync), () => VerifyHudStudioLayoutAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioMechanicContextAsync), () => VerifyStudioMechanicContextAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyObjectResourceSourcesAsync), () => VerifyObjectResourceSourcesAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyDragAsync), () => VerifyHierarchyDragAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyGroupPivotAsync), () => VerifyGroupPivotAsync(root));

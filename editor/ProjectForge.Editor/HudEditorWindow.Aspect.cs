@@ -7,12 +7,16 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class HudEditorWindow
 {
-    private readonly ComboBox _hudAspect = new() { Name = "HudPreviewAspect", Width = 108 };
+    private readonly ComboBox _hudAspect = new() { Name = "HudPreviewAspect", Width = 94 };
+    private readonly ComboBox _hudSnapStep = new() { Name = "HudStudioSnapStep", Width = 66 };
+    private static readonly int[] HudSnapSteps = [1, 4, 8, 10, 16, 32];
+    private bool _changingHudSnapStep;
+    private int _hudSnapIndex = 3;
     private Grid? _hudAspectHost, _hudAspectViewport;
     private readonly Border _hudAspectOutline = new() { Name = "HudPreviewAspectOutline", IsVisible = false,
         IsHitTestVisible = false, BorderBrush = new SolidColorBrush(Color.Parse("#6B8097")), BorderThickness = new Thickness(1) };
     private static readonly IBrush HudAspectSurround = new SolidColorBrush(Color.Parse("#121721"));
-    private static readonly IBrush HudAspectInterior = new SolidColorBrush(Color.Parse("#202635"));
+    private static readonly IBrush HudAspectInterior = new SolidColorBrush(Color.Parse("#141B26"));
     private int _hudAspectIndex;
     private bool _changingHudAspect;
     private static readonly double[] HudAspectRatios = [0, 16d / 9, 4d / 3, 21d / 9, 9d / 16];
@@ -24,11 +28,28 @@ internal sealed partial class HudEditorWindow
         _hudAspect.SelectedIndex = 0;
         ToolTip.SetTip(_hudAspect, T("HudAspectHelp"));
         Avalonia.Automation.AutomationProperties.SetName(_hudAspect, T("HudAspectName"));
-        // Preserve the full snap caption even at the HUD editor's minimum width.
-        snap.Content = new TextBlock { Text = T("HudSnap"), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        snap.Content = new TextBlock { Text = T("HudStudioSnapShort"), TextWrapping = TextWrapping.Wrap };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
-        var tools = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4, Children = { snap, _hudAspect } };
-        Grid.SetColumn(_hudAspect, 1);
+        Avalonia.Automation.AutomationProperties.SetName(snap, T("HudSnap"));
+        _hudSnapStep.ItemsSource = HudSnapSteps.Select(value => value + " px").ToArray();
+        _hudSnapStep.SelectedIndex = _hudSnapIndex;
+        ToolTip.SetTip(_hudSnapStep, T("HudStudioSnapStepHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(_hudSnapStep, T("HudStudioSnapStep"));
+        _hudSnapStep.SelectionChanged += (_, _) =>
+        {
+            if (_changingHudSnapStep) return;
+            if (_manipulation.GestureActive || _hudSnapStep.SelectedIndex < 0 || _hudSnapStep.SelectedIndex >= HudSnapSteps.Length)
+            {
+                _changingHudSnapStep = true;
+                try { _hudSnapStep.SelectedIndex = _hudSnapIndex; }
+                finally { _changingHudSnapStep = false; }
+                return;
+            }
+            _hudSnapIndex = _hudSnapStep.SelectedIndex;
+            _manipulation.SnapStep = HudSnapSteps[_hudSnapIndex];
+        };
+        var tools = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4, Children = { snap, _hudSnapStep, _hudAspect } };
+        Grid.SetColumn(_hudSnapStep, 1); Grid.SetColumn(_hudAspect, 2);
         _hudAspect.SelectionChanged += (_, _) =>
         {
             if (_changingHudAspect) return;
@@ -58,7 +79,7 @@ internal sealed partial class HudEditorWindow
 
     private void RefreshHudAspectAvailability()
     {
-        _hudAspect.IsEnabled = !_manipulation.GestureActive;
+        _hudAspect.IsEnabled = _hudSnapStep.IsEnabled = !_manipulation.GestureActive;
         if (_hudAspect.IsEnabled) FitHudAspect();
     }
 

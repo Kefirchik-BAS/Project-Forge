@@ -110,7 +110,7 @@ internal sealed partial class HudEditorWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var grid = new Grid { Margin = new Thickness(10), ColumnDefinitions = new ColumnDefinitions("222,6,*,6,262"),
             RowDefinitions = new RowDefinitions("Auto,*,Auto"), ColumnSpacing = 3, RowSpacing = 8 };
-        var help = new TextBlock { Text = T("HudHelp"), TextWrapping = TextWrapping.Wrap };
+        var help = BuildHudStudioHeader();
         grid.ColumnDefinitions[0].MinWidth=175;
         grid.ColumnDefinitions[2].MinWidth=235;
         grid.ColumnDefinitions[4].MinWidth=210;
@@ -167,6 +167,13 @@ internal sealed partial class HudEditorWindow : Window
         };
         KeyDown+=(_,e)=>{if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){find.Focus();find.SelectAll();e.Handled=true;}};
         var listButtons = new WrapPanel();
+        // Put direct creation first; ready sets and reuse remain available in the same list.
+        listButtons.Children.Add(Button("HudAdd", Add));
+        listButtons.Children.Add(Button("HudAddButton", AddButton));
+        listButtons.Children.Add(Button("HudAddMeter", AddMeter));
+        listButtons.Children.Add(Button("HudAddImage", AddImage));
+        _remove = Button("HudRemove", Remove);
+        listButtons.Children.Add(_remove);
         listButtons.Children.Add(Button("GenreTemplates", PickGenre));
         AddHudReuseTools(listButtons);
         if(owned.Length>0)
@@ -179,12 +186,8 @@ internal sealed partial class HudEditorWindow : Window
             ToolTip.SetTip(pick,T("HudOwnHint"));
             listButtons.Children.Add(pick);
         }
-        listButtons.Children.Add(Button("HudAdd", Add));
-        listButtons.Children.Add(Button("HudAddButton", AddButton));
         var readyControls=Button("HudReadyControls",async()=>await AddReadyControlsAsync());readyControls.Name="HudAddReadyControls";
         ToolTip.SetTip(readyControls,T("HudReadyControlsHelp"));listButtons.Children.Add(readyControls);
-        listButtons.Children.Add(Button("HudAddMeter", AddMeter));
-        listButtons.Children.Add(Button("HudAddImage", AddImage));
         var readyArt=Button("HudArtTitle",async ()=>await AddReadyArtAsync());readyArt.Name="HudAddReadyArt";
         readyArt.IsEnabled=projectDirectory is not null;
         ToolTip.SetTip(readyArt,T("HudArtHelp"));listButtons.Children.Add(readyArt);
@@ -193,61 +196,24 @@ internal sealed partial class HudEditorWindow : Window
         ToolTip.SetTip(frameButton,T("HudAddFrameHint"));
         listButtons.Children.Add(frameButton);
         AddInventoryCounterTools(listButtons);
-        _remove = Button("HudRemove", Remove);
-        listButtons.Children.Add(_remove); var commands=new ScrollViewer {Content=listButtons,MaxHeight=215,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        foreach (var command in listButtons.Children.OfType<Button>())
+        {
+            command.FontSize = 12;
+            command.Padding = new Thickness(6, 3);
+            command.Margin = new Thickness(0, 0, 3, 3);
+        }
+        var commands=new ScrollViewer {Content=listButtons,MaxHeight=160,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
         Grid.SetRow(commands,2);listPanel.Children.Add(commands);
         var elementsPane=StudioDialog.Section(T("HudStudioElements"),listPanel);
         Grid.SetRow(elementsPane,1);grid.Children.Add(elementsPane);
-        var fields = new StackPanel { Spacing = 5 };
-        void Field(string key, Control control)
-        {
-            fields.Children.Add(new TextBlock { Text = T(key), FontSize = 11 });
-            fields.Children.Add(control);
-        }
-        Field("HudText", _text);
-        Field("HudBinding", _binding);
-        Field("GraphSessionKey", _sessionKey);
-        fields.Children.Add(_sessionSuggestions);
-        _binding.SelectionChanged += (_, _) => UpdateSessionKeyField();
         _anchor.ItemsSource = new[] { "HudTopLeft", "HudTopRight", "HudBottomLeft", "HudBottomRight", "HudCenter" }.Select(T).ToArray();
-        Field("HudAnchor", _anchor);
-        string[] labels = ["HudX", "HudY", "HudWidth", "HudHeight", "HudFont"];
-        for (int i = 0; i < labels.Length; i++) Field(labels[i], _numbers[i]);
-        Field("HudRotation", _rotation);
-        Field("HudColor", _color);
-        Field("HudBackground", _background);
-        fields.Children.Add(_readyButtonGuide);
-        _initialHidden.Content=T("HudInitiallyHidden");_initialDisabled.Content=T("HudInitiallyDisabled");
-        ToolTip.SetTip(_initialHidden,T("HudInitialStateHelp"));ToolTip.SetTip(_initialDisabled,T("HudInitialStateHelp"));
-        fields.Children.Add(_initialHidden);fields.Children.Add(_initialDisabled);
-        _initialPreview.Content=T("HudInitialPreview");ToolTip.SetTip(_initialPreview,T("HudInitialPreviewHelp"));
-        _initialPreview.IsCheckedChanged+=(_,_)=>UpdateHudInitialPreview();
-        fields.Children.Add(_initialPreview);
-        Field("HudMeterFill", _fill);
-        Field("HudMinimum", _minimum);
-        Field("HudMaximum", _maximum);
-        Field("HudImageAsset", _asset);
-        _stretch.Content = T("HudImageStretch");
-        fields.Children.Add(_stretch);
-        _slice.Content=T("HudNineSlice");ToolTip.SetTip(_slice,T("HudNineSliceHelp"));
-        fields.Children.Add(_slice);
-        _marginFields.IsVisible=false;
-        string[] marginLabels=["HudNineSliceLeft","HudNineSliceTop","HudNineSliceRight","HudNineSliceBottom"];
-        for(int i=0;i<4;i++)
-        {
-            var column=new StackPanel{Spacing=2,Margin=new Thickness(2)};
-            column.Children.Add(new TextBlock{Text=T(marginLabels[i]),FontSize=11});
-            column.Children.Add(_margins[i]);_marginFields.Children.Add(column);
-        }
-        fields.Children.Add(_marginFields);
-        _slice.IsCheckedChanged+=(_,_)=>RefreshSliceControls();
         _apply = Button("GraphApply", () => { Apply(); });
-        fields.Children.Add(_apply);
+        var fields = BuildHudStudioProperties();
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var propertiesPane=StudioDialog.Section(T("HeadingInspector"),scroll);
         Grid.SetColumn(propertiesPane,4); Grid.SetRow(propertiesPane,1);grid.Children.Add(propertiesPane);
         var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 4 };
-        var snap = new CheckBox { Content = T("HudSnap"), IsChecked = false };
+        var snap = new CheckBox { Name = "HudStudioSnapEnabled", Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
         snap.IsCheckedChanged += (_, _) => _manipulation.Snap = snap.IsChecked == true;
         previewStack.Children.Add(BuildHudAspectToolbar(snap));
@@ -259,7 +225,7 @@ internal sealed partial class HudEditorWindow : Window
         var previewHost = new Grid { ClipToBounds = true, Children = { viewport } };
         ConfigureHudAspect(previewHost, viewport);
         Grid.SetRow(previewHost, 2); previewStack.Children.Add(previewHost);
-        var sample = new Border { Background = new SolidColorBrush(Color.Parse("#202635")), ClipToBounds = true, Child = previewStack };
+        var sample = new Border { Background = new SolidColorBrush(Color.Parse("#141B26")), ClipToBounds = true, Child = previewStack };
         Grid.SetColumn(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;
         _manipulation.Selected = () => _list.SelectedIndex >= 0 ? Items[_list.SelectedIndex].Id : null;
@@ -381,6 +347,7 @@ internal sealed partial class HudEditorWindow : Window
     {
         int index = _list.SelectedIndex;
         bool selected = index >= 0 && index < Items.Length;
+        RefreshHudStudioProperties(selected ? Items[index] : null);
         RefreshReadyButtonGuide(selected?Items[index] as HudButton:null);
         RefreshGroupLayoutTools();
         RefreshInventoryCounterTools();
@@ -440,6 +407,7 @@ internal sealed partial class HudEditorWindow : Window
     private void UpdateSessionKeyField()
     {
         _sessionKey.IsEnabled=_binding.IsEnabled && (_binding.SelectedItem as BindingChoice)?.Binding?.Source==HudValueSource.SessionInt;
+        _studioHudSession.IsVisible = _sessionKey.IsEnabled;
         _sessionSuggestions.IsVisible=_sessionKey.IsEnabled;
         if(_sessionKey.IsEnabled)
             _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities));
