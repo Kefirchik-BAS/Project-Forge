@@ -506,6 +506,31 @@ public partial class MainWindow
         bound.Undo(false);if(!ReferenceEquals(bound.Document,beforeGroup))throw new Exception("Bound group not one Undo");
         bound.Undo(true);if(!ReferenceEquals(bound.Document,afterGroup))throw new Exception("Bound group redo changed identities");
 
+        // Exact per-copy keyboard assignments are independent of another object's occupied key and the portable source.
+        var keyboardDraft=SceneGraphDraft.Create("Keyboard group",[],sceneEntities:[scriptOwner,copyA,copyB]);
+        Guid press=keyboardDraft.CreateObjectRule(scriptOwner,"Press",GraphNodeTypes.KeyDown,"E",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0);
+        Guid release=keyboardDraft.CreateObjectRule(scriptOwner,"Release",GraphNodeTypes.KeyUp,"E",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0);
+        var keyboardPackage=keyboardDraft.ExportObjectScript(press,scriptOwner,"Keyboard copies",[release]);
+        keyboardDraft.CreateObjectRule(copyA,"Occupied",GraphNodeTypes.KeyDown,"E",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0);
+        var beforeKeys=keyboardDraft.Document;
+        SceneGraphDraft.ObjectScriptGroupTarget Keys(Guid owner,string code)=>new(owner,Keys:new Dictionary<Guid,string>{{press,code},{release,code}});
+        try{keyboardDraft.AttachReviewedObjectScriptGroup(keyboardPackage,[Keys(copyA,"E"),Keys(copyB,"G")]);
+            throw new Exception("Occupied per-target key accepted");}
+        catch(SceneGraphDraft.ObjectScriptGroupTargetException error) when(error.Target==copyA){}
+        if(!ReferenceEquals(keyboardDraft.Document,beforeKeys))throw new Exception("Rejected keyboard assignments published a copy");
+        var keyTargets=new[]{Keys(copyA,"F"),Keys(copyB,"G")};
+        keyboardDraft.ValidateReviewedObjectScriptGroup(keyboardPackage,keyTargets);
+        var keyEntries=keyboardDraft.AttachReviewedObjectScriptGroup(keyboardPackage,keyTargets);
+        var afterKeys=keyboardDraft.Document;
+        if(SceneGraphDraft.ReadValue(afterKeys.Nodes.Single(n=>n.Id==keyEntries[0]),"key")!="F"||
+            SceneGraphDraft.ReadValue(afterKeys.Nodes.Single(n=>n.Id==keyEntries[1]),"key")!="G"||
+            keyboardPackage.Nodes.Where(n=>SceneGraphDraft.IsKeyEvent(n.NodeTypeId)).Any(n=>SceneGraphDraft.ReadValue(n,"key")!="E"))
+            throw new Exception("Keyboard copy lost its exact key or changed portable source");
+        keyboardDraft.Undo(false);if(!ReferenceEquals(keyboardDraft.Document,beforeKeys))throw new Exception("Keyboard group not one Undo");
+
         var project=await _projectService.CreateAsync(root.FullName,"Portable object script");
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Object(string name,double x,bool trigger=false)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(

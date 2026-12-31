@@ -264,10 +264,51 @@ internal sealed partial class GraphEditorWindow
         Action? animationChanged=null;
         var animationFields=AnimationBindingRows(body,animationSlots,entity,()=>animationChanged?.Invoke());
         var pairFields=PairBindingRows(body,pairSlots,entity,()=>animationChanged?.Invoke());
+        // Allocate free keys per target and event type; keep original press/release pairs together where possible.
+        Dictionary<Guid,ComboBox> KeyRows(StackPanel panel,ForgeSceneEntity target,string prefix,bool allEvents,
+            IReadOnlyDictionary<Guid,ComboBox>? primary=null)
+        {
+            var result=new Dictionary<Guid,ComboBox>();
+            var claimed=new HashSet<(string Type,string Key)>();
+            var preferred=new Dictionary<string,string>();
+            foreach(var ev in package.Events)
+            {
+                var node=package.Nodes.Single(n=>n.Id==ev.EntryNodeId);
+                bool keyboard=SceneGraphDraft.IsKeyEvent(ev.EventTypeId);
+                if(allEvents||keyboard)panel.Children.Add(Label(ScriptEventCaption(package,node,animationCaptions)+" · "+
+                    (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id)??node.Id.ToString("N")[..8]),true));
+                if(!keyboard)continue;
+                string original=SceneGraphDraft.ReadValue(node,"key")??"";
+                var free=_draft.FreeInputKeys(target.Id,ev.EventTypeId);
+                string fallback=primary?.GetValueOrDefault(node.Id)?.SelectedItem is ChoiceKey chosen?chosen.Code:original;
+                string wanted=preferred.GetValueOrDefault(original,fallback);
+                bool Available(string k)=>!claimed.Contains((ev.EventTypeId,k));
+                var selected=free.FirstOrDefault(k=>k==wanted&&Available(k))??
+                    free.FirstOrDefault(k=>k==original&&Available(k))??
+                    free.FirstOrDefault(k=>Available(k)&&!preferred.ContainsValue(k))??free.FirstOrDefault(Available);
+                if(selected is not null)
+                {
+                    claimed.Add((ev.EventTypeId,selected));
+                    preferred.TryAdd(original,selected);
+                }
+                var keys=new ComboBox{Name=result.Count==0?prefix:prefix+result.Count,
+                    ItemsSource=free.Select(k=>new ChoiceKey(k,KeyLabel(k))).ToArray(),
+                    SelectedIndex=selected is null?-1:Array.IndexOf(free,selected)};
+                panel.Children.Add(Label(EditorLocalization.Format("ObjOriginalKey",KeyLabel(original))));
+                panel.Children.Add(keys);
+                keys.SelectionChanged+=(_,_)=>animationChanged?.Invoke();
+                result.Add(node.Id,keys);
+            }
+            return result;
+        }
+        // Every key is read from the exact selected entry; the draft validates duplicate or unsupported choices.
+        Dictionary<Guid,string> ReadKeys(IReadOnlyDictionary<Guid,ComboBox> fields)=>fields.ToDictionary(p=>p.Key,
+            p=>p.Value.SelectedItem is ChoiceKey selected?selected.Code:throw new InvalidOperationException(T("GraphKeyInvalid")));
+        var bindings=KeyRows(body,entity,"ObjectScriptAttachKey",true);
         // Additional objects each have their own explicit resource and participant selectors.
         ListBox? group=null;
         var groupFields=new Dictionary<Guid,(StackPanel Panel,
-            Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> Animations,Dictionary<Guid,ComboBox> Partners)>();
+            Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> Animations,Dictionary<Guid,ComboBox> Partners,Dictionary<Guid,ComboBox> Keys)>();
         var required=GraphObjectScriptPackageFile.RequiredComponents(package);
         var eventTypes=package.Events.Select(e=>e.EventTypeId).Distinct().ToArray();
         // Precompute package-wide requirements once, rather than reparsing its slots for every scene object.
@@ -305,7 +346,8 @@ internal sealed partial class GraphEditorWindow
                         string prefix="ObjectScriptGroup"+id.ToString("N");
                         var animations=AnimationBindingRows(panel,animationSlots,target,()=>animationChanged?.Invoke(),prefix);
                         var partners=PairBindingRows(panel,pairSlots,target,()=>animationChanged?.Invoke(),prefix);
-                        review=(panel,animations,partners);
+                        var keys=KeyRows(panel,target,prefix+"Key",false,bindings);
+                        review=(panel,animations,partners,keys);
                         groupFields.Add(id,review);
                     }
                     previews.Children.Add(review.Panel);
@@ -319,34 +361,6 @@ internal sealed partial class GraphEditorWindow
             .Select(choice=>choice.Id).OrderBy(id=>id)??Enumerable.Empty<Guid>()).ToArray();
         body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
-        // Allocate available keys per event type, keeping press/release pairs together when possible.
-        var bindings = new Dictionary<Guid, ComboBox>();
-        var claimed = new HashSet<(string Type,string Key)>();
-        var preferred = new Dictionary<string,string>();
-        foreach (var ev in package.Events)
-        {
-            var node = package.Nodes.Single(n => n.Id == ev.EntryNodeId);
-            body.Children.Add(Label(ScriptEventCaption(package,node,animationCaptions) + " · " +
-                (GraphNodeNotes.Read(package)?.GetValueOrDefault(node.Id) ?? node.Id.ToString("N")[..8]), true));
-            if (!SceneGraphDraft.IsKeyEvent(ev.EventTypeId)) continue;
-            var original = SceneGraphDraft.ReadValue(node,"key") ?? "";
-            var free = _draft.FreeInputKeys(entity.Id,ev.EventTypeId);
-            string wanted = preferred.GetValueOrDefault(original, original);
-            bool Available(string k) => !claimed.Contains((ev.EventTypeId,k));
-            var selected = free.FirstOrDefault(k => k == wanted && Available(k)) ??
-                free.FirstOrDefault(k => Available(k) && !preferred.ContainsValue(k)) ?? free.FirstOrDefault(Available);
-            if (selected is not null)
-            {
-                claimed.Add((ev.EventTypeId,selected));
-                preferred.TryAdd(original,selected);
-            }
-            var keys = new ComboBox { Name = bindings.Count == 0 ? "ObjectScriptAttachKey" : "ObjectScriptAttachKey" + bindings.Count,
-                ItemsSource = free.Select(k => new ChoiceKey(k,KeyLabel(k))).ToArray(),
-                SelectedIndex = selected is null ? -1 : Array.IndexOf(free,selected) };
-            body.Children.Add(Label(EditorLocalization.Format("ObjOriginalKey",KeyLabel(original))));
-            body.Children.Add(keys);
-            bindings.Add(node.Id,keys);
-        }
         var status=Label("");body.Children.Add(status);
         var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";actions.Children.Add(confirm);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
@@ -370,16 +384,7 @@ internal sealed partial class GraphEditorWindow
                         throw new InvalidOperationException(fields[i].Error);
                     values[i] = values[i] with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(number) };
                 }
-                var assigned = new HashSet<(string Type,string Key)>();
-                var nodes = package.Nodes.Select(node =>
-                {
-                    if (!bindings.TryGetValue(node.Id,out var selector)) return node;
-                    if (selector.SelectedItem is not ChoiceKey binding || !assigned.Add((node.NodeTypeId,binding.Code)))
-                        throw new InvalidOperationException(T("GraphKeyInvalid"));
-                    return node with { Properties = new(node.Properties)
-                        { ["key"] = System.Text.Json.JsonSerializer.SerializeToElement(binding.Code) } };
-                }).ToArray();
-                reviewed = package with { Variables = values, Nodes = nodes };
+                reviewed=SceneGraphDraft.ReviewObjectScriptKeys(package with{Variables=values},ReadKeys(bindings));
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
                 var selected=SelectedTargets();
@@ -393,7 +398,7 @@ internal sealed partial class GraphEditorWindow
                         if(id==entity.Id)return new SceneGraphDraft.ObjectScriptGroupTarget(id,
                             ReadAnimationBindingRows(animationFields),ReadPairBindingRows(pairFields));
                         var review=groupFields[id];
-                        return new SceneGraphDraft.ObjectScriptGroupTarget(id,ReadAnimationBindingRows(review.Animations),ReadPairBindingRows(review.Partners));
+                        return new SceneGraphDraft.ObjectScriptGroupTarget(id,ReadAnimationBindingRows(review.Animations),ReadPairBindingRows(review.Partners),ReadKeys(review.Keys));
                     }
                     catch(InvalidOperationException error){throw new SceneGraphDraft.ObjectScriptGroupTargetException(id,error);}
                 }).ToArray();
@@ -409,7 +414,6 @@ internal sealed partial class GraphEditorWindow
         }
         animationChanged=()=>confirm.IsEnabled=Validate();
         foreach (var field in fields) field.Subscribe(()=>confirm.IsEnabled=Validate());
-        foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;

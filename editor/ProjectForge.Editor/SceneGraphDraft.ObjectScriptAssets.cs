@@ -122,7 +122,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>One exact object and its separately reviewed symbolic resource and contact bindings.</summary>
     internal sealed record ObjectScriptGroupTarget(Guid Target,
         IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? Animations=null,
-        IReadOnlyDictionary<Guid,Guid>? Partners=null);
+        IReadOnlyDictionary<Guid,Guid>? Partners=null,IReadOnlyDictionary<Guid,string>? Keys=null);
 
     /// <summary>Validate independent copies of a self-contained package without implicit bindings.</summary>
     internal void ValidateObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets)
@@ -155,6 +155,18 @@ internal sealed partial class SceneGraphDraft
         return entries;
     }
 
+    /// <summary>Apply exact event-entry keyboard choices only; all other source properties and identities remain unchanged.</summary>
+    internal static GraphDocument ReviewObjectScriptKeys(GraphDocument package,IReadOnlyDictionary<Guid,string> keys)
+    {
+        var entries=package.Events.Where(e=>IsKeyEvent(e.EventTypeId)).ToArray();
+        var used=new HashSet<(string Type,string Key)>();
+        if(keys.Count!=entries.Length||entries.Any(e=>!keys.TryGetValue(e.EntryNodeId,out var key)||
+            !GraphInputKeys.IsSupported(key)||!used.Add((e.EventTypeId,key))))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid"));
+        return package with{Nodes=package.Nodes.Select(node=>keys.TryGetValue(node.Id,out var key)?
+            node with{Properties=new(node.Properties){["key"]=JsonSerializer.SerializeToElement(key)}}:node).ToArray()};
+    }
+
     /// <summary>Use an isolated graph so later targets see subscriptions already claimed by earlier targets.</summary>
     private (GraphDocument Document,Guid[] Entries) PrepareObjectScriptGroup(GraphDocument package,IReadOnlyList<ObjectScriptGroupTarget> targets,
         bool track,GraphDocument? sourceFile)
@@ -168,8 +180,12 @@ internal sealed partial class SceneGraphDraft
         for(int i=0;i<targets.Count;i++)
         {
             var target=targets[i];
-            try{entries[i]=staged.AttachObjectScript(package,target.Target,track:track,sourceFile:sourceFile,
-                animationBindings:target.Animations,pairBindings:target.Partners);}
+            try
+            {
+                var reviewed=target.Keys is null?package:ReviewObjectScriptKeys(package,target.Keys);
+                entries[i]=staged.AttachObjectScript(reviewed,target.Target,track:track,sourceFile:sourceFile??package,
+                    animationBindings:target.Animations,pairBindings:target.Partners);
+            }
             catch(Exception error) when(error is GraphDiagnosticException||error is InvalidDataException||error is InvalidOperationException)
             {throw new ObjectScriptGroupTargetException(target.Target,error);}
         }
