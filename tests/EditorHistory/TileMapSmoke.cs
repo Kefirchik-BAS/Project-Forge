@@ -739,6 +739,27 @@ public partial class MainWindow
             throw new Exception("Tile layer whole-map move");
         transferDraft.Undo(false);
         if(!transferDraft.Finish(32).Cells.SequenceEqual(transferMap.Cells))throw new Exception("Tile layer move exact Undo");
+        var swapCrop=new TileSourceRect(1,1,2,2);
+        var replacementMap=new SceneTileMap(32,[new(-17,-16,atlasPath,true,0,swapCrop,new TileOrientation(1,true,false)),
+            new(-17,-16,atlasPath,false,2,swapCrop),new(30,30,atlasPath),new(-16,-16,alternate)]);
+        var replacementDraft=new TileMapDraft(replacementMap);
+        var usage=replacementDraft.AssetUsage(-1,false,-18,-17).Single(a=>a.Path==atlasPath);
+        if(usage.Count!=2||usage.Solid!=1||usage.Regions!=2||replacementDraft.CanUndo)
+            throw new Exception("Tile texture usage scope or history");
+        var replacementTarget=new TileStampAssetRevision(alternate,"test",new PixelSize(2,2));
+        var replacementRequest=new TileReplaceRequest(atlasPath,replacementTarget,0,false,-18,-17,32,0);
+        var incompatible=replacementDraft.ReviewReplacement(replacementRequest);
+        if(incompatible.CanApply||incompatible.Invalid!=1||replacementDraft.CanUndo)
+            throw new Exception("Incompatible atlas accepted");
+        var compatible=replacementDraft.ReviewReplacement(replacementRequest with{Target=replacementTarget with{Size=new PixelSize(8,4)}});
+        if(!compatible.CanApply||!replacementDraft.ReplaceAsset(compatible)||
+            replacementDraft.ValueAt((-17,-16),0)!=(replacementMap.Cells.Single(c=>c.Layer==0&&c.X==-17) with{AssetPath=alternate})||
+            replacementDraft.ValueAt((-17,-16),2)?.AssetPath!=atlasPath||replacementDraft.ValueAt((30,30))?.AssetPath!=atlasPath)
+            throw new Exception("Texture replacement lost crop/orientation, changed other layer or left page");
+        Reject(()=>replacementDraft.ReplaceAsset(compatible));
+        replacementDraft.Undo(false);
+        if(!replacementDraft.Finish(32).Cells.SequenceEqual(replacementMap.Cells)||replacementDraft.CanUndo)
+            throw new Exception("Texture replacement exact Undo");
         Reject(()=>new SceneTileMap(32,[new(0,0,tile),new(0,0,alternate)]));
         Reject(()=>new SceneTileMap(32,[new(313,0,tile)]));
         Reject(()=>new SceneTileMap(2,[]));
