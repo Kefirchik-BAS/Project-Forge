@@ -58,8 +58,11 @@ public partial class MainWindow
             var menu=new ContextMenu();
             var manage=new MenuItem{Name="SceneSelectionSetsManage",Header=EditorLocalization.Get("SceneSelectionSetsManage")};
             manage.Click+=async(_,_)=>{menu.Close();await ManageSceneSelectionSetsAsync(scope,null);};
-            menu.Items.Add(manage);menu.Items.Add(new Separator());
+            menu.Items.Add(manage);
             var sets=scope.Snapshot.Items.Where(item=>item.SceneId==scope.Scene.SceneId).ToArray();
+            var combine=new MenuItem{Name="SceneSelectionCombine",Header=EditorLocalization.Get("SelectionCombineTitle"),IsEnabled=sets.Length>0};
+            combine.Click+=async(_,_)=>{menu.Close();await CombineSceneSelectionSetsAsync(scope);};
+            menu.Items.Add(combine);menu.Items.Add(new Separator());
             if(sets.Length==0)menu.Items.Add(new MenuItem{Header=EditorLocalization.Get("SceneSelectionSetEmpty"),IsEnabled=false});
             foreach(var set in sets)
             {
@@ -108,36 +111,81 @@ public partial class MainWindow
                 SetStatus(EditorLocalization.Format("SceneSelectionSetRecallMissing",missing),warning:true);
                 return false;
             }
-            if(!SelectedIds().ToHashSet().SetEquals(set.ObjectIds))
-            {
-                // Ordinary hierarchy selection reveals ancestor rows and clears an incompatible text filter.
-                // This changes only presentation and records the intentional selection in navigation history.
-                var prior=SelectedIds();string? priorFilter=SceneHierarchySearch.Text;
-                var folds=_collapsedHierarchyParents.ToArray();
-                var navigation=_selectionNavigation.ToArray();int navigationIndex=_selectionNavigationIndex;
-                RefreshHierarchy(selectionIds:set.ObjectIds);
-                if(!SelectedIds().ToHashSet().SetEquals(set.ObjectIds))
-                {
-                    // A UI inconsistency must not be reported as a successful partial recall.
-                    _restoringSelectionNavigation=true;
-                    try
-                    {
-                        _collapsedHierarchyParents.Clear();_collapsedHierarchyParents.UnionWith(folds);
-                        SceneHierarchySearch.Text=priorFilter;
-                        RefreshHierarchy(selectionIds:prior,preserveFilter:true);
-                        _selectionNavigation.Clear();_selectionNavigation.AddRange(navigation);
-                        _selectionNavigationIndex=navigationIndex;
-                    }
-                    finally{_restoringSelectionNavigation=false;RefreshSelectionNavigation();}
-                    throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
-                }
-            }
-            if(ProjectHierarchyPanel.IsEffectivelyVisible&&_leftRailMode is not (LeftRailMode.All or LeftRailMode.Hierarchy))
-                SetLeftRailMode(LeftRailMode.Hierarchy);
+            ApplyExactSceneSelection(set.ObjectIds);
             SetStatus(EditorLocalization.Format("SceneSelectionSetRecalled",set.Name,set.ObjectIds.Length));
             return true;
         }
         catch(Exception error) when(SelectionSetInputError(error)){SetStatus(error.Message,warning:true);return false;}
+    }
+
+    /// <summary>Selection presentation is reversible on a partial UI result, never an authored transaction.</summary>
+    private void ApplyExactSceneSelection(Guid[] ids)
+    {
+        if(!SelectedIds().ToHashSet().SetEquals(ids))
+        {
+            // Ordinary hierarchy selection reveals ancestor rows and clears an incompatible text filter.
+            // This changes only presentation and records the intentional selection in navigation history.
+            var prior=SelectedIds();string? priorFilter=SceneHierarchySearch.Text;
+            var folds=_collapsedHierarchyParents.ToArray();
+            var navigation=_selectionNavigation.ToArray();int navigationIndex=_selectionNavigationIndex;
+            RefreshHierarchy(selectionIds:ids);
+            if(!SelectedIds().ToHashSet().SetEquals(ids))
+            {
+                // A UI inconsistency must not be reported as a successful partial recall.
+                _restoringSelectionNavigation=true;
+                try
+                {
+                    _collapsedHierarchyParents.Clear();_collapsedHierarchyParents.UnionWith(folds);
+                    SceneHierarchySearch.Text=priorFilter;
+                    RefreshHierarchy(selectionIds:prior,preserveFilter:true);
+                    _selectionNavigation.Clear();_selectionNavigation.AddRange(navigation);
+                    _selectionNavigationIndex=navigationIndex;
+                }
+                finally{_restoringSelectionNavigation=false;RefreshSelectionNavigation();}
+                throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
+            }
+        }
+        if(ProjectHierarchyPanel.IsEffectivelyVisible&&_leftRailMode is not (LeftRailMode.All or LeftRailMode.Hierarchy))
+            SetLeftRailMode(LeftRailMode.Hierarchy);
+    }
+
+    /// <summary>Open a scoped combination directly from the quick menu or command search.</summary>
+    private async void OnSceneSelectionCombineClick(object? sender,RoutedEventArgs e)
+    {
+        try{if(CaptureSelectionSetScope() is {} scope)await CombineSceneSelectionSetsAsync(scope);}
+        catch(Exception error) when(SelectionSetInputError(error)){SetStatus(error.Message,warning:true);}
+    }
+
+    private async Task CombineSceneSelectionSetsAsync(SelectionSetScope scope)
+    {
+        if(!SelectionSetScopeCurrent(scope)||!CanUseSceneSelectionSets()||
+            !SelectedIds().Distinct().Order().SequenceEqual(scope.CurrentSelection))return;
+        try
+        {
+            var snapshot=scope.Store.Read();
+            if(snapshot.Digest!=scope.Snapshot.Digest)throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
+            var sets=snapshot.Items.Where(item=>item.SceneId==scope.Scene.SceneId).ToArray();
+            if(sets.Length==0){SetStatus(EditorLocalization.Get("SceneSelectionSetEmpty"));return;}
+            var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
+            SelectionSetCombineChoice? choice;
+            _confirming=true;
+            try{choice=await new SelectionSetCombineWindow(scope.Scene,scope.CurrentSelection,sets,hidden,locked).ShowDialog<SelectionSetCombineChoice?>(this);}
+            finally{_confirming=false;}
+            if(choice is null)return;
+            var latest=scope.Store.Read();
+            if(!SelectionSetScopeCurrent(scope)||!CanUseSceneSelectionSets()||latest.Digest!=snapshot.Digest||
+                !SelectedIds().Distinct().Order().SequenceEqual(scope.CurrentSelection)||!hidden.SetEquals(_hiddenObjects)||!locked.SetEquals(_fixedObjects)||
+                choice.Sets.Distinct().Count()!=choice.Sets.Length)
+                throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
+            var chosen=latest.Items.Where(item=>choice.Sets.Contains(item.Id)&&item.SceneId==scope.Scene.SceneId).ToArray();
+            if(chosen.Length!=choice.Sets.Length)throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
+            var review=SelectionSetCombinePlan.Review(scope.Scene,scope.CurrentSelection,chosen,choice.Mode);
+            if(!review.CanApply||!review.Ids.SequenceEqual(choice.Result))
+                throw new InvalidDataException(EditorLocalization.Get("SceneSelectionSetChanged"));
+            ApplyExactSceneSelection(review.Ids);
+            SetStatus(EditorLocalization.Format("SelectionCombineDone",review.Ids.Length,review.Added,review.Removed));
+        }
+        catch(Exception error) when(SelectionSetInputError(error)){SetStatus(error.Message,warning:true);}
     }
 
     /// <summary>Show current UUID membership and missing records, with explicit save, replace, remove and complete recall.</summary>
