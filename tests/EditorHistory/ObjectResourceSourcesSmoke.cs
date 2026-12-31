@@ -108,6 +108,9 @@ public partial class MainWindow
                 sources.Single(source => source.Kind == ProjectResourceKind.Material).Identity != material.Id ||
                 sources.Single(source => source.Kind == ProjectResourceKind.Audio).Path != audio)
                 throw new Exception("Exact object sources, deduplication or role metadata.");
+            await Select(window,sprite);
+            await Until(()=>Find<SelectableTextBlock>(window,"StudioObjectSourcePath").Text==sprite&&
+                Find<Button>(window,"ObjectSourceLocate").IsEnabled,"Exact source detail missing.");
             await Task.Delay(100); CaptureTestWindow(window, "inspector-object-sources");
             await Select(window, missing);
             await Until(() => !Find<Button>(window, "ObjectSourceLocate").IsEnabled, "Missing source offered navigation.");

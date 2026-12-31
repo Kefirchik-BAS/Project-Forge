@@ -25,29 +25,31 @@ internal sealed class SceneObjectFinderWindow : Window
     private readonly Button _select = new() { Name = "SceneObjectFindSelect", IsEnabled = false };
     private readonly Button _frame = new() { Name = "SceneObjectFindFrame", IsEnabled = false };
     private string? _reviewedQuery;
+    private readonly Func<ForgeSceneEntity,IImage?>? _preview;
+    private readonly Image _image=new(){Name="StudioObjectFindPreview",Height=170,Stretch=Stretch.Uniform};
+    private readonly TextBlock _title=new(){Name="StudioObjectFindSelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+    private readonly SelectableTextBlock _detail=new(){Name="StudioObjectFindDetails",TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _previewHint=new(){TextWrapping=TextWrapping.Wrap,Opacity=.8};
 
     private static string T(string key) => EditorLocalization.Get(key);
 
     internal SceneObjectFinderWindow(ForgeSceneManifest scene, IEnumerable<Guid> hidden,
-        IEnumerable<Guid> locked, Guid? selected)
+        IEnumerable<Guid> locked, Guid? selected,Func<ForgeSceneEntity,IImage?>? preview=null)
     {
-        _entities = scene.Entities;
+        _entities = scene.Entities;_preview=preview;
         _byId = _entities.ToDictionary(item => item.Id);
         _hidden = hidden.ToHashSet(); _locked = locked.ToHashSet();
         Title = T("SceneObjectFindTitle");
-        Width = 650; Height = 485; MinWidth = 440; MinHeight = 340;
+        Width = 860; Height = 575; MinWidth = 620; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
         _search.PlaceholderText = T("SceneObjectFindQuery");
         Avalonia.Automation.AutomationProperties.SetName(_search, T("SceneObjectFindQuery"));
-        var intro = new StackPanel { Spacing = 6, Children = {
-            new TextBlock { Text = T("SceneObjectFindHelp"), TextWrapping = TextWrapping.Wrap }, _search, _count } };
-        body.Children.Add(intro);
+        var intro = new TextBlock { Text = T("SceneObjectFindHelp"), TextWrapping = TextWrapping.Wrap };
         _results.ItemTemplate = new FuncDataTemplate<SceneObjectFindRow>((row, _) =>
         {
             if (row is null) return new TextBlock();
             var name = new TextBlock { Text = row.Name + (row.State.Length == 0 ? "" : " · " + row.State),
-                TextTrimming = TextTrimming.CharacterEllipsis };
+                TextTrimming = TextTrimming.CharacterEllipsis,FontWeight=FontWeight.SemiBold };
             ToolTip.SetTip(name, name.Text);
             var path = new TextBlock { Text = row.Path, FontSize = 11, Opacity = 0.85,
                 TextTrimming = TextTrimming.CharacterEllipsis };
@@ -55,13 +57,16 @@ internal sealed class SceneObjectFinderWindow : Window
             var uuid = new TextBlock { Text = row.Id.ToString("D"), FontSize = 11, Opacity = 0.85 };
             return new StackPanel { Spacing = 2, Children = { name, path, uuid } };
         });
-        Grid.SetRow(_results, 1); body.Children.Add(_results);
         _select.Content = T("SceneObjectFindSelect");
         _frame.Content = T("SceneObjectFindFrame");
         var cancel = new Button { Name = "SceneObjectFindCancel", Content = T("Cancel"), IsCancel = true };
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Orientation = Orientation.Horizontal };
         foreach (var button in new[] { cancel, _select, _frame }) { button.Margin = new Thickness(6, 2, 0, 0); buttons.Children.Add(button); }
-        Grid.SetRow(buttons, 2); body.Children.Add(buttons); Content = body;
+        _frame.Classes.Add("primary");
+        var previewPanel=new StackPanel{Spacing=5,Children={_image,_previewHint}};
+        var details=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(previewPanel),StudioAssetCatalog.Surface(_detail)}};
+        Content=StudioAssetCatalog.Build(this,Title,intro,_search,_search,_results,_count,_title,details,buttons,"StudioObjectFind");
+        Closed+=(_,_)=>_image.Source=null;
         _search.TextChanged += (_, _) => Refresh();
         _results.SelectionChanged += (_, _) => RefreshButtons();
         _select.Click += (_, _) => Accept(false);
@@ -80,6 +85,7 @@ internal sealed class SceneObjectFinderWindow : Window
         };
         KeyDown += (_, args) =>
         {
+            if(args.Handled)return;
             if (args.Key == Key.Escape) Close();
             else if (args.Key == Key.Enter && (args.Source == _search || args.Source == _results ||
                 args.Source is Control control && control.GetSelfAndVisualAncestors().Any(item => item == _search || item == _results))) Accept(true);
@@ -124,7 +130,20 @@ internal sealed class SceneObjectFinderWindow : Window
     }
 
     /// <summary>Allow confirmation only for a currently displayed exact result.</summary>
-    private void RefreshButtons() => _select.IsEnabled = _frame.IsEnabled = _results.SelectedItem is SceneObjectFindRow;
+    private void RefreshButtons()
+    {
+        _select.IsEnabled = _frame.IsEnabled = _results.SelectedItem is SceneObjectFindRow;
+        _image.Source=null;_image.IsVisible=false;_detail.Text="";
+        _title.Text=T("StudioNavigationChoose");_previewHint.Text="";
+        if(_results.SelectedItem is not SceneObjectFindRow row||!_byId.TryGetValue(row.Id,out var entity))return;
+        _title.Text=row.Name+(row.State.Length==0?"":" · "+row.State);
+        _detail.Text=row.Path+"\n"+row.Id.ToString("D");
+        try{_image.Source=_preview?.Invoke(entity);}
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {_image.Source=null;}
+        _image.IsVisible=_image.Source is not null;
+        _previewHint.Text=T(_image.IsVisible?"StudioObjectFindAuthoredImage":"StudioObjectFindNoImage");
+    }
 
     /// <summary>Re-read raw query on click; delayed TextChanged cannot authorize an old result.</summary>
     private void Accept(bool frame)
