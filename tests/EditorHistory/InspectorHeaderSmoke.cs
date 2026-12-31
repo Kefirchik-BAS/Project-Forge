@@ -308,6 +308,7 @@ public partial class MainWindow
             await VerifyStudioMechanicPreviewsAsync(baseline);
             await VerifyStudioMechanicExamplesAsync(baseline);
             await VerifyStudioEconomyPuzzleExamplesAsync(baseline);
+            await VerifyStudioCraftDialogueExamplesAsync(baseline,root);
         }
         finally
         {
@@ -380,6 +381,72 @@ public partial class MainWindow
         }finally{if(drafts.IsVisible)drafts.Close(null);await rc;}
     }
 
+
+    /// <summary>Exercise exact recipe examples and dialogue playback without changing any saved scenes or draft graphs.</summary>
+    private async Task VerifyStudioCraftDialogueExamplesAsync(ForgeSceneManifest scene,DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(16,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var craft=Zone("Верстак",60);var storage=Zone("Хранилище",120);
+        var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,craft,storage]});
+        SceneGraphDraft Draft()=>SceneGraphDraft.Create("Пример",ProjectService.GraphTriggers(fixture),sceneEntities:ProjectService.GraphEntities(fixture));
+        var cd=Draft();cd.AttachCrafting(fixture,craft,new("Craft.Wood",3,"Craft.Fiber",2,"Craft.Kits",1,"Создано","E",null));
+        var sd=Draft();sd.AttachStorageTransfer(fixture,storage,new("Carry.Stock","Stored.Stock",2,10,5,"E",null,"Q",null));
+        var beforeCraft=cd.Document;var beforeStorage=sd.Document;
+        var crafting=new CraftingEditWindow(cd.CraftingEdits(fixture).Single(),craft);var cc=crafting.ShowDialog<CraftingSettings?>(this);
+        try{
+            Field<TextBox>(crafting,"CraftPreviewFirst").Text="3";Field<TextBox>(crafting,"CraftPreviewSecond").Text="2";
+            Field<TextBox>(crafting,"CraftPreviewOutput").Text=int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);await Task.Delay(60);
+            var result=Field<TextBlock>(crafting,"CraftPreviewResult");var apply=Field<Button>(crafting,"CraftEditApply");
+            if(result.Text!=EditorLocalization.Get("ScriptQuestRewardFull")||apply.IsEnabled)throw new Exception("Craft preview lost overflow guard.");
+            Field<TextBox>(crafting,"CraftPreviewOutput").Text="0";await Task.Delay(60);
+            if(result.Text?.Contains(EditorLocalization.Format("RecipeQuestValue","Craft.Kits",0,1),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Craft preview lost atomic output.");
+            CaptureTestWindow(crafting,"studio-group-dashboard-craft-example");
+        }finally{if(crafting.IsVisible)crafting.Close(null);await cc;}
+        var transfer=new StorageTransferEditWindow(sd.StorageTransferEdits(fixture).Single(),storage);var sc=transfer.ShowDialog<StorageTransferSettings?>(this);
+        try{
+            Field<TextBox>(transfer,"StoragePreviewCarry").Text="4";Field<TextBox>(transfer,"StoragePreviewStored").Text="4";await Task.Delay(60);
+            var result=Field<TextBlock>(transfer,"StoragePreviewResult");var apply=Field<Button>(transfer,"StorageEditApply");
+            if(result.Text?.Contains(EditorLocalization.Format("ScriptStorageStoredFull",5,2),StringComparison.Ordinal)!=true||apply.IsEnabled)throw new Exception("Storage preview ignored capacity.");
+            Click(Field<Button>(transfer,"StoragePreviewWithdraw"));await Task.Delay(60);
+            if(result.Text?.Contains(EditorLocalization.Format("RecipeQuestValue","Carry.Stock",4,6),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Storage preview missed reverse transfer.");
+            CaptureTestWindow(transfer,"studio-group-dashboard-storage-example");
+        }finally{if(transfer.IsVisible)transfer.Close(null);await sc;}
+        if(!ReferenceEquals(beforeCraft,cd.Document)||!ReferenceEquals(beforeStorage,sd.Document))throw new Exception("Economy preview edited graph.");
+        var copy=new DialogueLabCopy("Проводник","Куда идём?","Лес","Порт","Тропа в лесу","Огни порта","Лес найден!","Порт найден!") with{Proximity=true};
+        var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Studio dialogue example",Path.GetFullPath("samples/2D-Demo"),dialogueLab:true,dialogueCopy:copy);
+        var level=await _projectService.LoadMainSceneAsync(project);
+        var graph=await ProjectService.ReadSceneGraphSourceAsync(project,level)??throw new Exception("Studio dialogue fixture missing graph.");
+        var dd=new SceneGraphDraft(graph.Document,ProjectService.GraphTriggers(level),sceneEntities:ProjectService.GraphEntities(level),
+            sceneButtons:ProjectService.GraphButtons(level),hudElements:ProjectService.GraphHudElements(level),hudTexts:ProjectService.GraphHudTexts(level),
+            dynamicBodies:ProjectService.GraphDynamicBodies(level),solidBodies:ProjectService.GraphSolidBodies(level));
+        var shape=dd.DialogueText()??throw new Exception("Studio dialogue fixture missing exact shape.");var original=dd.Document;
+        var textDialog=new DialogueExistingTextWindow(shape);var tc=textDialog.ShowDialog<DialogueGraphText?>(this);
+        try{
+            Click(Field<Button>(textDialog,"DialogueTextPreviewEnter"));await Task.Delay(60);Click(Field<Button>(textDialog,"DialogueTextPreviewRight"));await Task.Delay(60);
+            var result=Field<TextBlock>(textDialog,"DialogueTextPreviewCaption");var apply=Field<Button>(textDialog,"DialogueExistingApply");
+            if(result.Text!="Огни порта"||apply.IsEnabled)throw new Exception("Dialogue preview lost exact right branch.");
+            CaptureTestWindow(textDialog,"studio-group-dashboard-dialogue-text-example");
+            Click(Field<Button>(textDialog,"DialogueTextPreviewNext"));await Task.Delay(60);
+            if(result.Text!="Порт найден!"||apply.IsEnabled)throw new Exception("Dialogue preview lost exact ending.");
+        }finally{if(textDialog.IsVisible)textDialog.Close(null);await tc;}
+        var explicitKey=new DialogueInteractionWindow(level,shape);var ic=explicitKey.ShowDialog<DialogueInteractionSettings?>(this);
+        try{
+            var apply=Field<Button>(explicitKey,"DialogueInteractionApply");bool initialApply=apply.IsEnabled;
+            Click(Field<Button>(explicitKey,"DialogueInteractionPreviewEnter"));await Task.Delay(60);
+            var result=Field<TextBlock>(explicitKey,"DialogueInteractionPreviewCaption");
+            if(result.Text!=Field<TextBox>(explicitKey,"DialogueInteractionPrompt").Text)throw new Exception("Explicit dialogue preview skipped waiting prompt.");
+            Click(Field<Button>(explicitKey,"DialogueInteractionPreviewPress"));await Task.Delay(60);
+            if(result.Text?.Contains("Куда идём?",StringComparison.Ordinal)!=true||apply.IsEnabled!=initialApply)
+                throw new Exception("Explicit dialogue preview ignored interaction.");
+            CaptureTestWindow(explicitKey,"studio-group-dashboard-dialogue-input-example");
+        }finally{if(explicitKey.IsVisible)explicitKey.Close(null);await ic;}
+        if(!ReferenceEquals(original,dd.Document))throw new Exception("Dialogue preview edited graph.");
+    }
 
     /// <summary>Exercise read-only economy, gate, switch and countdown examples against exact recognized recipes.</summary>
     private async Task VerifyStudioEconomyPuzzleExamplesAsync(ForgeSceneManifest scene)

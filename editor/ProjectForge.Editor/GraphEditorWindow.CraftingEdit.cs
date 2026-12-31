@@ -49,7 +49,7 @@ internal sealed class CraftingEditWindow:Window
         string L(string key)=>EditorLocalization.Get(key);
         string Num(int amount)=>amount.ToString(CultureInfo.InvariantCulture);
         var original=shape.Initial;
-        Title=L("ScriptCraftEditButton");Width=760;Height=570;MinWidth=520;MinHeight=420;
+        Title=L("ScriptCraftEditButton");Width=980;Height=670;MinWidth=650;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var fields=new StackPanel{Spacing=6};
         TextBox Input(string name,string label,string value,int limit,bool wrap=false)
@@ -69,21 +69,40 @@ internal sealed class CraftingEditWindow:Window
         var reset=new Button{Name="CraftEditReset",Content=L("ScriptTimedEditResetLabel")};
         var cancel=new Button{Name="CraftEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="CraftEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
-        body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text=L("ScriptQuestEditPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
-            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}};
-        Grid.SetColumn(right,1);body.Children.Add(right);
-        var grid=new Grid{Margin=new Thickness(14),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};grid.Children.Add(new StackPanel{Spacing=6,Children={header,help}});
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        var near=new CheckBox{Name="CraftPreviewNear",Content=L("RecipePortalNear"),IsChecked=true};
+        var aStock=new TextBox{Name="CraftPreviewFirst",Text="0",MaxLength=11};
+        var bStock=new TextBox{Name="CraftPreviewSecond",Text="0",MaxLength=11};
+        var outStock=new TextBox{Name="CraftPreviewOutput",Text="0",MaxLength=11};
+        var result=new TextBlock{Name="CraftPreviewResult",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},near,
+            new TextBlock{Text=original.FirstKey},aStock,new TextBlock{Text=original.SecondKey},bStock,
+            new TextBlock{Text=original.OutputKey},outStock,result}});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"CraftEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
+        var grid=new Grid{Margin=new Thickness(14),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={header,help}}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=5,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int amount)?amount:0;
         CraftingSettings Draft()=>original with{FirstAmount=Read(first),SecondAmount=Read(second),OutputAmount=Read(output),SuccessText=success.Text??""};
         void Update()
         {
             var draft=Draft();bool valid=draft.IsValid;
+            bool va=int.TryParse(aStock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int av);
+            bool vb=int.TryParse(bStock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int bv);
+            bool vo=int.TryParse(outStock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int ov);
+            result.Text=!valid?L("ScriptCraftEditInvalid"):!va||!vb||!vo?L("RecipePreviewValueInvalid"):
+                near.IsChecked!=true?L("ScriptCraftOutside"):av<draft.FirstAmount?draft.Missing(draft.FirstKey,draft.FirstAmount)+av.ToString(CultureInfo.CurrentCulture):
+                bv<draft.SecondAmount?draft.Missing(draft.SecondKey,draft.SecondAmount)+bv.ToString(CultureInfo.CurrentCulture):
+                ov>int.MaxValue-draft.OutputAmount?L("ScriptQuestRewardFull"):
+                draft.SuccessText+"\n"+EditorLocalization.Format("RecipeQuestValue",draft.FirstKey,av,av-draft.FirstAmount)+"\n"+
+                EditorLocalization.Format("RecipeQuestValue",draft.SecondKey,bv,bv-draft.SecondAmount)+"\n"+
+                EditorLocalization.Format("RecipeQuestValue",draft.OutputKey,ov,ov+draft.OutputAmount);
             string binding=string.Join(" / ",new[]{draft.Key,draft.Button?.ToString("D")}.OfType<string>());
             preview.Text=valid?EditorLocalization.Format("ScriptCraftPreview",binding,draft.FirstKey,draft.FirstAmount,draft.SecondKey,draft.SecondAmount,draft.OutputKey,draft.OutputAmount,draft.SuccessText)
                 +"\n"+EditorLocalization.Format("ScriptCraftEditCapacity",int.MaxValue-draft.OutputAmount):L("ScriptCraftEditInvalid");
@@ -96,6 +115,8 @@ internal sealed class CraftingEditWindow:Window
             apply.IsEnabled=valid&&diff.Count>0;
             status.Text=!valid?L("ScriptCraftEditInvalid"):diff.Count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",diff.Count);
         }
+        foreach(var field in new[]{aStock,bStock,outStock})field.TextChanged+=(_,_)=>Update();
+        near.IsCheckedChanged+=(_,_)=>Update();
         foreach(var field in new[]{first,second,output,success})field.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{first.Text=Num(original.FirstAmount);second.Text=Num(original.SecondAmount);output.Text=Num(original.OutputAmount);success.Text=original.SuccessText;Update();};
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&draft!=original)Close(draft);else Update();};

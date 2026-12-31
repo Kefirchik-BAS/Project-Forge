@@ -11,7 +11,7 @@ internal sealed class DialogueExistingTextWindow : Window
     internal DialogueExistingTextWindow(DialogueTextShape shape)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("DialogueExistingTitle");Width=920;Height=690;MinWidth=600;MinHeight=420;
+        Title=L("DialogueExistingTitle");Width=1020;Height=730;MinWidth=660;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;
         var fields=new StackPanel{Spacing=8};
@@ -32,18 +32,36 @@ internal sealed class DialogueExistingTextWindow : Window
         var rightEnd=Input("DialogueExistingRightEnding","DialogueCopyRightEndingLabel",original.RightEnding,DialogueLabCopy.LineLimit,true);
         var preview=new TextBlock{Name="DialogueExistingPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var differences=new TextBlock{Name="DialogueExistingChanges",TextWrapping=TextWrapping.Wrap,Opacity=.9};
-        var previewPanel=new StackPanel{Spacing=10,Children={new TextBlock{Text=L("DialogueExistingPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
+        int phase=original.Outside is null?0:-1;
+        var enter=new Button{Name="DialogueTextPreviewEnter",Content=L("RecipeDialogueEnter"),IsVisible=outside is not null};
+        var leave=new Button{Name="DialogueTextPreviewLeave",Content=L("RecipeDialogueLeave"),IsVisible=outside is not null};
+        var interact=new Button{Name="DialogueTextPreviewInteract",Content=shape.Topology.InteractionKey??L("RecipeDialogueInteract"),IsVisible=near is not null};
+        var firstChoice=new TextBlock{MaxWidth=220,TextWrapping=TextWrapping.Wrap};
+        var secondChoice=new TextBlock{MaxWidth=220,TextWrapping=TextWrapping.Wrap};
+        var chooseLeft=new Button{Name="DialogueTextPreviewLeft",Content=firstChoice};
+        var chooseRight=new Button{Name="DialogueTextPreviewRight",Content=secondChoice};
+        var advance=new Button{Name="DialogueTextPreviewNext",Content=L("RecipeDialogueNext")};
+        var restart=new Button{Name="DialogueTextPreviewRestart",Content=L("RecipeTimedReset")};
+        var simulated=new TextBlock{Name="DialogueTextPreviewCaption",FontSize=16,TextWrapping=TextWrapping.Wrap};
+        var branchLabels=new TextBlock{Name="DialogueTextPreviewChoices",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},
+            new WrapPanel{Children={enter,leave,interact}},simulated,
+            new WrapPanel{Children={chooseLeft,chooseRight,advance,restart}},branchLabels}});
+        var previewPanel=new StackPanel{Spacing=8,Children={simulation,StudioAssetCatalog.Surface(preview),
             new TextBlock{Text=L("DialogueExistingChangesLabel"),FontWeight=FontWeight.Bold},differences}};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
-        body.Children.Add(new ScrollViewer{Content=fields});var rightScroll=new ScrollViewer{Content=previewPanel};Grid.SetColumn(rightScroll,1);body.Children.Add(rightScroll);
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"DialogueTextDivider");
+        var rightScroll=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=previewPanel});Grid.SetColumn(rightScroll,2);body.Children.Add(rightScroll);
         var status=new TextBlock{Name="DialogueExistingStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
         var reset=new Button{Name="DialogueExistingReset",Content=L("DialogueExistingResetLabel")};
         var cancel=new Button{Name="DialogueExistingCancel",Content=L("Cancel")};
         var apply=new Button{Name="DialogueExistingApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new TextBlock{Text=L("DialogueExistingHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9});
+        grid.Children.Add(StudioAssetCatalog.Surface(new TextBlock{Text=L("DialogueExistingHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         string Value(TextBox box)=>(box.Text??"").Replace("\r\n","\n");
         DialogueGraphText Draft()=>new(Value(welcome),Value(left),Value(right),Value(leftLine),Value(rightLine),Value(leftEnd),Value(rightEnd),outside is null?null:Value(outside),near is null?null:Value(near));
@@ -51,6 +69,15 @@ internal sealed class DialogueExistingTextWindow : Window
         {
             var result=Draft();var edits=shape.Changes(result);
             string Text(Guid id)=>shape.Preview(id,result);
+            enter.IsEnabled=result.IsValid&&phase==-1;leave.IsEnabled=result.IsValid&&phase!=-1;
+            interact.IsEnabled=result.IsValid&&phase==-2;chooseLeft.IsEnabled=chooseRight.IsEnabled=result.IsValid&&phase==0;
+            advance.IsEnabled=result.IsValid&&phase is 1 or 2;restart.IsEnabled=result.IsValid&&phase>=0;
+            firstChoice.Text=Text(shape.Left.Reset);secondChoice.Text=Text(shape.Right.Reset);
+            simulated.Text=!result.IsValid?L("DialogueCopyInvalid"):phase switch{
+                -1=>result.Outside??"", -2=>result.Near??"", 1=>Text(shape.Left.Line),2=>Text(shape.Right.Line),
+                3=>Text(shape.Left.Ending),4=>Text(shape.Right.Ending),_=>Text(shape.Welcome)};
+            branchLabels.Text=phase switch{1 or 3=>Text(shape.Left.Selected)+"  |  "+Text(shape.Right.Other),
+                2 or 4=>Text(shape.Left.Other)+"  |  "+Text(shape.Right.Selected),0=>Text(shape.Left.Reset)+"  |  "+Text(shape.Right.Reset),_=>""};
             preview.Text=(shape.Topology.OutsideCaption is Guid prompt?L("DialogueProximityOutsideLabel")+"\n"+Text(prompt)+"\n\n":"")+(shape.Topology.NearCaption is Guid nearPrompt?L("DialogueInteractionNearLabel")+"\n"+Text(nearPrompt)+"\n\n":"")+L("DialogueExistingOpening")+"\n"+Text(shape.Welcome)+"\n"+Text(shape.Left.Reset)+"  |  "+Text(shape.Right.Reset)+
                 "\n\n"+L("DialogueExistingPath1")+"\n"+Text(shape.Left.Selected)+"  |  "+Text(shape.Right.Other)+"\n"+Text(shape.Left.Line)+"\n→ "+Text(shape.Left.Ending)+
                 "\n\n"+L("DialogueExistingPath2")+"\n"+Text(shape.Left.Other)+"  |  "+Text(shape.Right.Selected)+"\n"+Text(shape.Right.Line)+"\n→ "+Text(shape.Right.Ending);
@@ -58,6 +85,13 @@ internal sealed class DialogueExistingTextWindow : Window
             apply.IsEnabled=result.IsValid&&edits.Length!=0;
             status.Text=!result.IsValid?L("DialogueCopyInvalid"):edits.Length==0?L("DialogueExistingNoChanges"):EditorLocalization.Format("DialogueExistingCount",edits.Length);
         }
+        enter.Click+=(_,_)=>{if(enter.IsEnabled)phase=near is null?0:-2;Update();};
+        leave.Click+=(_,_)=>{if(leave.IsEnabled)phase=-1;Update();};
+        interact.Click+=(_,_)=>{if(interact.IsEnabled)phase=0;Update();};
+        chooseLeft.Click+=(_,_)=>{if(chooseLeft.IsEnabled)phase=1;Update();};
+        chooseRight.Click+=(_,_)=>{if(chooseRight.IsEnabled)phase=2;Update();};
+        advance.Click+=(_,_)=>{if(advance.IsEnabled)phase+=2;Update();};
+        restart.Click+=(_,_)=>{if(restart.IsEnabled)phase=0;Update();};
         foreach(var box in new[]{welcome,left,right,leftLine,rightLine,leftEnd,rightEnd})box.TextChanged+=(_,_)=>Update();
         if(outside is not null)outside.TextChanged+=(_,_)=>Update();
         if(near is not null)near.TextChanged+=(_,_)=>Update();

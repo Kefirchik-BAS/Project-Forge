@@ -31,7 +31,7 @@ internal sealed class DependencySearchWindow : Window
         if (OperatingSystem.IsWindows()) FontFamily = new("Segoe UI");
         _kind.ItemsSource = new[] { new KindChoice(null, T("ResourceKindAll")) }.Concat(
             Enum.GetValues<DependencyResourceKind>().Select(kind => new KindChoice(kind, KindLabel(kind)))).ToArray();
-        _status.ItemsSource = new[] { new StatusChoice(null, T("ResourceKindAll")) }.Concat(
+        _status.ItemsSource = new[] { new StatusChoice(null, T("RecipeResourceStatusAll")) }.Concat(
             Enum.GetValues<AssetAuditStatus>().Select(status => new StatusChoice(status, StatusLabel(status)))).ToArray();
         _kind.SelectedIndex = _status.SelectedIndex = 0;
         _search.PlaceholderText = T("DependencySearchHint");
