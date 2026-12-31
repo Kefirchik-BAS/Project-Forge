@@ -1328,7 +1328,7 @@ public partial class MainWindow
             await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow"),"Mechanic picker unavailable.");
             var mechanicWindow=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="MechanicRecipesWindow");
             var mechanicList=Find<ListBox>(mechanicWindow,"MechanicList");
-            if(mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().Any(m=>m.Id is "HoldDrive" or "AreaLight" or "MovementAnimation"))
+            if(mechanicList.Items.Cast<GraphMechanicRecipeCatalog.Mechanic>().Any(m=>m.Id is "HoldDrive" or "HoldSpin" or "AreaLight" or "MovementAnimation"))
                 throw new Exception("Incompatible mechanic offered.");
             var mechanicEventFilter=Find<ComboBox>(mechanicWindow,"MechanicEventCategory");
             mechanicEventFilter.SelectedIndex=1;
@@ -1343,6 +1343,21 @@ public partial class MainWindow
                 Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#12AB34")&&
                 Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains("#456789"),"Color pair preview unavailable.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Color preview changed graph.");
+            Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldMirror");
+            await Until(()=>mechanicList.Items.Count==1&&Find<ComboBox>(mechanicWindow,"MechanicMirrorX").IsEffectivelyVisible&&
+                Find<ComboBox>(mechanicWindow,"MechanicMirrorY").IsEffectivelyVisible,"Mirror pair selectors unavailable.");
+            Find<ComboBox>(mechanicWindow,"MechanicMirrorX").SelectedIndex=3;
+            Find<ComboBox>(mechanicWindow,"MechanicMirrorY").SelectedIndex=2;
+            await Until(()=>Find<Button>(mechanicWindow,"MechanicCreate").IsEnabled&&
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains(EditorLocalization.Get("RuleMirrorBoth"))&&
+                Find<TextBlock>(mechanicWindow,"MechanicPreview").Text!.Contains(EditorLocalization.Get("RuleMirrorY")),"Mirror pair preview differs.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Mirror review changed graph.");
+            if(Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS")=="1")
+            {
+                await Until(()=>Find<ComboBox>(mechanicWindow,"MechanicMirrorX").Bounds.Height>0&&
+                    Find<ComboBox>(mechanicWindow,"MechanicMirrorY").Bounds.Height>0,"Mirror selectors did not render.");
+                await Task.Delay(150);CaptureTestWindow(mechanicWindow,"studio-mechanic-mirror-pair");
+            }
             Find<TextBox>(mechanicWindow,"MechanicSearch").Text=EditorLocalization.Get("MechanicHoldGhost");
             await Until(()=>mechanicList.Items.Count==1&&mechanicList.SelectedItem is GraphMechanicRecipeCatalog.Mechanic{Id:"HoldGhost"}&&
                 Find<TextBox>(mechanicWindow,"MechanicX").Text=="40"&&Find<TextBox>(mechanicWindow,"MechanicY").Text=="100","Hold mechanic search/defaults failed.");
@@ -1931,7 +1946,7 @@ public partial class MainWindow
     {
         Guid a=Guid.NewGuid(),plain=Guid.NewGuid();
         var graph=SceneGraphDraft.Create("Recipes",[a],sceneEntities:[a,plain],sceneAnimations:[a],
-            sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],transformTargets:[a]);
+            sceneLights:[a],sceneEmitters:[a],dynamicBodies:[a],angularBodies:[a],transformTargets:[a]);
         var before=graph.Document;
         var catalogue=GraphRuleRecipeCatalog.All().Where(r=>r.Parameter==GraphRuleRecipeCatalog.ParameterUse.None&&r.Animation==GraphRuleRecipeCatalog.AnimationUse.None&&!SceneGraphDraft.IsContactEvent(r.Event)).ToArray();
         if(catalogue.Length!=42||GraphRuleRecipeCatalog.All().Count!=88||catalogue.Select(r=>r.Id).Distinct().Count()!=catalogue.Length||
@@ -1939,14 +1954,16 @@ public partial class MainWindow
             GraphRuleRecipeCatalog.Compatible(graph,plain).Any(r=>r.Id is not ("DelayedHide" or "DelayedShow" or "KeyReveal" or "KeyHide" or "KeyGhost" or "ReleaseOpaque" or "KeyMirror" or "KeyFocus" or "KeyTint" or "ReleaseTint" or "MoveCamera" or "MoveTint" or "StopClearTint")))
             throw new Exception("Recipe compatibility catalogue differs.");
         var allMechanics=GraphMechanicRecipeCatalog.All();
-        if(allMechanics.Length!=30||allMechanics.Select(m=>m.Id).Distinct().Count()!=30||
+        if(allMechanics.Length!=45||allMechanics.Select(m=>m.Id).Distinct().Count()!=45||
             allMechanics.Any(m=>Enum.GetValues<GraphRuleRecipeCatalog.EventCategory>().Skip(1).Count(c=>GraphMechanicRecipeCatalog.Matches(m,c))!=1))
             throw new Exception("Mechanic categories or catalogue differ.");
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(graph,a))
         {
             string key=GraphMechanicRecipeCatalog.FreeKeys(graph,a,mechanic).FirstOrDefault()??"";
-            int velocityY=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity?-7:mechanic.DefaultY;
-            var prepared=graph.PrepareMechanic(a,mechanic.Id,key,mechanic.DefaultX,velocityY);
+            int valueX=mechanic.Values switch{GraphMechanicRecipeCatalog.Settings.Mirror=>3,GraphMechanicRecipeCatalog.Settings.Scale=>130,GraphMechanicRecipeCatalog.Settings.AngularSpeed=>-20,_=>mechanic.DefaultX};
+            int velocityY=mechanic.Values switch{GraphMechanicRecipeCatalog.Settings.Velocity=>-7,GraphMechanicRecipeCatalog.Settings.Mirror=>2,
+                GraphMechanicRecipeCatalog.Settings.Scale=>80,GraphMechanicRecipeCatalog.Settings.AngularSpeed=>15,_=>mechanic.DefaultY};
+            var prepared=graph.PrepareMechanic(a,mechanic.Id,key,valueX,velocityY);
             if(!ReferenceEquals(before,graph.Document)||prepared.Candidate.Events.Length!=before.Events.Length+2)
                 throw new Exception("Mechanic preview changed graph or missed an event.");
             graph.ApplyMechanic(prepared);
@@ -1963,7 +1980,7 @@ public partial class MainWindow
                 GraphNodeTypes.TriggerExit=>pair.Exit(a).Commands,
                 _=>pair.MovementChanged(false,GraphCompiler.MaxNodes).Commands
             };
-            var steps=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,velocityY);
+            var steps=GraphMechanicRecipeCatalog.Actions(mechanic,valueX,velocityY);
             if(first.Length!=steps.First.Length||second.Length!=steps.Second.Length||first.Concat(second).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
                 (first.Single().Kind!=GraphGameCommandKind.SetTint||second.Single().Kind!=GraphGameCommandKind.SetTint||
@@ -1971,6 +1988,15 @@ public partial class MainWindow
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
                 (first.Single().Kind!=GraphGameCommandKind.SetOpacity||second.Single().Kind!=GraphGameCommandKind.SetOpacity||
                  first.Single().Value!=mechanic.DefaultX||second.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Mirror&&
+                (first.Single().Kind!=GraphGameCommandKind.SetMirror||second.Single().Kind!=GraphGameCommandKind.SetMirror||
+                 first.Single().Value!=3||second.Single().Value!=2))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Scale&&
+                (first.Single().Kind!=GraphGameCommandKind.SetScale2D||second.Single().Kind!=GraphGameCommandKind.SetScale2D||
+                 first.Single().Value!=130||first.Single().SecondaryValue!=130||second.Single().Value!=80||second.Single().SecondaryValue!=80))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.AngularSpeed&&
+                (first.Single().Kind!=GraphGameCommandKind.SetAngularVelocity2D||second.Single().Kind!=GraphGameCommandKind.SetAngularVelocity2D||
+                 first.Single().Value!=-20||second.Single().Value!=15))||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity&&
                 (first.Single().Kind!=GraphGameCommandKind.SetVelocity2D||second.Single().Kind!=GraphGameCommandKind.SetVelocity2D||
                  first.Single().Value!=mechanic.DefaultX||first.Single().SecondaryValue!=velocityY||
@@ -2648,20 +2674,22 @@ public partial class MainWindow
             graph.ObjectPairTargets(a,GraphNodeTypes.ContactEnter).Any(p=>p.Other==wall))
             throw new Exception("Undo failed to restore only the new sensor event.");
         var mechGraph=SceneGraphDraft.Create("Paired contacts",[sensor],sceneEntities:[a,b,wall,sensor,plain],
-            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a,sensor],sceneAnimations:[a]);
+            dynamicBodies:[a,b],solidBodies:[a,b,wall],sceneLights:[a,sensor],sceneAnimations:[a],angularBodies:[a],transformTargets:[a]);
         var baseGraph=mechGraph.Document;
         foreach(var mechanic in GraphMechanicRecipeCatalog.Compatible(mechGraph,a).Where(m=>SceneGraphDraft.IsContactEvent(m.First)))
         {
             var other=GraphNodeTypes.IsSensorEvent(mechanic.First)?sensor:wall;
-            int velocityY=mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity?-7:mechanic.DefaultY;
-            var prepared=mechGraph.PrepareMechanic(a,mechanic.Id,"",mechanic.DefaultX,velocityY,other);
+            int valueX=mechanic.Values switch{GraphMechanicRecipeCatalog.Settings.Mirror=>3,GraphMechanicRecipeCatalog.Settings.Scale=>130,GraphMechanicRecipeCatalog.Settings.AngularSpeed=>-20,_=>mechanic.DefaultX};
+            int velocityY=mechanic.Values switch{GraphMechanicRecipeCatalog.Settings.Velocity=>-7,GraphMechanicRecipeCatalog.Settings.Mirror=>2,
+                GraphMechanicRecipeCatalog.Settings.Scale=>80,GraphMechanicRecipeCatalog.Settings.AngularSpeed=>15,_=>mechanic.DefaultY};
+            var prepared=mechGraph.PrepareMechanic(a,mechanic.Id,"",valueX,velocityY,other);
             if(!ReferenceEquals(baseGraph,mechGraph.Document))throw new Exception("Pair preview changed source.");
             mechGraph.ApplyMechanic(prepared);
             var executor=mechGraph.Compile().Instantiate();executor.Start();
             var physical=GraphNodeTypes.IsSensorEvent(mechanic.First)?GraphContactPair.Create(sensor,a,true):GraphContactPair.Create(a,wall);
             var firstCommands=executor.ContactChanged(physical,true,GraphCompiler.MaxNodes).Commands;
             var secondCommands=executor.ContactChanged(physical,false,GraphCompiler.MaxNodes).Commands;
-            var effects=GraphMechanicRecipeCatalog.Actions(mechanic,mechanic.DefaultX,velocityY);
+            var effects=GraphMechanicRecipeCatalog.Actions(mechanic,valueX,velocityY);
             if(firstCommands.Length!=effects.First.Length||secondCommands.Length!=effects.Second.Length||
                 firstCommands.Concat(secondCommands).Any(c=>c.EntityId!=a)||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Tint&&
@@ -2670,6 +2698,15 @@ public partial class MainWindow
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Opacity&&
                 (firstCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||secondCommands.Single().Kind!=GraphGameCommandKind.SetOpacity||
                  firstCommands.Single().Value!=mechanic.DefaultX||secondCommands.Single().Value!=mechanic.DefaultY))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Mirror&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetMirror||secondCommands.Single().Kind!=GraphGameCommandKind.SetMirror||
+                 firstCommands.Single().Value!=3||secondCommands.Single().Value!=2))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Scale&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetScale2D||secondCommands.Single().Kind!=GraphGameCommandKind.SetScale2D||
+                 firstCommands.Single().Value!=130||firstCommands.Single().SecondaryValue!=130||secondCommands.Single().Value!=80||secondCommands.Single().SecondaryValue!=80))||
+                (mechanic.Values==GraphMechanicRecipeCatalog.Settings.AngularSpeed&&
+                (firstCommands.Single().Kind!=GraphGameCommandKind.SetAngularVelocity2D||secondCommands.Single().Kind!=GraphGameCommandKind.SetAngularVelocity2D||
+                 firstCommands.Single().Value!=-20||secondCommands.Single().Value!=15))||
                 (mechanic.Values==GraphMechanicRecipeCatalog.Settings.Velocity&&
                 (firstCommands.Single().Kind!=GraphGameCommandKind.SetVelocity2D||secondCommands.Single().Kind!=GraphGameCommandKind.SetVelocity2D||
                  firstCommands.Single().Value!=mechanic.DefaultX||firstCommands.Single().SecondaryValue!=velocityY||

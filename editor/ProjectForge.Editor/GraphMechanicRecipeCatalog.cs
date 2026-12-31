@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 /// <summary>Paired event mechanics built exclusively from normal object rule actions.</summary>
 internal static class GraphMechanicRecipeCatalog
 {
-    internal enum Settings { None, Opacity, Light, Velocity, Tint }
+    internal enum Settings { None, Opacity, Light, Velocity, Tint, Mirror, Scale, AngularSpeed }
     internal sealed record Mechanic(string Id,string First,string Second,Settings Values,int DefaultX=0,int DefaultY=0)
     {
         internal string Title=>EditorLocalization.Get("Mechanic"+Id);
@@ -43,7 +43,22 @@ internal static class GraphMechanicRecipeCatalog
         new("AreaDrive",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Velocity,20,0),
         new("MovementDrive",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Velocity,20,0),
         new("ContactDrive",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Velocity,20,0),
-        new("SensorDrive",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Velocity,20,0)
+        new("SensorDrive",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Velocity,20,0),
+        new("HoldMirror",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Mirror,1,0),
+        new("HoldScale",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.Scale,125,100),
+        new("HoldSpin",GraphNodeTypes.KeyDown,GraphNodeTypes.KeyUp,Settings.AngularSpeed,60,0),
+        new("AreaMirror",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Mirror,1,0),
+        new("AreaScale",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.Scale,125,100),
+        new("AreaSpin",GraphNodeTypes.TriggerEnter,GraphNodeTypes.TriggerExit,Settings.AngularSpeed,60,0),
+        new("MovementMirror",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Mirror,1,0),
+        new("MovementScale",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.Scale,125,100),
+        new("MovementSpin",GraphNodeTypes.MovementStart,GraphNodeTypes.MovementStop,Settings.AngularSpeed,60,0),
+        new("ContactMirror",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Mirror,1,0),
+        new("ContactScale",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.Scale,125,100),
+        new("ContactSpin",GraphNodeTypes.ContactEnter,GraphNodeTypes.ContactExit,Settings.AngularSpeed,60,0),
+        new("SensorMirror",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Mirror,1,0),
+        new("SensorScale",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.Scale,125,100),
+        new("SensorSpin",GraphNodeTypes.SensorEnter,GraphNodeTypes.SensorExit,Settings.AngularSpeed,60,0)
     ];
     internal static (SceneGraphDraft.RuleAction[] First,SceneGraphDraft.RuleAction[] Second) Actions(Mechanic mechanic,int x,int y)=>mechanic.Id switch
     {
@@ -53,6 +68,9 @@ internal static class GraphMechanicRecipeCatalog
         "HoldLight" or "AreaLight" or "MovementLight" or "ContactLight" or "SensorLight"=>([new(GraphNodeTypes.SetLightRadius,x),new(GraphNodeTypes.SetLightIntensity,y)],[new(GraphNodeTypes.SetLightIntensity,0)]),
         "HoldTint" or "AreaTint" or "MovementTint" or "ContactTint" or "SensorTint"=>([new(GraphNodeTypes.SetTint,x)],[new(GraphNodeTypes.SetTint,y)]),
         "HoldAnimation" or "AreaAnimation" or "MovementAnimation" or "ContactAnimation" or "SensorAnimation"=>([new(GraphNodeTypes.ControlAnimation,Text:"resume")],[new(GraphNodeTypes.ControlAnimation,Text:"pause")]),
+        "HoldMirror" or "AreaMirror" or "MovementMirror" or "ContactMirror" or "SensorMirror"=>([new(GraphNodeTypes.SetMirror,x)],[new(GraphNodeTypes.SetMirror,y)]),
+        "HoldScale" or "AreaScale" or "MovementScale" or "ContactScale" or "SensorScale"=>([new(GraphNodeTypes.SetScale2D,x,SecondaryAmount:x)],[new(GraphNodeTypes.SetScale2D,y,SecondaryAmount:y)]),
+        "HoldSpin" or "AreaSpin" or "MovementSpin" or "ContactSpin" or "SensorSpin"=>([new(GraphNodeTypes.SetAngularVelocity2D,x)],[new(GraphNodeTypes.SetAngularVelocity2D,y)]),
         _=>throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"))
     };
     /// <summary>Filter by the actual paired event type, not its localized caption.</summary>
