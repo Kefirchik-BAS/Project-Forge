@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
@@ -175,8 +176,11 @@ public partial class MainWindow
                 throw new Exception("Primary timer parameters are hidden behind supporting note tools.");
             await FitChecked(timer, branch, yes, end);
             var yesStep=Steps().Single(button => Equals(button.Tag, yes));
+            bool PhraseCardVisible(Button card)=>card.Bounds.X+1>=phraseScroll.Offset.X&&
+                card.Bounds.Right<=phraseScroll.Offset.X+phraseScroll.Viewport.Width+1;
             Click(yesStep);
-            await Task.Delay(50);
+            for(int i=0;i<100&&!PhraseCardVisible(yesStep);i++)await Task.Delay(20);
+            if(!PhraseCardVisible(yesStep))throw new Exception("Selected action card was clipped by retained phrase scrolling.");
             if(yesStep.BorderBrush is not Avalonia.Media.ISolidColorBrush selectedBrush||
                 selectedBrush.Color!=Avalonia.Media.Color.Parse("#FFC678")||
                 yesStep.Content is not TextBlock selectedLabel||selectedLabel.FontWeight!=Avalonia.Media.FontWeight.SemiBold||
@@ -198,6 +202,9 @@ public partial class MainWindow
                 throw new Exception("Returning to graph lost the combined rule.");
             Click(fit);
             await FitChecked(timer, branch, yes, end);
+            for(int i=0;i<100&&(!PhraseCardVisible(Steps()[0])||phraseScroll.Offset.X>1);i++)await Task.Delay(20);
+            if(!PhraseCardVisible(Steps()[0])||phraseScroll.Offset.X>1)
+                throw new Exception("Returning from Rules clipped the first authored event in the phrase.");
             CaptureTestWindow(window, "studio-graph-rule");
             Find<ToggleButton>(window, "GraphSidebarNavigationTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(50);
@@ -254,6 +261,30 @@ public partial class MainWindow
             if (!Equals(tree.SelectedItem, variables.Items.OfType<TreeViewItem>().Single()) ||
                 Find<ToggleButton>(window,"GraphSidebarDataTab").IsChecked!=true)
                 throw new Exception("Dock variable navigation did not open the actual data inspector.");
+            // The focus mode expands the same canvas and restores the exact editor controls, not a second graph or inspector.
+            var focus=Find<ToggleButton>(window,"GraphStudioFocusToggle");
+            double regularCanvasWidth=canvas.Bounds.Width;
+            var savedSelection=GraphJson.Serialize(window.ObjectScriptDocumentForSmoke);
+            focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&(dock.IsEffectivelyVisible||rightTab.IsEffectivelyVisible||canvas.Bounds.Width<regularCanvasWidth+100);i++)await Task.Delay(20);
+            if(focus.IsChecked!=true||dockToggle.IsEnabled||dock.IsEffectivelyVisible||rightTab.IsEffectivelyVisible||
+                canvas.Bounds.Width<regularCanvasWidth+100||!savedSelection.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Graph focus mode did not expand the same unmodified graph workspace.");
+            CaptureTestWindow(window,"studio-graph-focus");
+            focus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&(!TreeReady()||!rightTab.IsEffectivelyVisible||Math.Abs(canvas.Bounds.Width-regularCanvasWidth)>3);i++)await Task.Delay(20);
+            if(focus.IsChecked==true||dockToggle.IsChecked!=true||!TreeReady()||!rightTab.IsEffectivelyVisible||Math.Abs(canvas.Bounds.Width-regularCanvasWidth)>3||
+                filter.Text!="Ключи"||rightTab.IsChecked!=true||!savedSelection.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Graph focus mode did not restore the structure filter, inspector tab or draft.");
+            window.RaiseEvent(new KeyEventArgs {RoutedEvent=InputElement.KeyDownEvent,Key=Key.F11});
+            for(int i=0;i<100&&rightTab.IsEffectivelyVisible;i++)await Task.Delay(20);
+            if(focus.IsChecked!=true||rightTab.IsEffectivelyVisible)throw new Exception("F11 did not enter graph focus.");
+            window.RaiseEvent(new KeyEventArgs {RoutedEvent=InputElement.KeyDownEvent,Key=Key.F,KeyModifiers=KeyModifiers.Control});
+            var searchTab=Find<ToggleButton>(window,"GraphSidebarNavigationTab");
+            for(int i=0;i<100&&(!searchTab.IsEffectivelyVisible||searchTab.IsChecked!=true);i++)await Task.Delay(20);
+            if(focus.IsChecked==true||!searchTab.IsEffectivelyVisible||searchTab.IsChecked!=true||
+                !savedSelection.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Ctrl+F did not restore the navigation sidebar from focus mode.");
             filter.Text="";
             await Task.Delay(50);
             var eventRow=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents")

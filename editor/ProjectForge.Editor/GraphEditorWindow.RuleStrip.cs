@@ -10,6 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private Grid? _studioGraphWithRule;
+    private ScrollViewer? _studioRulePhraseScroll;
     private readonly ComboBox _studioRuleRoot = new() { Name = "StudioGraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly WrapPanel _studioRulePhrase = new() { Name = "StudioGraphRulePhrase", Orientation = Orientation.Horizontal };
     private readonly Button _studioRuleEdit = new() { Name = "StudioGraphRuleEdit" };
@@ -71,6 +72,8 @@ internal sealed partial class GraphEditorWindow
             Name = "StudioGraphRulePhraseScroll", Content = _studioRulePhrase, MaxHeight = 73,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+        _studioRulePhraseScroll=phrase;
+        phrase.SizeChanged+=(_,_)=>RefreshStudioRulePhraseSelection();
         var ownerRow = new Grid { Children = { _studioRuleOwnerLabel, _studioRuleOwnerImage } };
         _studioRuleOwnerButton.Content = ownerRow;
         _studioRuleOwnerButton.Width = 36;
@@ -226,6 +229,7 @@ internal sealed partial class GraphEditorWindow
             if (!rebuild) { RefreshStudioRulePhraseSelection(); return; }
             _studioRulePhrase.Children.Clear();
             _studioRuleStepBrushes.Clear();
+            if(_studioRulePhraseScroll is {} phraseScroll)phraseScroll.Offset=default;
             if (next is not Guid entry)
             {
                 string key = _studioRuleChoices.Length == 0 ? "RuleNone" :
@@ -296,8 +300,17 @@ internal sealed partial class GraphEditorWindow
         if(reveal is {} target)
             Avalonia.Threading.Dispatcher.UIThread.Post(()=>
             {
-                if(target.IsEffectivelyVisible&&Equals(target.Tag,_studioRuleSelection)&&_studioRulePhrase.Children.Contains(target))
-                    target.BringIntoView();
+                if(_studioRulePhraseScroll is not {} scroll||!target.IsEffectivelyVisible||
+                    !Equals(target.Tag,_studioRuleSelection)||!_studioRulePhrase.Children.Contains(target)||
+                    scroll.Viewport.Width<=0||target.Bounds.Width<=0)return;
+                // The phrase may have retained a previous horizontal offset while the Rules view was visible.
+                // Reveal the exact card in this scroll surface, without bubbling a request into the graph canvas.
+                double left=target.Bounds.X,right=left+target.Bounds.Width,width=scroll.Viewport.Width;
+                double x=scroll.Offset.X;
+                if(left<x||target.Bounds.Width>width)x=left;
+                else if(right>x+width)x=right-width;
+                x=Math.Clamp(x,0,Math.Max(0,scroll.Extent.Width-width));
+                scroll.Offset=new Vector(x,0);
             },Avalonia.Threading.DispatcherPriority.Background);
     }
 }

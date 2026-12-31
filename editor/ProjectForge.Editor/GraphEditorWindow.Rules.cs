@@ -164,7 +164,12 @@ internal sealed partial class GraphEditorWindow
         _scroll.IsVisible = !visible;
         if (_studioGraphWithRule is not null) _studioGraphWithRule.IsVisible = !visible;
         if (_studioZoomBar is not null) _studioZoomBar.IsVisible = !visible;
-        if (!visible) RefreshStudioRuleStrip();
+        if (!visible)
+        {
+            RefreshStudioRuleStrip();
+            // The authored selection can be unchanged while the hidden phrase still retains an older scroll offset.
+            RefreshStudioRulePhraseSelection();
+        }
         if (visible)
         {
             RefreshRules();

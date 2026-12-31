@@ -64,7 +64,7 @@ internal sealed partial class GraphEditorWindow
         if (Content is Control root && root.Bounds.Width>0) width=Math.Min(width,root.Bounds.Width);
         if (ClientSize.Width>16) width=Math.Min(width,ClientSize.Width-16);
         if (width <= 0) return;
-        bool canDock = width >= 980;
+        bool canDock = !_studioFocusMode&&width >= 980;
         bool show = canDock && (_studioStructureRequested ?? true);
         double dockWidth=Math.Clamp(Math.Round(width*0.18),198,222);
         _structureDockToggle.IsEnabled = canDock;
