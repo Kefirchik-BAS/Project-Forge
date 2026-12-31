@@ -186,6 +186,7 @@ internal sealed partial class GraphEditorWindow
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
         Grid.SetRow(actions,2);layout.Children.Add(actions);
         var reload=MakeButton("ObjScriptLibraryRefresh",()=>{});reload.Name="ObjectScriptLibraryRefresh";actions.Children.Add(reload);
+        var usage=MakeButton("ObjUsageTitle",()=>{});usage.Name="ObjectScriptLibraryUsage";usage.IsEnabled=false;usage.IsVisible=!readyOnly;actions.Children.Add(usage);
         var attach=MakeButton(entity is null?"ObjScriptLibraryCompare":"ObjScriptLibraryConfigure",()=>{});attach.Name="ObjectScriptLibraryConfirm";attach.IsEnabled=false;attach.Classes.Add("primary");actions.Children.Add(attach);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         dialog.Content=layout;
@@ -235,6 +236,8 @@ internal sealed partial class GraphEditorWindow
             var selected=list.SelectedItem as ProjectObjectScriptLibrary.Entry;
             selectedTitle.Text=selected?.ToString()??T("ObjScriptLibrarySelect");
             attach.IsEnabled=!busy&&selected?.Package is not null&&!unavailable.ContainsKey(selected);
+            usage.IsVisible=!readyOnly&&sourceFilter.SelectedIndex==0;
+            usage.IsEnabled=!busy&&selected is {IsBuiltIn:false,Package:not null};
             favorite.IsVisible=sourceFilter.SelectedIndex==1;
             favorite.IsEnabled=!busy&&selected is {IsBuiltIn:true,Package:not null}&&ReadyObjectScriptGuide.IsKnownId(selected.File);
             favorite.Content=T(selected is not null&&favorites.Contains(selected)?"ObjScriptFavoriteRemove":"ObjScriptFavoriteAdd");
@@ -301,7 +304,7 @@ internal sealed partial class GraphEditorWindow
         async Task Load()
         {
             if(busy)return;
-            busy=true;reload.IsEnabled=false;list.IsEnabled=false;search.IsEnabled=false;sourceFilter.IsEnabled=false;attach.IsEnabled=false;
+            busy=true;reload.IsEnabled=false;list.IsEnabled=false;search.IsEnabled=false;sourceFilter.IsEnabled=false;attach.IsEnabled=usage.IsEnabled=false;
             status.Text=T("ObjScriptLibraryLoading");
             try
             {
@@ -358,6 +361,13 @@ internal sealed partial class GraphEditorWindow
         };
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
+        usage.Click+=async(_,_)=>{
+            if(busy||list.SelectedItem is not ProjectObjectScriptLibrary.Entry {IsBuiltIn:false,Package:not null} entry)return;
+            busy=true;reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=attach.IsEnabled=usage.IsEnabled=false;
+            try{await ShowProjectScriptUsagesAsync(dialog,entry);}
+            catch(Exception error){status.Text=error.Message;}
+            finally{busy=false;if(dialog.IsVisible){reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=true;Selection();}}
+        };
         attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry&&CurrentMatches().Contains(entry))dialog.Close(entry);};
         dialog.Opened+=async(_,_)=>await Load();
         return await dialog.ShowDialog<ProjectObjectScriptLibrary.Entry?>(owner);
