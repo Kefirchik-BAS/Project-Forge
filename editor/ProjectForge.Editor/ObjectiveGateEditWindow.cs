@@ -15,7 +15,7 @@ internal sealed class ObjectiveGateEditWindow:Window
     internal ObjectiveGateEditWindow(ObjectiveGateEditShape shape,ForgeSceneManifest scene,MissionHudEditShape[] huds,ForgeSceneManifest[] targets,CollectionObjectiveEditShape? collection=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("ScriptObjectiveEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=L("ScriptObjectiveEditTitle");Width=980;Height=690;MinWidth=650;MinHeight=420;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,string value,int limit)
         {
@@ -46,17 +46,27 @@ internal sealed class ObjectiveGateEditWindow:Window
         if(huds.Length>0){fields.Children.Add(hud);fields.Children.Add(captions);}
         var preview=new TextBlock{Name="ObjectiveEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="ObjectiveEditChanges",TextWrapping=TextWrapping.Wrap};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=8,Children={preview,changes}}};Grid.SetColumn(right,1);body.Children.Add(right);
+        var stock=new TextBox{Name="ObjectivePreviewValue",Text="0",MaxLength=11};
+        var simulated=new TextBlock{Name="ObjectivePreviewResult",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=shape.Key},stock,simulated}});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"ObjectiveEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),new TextBlock{Text=L("ScriptBranchEditChanges"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
         var entity=scene.Entities.Single(e=>e.Id==shape.Trigger);
         string outcome=shape.Action==ObjectiveGateAction.Win?L("ScriptObjectiveWin"):L("ScriptObjectiveTransition")+" · "+PortalRepairWindow.Destination.Safe(targets.Single(s=>s.SceneId==shape.Destination).Name)+" · "+shape.Destination!.Value.ToString("D");
         var header=new TextBlock{Text=EditorLocalization.Format("ScriptObjectiveEditIdentity",PortalRepairWindow.Destination.Safe(entity.Name),entity.Id.ToString("D"),shape.Key,outcome),TextWrapping=TextWrapping.Wrap};
         var status=new TextBlock{Name="ObjectiveEditStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
         var reset=new Button{Name="ObjectiveEditReset",Content=L("ScriptTimedEditResetLabel")};var cancel=new Button{Name="ObjectiveEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="ObjectiveEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Children={reset,cancel,apply}};foreach(var b in new[]{reset,cancel,apply})b.Margin=new Thickness(0,0,8,4);
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={reset,cancel,apply}};foreach(var b in new[]{reset,cancel,apply})b.Margin=new Thickness(0,0,8,4);
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new StackPanel{Spacing=4,Children={header,new TextBlock{Text=L("ScriptObjectiveEditHelp"),TextWrapping=TextWrapping.Wrap}}});
+        grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={header,new TextBlock{Text=L("ScriptObjectiveEditHelp"),TextWrapping=TextWrapping.Wrap}}}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=5,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         MissionHudEditShape? Selected()=>(hud.SelectedItem as HudChoice)?.Shape;
         ObjectiveGateEditValues Draft()=>new(int.TryParse(threshold.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:0,hint.Text??"",success.Text??"",
@@ -67,6 +77,10 @@ internal sealed class ObjectiveGateEditWindow:Window
         void Update()
         {
             var value=Draft();bool valid=Valid(value);int count=shape.ChangedCount(value);
+            simulated.Text=!valid?L("ScriptObjectiveEditInvalid"):
+                !int.TryParse(stock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int current)?L("RecipePreviewValueInvalid"):
+                current>=value.Threshold?value.Success+"\n"+outcome+"\n"+EditorLocalization.Format("RecipeQuestValue",shape.Key,current,current):
+                shape.FailurePrefix(value)+current.ToString(CultureInfo.CurrentCulture);
             string text=EditorLocalization.Format("ScriptObjectiveEditPreview",shape.Key,value.Threshold,outcome,shape.FailurePrefix(value)+L("ScriptCompositeEditActual"),value.Success);
             var diff=new List<string>();
             if(value.Threshold!=original.Threshold)diff.Add(original.Threshold+" → "+value.Threshold);
@@ -87,6 +101,7 @@ internal sealed class ObjectiveGateEditWindow:Window
             preview.Text=valid?text:collection is not null?L("GraphCollectionObjectiveExpandInvalid")+"\n\n"+text:L("ScriptObjectiveEditInvalid");changes.Text=count==0?L("ScriptTimedEditNoChanges"):string.Join("\n\n",diff);
             apply.IsEnabled=valid&&count>0;status.Text=!valid?L(collection is not null?"GraphCollectionObjectiveExpandInvalid":"ScriptObjectiveEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
+        stock.TextChanged+=(_,_)=>Update();
         foreach(var box in new[]{threshold,hint,success,initial,progress,ready})box.TextChanged+=(_,_)=>Update();
         hud.SelectionChanged+=(_,_)=>{var selected=Selected();captions.IsVisible=selected is not null;if(selected is not null){var before=selected.Initial;initial.Text=before.InitialText;progress.Text=before.ProgressText;ready.Text=before.ReadyText;}Update();};
         if(amount is not null)amount.TextChanged+=(_,_)=>Update();if(prefix is not null)prefix.TextChanged+=(_,_)=>Update();if(extras is not null)extras.SelectionChanged+=(_,_)=>Update();

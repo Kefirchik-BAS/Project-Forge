@@ -15,7 +15,7 @@ internal sealed class QuestTurnInEditWindow:Window
         MissionHudEditShape[]? linkedHuds=null,ForgeSceneManifest? scene=null,CollectionDeliveryEditShape? composition=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L(composition is not null?"ScriptCollectionDeliveryEditButton":shape.Repeatable?"ScriptExchangeEditTitle":"ScriptQuestEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
+        Title=L(composition is not null?"ScriptCollectionDeliveryEditButton":shape.Repeatable?"ScriptExchangeEditTitle":"ScriptQuestEditTitle");Width=1000;Height=720;MinWidth=660;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,string value,int limit,bool wrap)
@@ -57,13 +57,20 @@ internal sealed class QuestTurnInEditWindow:Window
         }
         var preview=new TextBlock{Name="QuestEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="QuestEditChanges",TextWrapping=TextWrapping.Wrap};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
-        body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=10,Children={
-            new TextBlock{Text=L("ScriptQuestEditPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
-            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}};
-        Grid.SetColumn(right,1);body.Children.Add(right);
+        var stock=new TextBox{Name="QuestPreviewStock",Text="0",MaxLength=11};
+        var rewardStock=new TextBox{Name="QuestPreviewReward",Text="0",MaxLength=11,IsVisible=shape.RewardKey is not null};
+        var near=new CheckBox{Name="QuestPreviewNear",Content=L("RecipePortalNear"),IsChecked=true};
+        var completed=new CheckBox{Name="QuestPreviewCompleted",Content=L("RecipeQuestAlready"),IsVisible=!shape.Repeatable};
+        var simulated=new TextBlock{Name="QuestPreviewResult",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},near,completed,
+            new TextBlock{Text=shape.StockKey},stock,new TextBlock{Text=shape.RewardKey,IsVisible=shape.RewardKey is not null},rewardStock,simulated}});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"QuestEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
         string outcome=shape.Action switch
         {
             QuestTurnInAction.Stay=>L("ScriptQuestStay"),QuestTurnInAction.Win=>L("ScriptObjectiveWin"),
@@ -79,9 +86,10 @@ internal sealed class QuestTurnInEditWindow:Window
         var reset=new Button{Name="QuestEditReset",Content=L("ScriptTimedEditResetLabel")};
         var cancel=new Button{Name="QuestEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="QuestEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new StackPanel{Spacing=4,Children={header,help,other}});
+        grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={header,help,other}}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int amount)?amount:0;
         MissionHudEditShape? SelectedHud()=>(hudChoice.SelectedItem as HudChoice)?.Shape;
@@ -97,6 +105,15 @@ internal sealed class QuestTurnInEditWindow:Window
         {
             var draft=Draft();int count=Count(draft);
             bool valid=Valid(draft);
+            bool stockValid=int.TryParse(stock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int inventory);
+            bool rewardValid=int.TryParse(rewardStock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int wallet);
+            simulated.Text=!valid?L("ScriptQuestEditInvalid"):!stockValid||shape.RewardKey is not null&&!rewardValid?L("RecipePreviewValueInvalid"):
+                near.IsChecked!=true?L("RecipePortalOutside"):!shape.Repeatable&&completed.IsChecked==true?L("ScriptQuestAlready"):
+                inventory<draft.Required?shape.MissingPrefix(draft.Required)+inventory.ToString(CultureInfo.CurrentCulture):
+                shape.RewardKey is not null&&wallet>int.MaxValue-draft.RewardAmount?L("ScriptQuestRewardFull"):
+                draft.SuccessText+"\n"+outcome+"\n"+EditorLocalization.Format("RecipeQuestValue",shape.StockKey,inventory,inventory-draft.Required)+
+                (shape.RewardKey is not null?"\n"+EditorLocalization.Format("RecipeQuestValue",shape.RewardKey,wallet,wallet+draft.RewardAmount):"")+
+                (!shape.Repeatable?"\n"+shape.CompletionKey+" = 1":"");
             string text=EditorLocalization.Format("ScriptQuestEditPreview",shape.StockKey,draft.Required,outcome,draft.SuccessText,shape.MissingPrefix(draft.Required)+L("ScriptCompositeEditActual"));
             if(reward is not null&&valid)text+="\n"+EditorLocalization.Format("ScriptQuestEditRewardPreview",shape.RewardKey??"",draft.RewardAmount,int.MaxValue-draft.RewardAmount);
             if(!shape.Repeatable)text+="\n"+EditorLocalization.Format("ScriptQuestEditCompletedPreview",shape.CompletionKey??"");
@@ -135,6 +152,8 @@ internal sealed class QuestTurnInEditWindow:Window
             apply.IsEnabled=valid&&count>0;
             status.Text=!valid?L(composition is not null?"ScriptCollectionDeliveryEditInvalid":"ScriptQuestEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
+        stock.TextChanged+=(_,_)=>Update();rewardStock.TextChanged+=(_,_)=>Update();
+        near.IsCheckedChanged+=(_,_)=>Update();completed.IsCheckedChanged+=(_,_)=>Update();
         if(pickupAmount is not null)pickupAmount.TextChanged+=(_,_)=>Update();if(pickupPrefix is not null)pickupPrefix.TextChanged+=(_,_)=>Update();
         required.TextChanged+=(_,_)=>Update();success.TextChanged+=(_,_)=>Update();if(reward is not null)reward.TextChanged+=(_,_)=>Update();
         hudChoice.SelectionChanged+=(_,_)=>{var selected=SelectedHud();hudFields.IsVisible=selected is not null;if(selected is not null)
