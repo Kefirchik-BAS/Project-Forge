@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -11,20 +14,43 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private sealed record PaletteEntry(string Label, string Keywords, Action Execute)
+    private sealed record PaletteEntry(string Label, string Keywords, Action Execute,string Category="PaletteCategoryProject")
     {
         public override string ToString() => Label;
     }
+
+    private static readonly string[] PaletteCategories=["PaletteCategoryAll","PaletteCategoryProject","PaletteCategoryScene",
+        "PaletteCategoryAssets","PaletteCategoryLogic","PaletteCategoryGroup","PaletteCategoryWorkspace"];
+
+    /// <summary>Classify stable command IDs rather than guessing from translated labels or current search terms.</summary>
+    private static string PaletteCategory(string key)=>key switch
+    {
+        "ButtonFitView" or "SceneQuickTitle" or "SceneOverviewTitle" or "RoomLayoutTitle" or "StudioSpriteToolsHint" or
+        "SceneObjectFindMenu" or "SceneHistoryTitle" or "SceneSelectionSetsManage" or "SelectionCombineTitle" or
+        "PreviousSelection" or "NextSelection" or "ComponentQueryTitle" or "SimilarSceneTitle" or "MaterialSelectMatching"
+            =>"PaletteCategoryScene",
+        "ButtonImport" or "DockToggle" or "DockLocate" or "ObjectSourcesTitle" or "ResourceBrowser" or "ResourceBrowserFloating" or
+        "PrototypeGalleryTitle" or "MaterialAudit" or "DependencyTitle" or "MaterialsTitle" or "AnimationReuseTitle" or "NewAnimationClipTitle"
+            =>"PaletteCategoryAssets",
+        "MechanicsTitle" or "GraphEditor" or "ControlMapTitle" or "CodeTitle" or "HudEditor"
+            =>"PaletteCategoryLogic",
+        _ when key.Contains("Prefab",StringComparison.Ordinal)=>"PaletteCategoryAssets",
+        _ when key.StartsWith("Hierarchy",StringComparison.Ordinal)||key.StartsWith("Group",StringComparison.Ordinal)||
+               key.StartsWith("Pinned",StringComparison.Ordinal)||key.Contains("PinnedInspector",StringComparison.Ordinal)||key=="ObjectArrayTitle"
+            =>"PaletteCategoryGroup",
+        _ when key.StartsWith("Workspace",StringComparison.Ordinal)=>"PaletteCategoryWorkspace",
+        _=>"PaletteCategoryProject"
+    };
 
     /// <summary>Expose existing tools and local profiles without duplicating their behavior.</summary>
     private IEnumerable<PaletteEntry> PaletteCommands()
     {
         PaletteEntry Tool(string key, string aliases, Action<object?, RoutedEventArgs> handler) =>
-            new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()));
+            new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key));
 
         var keys = _workspaceShortcuts.Bindings;
         PaletteEntry Bound(string key, string chord, string aliases, Action<object?, RoutedEventArgs> handler) =>
-            new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()));
+            new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key));
         // The first rows cover the ordinary create → edit → test → inspect → export workflow.
         // Every command uses its existing UI handler, including dirty-source and export-readiness checks.
         if (_layoutOpen && _currentProject is not null && _currentScene is not null)
@@ -49,6 +75,11 @@ public partial class MainWindow
             }
             yield return Bound("ButtonFitView", keys.FitScene, "вписать всё сцена вид fit all viewport scene", OnFitViewClick);
         }
+        if(CanOpenSceneOverview()) yield return Tool("SceneOverviewTitle","миникарта найти координаты перейти сцена map overview navigate",OnSceneOverviewClick);
+        if(CanCreatePrototypeShape()) yield return Tool("RoomLayoutTitle","комната сетка помещения стены пол проёмы room layout connected floor walls",OnRoomLayoutClick);
+        if(CanOpenViewportAuthoringTools()&&StudioSpriteTools.IsEffectivelyVisible) yield return new PaletteEntry(EditorLocalization.Get("StudioSpriteToolsHint"),
+            "инструменты спрайтов кисть штамп пипетка ластик sprite tools brush stamp picker eraser",
+            ()=>OnStudioSpriteTools(StudioSpriteTools,new RoutedEventArgs()),"PaletteCategoryScene");
         yield return Bound("DockToggle", keys.ResourceDock, "ресурсы панель assets browser drawer", OnToggleResourceDock);
         yield return Bound("DockLocate", keys.LocateResource, "спрайт материал источник выделение locate asset sprite", OnLocateResource);
         if (InspectorObjectSources.IsEnabled) yield return Tool("ObjectSourcesTitle", "источники объекта кадры звук материал object sources asset references", OnObjectResourceSourcesClick);
@@ -64,7 +95,7 @@ public partial class MainWindow
             foreach(var shape in PrototypeShapeAsset.QuickShapes())
                 yield return new PaletteEntry(EditorLocalization.Get(PrototypeShapeAsset.ActionKey(shape)),
                     "создать фигура спрайт прототип create prototype shape sprite "+shape,
-                    ()=>CreatePrototypeShape(shape,prototypeProject,prototypeScene));
+                    ()=>CreatePrototypeShape(shape,prototypeProject,prototypeScene),"PaletteCategoryAssets");
         }
         yield return Tool("ResourceBrowserFloating", "ресурсы вынос окно floating assets browser", OnFloatingResourceBrowserClick);
         yield return Tool("MaterialAudit", "проверка материалов ссылки material usage audit", OnMaterialAuditClick);
@@ -103,6 +134,10 @@ public partial class MainWindow
         if (GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick);
         if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
+        if (GroupFormationMenu.IsEnabled) yield return Tool("GroupFormationTitle","группа форма ряд сетка кольцо дуга group formation row grid ring arc",OnGroupFormationClick);
+        if (GroupAnimationRemoveMenu.IsEnabled) yield return Tool("GroupAnimationRemoveTitle","группа удалить снять анимацию закрепить кадр group remove animation",OnGroupAnimationRemoveClick);
+        if (GroupColliderRemoveMenu.IsEnabled) yield return Tool("GroupColliderRemoveTitle","группа удалить коллайдеры group remove colliders",OnGroupColliderRemoveClick);
+        if (GroupBindingRemoveMenu.IsEnabled) yield return Tool("GroupBindingRemoveTitle","группа снять привязку C# group remove script binding",OnGroupBindingRemoveClick);
         if (GroupVariationMenu.IsEnabled) yield return Tool("GroupVariationTitle", "разброс декор разнообразие случайный масштаб поворот variation random scatter transform", OnGroupVariationClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
         if (CanUseSceneSelectionSets()) yield return Tool("ComponentQueryTitle", "найти выделить компоненты без коллайдера фильтр component missing select", OnComponentQueryClick);
@@ -130,30 +165,30 @@ public partial class MainWindow
         yield return Tool("WorkspaceToggleOutput", "нижняя панель console dock output width", OnToggleOutputDockClick);
         yield return Tool("WorkspaceBottomPanelToggle", "нижняя панель свернуть развернуть output bottom panel collapse restore", OnToggleBottomPanelClick);
         yield return new PaletteEntry(ShortcutLabel("FocusSceneTip", _workspaceShortcuts.Bindings.FocusScene),
-            "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()));
+            "фокус сцена focus scene", () => OnFocusSceneClick(this, new RoutedEventArgs()),"PaletteCategoryWorkspace");
         yield return Tool("WorkspaceShortcuts", "горячие клавиши shortcuts keyboard", OnWorkspaceShortcutsClick);
         yield return Tool("WorkspaceProfiles", "профили workspace profiles", OnWorkspaceProfilesClick);
         if (_layoutOpen && ProjectHierarchyPanel.IsVisible)
         {
-            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAll"), "левая панель все разделы left rail all sections", () => SetLeftRailMode(LeftRailMode.All));
-            yield return new PaletteEntry(EditorLocalization.Get("LeftRailHierarchy"), "левая панель полная иерархия left rail full hierarchy", () => SetLeftRailMode(LeftRailMode.Hierarchy));
-            yield return new PaletteEntry(EditorLocalization.Get("LeftRailProject"), "левая панель проект сцены left rail project scenes", () => SetLeftRailMode(LeftRailMode.Project));
-            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAssets"), "левая панель ресурсы префабы left rail assets prefabs", () => SetLeftRailMode(LeftRailMode.Assets));
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAll"), "левая панель все разделы left rail all sections", () => SetLeftRailMode(LeftRailMode.All),"PaletteCategoryWorkspace");
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailHierarchy"), "левая панель полная иерархия left rail full hierarchy", () => SetLeftRailMode(LeftRailMode.Hierarchy),"PaletteCategoryWorkspace");
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailProject"), "левая панель проект сцены left rail project scenes", () => SetLeftRailMode(LeftRailMode.Project),"PaletteCategoryWorkspace");
+            yield return new PaletteEntry(EditorLocalization.Get("LeftRailAssets"), "левая панель ресурсы префабы left rail assets prefabs", () => SetLeftRailMode(LeftRailMode.Assets),"PaletteCategoryWorkspace");
         }
         if (_layoutOpen)
         {
-            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetScene"), "раскладка сцена layout scene", () => ApplyWorkspacePreset(WorkspacePreset.Scene));
-            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetResources"), "раскладка ресурсы layout resources", () => ApplyWorkspacePreset(WorkspacePreset.Resources));
-            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetConsole"), "раскладка консоль layout console", () => ApplyWorkspacePreset(WorkspacePreset.Console));
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetScene"), "раскладка сцена layout scene", () => ApplyWorkspacePreset(WorkspacePreset.Scene),"PaletteCategoryWorkspace");
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetResources"), "раскладка ресурсы layout resources", () => ApplyWorkspacePreset(WorkspacePreset.Resources),"PaletteCategoryWorkspace");
+            yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetConsole"), "раскладка консоль layout console", () => ApplyWorkspacePreset(WorkspacePreset.Console),"PaletteCategoryWorkspace");
             if (_previousPresetLayout is not null)
-                yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetPrevious"), "раскладка назад previous layout", RestorePreviousWorkspacePreset);
+                yield return new PaletteEntry(EditorLocalization.Get("WorkspacePresetPrevious"), "раскладка назад previous layout", RestorePreviousWorkspacePreset,"PaletteCategoryWorkspace");
         }
         foreach (var profile in _workspaceProfiles.Items)
             yield return new PaletteEntry(EditorLocalization.Get("WorkspaceQuickSwitch") + " › " + profile.Name,
                 "профиль profile", () =>
                 {
                     if (_workspaceProfiles.Items.Contains(profile)) ApplyPanelProfile(profile.Layout);
-                });
+                },"PaletteCategoryWorkspace");
     }
 
     /// <summary>Match all bilingual query tokens, preferring exact label, label prefix and all-label matches over aliases.
@@ -188,34 +223,51 @@ public partial class MainWindow
         var paused = _runtimePaused;
         var commands = PaletteCommands().ToArray();
         var search = new TextBox { Name = "CommandPaletteSearch", PlaceholderText = EditorLocalization.Get("PaletteHint"), MaxLength = 200 };
+        var category=new ComboBox{Name="CommandPaletteCategory",HorizontalAlignment=HorizontalAlignment.Stretch};
+        category.ItemsSource=PaletteCategories.Select(key=>EditorLocalization.Get(key)).ToArray();
+        category.SelectedIndex=0;
+        Avalonia.Automation.AutomationProperties.SetName(category,EditorLocalization.Get("PaletteCategoryLabel"));
+        var resultCount=new TextBlock{Name="CommandPaletteCount",FontSize=11,VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap};
         var results = new ListBox { Name = "CommandPaletteResults" };
+        results.ItemTemplate=new FuncDataTemplate<PaletteEntry>((entry,_)=>
+            entry is null?null:new StackPanel{Spacing=2,Margin=new Thickness(3),Children={
+                new TextBlock{Text=entry.Label,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=EditorLocalization.Get(entry.Category),FontSize=11,Opacity=.75,TextWrapping=TextWrapping.Wrap}}});
         var empty = new TextBlock { Name = "CommandPaletteEmpty", Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
-        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,*,Auto") };
-        body.Children.Add(search);
-        Grid.SetRow(results, 1);
+        var filter=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=8,Children={category}};
+        Grid.SetColumn(resultCount,1);filter.Children.Add(resultCount);
+        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),RowSpacing=6 };
+        body.Children.Add(search);Grid.SetRow(filter,1);body.Children.Add(filter);
+        Grid.SetRow(results, 2);
         body.Children.Add(results);
-        Grid.SetRow(empty, 1);
+        Grid.SetRow(empty, 2);
         body.Children.Add(empty);
-        var hint = new TextBlock { Text = EditorLocalization.Get("PaletteKeys"), Margin = new Thickness(0,8,0,0) };
-        Grid.SetRow(hint, 2);
-        body.Children.Add(hint);
+        var hint = new TextBlock { Text = EditorLocalization.Get("PaletteKeys"), TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center };
+        var open=new Button{Name="CommandPaletteOpen",Content=EditorLocalization.Get("PaletteOpen"),IsEnabled=false};
+        open.Classes.Add("primary");
+        var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={hint}};
+        Grid.SetColumn(open,1);footer.Children.Add(open);Grid.SetRow(footer,3);body.Children.Add(footer);
         var window = new Window
         {
             Name = "CommandPaletteWindow", Title = EditorLocalization.Get("PaletteTitle"), Content = body,
-            Width = 520, Height = 410, MinWidth = 350, MinHeight = 210,
+            Width = 650, Height = 510, MinWidth = 400, MinHeight = 320,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 
-        string shownQuery = "";
-        bool CurrentResults() => shownQuery == (search.Text ?? "");
+        string shownQuery = "";int shownCategory=0;
+        bool CurrentResults() => shownQuery == (search.Text ?? "")&&shownCategory==category.SelectedIndex;
         void Refresh()
         {
             shownQuery = search.Text ?? "";
-            var matches = FilterPalette(commands, shownQuery);
+            shownCategory=category.SelectedIndex;
+            var scoped=shownCategory>0&&shownCategory<PaletteCategories.Length?commands.Where(c=>c.Category==PaletteCategories[shownCategory]):commands.AsEnumerable();
+            var matches = FilterPalette(scoped, shownQuery);
             results.ItemsSource = matches;
+            resultCount.Text=EditorLocalization.Format("PaletteResultCount",matches.Length,commands.Length);
             results.SelectedIndex = matches.Length > 0 ? 0 : -1;
             empty.IsVisible = matches.Length == 0;
             results.IsVisible = !empty.IsVisible;
+            open.IsEnabled=results.SelectedItem is PaletteEntry;
         }
 
         void Accept()
@@ -227,6 +279,9 @@ public partial class MainWindow
         }
 
         search.TextChanged += (_, _) => Refresh();
+        category.SelectionChanged+=(_,_)=>Refresh();
+        results.SelectionChanged+=(_,_)=>open.IsEnabled=results.SelectedItem is PaletteEntry;
+        open.Click+=(_,_)=>Accept();
         search.KeyDown += (_, e) =>
         {
             if (e.Key is not (Key.Up or Key.Down)) return;
@@ -255,7 +310,7 @@ public partial class MainWindow
         if (!CanUseResources() || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
             selectedLead != _selectedEntityId || !selectedIds.SetEquals(SelectedIds()) ||
             !ReferenceEquals(runtime, _runtimeService) || paused != _runtimePaused ||
-            !PaletteCommands().Any(command => command.Label == chosen.Label && command.Keywords == chosen.Keywords))
+            !PaletteCommands().Any(command => command.Label == chosen.Label && command.Keywords == chosen.Keywords&&command.Category==chosen.Category))
         { SetStatus(EditorLocalization.Get("PaletteContextChanged"), warning: true); return; }
         chosen.Execute();
     }

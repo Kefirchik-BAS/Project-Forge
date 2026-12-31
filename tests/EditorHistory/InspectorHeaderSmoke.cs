@@ -345,6 +345,30 @@ public partial class MainWindow
         _hiddenObjects.Add(b.Id);_fixedObjects.Add(b.Id);
         _cameraZoom=1.25;_cameraOffset=new Point(50,-30);RefreshHierarchy(a.Id);
         var before=_currentScene!;byte[] saved=File.ReadAllBytes(before.SceneFilePath);
+        var commands=PaletteCommands().ToArray();
+        if(FilterPalette(commands,"room layout connected").Single().Category!="PaletteCategoryScene"||
+            FilterPalette(commands,"map overview navigate").Single().Category!="PaletteCategoryScene"||
+            FilterPalette(commands,"sprite tools brush").Single().Category!="PaletteCategoryScene")
+            throw new Exception("New scene tools not discoverable from command search.");
+        OnPaletteClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="CommandPaletteWindow"),"Categorized palette missing.");
+        var palette=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="CommandPaletteWindow");
+        try
+        {
+            var category=Field<ComboBox>(palette,"CommandPaletteCategory");var search=Field<TextBox>(palette,"CommandPaletteSearch");
+            var list=Field<ListBox>(palette,"CommandPaletteResults");
+            category.SelectedIndex=2;
+            await Until(()=>list.Items.OfType<PaletteEntry>().Any()&&list.Items.OfType<PaletteEntry>().All(x=>x.Category=="PaletteCategoryScene"),"Scene category not exact.");
+            search.Text="map overview navigate";
+            await Until(()=>list.Items.OfType<PaletteEntry>().Count()==1&&list.Items.OfType<PaletteEntry>().First().Label==EditorLocalization.Get("SceneOverviewTitle"),"Categorized scene map search missing.");
+            CaptureTestWindow(palette,"studio-group-dashboard-command-categories");
+            category.SelectedIndex=3;Click(Field<Button>(palette,"CommandPaletteOpen"));
+            await Until(()=>list.ItemCount==0&&!Field<Button>(palette,"CommandPaletteOpen").IsEnabled,"Category change retained stale command.");
+            if(!palette.IsVisible)throw new Exception("Stale category executed a command.");
+            palette.Close();await Until(()=>!palette.IsVisible&&IsEnabled,"Palette did not close.");
+        }
+        finally{if(palette.IsVisible)palette.Close();}
+        if(!ReferenceEquals(before,_currentScene)||_cameraOffset!=new Point(50,-30)||HasChanges)throw new Exception("Palette filtering modified scene.");
         var review=SceneOverviewPlan.Build(before,_hiddenObjects,_fixedObjects,new Rect(-200,-150,400,300));
         if(review.Points.Length!=3||review.Tiles.Length!=2||review.Tiles.Sum(r=>r.Count)!=2||review.Tiles.Sum(r=>r.Solid)!=1||
             !review.Points.Any(p=>p.Id==b.Id&&p.Hidden&&p.Locked&&!p.Enabled)||
