@@ -680,6 +680,26 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(_insertCameraZone);
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
         side.Children.Add(Label(T("GraphVariables"), true));
+        var variableSearch = new TextBox { Name="StudioVariableSearch", PlaceholderText=T("StudioFindVariable"), MaxLength=96 };
+        variableSearch.KeyDown+=(_,e)=>
+        {
+            if(e.Key==Key.Escape){ variableSearch.Text=""; e.Handled=true; }
+            if(e.Key!=Key.Enter || string.IsNullOrWhiteSpace(variableSearch.Text))return;
+            e.Handled=true;
+            var choices=_variablePicker.Items.OfType<Choice>().ToArray();
+            int start=_variablePicker.SelectedIndex;
+            for(int offset=1;offset<=choices.Length;offset++)
+            {
+                int index=(start+offset)%choices.Length;
+                var choice=choices[index];
+                if(!ContainsPaletteTerm(choice.ToString()+" "+choice.Id,variableSearch.Text.Trim()))continue;
+                _variablePicker.SelectedIndex=index;
+                _status.Text=choice.ToString();
+                return;
+            }
+            _status.Text=T("StudioVariableNotFound");
+        };
+        side.Children.Add(variableSearch);
         side.Children.Add(_variablePicker);
         side.Children.Add(MakeButton("GraphUses", async () =>
             await ShowVariableUsesAsync((_variablePicker.SelectedItem as Choice)?.Id)));
@@ -2111,6 +2131,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         _inspector.Children.Add(BuildStudioInspectorHeading(node));
         AddRecordedValues(id);
+        AddVariableLinks(node);
         var ruleOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
         foreach (var linkedId in LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ruleOwner)?new[]{ruleOwner}:Array.Empty<Guid>()).Distinct())
         {

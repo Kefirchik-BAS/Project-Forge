@@ -100,6 +100,7 @@ internal sealed partial class RuntimePreviewWindow
         var events = AddLogicDebuggerSection(content, LogicDebuggerSection.Events);
         events.Children.Add(_logicFunctionTraceRecord);
         BuildLogicSourceNavigation(events);
+        BuildLiveSteps(events);
         events.Children.Add(_logicDebugText);
         _logicFunctionTraceRecord.GotFocus += (_, _) => _runtimeService.SetPreviewFocus(false);
         _logicFunctionTraceRecord.LostFocus += (_, _) => _runtimeService.SetPreviewFocus(IsActive);
@@ -345,6 +346,7 @@ internal sealed partial class RuntimePreviewWindow
         var snapshot = selected?.Snapshot ?? _runtimeService.InspectLogic();
         RefreshLogicNodeValues(snapshot, selected is not null);
         RefreshLogicSourceNavigation(snapshot);
+        UpdateLiveSteps(snapshot);
 
         var text = new StringBuilder();
         if (selected is not null)
