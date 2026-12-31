@@ -196,6 +196,47 @@ internal sealed class TileMapDraft
         return Commit(LayerChanges(review.Request,out _,out _,out _,out _),review.Request.CellSize);
     }
 
+    /// <summary>Inspect the exact signed page or entire scene, optionally restricted to one visual layer.</summary>
+    private IEnumerable<TileCell> AssetScope(int layer,bool whole,int x,int y)=>_cells.Values.Where(c=>
+        (layer<0||c.Layer==layer)&&(whole||((long)c.X>=x&&(long)c.X<(long)x+TileMapEditorWindow.Columns&&
+            (long)c.Y>=y&&(long)c.Y<(long)y+TileMapEditorWindow.Rows)));
+
+    /// <summary>List distinct authored path identities and counts; do not load images or change the brush.</summary>
+    internal TileAssetUsage[] AssetUsage(int layer,bool whole,int x,int y)=>AssetScope(layer,whole,x,y)
+        .GroupBy(c=>c.AssetPath,StringComparer.Ordinal).Select(g=>new TileAssetUsage(g.Key,g.Count(),
+            g.Count(c=>c.Solid),g.Count(c=>c.Region.HasValue),g.Count(c=>c.AutoTerrain)))
+        .OrderByDescending(a=>a.Count).ThenBy(a=>a.Path,StringComparer.Ordinal).ToArray();
+
+    /// <summary>Review the exact atlas compatibility and limits before changing any tile path.</summary>
+    internal TileReplaceReview ReviewReplacement(TileReplaceRequest request)
+    {
+        if(request.Revision!=Revision)return new(request,0,0,0,"TileMoveStale");
+        if(request.Layer is <-1 or >=SceneTileMap.LayerCount||request.Source==request.Target.Path||
+            request.Target.Path.Length>1024||!ForgeSceneSprite2D.IsValidAssetPath(request.Target.Path)||
+            request.Target.Path.Contains('\\')||request.Target.Size.Width is <1 or >8192||
+            request.Target.Size.Height is <1 or >8192||(long)request.Target.Size.Width*request.Target.Size.Height>64_000_000||request.Size is <SceneTileMap.MinCellSize or >SceneTileMap.MaxCellSize)
+            return new(request,0,0,0,"TileMapInvalidStroke");
+        var tiles=AssetScope(request.Layer,request.Whole,request.X,request.Y).Where(c=>c.AssetPath==request.Source).ToArray();
+        int invalid=tiles.Count(c=>!SceneTileMap.ValidCell(request.Size,c.X,c.Y)||
+            c.Region.HasValue&&!TileAutoTerrain.Fits(c,request.Target.Size));
+        string? error=tiles.Length==0?"TileLayerNoChange":invalid>0?"TileReplaceIncompatible":
+            _cells.Values.Sum(p=>(long)p.AssetPath.Length)+(long)tiles.Length*(request.Target.Path.Length-request.Source.Length)>
+                SceneTileMap.MaxAssetChars?"TileMapLimit":null;
+        return new(request,tiles.Length,tiles.Count(c=>c.Solid),invalid,error);
+    }
+
+    /// <summary>Apply a reviewed path swap, keeping atlas coordinates, orientation, solidity and layer in one Undo.</summary>
+    internal bool ReplaceAsset(TileReplaceReview reviewed)
+    {
+        var current=ReviewReplacement(reviewed.Request);
+        if(!reviewed.CanApply||!current.CanApply||current!=reviewed)
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        var r=reviewed.Request;
+        var changes=AssetScope(r.Layer,r.Whole,r.X,r.Y).Where(c=>c.AssetPath==r.Source)
+            .Select(c=>new CellChange((c.Layer,c.X,c.Y),c,c with{AssetPath=r.Target.Path})).ToArray();
+        return Commit(changes,r.Size);
+    }
+
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
@@ -412,7 +453,9 @@ internal sealed class TileMapEditorWindow : Window
         atlas.Click+=async(_,_)=>await OpenAtlasAsync();
         var layerTransfer=new Button{Name="TileLayerTransfer",Content=T("TileLayerTitle"),Margin=new Thickness(3)};
         ToolTip.SetTip(layerTransfer,T("TileLayerHelp"));layerTransfer.Click+=async(_,_)=>await OpenLayerTransferAsync();
-        layers.Children.Add(layerTransfer);layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
+        var replaceTexture=new Button{Name="TileReplaceTexture",Content=T("TileReplaceTitle"),Margin=new Thickness(3)};
+        ToolTip.SetTip(replaceTexture,T("TileReplaceHelp"));replaceTexture.Click+=async(_,_)=>await OpenAssetReplacementAsync();
+        layers.Children.Add(layerTransfer);layers.Children.Add(replaceTexture);layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
         var presets=new WrapPanel{Orientation=Orientation.Horizontal};
         void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
         Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
@@ -786,6 +829,28 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Round-trippable bounded integer world cell size.</summary>
     private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
         ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
+
+    /// <summary>Use the current brush's exact image as a replacement; retain every existing tile's other properties.</summary>
+    private async Task OpenAssetReplacementAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion||_asset.SelectedItem is not AssetChoice asset)return;
+        try
+        {
+            int size=ReadSize();
+            // The one-cell transient preset invokes the existing bounded project-local image/hash review;
+            // it is never saved to the stamp library and does not change the brush.
+            var target=TileStampStore.ReviewAssets(_directory,new TileStampPreset("replacement",size,0,false,1,1,
+                [new TileCell(0,0,asset.Path)])).Single();
+            var review=await new TileMapAssetReplaceWindow(_draft,target,_x,_y,size,_layer.SelectedIndex).ShowDialog<TileReplaceReview?>(this);
+            if(review is null||_surface.HasActiveGesture||_movingRegion)return;
+            if(ReadSize()!=size||(_asset.SelectedItem as AssetChoice)?.Path!=target.Path)
+                throw new InvalidDataException(T("TileMoveStale"));
+            TileStampStore.ConfirmAssets(_directory,[target]);
+            if(_draft.ReplaceAsset(review)){_moveSource=null;RefreshStatus(EditorLocalization.Format("TileReplaceDone",review.Count));}
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
 
     /// <summary>Show a layer transfer review without altering the map until the exact request is confirmed.</summary>
     private async Task OpenLayerTransferAsync()
