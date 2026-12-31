@@ -186,12 +186,8 @@ internal sealed partial class GraphEditorWindow
                     {
                         string owner = owners.TryGetValue(entry.EntryNodeId, out var ownerId)
                             ? StudioRuleOwnerCaption(ownerId,entities.GetValueOrDefault(ownerId),duplicateOwners)+" · " : "";
-                        string name=NoteLabel(entry.EntryNodeId,entry.Label);
-                        if(events[entry.EntryNodeId].FirstOrDefault() is {} authored&&
-                            !string.IsNullOrWhiteSpace(authored.Name)&&
-                            !string.Equals(authored.Name,authored.EventTypeId,StringComparison.OrdinalIgnoreCase)&&
-                            !string.Equals(authored.Name,name,StringComparison.OrdinalIgnoreCase))
-                            name=authored.Name+" · "+name;
+                        var authored=events[entry.EntryNodeId].FirstOrDefault();
+                        string name=StudioNodeCaption(entry.EntryNodeId,entry.Label,authored?.Name,authored?.EventTypeId);
                         return new Choice(entry.EntryNodeId,owner+name);
                     }).ToArray();
                 var duplicateLabels=labels.GroupBy(choice=>choice.Label,StringComparer.OrdinalIgnoreCase)

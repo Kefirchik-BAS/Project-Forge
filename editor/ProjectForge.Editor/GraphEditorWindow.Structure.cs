@@ -122,6 +122,19 @@ internal sealed partial class GraphEditorWindow
         }
     }
 
+    /// <summary>Object-rule titles are stored as node notes, while some event declarations have an authored name.
+    /// Show a bounded title instead of treating the note marker as the title itself.</summary>
+    private string StudioNodeCaption(Guid id,string type,string? authoredName=null,string? internalName=null)
+    {
+        string? title=!string.IsNullOrWhiteSpace(authoredName)&&
+            !string.Equals(authoredName,internalName,StringComparison.OrdinalIgnoreCase)&&
+            !string.Equals(authoredName,type,StringComparison.OrdinalIgnoreCase)
+            ?authoredName:_draft.NodeNote(id);
+        if(string.IsNullOrWhiteSpace(title))return type;
+        string preview=GraphNodeNotes.Preview(title,48);
+        return string.Equals(preview,type,StringComparison.OrdinalIgnoreCase)?type:preview+" · "+type;
+    }
+
     /// <summary>Only the open navigation section builds an index; unchanged drafts/queries retain their actual controls.</summary>
     private void RefreshStructureNavigator()
     {
@@ -138,7 +151,7 @@ internal sealed partial class GraphEditorWindow
         bool Matches(string s)=>words.All(w=>s.Contains(w,StringComparison.OrdinalIgnoreCase));
         string Full(Guid id)=>id.ToString("D")+" "+id.ToString("N");
         StructureEntry Node(GraphNode node,Guid parent)=>new(StructureKind.Node,node.Id,parent,
-            NoteLabel(node.Id,NodeLabel(node.NodeTypeId)),
+            StudioNodeCaption(node.Id,NodeLabel(node.NodeTypeId)),
             string.Join(" ",NodeLabel(node.NodeTypeId),node.NodeTypeId,_draft.NodeNote(node.Id),Summary(node),Full(node.Id)),[]);
         var nodes=document.Nodes.ToDictionary(n=>n.Id);
         var functionCalls=document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.CallFunction)
@@ -158,10 +171,8 @@ internal sealed partial class GraphEditorWindow
         var events=document.Events.Where(e=>nodes.ContainsKey(e.EntryNodeId)).Select(e=>
         {
             var n=Node(nodes[e.EntryNodeId],e.Id);
-            // Prefer a meaningful authored event name, while keeping type and exact IDs searchable.
-            string type=NoteLabel(e.EntryNodeId,NodeLabel(e.EventTypeId));
-            string caption=string.IsNullOrWhiteSpace(e.Name)||string.Equals(e.Name,e.EventTypeId,StringComparison.OrdinalIgnoreCase)||
-                string.Equals(e.Name,type,StringComparison.OrdinalIgnoreCase)?type:e.Name+" · "+type;
+            // Prefer the actual authored name or object-rule title, while keeping type and exact IDs searchable.
+            string caption=StudioNodeCaption(e.EntryNodeId,NodeLabel(e.EventTypeId),e.Name,e.EventTypeId);
             return n with{Caption=caption, Search=n.Search+" "+e.Name+" "+Full(e.Id)};
         });
         var functions=_draft.LocalFunctions().Where(f=>nodes.ContainsKey(f.EntryNodeId)).Select(f=>
@@ -192,7 +203,7 @@ internal sealed partial class GraphEditorWindow
             string caption=duplicates.Contains(row.Caption)?row.Caption+" ["+row.Id.ToString("N")[..8]+"]":row.Caption;
             var item=new TreeViewItem{Header=new TextBlock{Text=caption,TextWrapping=TextWrapping.Wrap},
                 Tag=row,IsExpanded=expanded.Contains(row.Key)||query.Length>0};
-            ToolTip.SetTip(item,row.Caption+"\n"+row.Id.ToString("D"));
+            ToolTip.SetTip(item,row.Caption+"\n"+row.Id.ToString("D")+(row.Kind==StructureKind.Node&&_draft.NodeNote(row.Id) is {} note?"\n"+note:""));
             var childDuplicates=Duplicates(row.Children);
             foreach(var child in row.Children.Where(c=>direct||Matches(c.Search)))item.Items.Add(Render(child,true,childDuplicates));
             return item;

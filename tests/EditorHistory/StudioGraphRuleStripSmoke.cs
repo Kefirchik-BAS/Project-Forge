@@ -36,6 +36,7 @@ public partial class MainWindow
         draft.Connect(branch, "false", end);
         var timer = draft.AddNode(GraphNodeTypes.Timer, 30, 230);
         draft.SetProperties(timer, "", null, 2, repeat: true);
+        draft.SetNodeNote(timer,"Доступ по таймеру");
         draft.Connect(timer, "out", branch);
         var loose = draft.AddNode(GraphNodeTypes.Message, 3100, 2500);
         draft.SetProperties(loose, "Несвязанный узел", null, 0);
@@ -94,6 +95,7 @@ public partial class MainWindow
             var ownerImage = Find<Image>(window,"StudioGraphRuleOwnerImage");
             if (!Equals(Steps()[0].Tag, timer) || !Equals(ownerButton.Tag,door.Id) ||
                 !ownerButton.IsEffectivelyVisible || !ownerImage.IsEffectivelyVisible || ownerImage.Source is null ||
+                !rootPicker.SelectedItem!.ToString()!.Contains("Доступ по таймеру",StringComparison.Ordinal)||
                 rootPicker.SelectedItem!.ToString()!.Contains(Short(timer))||rootPicker.SelectedItem!.ToString()!.Contains(Short(door.Id))||
                 ToolTip.GetTip(ownerButton)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
                 ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
@@ -167,7 +169,7 @@ public partial class MainWindow
             await Task.Delay(50);
             var eventRow=tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents")
                 .Items.OfType<TreeViewItem>().Single(x=>ToolTip.GetTip(x)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)==true);
-            if(eventRow.Header is not TextBlock eventTitle||eventTitle.Text!.Contains(Short(timer),StringComparison.Ordinal)||
+            if(eventRow.Header is not TextBlock eventTitle||!eventTitle.Text!.Contains("Доступ по таймеру",StringComparison.Ordinal)||eventTitle.Text.Contains(Short(timer),StringComparison.Ordinal)||
                 ScrollViewer.GetHorizontalScrollBarVisibility(tree)!=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled)
                 throw new Exception("Unique structure captions should stay readable without a horizontal UUID scroll.");
             tree.SelectedItem=eventRow;
