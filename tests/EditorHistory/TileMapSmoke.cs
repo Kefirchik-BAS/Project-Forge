@@ -949,6 +949,39 @@ public partial class MainWindow
         if(pattern.Width!=3||pattern.Height!=2||pattern.Tiles.Count!=2||pattern.Tiles[0]!=new TileCell(0,0,atlasPath,true,0,crop,orientation)||
             pattern.Tiles[1]!=new TileCell(2,1,alternate)||stamps.CanUndo||!pattern.FitsPage((9,7),(-12,-9))||
             pattern.FitsPage((10,7),(-12,-9))) throw new Exception("Stamp rectangle, bounds, layer isolation or attributes");
+        // Whole-pattern transforms preserve texture metadata and compose world mirrors after authored rotation.
+        var stampTurns=pattern.Transform(TileStampTransform.Clockwise,32);
+        var stampExpected=pattern.Tiles[0] with{X=1,Y=0,Orientation=orientation with{QuarterTurns=(orientation.QuarterTurns+1)%4}};
+        if(stampTurns.Width!=2||stampTurns.Height!=3||!stampTurns.Tiles.Contains(stampExpected)||
+            !stampTurns.Tiles.Contains(pattern.Tiles[1] with{X=0,Y=2,Orientation=new TileOrientation(1,false,false)})||
+            !stampTurns.Transform(TileStampTransform.Counterclockwise,32).SamePattern(pattern)||
+            !stampTurns.Transform(TileStampTransform.Clockwise,32).Transform(TileStampTransform.Clockwise,32)
+                .Transform(TileStampTransform.Clockwise,32).SamePattern(pattern))
+            throw new Exception("Stamp quarter-turn coordinates or exact orientation roundtrip.");
+        var stampMirror=pattern.Transform(TileStampTransform.MirrorX,32);
+        if(!stampMirror.Tiles.Contains(pattern.Tiles[0] with{X=2,Orientation=orientation with
+                {QuarterTurns=(4-orientation.QuarterTurns)%4,FlipX=!orientation.FlipX}})||
+            !stampMirror.Transform(TileStampTransform.MirrorX,32).SamePattern(pattern)||
+            !pattern.Transform(TileStampTransform.MirrorY,32).Transform(TileStampTransform.MirrorY,32).SamePattern(pattern)||
+            !pattern.Transform(TileStampTransform.HalfTurn,32).Transform(TileStampTransform.HalfTurn,32).SamePattern(pattern))
+            throw new Exception("Stamp world-axis mirrors or half-turn.");
+        var stampWide=new TileMapStamp(24,2,[new TileCell(0,0,tile)]);
+        Reject(()=>stampWide.Transform(TileStampTransform.Clockwise,32));
+        var compositeTurnSource=new TileMapStamp(3,2,[new TileCell(0,0,atlasPath,true,0,crop,orientation),
+            new TileCell(0,0,alternate,false,3),new TileCell(2,1,tile,false,2,new TileSourceRect(0,0,16,16),AutoTerrain:true)],true);
+        var compositeTurn=compositeTurnSource.Transform(TileStampTransform.Clockwise,32);
+        if(!compositeTurn.AllLayers||compositeTurn.Tiles.Count!=3||compositeTurn.Tiles.Count(c=>c.X==1&&c.Y==0)!=2||
+            compositeTurn.Tiles.Single(c=>c.AutoTerrain)!=(compositeTurnSource.Tiles[2] with{X=0,Y=2}))
+            throw new Exception("Stamp composite layer identity or auto terrain orientation.");
+        var compositeTurnDraft=new TileMapDraft(new SceneTileMap(32,[new TileCell(10,10,tile,false,1)]));
+        if(!compositeTurnDraft.Stamp(compositeTurn,(10,10),32,0,true)||
+            compositeTurnDraft.ValueAt((10,10),1) is not null||compositeTurnDraft.ValueAt((11,10),0)?.Solid!=true||
+            compositeTurnDraft.ValueAt((11,10),3)?.AssetPath!=alternate||compositeTurnDraft.ValueAt((10,12),2)?.AutoTerrain!=true)
+            throw new Exception("Rotated composite stamp placement or hole policy.");
+        compositeTurnDraft.Undo(false);
+        if(compositeTurnDraft.Count!=1||compositeTurnDraft.ValueAt((10,10),1)?.AssetPath!=tile||compositeTurnDraft.CanUndo||
+            stamps.CanUndo||!stamps.Finish(32).Cells.SequenceEqual(stampSource.Cells))
+            throw new Exception("Stamp transform or placement changed the source/Undo.");
         Reject(()=>stamps.Copy((0,0),(1,1),32,1));
         Reject(()=>stamps.Copy((-30,0),(0,0),32,1));
         Reject(()=>stamps.Stamp(pattern,(311,0),32,3,false));
