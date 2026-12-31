@@ -53,7 +53,7 @@ internal sealed class StorageTransferEditWindow:Window
         string Num(int? n)=>n?.ToString(CultureInfo.InvariantCulture)??"";
         string Limit(int? n)=>n.HasValue?Num(n):L("ScriptStorageUnlimited");
         var original=shape.Initial;
-        Title=L("ScriptStorageEditButton");Width=760;Height=520;MinWidth=520;MinHeight=400;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=L("ScriptStorageEditButton");Width=960;Height=650;MinWidth=650;MinHeight=400;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,int? value,bool optional=false)
         {
@@ -71,21 +71,42 @@ internal sealed class StorageTransferEditWindow:Window
         var reset=new Button{Name="StorageEditReset",Content=L("ScriptTimedEditResetLabel")};
         var cancel=new Button{Name="StorageEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="StorageEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
-            new TextBlock{Text=L("ScriptQuestEditPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
-            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}};
-        Grid.SetColumn(right,1);body.Children.Add(right);
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        var near=new CheckBox{Name="StoragePreviewNear",Content=L("RecipePortalNear"),IsChecked=true};
+        var carry=new TextBox{Name="StoragePreviewCarry",Text="0",MaxLength=11};
+        var stored=new TextBox{Name="StoragePreviewStored",Text="0",MaxLength=11};
+        var deposit=new Button{Name="StoragePreviewDeposit",Content=L("RecipeStorageDeposit")};
+        var withdraw=new Button{Name="StoragePreviewWithdraw",Content=L("RecipeStorageWithdraw")};
+        bool depositing=true;
+        var result=new TextBlock{Name="StoragePreviewResult",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},near,
+            new TextBlock{Text=original.CarryKey},carry,new TextBlock{Text=original.StoredKey},stored,
+            new WrapPanel{Children={deposit,withdraw}},result}});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"StorageEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
         var grid=new Grid{Margin=new Thickness(14),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new StackPanel{Spacing=6,Children={header,help}});Grid.SetRow(body,1);grid.Children.Add(body);
+        grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={header,help}}));Grid.SetRow(body,1);grid.Children.Add(body);
         var footer=new StackPanel{Spacing=5,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int? Read(TextBox box)=>string.IsNullOrWhiteSpace(box.Text)?null:int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:0;
         StorageTransferSettings Draft()=>original with{Amount=Read(amount)??0,CarryCapacity=Read(carryCap),StoredCapacity=Read(storedCap)};
         void Update()
         {
             var draft=Draft();bool valid=draft.IsValid;
+            bool vc=int.TryParse(carry.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int carried);
+            bool vs=int.TryParse(stored.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int saved);
+            int from=depositing?carried:saved,to=depositing?saved:carried;
+            deposit.IsEnabled=valid;withdraw.IsEnabled=valid;
+            result.Text=L(depositing?"RecipeStorageDeposit":"RecipeStorageWithdraw")+"\n"+(!valid?L("ScriptStorageEditInvalid"):
+                !vc||!vs?L("RecipePreviewValueInvalid"):near.IsChecked!=true?L("ScriptStorageOutside"):
+                from<draft.Amount?draft.Missing(depositing):to>draft.Limit(depositing)-draft.Amount?draft.Full(depositing):
+                draft.Success(depositing)+"\n"+EditorLocalization.Format("RecipeQuestValue",draft.CarryKey,carried,depositing?carried-draft.Amount:carried+draft.Amount)+"\n"+
+                EditorLocalization.Format("RecipeQuestValue",draft.StoredKey,saved,depositing?saved+draft.Amount:saved-draft.Amount));
             preview.Text=valid?EditorLocalization.Format("ScriptStoragePreview",draft.Amount,draft.CarryKey,draft.StoredKey,draft.Input(true,true),draft.Input(false,true),
                 draft.Limit(true)-draft.Amount,draft.Limit(false)-draft.Amount):L("ScriptStorageEditInvalid");
             var diff=new List<string>();
@@ -97,6 +118,8 @@ internal sealed class StorageTransferEditWindow:Window
             apply.IsEnabled=valid&&diff.Count>0;
             status.Text=!valid?L("ScriptStorageEditInvalid"):diff.Count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",diff.Count);
         }
+        carry.TextChanged+=(_,_)=>Update();stored.TextChanged+=(_,_)=>Update();near.IsCheckedChanged+=(_,_)=>Update();
+        deposit.Click+=(_,_)=>{depositing=true;Update();};withdraw.Click+=(_,_)=>{depositing=false;Update();};
         foreach(var field in new[]{amount,carryCap,storedCap})field.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{amount.Text=Num(original.Amount);carryCap.Text=Num(original.CarryCapacity);storedCap.Text=Num(original.StoredCapacity);Update();};
         cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&draft!=original)Close(draft);else Update();};
