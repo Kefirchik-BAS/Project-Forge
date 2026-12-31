@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -45,7 +46,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ComboBox _variablePicker = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox _variableName = new() { Name="GraphVariableNameField", MaxLength = 80 };
     private readonly TextBox _variableInitial = new() { Name="GraphVariableInitialField", Text = "0" };
-    private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
+    private readonly TextBlock _status = new() { Name="GraphStudioStatus", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold };
     private readonly TextBox _findText = new() { Name = "FindGraphNodeText", MaxLength = 120 };
     private readonly ComboBox _findResults = new() { Name = "FindGraphNodeResults", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _findNode;
@@ -713,8 +714,25 @@ internal sealed partial class GraphEditorWindow : Window
         var studioBody = BuildStudioStructureDock(body);
         Grid.SetRow(studioBody, 1); root.Children.Add(studioBody);
 
-        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 10 };
-        footer.Children.Add(_status);
+        // Keep the control overview available without occupying two lines of the normal graph workspace.
+        // Real diagnostics and operation results still use the same untruncated status control.
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        var help=new ToggleButton {Name="GraphStudioHelpToggle",Content="?",MinWidth=27,Padding=new Thickness(5,3),
+            VerticalAlignment=VerticalAlignment.Center};
+        help.Classes.Add("studio-mode");
+        ToolTip.SetTip(help,T("GraphHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(help,T("HelpTitle"));
+        help.Click+=(_,_)=>_status.Text=T(help.IsChecked==true?"GraphHelp":"GraphStudioHintShort");
+        _status.PropertyChanged+=(_,args)=>{
+            if(args.Property!=TextBlock.TextProperty)return;
+            bool overview=_status.Text==T("GraphHelp"),idle=_status.Text==T("GraphStudioHintShort");
+            help.IsChecked=overview;
+            _status.Foreground=overview||idle?Brush.Parse("#B7C7DA"):Brushes.Gold;
+            ToolTip.SetTip(_status,idle?T("GraphHelp"):_status.Text);
+        };
+        _status.VerticalAlignment=VerticalAlignment.Center;
+        footer.Children.Add(help);
+        Grid.SetColumn(_status,1);footer.Children.Add(_status);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
         _save.Classes.Add("primary");
@@ -723,7 +741,7 @@ internal sealed partial class GraphEditorWindow : Window
         var cancel = new Button { Name = "GraphCloseButton", Content = T("GraphClose"), IsCancel = true };
         ToolTip.SetTip(cancel, T("GraphCloseHelp"));
         cancel.Click += (_, _) => RequestGraphClose();
-        buttons.Children.Add(cancel); Grid.SetColumn(buttons, 1); footer.Children.Add(buttons);
+        buttons.Children.Add(cancel); Grid.SetColumn(buttons, 2); footer.Children.Add(buttons);
         Grid.SetRow(footer, 2); root.Children.Add(footer);
         Closing += OnGraphClosing;
         KeyDown += (_, e) =>
@@ -1010,7 +1028,7 @@ internal sealed partial class GraphEditorWindow : Window
         _undo.IsEnabled = _draft.CanUndo; _redo.IsEnabled = _draft.CanRedo;
         RefreshGraphDirtyLabel();
         _status.Text = _armed is { } output
-            ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphHelp");
+            ? EditorLocalization.Format("GraphArmed", PortLabel(output.Port)) : T("GraphStudioHintShort");
         RefreshSelection();
     }
 
@@ -2072,9 +2090,17 @@ internal sealed partial class GraphEditorWindow : Window
         var declared = owner ?? (node.NodeTypeId == GraphNodeTypes.FunctionEntry
             ? _draft.LocalFunctions().FirstOrDefault(function => function.EntryNodeId == id) : null);
         if (declared is not null) BuildFunctionBodyAction(node, declared, target: false);
+        // Primary editable properties first: notes, connections and extraction are supporting tools.
+        // Build the selected node's complete typed panel before appending them, even for special node kinds.
+        BuildNodeProperties(node,id);
         BuildConnectedNodeNavigation(node);
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);
+    }
+
+    /// <summary>Render the selected node's actual editable parameters and apply action before supporting tools.</summary>
+    private void BuildNodeProperties(GraphNode node,Guid id)
+    {
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
         { BuildFunctionInspector(node); return; }
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null, sessionOperationChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;

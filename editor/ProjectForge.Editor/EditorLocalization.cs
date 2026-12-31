@@ -5079,7 +5079,7 @@ internal static class EditorLocalization
             ["GraphTrue"] = ("Да ▶", "True ▶"),
             ["GraphFalse"] = ("Нет ▶", "False ▶"),
             ["GraphArmed"] = ("Выбран {0}. Нажмите вход нужного узла или «Разорвать связь».", "Selected {0}. Click a target input or Disconnect."),
-            ["GraphHelp"] = ("СКМ — панорама, колесо — масштаб, ЛКМ на фоне — рамка. Перетащите заголовок узла. Связь: перетащите выход на вход или нажмите их по очереди. Отпустите на фоне для добавления узла. Свойства: «Применить».", "Middle drag to pan, wheel to zoom, drag empty space to select. Drag node headers. Connect by dragging output to input or clicking them in order. Drop on empty space to add a node. Apply property edits."),
+            ["GraphStudioHintShort"] = ("Выберите узел или связь для настройки", "Select a node or connection to edit"), ["GraphHelp"] = ("СКМ — панорама, колесо — масштаб, ЛКМ на фоне — рамка. Перетащите заголовок узла. Связь: перетащите выход на вход или нажмите их по очереди. Отпустите на фоне для добавления узла. Свойства: «Применить».", "Middle drag to pan, wheel to zoom, drag empty space to select. Drag node headers. Connect by dragging output to input or clicking them in order. Drop on empty space to add a node. Apply property edits."),
             ["GraphPortDragHelp"] = ("Перетащите на вход для связи или на фон для добавления узла. Esc — отмена.", "Drag onto an input to connect or empty space to add a node. Esc cancels."),
             ["GraphPortReverseDragHelp"] = ("Перетащите вход на выход для связи. Отпускание на фоне или Esc — отмена.", "Drag the input onto an output to connect. Release on empty space or press Esc to cancel."),
             ["GraphPortDragDone"] = ("Связь создана.", "Connection created."),
