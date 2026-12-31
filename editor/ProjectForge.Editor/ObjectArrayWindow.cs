@@ -20,6 +20,10 @@ internal sealed class ObjectArrayWindow : Window
     private readonly TextBox _dy = new() { Name = "ObjectArrayStepY", Text = "100", MaxLength = 24 };
     private readonly TextBlock _countLabel=new(){TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
     private readonly TextBlock _xLabel=new(){TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+    private readonly TextBlock _yLabel=new(){TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+    private readonly TextBox _seed=new(){Name="ObjectArraySeed",Text="1",MaxLength=10};
+    private readonly TextBox _jitter=new(){Name="ObjectArrayJitter",Text="25",MaxLength=2};
+    private readonly Grid _jitterFields=new(){Name="ObjectArrayJitterFields",IsVisible=false,ColumnDefinitions=new("*,*,Auto"),ColumnSpacing=12};
     private readonly TextBlock _hint=new(){TextWrapping=TextWrapping.Wrap,Opacity=.85};
     private readonly ListBox _preview = new() { Name = "ObjectArrayPreview" };
     private readonly Canvas _scheme=new(){Name="ObjectArrayScheme",Width=270,Height=210,Background=new SolidColorBrush(Color.Parse("#212630")),ClipToBounds=true,IsHitTestVisible=false};
@@ -30,7 +34,7 @@ internal sealed class ObjectArrayWindow : Window
     internal ObjectArrayWindow(ForgeSceneManifest scene, IReadOnlySet<Guid> selection, string? sourceError)
     {
         _scene = scene; _selection = selection; _sourceError = sourceError;
-        Title = T("ObjectArrayTitle"); Width = 900; Height = 595; MinWidth = 680; MinHeight = 480;
+        Title = T("ObjectArrayTitle"); Width = 900; Height = 635; MinWidth = 700; MinHeight = 530;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var body = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
         var intro = new StackPanel { Spacing = 6 };
@@ -39,7 +43,8 @@ internal sealed class ObjectArrayWindow : Window
         var patternLabel=new TextBlock{Text=T("ObjectArrayPatternLabel"),VerticalAlignment=VerticalAlignment.Center};
         patternRow.Children.Add(patternLabel);
         _pattern.ItemsSource=new[]{T("ObjectArrayPatternGrid"),T("ObjectArrayPatternBorder"),T("ObjectArrayPatternChecker"),
-            T("ObjectArrayPatternStaggered"),T("ObjectArrayPatternLine"),T("ObjectArrayPatternRing")};
+            T("ObjectArrayPatternStaggered"),T("ObjectArrayPatternLine"),T("ObjectArrayPatternRing"),
+            T("ObjectArrayPatternTriangle"),T("ObjectArrayPatternArc"),T("ObjectArrayPatternJitter")};
         _pattern.SelectedIndex=0;
         Avalonia.Automation.AutomationProperties.SetName(_pattern,patternLabel.Text);
         Grid.SetColumn(_pattern,1);patternRow.Children.Add(_pattern);intro.Children.Add(patternRow);intro.Children.Add(_hint);
@@ -47,16 +52,21 @@ internal sealed class ObjectArrayWindow : Window
         AddField(_rows, new TextBlock(), "ObjectArrayRowsLabel", 0, 0);
         AddField(_columns, _countLabel, "ObjectArrayColumnsLabel", 0, 1);
         AddField(_dx, _xLabel, "ObjectArrayStepXLabel", 1, 0);
-        AddField(_dy, new TextBlock(), "ObjectArrayStepYLabel", 1, 1);
-        void AddField(TextBox input,TextBlock label,string key,int row,int column)
+        AddField(_dy, _yLabel, "ObjectArrayStepYLabel", 1, 1);
+        AddField(_seed,new TextBlock(),"ObjectArraySeedLabel",0,0,_jitterFields);
+        AddField(_jitter,new TextBlock(),"ObjectArrayJitterLabel",0,1,_jitterFields);
+        var reroll=new Button{Name="ObjectArraySeedNext",Content=T("ObjectArraySeedNext")};
+        Grid.SetColumn(reroll,2);_jitterFields.Children.Add(reroll);
+        reroll.Click+=(_,_)=>_seed.Text=uint.TryParse(_seed.Text,out uint current)?unchecked(current+1u).ToString(System.Globalization.CultureInfo.InvariantCulture):"1";
+        void AddField(TextBox input,TextBlock label,string key,int row,int column,Grid? host=null)
         {
             label.Text=T(key);label.TextWrapping=TextWrapping.Wrap;label.VerticalAlignment=VerticalAlignment.Center;
             Avalonia.Automation.AutomationProperties.SetName(input,label.Text);
             var pair = new Grid { ColumnDefinitions = new("*,100"), ColumnSpacing = 5,Children={label} };
             Grid.SetColumn(input, 1); pair.Children.Add(input);
-            Grid.SetRow(pair, row); Grid.SetColumn(pair, column); fields.Children.Add(pair);
+            Grid.SetRow(pair, row); Grid.SetColumn(pair, column); (host??fields).Children.Add(pair);
         }
-        intro.Children.Add(fields); intro.Children.Add(_status); body.Children.Add(intro);
+        intro.Children.Add(fields);intro.Children.Add(_jitterFields); intro.Children.Add(_status); body.Children.Add(intro);
         var middle=new Grid{ColumnDefinitions=new("Auto,6,*"),ColumnSpacing=6};
         var schemePanel=new StackPanel{Spacing=5,Children={_scheme,
             new TextBlock{Text=T("ObjectArraySchemeLegend"),TextWrapping=TextWrapping.Wrap,MaxWidth=270,FontSize=12}}};
@@ -70,7 +80,7 @@ internal sealed class ObjectArrayWindow : Window
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Spacing = 8, Children = { cancel, _apply } };
         Grid.SetRow(buttons, 2); body.Children.Add(buttons); Content = body;
-        foreach (var input in new[] { _rows, _columns, _dx, _dy }) input.TextChanged += (_, _) => Refresh();
+        foreach (var input in new[] { _rows, _columns, _dx, _dy, _seed, _jitter }) input.TextChanged += (_, _) => Refresh();
         _pattern.SelectionChanged+=(_,_)=>Refresh();
         _apply.Click += (_, _) =>
         {
@@ -85,24 +95,29 @@ internal sealed class ObjectArrayWindow : Window
 
     /// <summary>Read raw control values at confirmation, including edits whose TextChanged event is queued.</summary>
     private ObjectArrayRequest CurrentRequest() => new(_rows.Text ?? "", _columns.Text ?? "", _dx.Text ?? "", _dy.Text ?? "",
-        (ObjectArrayPattern)_pattern.SelectedIndex);
+        (ObjectArrayPattern)_pattern.SelectedIndex,_seed.Text??"",_jitter.Text??"");
 
     /// <summary>Keep exact per-object preview and authorization in sync with all inputs.</summary>
     private void Refresh()
     {
         var request = CurrentRequest();
-        bool line=request.Pattern is ObjectArrayPattern.Line or ObjectArrayPattern.Ring;
+        bool line=request.Pattern is ObjectArrayPattern.Line or ObjectArrayPattern.Ring or ObjectArrayPattern.Arc;
         bool ring=request.Pattern==ObjectArrayPattern.Ring;
+        bool arc=request.Pattern==ObjectArrayPattern.Arc;
         _rows.IsEnabled=!line;_dy.IsEnabled=!ring;
+        _jitterFields.IsVisible=request.Pattern==ObjectArrayPattern.Jitter;
         _countLabel.Text=T(line?"ObjectArrayPatternCount":"ObjectArrayColumnsLabel");
-        _xLabel.Text=T(ring?"ObjectArrayPatternRadius":"ObjectArrayStepXLabel");
+        _xLabel.Text=T(ring||arc?"ObjectArrayPatternRadius":"ObjectArrayStepXLabel");
+        _yLabel.Text=T(arc?"ObjectArrayArcAngle":"ObjectArrayStepYLabel");
         Avalonia.Automation.AutomationProperties.SetName(_columns,_countLabel.Text);
         Avalonia.Automation.AutomationProperties.SetName(_dx,_xLabel.Text);
+        Avalonia.Automation.AutomationProperties.SetName(_dy,_yLabel.Text);
         _hint.Text=T(request.Pattern switch
         {
             ObjectArrayPattern.Border=>"ObjectArrayBorderHelp",ObjectArrayPattern.Checkerboard=>"ObjectArrayCheckerHelp",
             ObjectArrayPattern.Staggered=>"ObjectArrayStaggeredHelp",ObjectArrayPattern.Line=>"ObjectArrayLineHelp",
-            ObjectArrayPattern.Ring=>"ObjectArrayRingHelp",_=>"ObjectArrayGridHelp"
+            ObjectArrayPattern.Ring=>"ObjectArrayRingHelp",ObjectArrayPattern.Triangle=>"ObjectArrayTriangleHelp",
+            ObjectArrayPattern.Arc=>"ObjectArrayArcHelp",ObjectArrayPattern.Jitter=>"ObjectArrayJitterHelp",_=>"ObjectArrayGridHelp"
         });
         var review = ObjectArrayPlan.Review(_scene, _selection, request, _sourceError);
         _reviewedRequest = review.CanApply ? request : null;
