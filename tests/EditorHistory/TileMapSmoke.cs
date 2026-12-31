@@ -699,6 +699,20 @@ public partial class MainWindow
             sparse.Visible(new Rect(-100000,-100000,100,100)).Any()||
             sparse.Visible(new Rect(-1000,-1000,2000,2000)).Count()!=4)
             throw new Exception("Signed chunk or culling geometry");
+        var overviewDraft=new TileMapDraft(new SceneTileMap(32,[new(-17,-16,tile,true),
+            new(-17,-16,alternate,Layer:2),new(23,24,tile)]));
+        var overview=overviewDraft.Overview();
+        var negative=overview.Single(chunk=>chunk.X==-2&&chunk.Y==-1);
+        if(overview.Length!=2||negative.Count(-1)!=2||negative.Count(2)!=1||negative.Solid(-1)!=1||
+            negative.Solid(2)!=0||TileMapOverviewPlan.Rows(overview,2).Single().Chunk!=negative||
+            negative.ViewOrigin!=(-36,-17)||overviewDraft.Revision!=0||overviewDraft.CanUndo)
+            throw new Exception("Tile overview signed chunks, layer counts or history changed.");
+        overviewDraft.Apply(new[]{(24,24)},tile,32,false,2);
+        if(TileMapOverviewPlan.Rows(overviewDraft.Overview(),2).Length!=2)
+            throw new Exception("Tile overview did not include unsaved edits.");
+        overviewDraft.Undo(false);
+        if(TileMapOverviewPlan.Rows(overviewDraft.Overview(),2).Length!=1)
+            throw new Exception("Tile overview did not reflect Undo.");
         Reject(()=>new SceneTileMap(32,[new(0,0,tile),new(0,0,alternate)]));
         Reject(()=>new SceneTileMap(32,[new(313,0,tile)]));
         Reject(()=>new SceneTileMap(2,[]));

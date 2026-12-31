@@ -16,6 +16,8 @@ internal sealed class TileMapDraft
     private readonly List<CellChange[]> _undo = [], _redo = [];
     internal int Count => _cells.Count;
     internal long Revision { get; private set; }
+    /// <summary>Inspect the current draft's signed occupied chunks only on explicit overview request.</summary>
+    internal TileMapOverviewChunk[] Overview()=>TileMapOverviewPlan.Build(_cells.Values);
     internal bool CanUndo => _undo.Count>0;
     internal bool CanRedo => _redo.Count>0;
     internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.Layer,c.X,c.Y));
@@ -322,6 +324,8 @@ internal sealed class TileMapEditorWindow : Window
         Nav(Button("TileMapUp",()=>Navigate(_x,_y-Rows)));
         Nav(Button("TileMapDown",()=>Navigate(_x,_y+Rows)));
         Nav(Button("GraphHome",()=>Navigate(-Columns/2,-Rows/2)));
+        var overview=new Button{Name="TileOverview",Content=T("TileOverviewTitle")};
+        ToolTip.SetTip(overview,T("TileOverviewHelp"));overview.Click+=async(_,_)=>await OpenOverviewAsync();Nav(overview);
         Nav(new TextBlock{Text=T("TileMapOrigin")+" X",VerticalAlignment=VerticalAlignment.Center});Nav(_originX);
         Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
         Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
@@ -716,6 +720,17 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Round-trippable bounded integer world cell size.</summary>
     private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
         ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
+
+    /// <summary>Review the current unsaved draft and navigate only when the exact revision still matches.</summary>
+    private async Task OpenOverviewAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion)return;
+        long revision=_draft.Revision;
+        var choice=await new TileMapOverviewWindow(_draft.Overview(),_x,_y).ShowDialog<TileMapOverviewRow?>(this);
+        if(choice is null||_draft.Revision!=revision||_surface.HasActiveGesture||_movingRegion)return;
+        var target=choice.Chunk.ViewOrigin;
+        Navigate(target.X,target.Y);
+    }
 
     /// <summary>Move the fixed-size paint viewport without changing authored coordinates or history.</summary>
     private void Navigate(int x,int y)
