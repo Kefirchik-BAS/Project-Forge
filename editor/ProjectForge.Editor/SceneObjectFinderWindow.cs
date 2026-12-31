@@ -20,11 +20,13 @@ internal sealed class SceneObjectFinderWindow : Window
     private readonly Dictionary<Guid, ForgeSceneEntity> _byId;
     private readonly HashSet<Guid> _hidden, _locked;
     private readonly TextBox _search = new() { Name = "SceneObjectFindQuery", MaxLength = 256 };
+    private readonly ComboBox _stateFilter=new(){Name="SceneObjectFindStateFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly ListBox _results = new() { Name = "SceneObjectFindResults" };
     private readonly TextBlock _count = new() { Name = "SceneObjectFindCount", TextWrapping = TextWrapping.Wrap };
     private readonly Button _select = new() { Name = "SceneObjectFindSelect", IsEnabled = false };
     private readonly Button _frame = new() { Name = "SceneObjectFindFrame", IsEnabled = false };
     private string? _reviewedQuery;
+    private int _reviewedState;
     private readonly Func<ForgeSceneEntity,IImage?>? _preview;
     private readonly Image _image=new(){Name="StudioObjectFindPreview",Height=170,Stretch=Stretch.Uniform};
     private readonly TextBlock _title=new(){Name="StudioObjectFindSelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
@@ -44,6 +46,8 @@ internal sealed class SceneObjectFinderWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _search.PlaceholderText = T("SceneObjectFindQuery");
         Avalonia.Automation.AutomationProperties.SetName(_search, T("SceneObjectFindQuery"));
+        _stateFilter.ItemsSource=new[]{T("SceneObjectFindAllStates"),T("SceneObjectFindVisible"),T("SceneObjectFindHidden"),
+            T("SceneObjectFindLocked"),T("SceneObjectFindDisabled"),T("SceneObjectFindEditable")};_stateFilter.SelectedIndex=0;
         var intro = new TextBlock { Text = T("SceneObjectFindHelp"), TextWrapping = TextWrapping.Wrap };
         _results.ItemTemplate = new FuncDataTemplate<SceneObjectFindRow>((row, _) =>
         {
@@ -65,9 +69,11 @@ internal sealed class SceneObjectFinderWindow : Window
         _frame.Classes.Add("primary");
         var previewPanel=new StackPanel{Spacing=5,Children={_image,_previewHint}};
         var details=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(previewPanel),StudioAssetCatalog.Surface(_detail)}};
-        Content=StudioAssetCatalog.Build(this,Title,intro,_search,_search,_results,_count,_title,details,buttons,"StudioObjectFind");
+        var filters=new StackPanel{Spacing=5,Children={_search,_stateFilter}};
+        Content=StudioAssetCatalog.Build(this,Title,intro,_search,filters,_results,_count,_title,details,buttons,"StudioObjectFind");
         Closed+=(_,_)=>_image.Source=null;
         _search.TextChanged += (_, _) => Refresh();
+        _stateFilter.SelectionChanged+=(_,_)=>Refresh();
         _results.SelectionChanged += (_, _) => RefreshButtons();
         _select.Click += (_, _) => Accept(false);
         _frame.Click += (_, _) => Accept(true);
@@ -116,18 +122,25 @@ internal sealed class SceneObjectFinderWindow : Window
         var rows = new List<SceneObjectFindRow>(Math.Min(MaximumRows, _entities.Length));
         // Front-to-back layer order agrees with the flat hierarchy.
         for (int i = _entities.Length - 1; i >= 0; i--)
-            if (matches(_entities[i]))
+            if (matches(_entities[i])&&MatchesState(_entities[i]))
             {
                 count++;
                 if (rows.Count < MaximumRows) rows.Add(CreateRow(_entities[i]));
             }
-        _reviewedQuery = query;
+        _reviewedQuery = query;_reviewedState=_stateFilter.SelectedIndex;
         _results.ItemsSource = rows;
         int previousIndex = previous.HasValue ? rows.FindIndex(row => row.Id == previous.Value) : -1;
         _results.SelectedIndex = previousIndex >= 0 ? previousIndex : rows.Count > 0 ? 0 : -1;
         _count.Text = EditorLocalization.Format("SceneObjectFindCount", rows.Count, count);
         RefreshButtons();
     }
+
+    /// <summary>Filter only current visibility, edit lock and enabled state. These independent flags remain unchanged.</summary>
+    private bool MatchesState(ForgeSceneEntity entity)=>_stateFilter.SelectedIndex switch
+    {
+        1=>!_hidden.Contains(entity.Id),2=>_hidden.Contains(entity.Id),3=>_locked.Contains(entity.Id),
+        4=>!entity.Enabled,5=>!_hidden.Contains(entity.Id)&&!_locked.Contains(entity.Id),_=>true
+    };
 
     /// <summary>Allow confirmation only for a currently displayed exact result.</summary>
     private void RefreshButtons()
@@ -148,7 +161,7 @@ internal sealed class SceneObjectFinderWindow : Window
     /// <summary>Re-read raw query on click; delayed TextChanged cannot authorize an old result.</summary>
     private void Accept(bool frame)
     {
-        if (_reviewedQuery != (_search.Text ?? "")) { Refresh(); return; }
+        if (_reviewedQuery != (_search.Text ?? "")||_reviewedState!=_stateFilter.SelectedIndex) { Refresh(); return; }
         if (_results.SelectedItem is SceneObjectFindRow selected) Close(new SceneObjectChoice(selected.Id, frame));
     }
 }

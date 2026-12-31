@@ -253,6 +253,7 @@ public partial class MainWindow
             Unchanged();
             await VerifyStudioTileToolDockAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
             await VerifyStudioStampLibraryManagementAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
+            await VerifyStudioReadySettingsCatalogsAsync(baseline,a,b.Id,c.Id);
         }
         finally
         {
@@ -260,6 +261,89 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Check the actual ready-settings catalogs, their exact filters, preview-only inputs and explicit destination selection.</summary>
+    private async Task VerifyStudioReadySettingsCatalogsAsync(ForgeSceneManifest scene,ForgeSceneEntity entity,Guid hiddenId,Guid disabledId)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        var finder=new SceneObjectFinderWindow(scene,[hiddenId],[entity.Id],null);
+        var finderClosed=finder.ShowDialog<SceneObjectChoice?>(this);
+        try
+        {
+            var list=Field<ListBox>(finder,"SceneObjectFindResults");
+            var filter=Field<ComboBox>(finder,"SceneObjectFindStateFilter");
+            filter.SelectedIndex=2;await Task.Delay(100);
+            if(list.Items.OfType<SceneObjectFindRow>().Single().Id!=hiddenId)throw new Exception("Hidden object filter changed identity.");
+            filter.SelectedIndex=3;await Task.Delay(100);
+            if(list.Items.OfType<SceneObjectFindRow>().Single().Id!=entity.Id)throw new Exception("Locked object filter lost an object.");
+            filter.SelectedIndex=4;await Task.Delay(100);
+            if(list.Items.OfType<SceneObjectFindRow>().Single().Id!=disabledId)throw new Exception("Runtime-disabled filter lost an object.");
+            CaptureTestWindow(finder,"studio-group-dashboard-object-finder");
+            Click(Field<Button>(finder,"SceneObjectFindSelect"));
+            if(await finderClosed!=new SceneObjectChoice(disabledId,false))throw new Exception("Object review changed the exact selection.");
+        }
+        finally{if(finder.IsVisible)finder.Close(null);await finderClosed;}
+        var body=new BodyMotionPresetWindow(entity.Name);
+        var bodyClosed=body.ShowDialog<BodyMotionPresets.Entry?>(this);
+        try
+        {
+            var list=Field<ListBox>(body,"BodyProfileList");
+            Field<ComboBox>(body,"BodyProfileFilter").SelectedIndex=2;
+            await Task.Delay(100);
+            if(!list.Items.OfType<BodyMotionPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(new[]{"topdown-player","topdown-prop","space"}))
+                throw new Exception("Ready body catalog gravity filter diverged from authored settings.");
+            Field<TextBox>(body,"BodyProfileSearch").Text="topdown-player";
+            await Task.Delay(100);
+            if(list.SelectedItem is not BodyMotionPresets.Entry selected||selected.Id!="topdown-player"||!selected.FixedRotation)
+                throw new Exception("Body search did not review the exact profile.");
+            CaptureTestWindow(body,"studio-group-dashboard-body-profile");
+            Click(Field<Button>(body,"BodyProfileChoose"));
+            if(await bodyClosed!=selected)throw new Exception("Body profile changed on confirmation.");
+        }
+        finally{if(body.IsVisible)body.Close(null);await bodyClosed;}
+        var light=new PointLightPresetWindow(30,0);
+        var lightClosed=light.ShowDialog<PointLight2D?>(this);
+        try
+        {
+            var list=Field<ListBox>(light,"LightPresetList");
+            Field<ComboBox>(light,"LightPresetFilter").SelectedIndex=2;await Task.Delay(100);
+            if(!list.Items.OfType<PointLightPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(new[]{"flashlight","floodlight","spotlight"}))
+                throw new Exception("Directional light filter lost a preset.");
+            Field<TextBox>(light,"LightPresetSearch").Text="spotlight";await Task.Delay(100);
+            var expected=PointLightPresets.All.Single(x=>x.Id=="spotlight");
+            if((list.SelectedItem as PointLightPresets.Entry)!=expected)throw new Exception("Light search did not select the original settings.");
+            var image=Field<Image>(light,"LightPresetPreview");var before=image.Source;
+            Field<Slider>(light,"LightPresetAmbientPreview").Value=10;
+            Field<Slider>(light,"LightPresetAnglePreview").Value=60;await Task.Delay(100);
+            if(image.Source is null||ReferenceEquals(before,image.Source))throw new Exception("Preview controls did not render updated light.");
+            CaptureTestWindow(light,"studio-group-dashboard-light-profile");
+            Click(Field<Button>(light,"LightPresetPreviewReset"));await Task.Delay(100);
+            if(Field<Slider>(light,"LightPresetAmbientPreview").Value!=30||Field<Slider>(light,"LightPresetAnglePreview").Value!=0)
+                throw new Exception("Reset did not restore original light preview.");
+            Click(Field<Button>(light,"LightPresetApply"));
+            if(await lightClosed!=expected.Settings)throw new Exception("Preview-only angle or ambient changed the selected light.");
+        }
+        finally{if(light.IsVisible)light.Close(null);await lightClosed;}
+        var a=new PortalRepairWindow.Destination(Guid.NewGuid(),"Зал","hall-a.json",42,DateTime.UtcNow);
+        var b=new PortalRepairWindow.Destination(Guid.NewGuid(),"Зал","hall-b.json",57,DateTime.UtcNow);
+        var portal=new PortalPresetWindow(entity,a.Id,[a,b]);
+        var portalClosed=portal.ShowDialog<PortalRepairWindow.Destination?>(this);
+        try
+        {
+            var list=Field<ListBox>(portal,"PortalPresetDestinations");var apply=Field<Button>(portal,"PortalPresetApply");
+            if(apply.IsEnabled||list.SelectedItem is not null)throw new Exception("Portal catalog implicitly selected a destination.");
+            Field<TextBox>(portal,"PortalPresetSearch").Text=b.Id.ToString("D");await Task.Delay(100);
+            if(list.Items.OfType<PortalRepairWindow.Destination>().Single()!=b||apply.IsEnabled)
+                throw new Exception("Portal filter automatically chose a new destination.");
+            list.SelectedItem=b;await Task.Delay(100);
+            if(!apply.IsEnabled||!Field<TextBlock>(portal,"PortalPresetPreview").Text!.Contains(b.Id.ToString("D")))
+                throw new Exception("Portal review omitted exact destination identity.");
+            CaptureTestWindow(portal,"studio-group-dashboard-portal-profile");
+            Click(apply);if(await portalClosed!=b)throw new Exception("Duplicate scene names selected wrong identity.");
+        }
+        finally{if(portal.IsVisible)portal.Close(null);await portalClosed;}
     }
 
     /// <summary>Exercise the actual reusable stamp catalog search, layer preview, rename and confirmed deletion without touching placed cells.</summary>
