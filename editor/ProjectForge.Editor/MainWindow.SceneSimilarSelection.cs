@@ -4,6 +4,29 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Apply reviewed identities only while the scene, selection and protections are unchanged.</summary>
+    private async void OnComponentQueryClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseSceneSelectionSets() || _currentScene is not {} scene || _currentProject is not {} project)return;
+        var selection=SelectedIds();
+        var hidden=_hiddenObjects.ToHashSet();
+        var locked=_fixedObjects.ToHashSet();
+        Guid[]? result;
+        _confirming=true;
+        try
+        {
+            result=await new SceneComponentQueryWindow(scene,selection,hidden,locked).ShowDialog<Guid[]?>(this);
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("ComponentQueryTitle"),error);return;}
+        finally{_confirming=false;}
+        if(result is null)return;
+        if(!CanUseSceneSelectionSets() || !ReferenceEquals(project,_currentProject) || !ReferenceEquals(scene,_currentScene) ||
+            !SelectedIds().SequenceEqual(selection) || !_hiddenObjects.SetEquals(hidden) || !_fixedObjects.SetEquals(locked))
+        {SetStatus(EditorLocalization.Get("SimilarSceneStale"),warning:true);return;}
+        RefreshHierarchy(selectionIds:result);
+        SetStatus(EditorLocalization.Format("ComponentQueryDone",result.Length));
+    }
+
     /// <summary>Selection review is navigation only, but must not interrupt another gesture or modal.</summary>
     private bool CanSelectSimilarSceneObjects() => CanUseSceneSelectionSets() &&
         _currentScene is { } scene && SelectedIds() is [var id] &&
