@@ -206,62 +206,72 @@ internal sealed partial class GraphEditorWindow
         }
         var pairSlots=GraphObjectScriptPairBindings.Read(package);
         if(pairSlots.Length>0)body.Children.Add(Label(T("ObjPairTrackingHelp")));
-        var fields = new List<(Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)>();
+        // All editors share the same typed field construction and exact range validation.
+        Action? animationChanged=null;
         var parameterTemplates=GraphObjectScriptPackageFile.PortableParameters(package);
-        if (package.Variables.Length > 0)
+        List<(Guid Id,Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)> ValueRows(
+            StackPanel panel,string prefix,Func<Guid,int?>? initial=null)
         {
-            body.Children.Add(Label(T("ObjScriptValues"), true));
-            foreach (var variable in package.Variables)
+            var editors=new List<(Guid Id,Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)>();
+            if (package.Variables.Length > 0)
             {
-                var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,145"), ColumnSpacing = 8 };
-                string caption=variable.Name;
-                string name="ObjectScriptValue"+fields.Count;
-                string defaultText=variable.DefaultValue?.ToString()??"0";
-                parameterTemplates.TryGetValue(variable.Id,out var template);
-                // Recognize a color only from exact typed operand references, not from captions or UUID coincidences.
-                bool color=SceneGraphDraft.IsColorParameter(package,variable.Id,template);
-                if(template is not null)caption+=" · "+(template.Toggle?T("OwnToggle"):color?T("ObjScriptColorValue"):
-                    template.Minimum is int minimum?minimum+"–"+template.Maximum:T("RuleLiteral"));
-                row.Children.Add(Label(caption));
-                Control input;
-                if(template?.Toggle==true)
+                panel.Children.Add(Label(T("ObjScriptValues"), true));
+                foreach (var variable in package.Variables)
                 {
-                    bool initial=defaultText=="1";
-                    var toggle=new CheckBox{Name=name,Content=T("ObjScriptToggleOn"),IsChecked=initial};
-                    Avalonia.Automation.AutomationProperties.SetName(toggle,variable.Name);
-                    input=toggle;
-                    fields.Add((()=>toggle.IsChecked==true?1:0,()=>toggle.IsChecked=initial,
-                        callback=>toggle.IsCheckedChanged+=(_,_)=>callback(),EditorLocalization.Format("ObjScriptInvalidValue",variable.Name)));
-                }
-                else
-                {
-                    string initial=color&&int.TryParse(defaultText,System.Globalization.NumberStyles.Integer,
-                        System.Globalization.CultureInfo.InvariantCulture,out int rgb)?"#"+rgb.ToString("X6"):defaultText;
-                    var field=new TextBox{Name=name,Text=initial,MaxLength=32};
-                    Avalonia.Automation.AutomationProperties.SetName(field,variable.Name);
-                    int? Read()
+                    var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,145"), ColumnSpacing = 8 };
+                    string caption=variable.Name;
+                    string name=prefix+editors.Count;
+                    string defaultText=initial?.Invoke(variable.Id)?.ToString(System.Globalization.CultureInfo.InvariantCulture)??variable.DefaultValue?.ToString()??"0";
+                    parameterTemplates.TryGetValue(variable.Id,out var template);
+                    // Recognize a color only from exact typed operand references, not from captions or UUID coincidences.
+                    bool color=SceneGraphDraft.IsColorParameter(package,variable.Id,template);
+                    if(template is not null)caption+=" · "+(template.Toggle?T("OwnToggle"):color?T("ObjScriptColorValue"):
+                        template.Minimum is int minimum?minimum+"–"+template.Maximum:T("RuleLiteral"));
+                    row.Children.Add(Label(caption));
+                    Control input;
+                    if(template?.Toggle==true)
                     {
-                        string text=field.Text?.Trim()??"";
-                        if(color&&text.StartsWith('#'))return SceneSpritePresentation.TryParseTint(text,out int tint)?tint:null;
-                        return int.TryParse(text,System.Globalization.NumberStyles.Integer,
-                            System.Globalization.CultureInfo.InvariantCulture,out int number)?number:null;
+                        bool initialToggle=defaultText=="1";
+                        var toggle=new CheckBox{Name=name,Content=T("ObjScriptToggleOn"),IsChecked=initialToggle};
+                        Avalonia.Automation.AutomationProperties.SetName(toggle,variable.Name);
+                        input=toggle;
+                        editors.Add((variable.Id,()=>toggle.IsChecked==true?1:0,()=>toggle.IsChecked=initialToggle,
+                            callback=>toggle.IsCheckedChanged+=(_,_)=>callback(),EditorLocalization.Format("ObjScriptInvalidValue",variable.Name)));
                     }
-                    fields.Add((Read,()=>field.Text=initial,callback=>field.TextChanged+=(_,_)=>callback(),
-                        EditorLocalization.Format(color?"ObjScriptInvalidColor":"ObjScriptInvalidValue",variable.Name)));
-                    input=field;
-                    if(color)input=ParameterColorPanel(field,Read,name+"Preview");
+                    else
+                    {
+                        string initialText=color&&int.TryParse(defaultText,System.Globalization.NumberStyles.Integer,
+                            System.Globalization.CultureInfo.InvariantCulture,out int rgb)?"#"+rgb.ToString("X6"):defaultText;
+                        var field=new TextBox{Name=name,Text=initialText,MaxLength=32};
+                        Avalonia.Automation.AutomationProperties.SetName(field,variable.Name);
+                        int? Read()
+                        {
+                            string text=field.Text?.Trim()??"";
+                            if(color&&text.StartsWith('#'))return SceneSpritePresentation.TryParseTint(text,out int tint)?tint:null;
+                            return int.TryParse(text,System.Globalization.NumberStyles.Integer,
+                                System.Globalization.CultureInfo.InvariantCulture,out int number)?number:null;
+                        }
+                        editors.Add((variable.Id,Read,()=>field.Text=initialText,callback=>field.TextChanged+=(_,_)=>callback(),
+                            EditorLocalization.Format(color?"ObjScriptInvalidColor":"ObjScriptInvalidValue",variable.Name)));
+                        input=field;
+                        if(color)input=ParameterColorPanel(field,Read,name+"Preview");
+                    }
+                    Grid.SetColumn(input,1);row.Children.Add(input);panel.Children.Add(row);
                 }
-                Grid.SetColumn(input,1);row.Children.Add(input);body.Children.Add(row);
+                panel.Children.Add(MakeButton("ObjScriptDefaults",()=>
+                {
+                    foreach(var field in editors)field.Reset();
+                }));
             }
-            body.Children.Add(MakeButton("ObjScriptDefaults",()=>
-            {
-                foreach(var field in fields)field.Reset();
-            }));
+
+            foreach(var field in editors)field.Subscribe(()=>animationChanged?.Invoke());
+            return editors;
         }
+        Dictionary<Guid,int> ReadValues(List<(Guid Id,Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)> editors)=>
+            editors.ToDictionary(field=>field.Id,field=>field.Read()??throw new InvalidOperationException(field.Error));
+        var fields=ValueRows(body,"ObjectScriptValue");
         var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
         var animationCaptions=animationSlots.ToDictionary(s=>s.Key,s=>s.Caption);
-        // The form's complete validation callback is assigned after all controls exist.
-        Action? animationChanged=null;
         var animationFields=AnimationBindingRows(body,animationSlots,entity,()=>animationChanged?.Invoke());
         var pairFields=PairBindingRows(body,pairSlots,entity,()=>animationChanged?.Invoke());
         // Allocate free keys per target and event type; keep original press/release pairs together where possible.
@@ -308,7 +318,7 @@ internal sealed partial class GraphEditorWindow
         // Additional objects each have their own explicit resource and participant selectors.
         ListBox? group=null;
         var groupFields=new Dictionary<Guid,(StackPanel Panel,
-            Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> Animations,Dictionary<Guid,ComboBox> Partners,Dictionary<Guid,ComboBox> Keys)>();
+            Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> Animations,Dictionary<Guid,ComboBox> Partners,Dictionary<Guid,ComboBox> Keys,Func<IReadOnlyDictionary<Guid,int>?> Values)>();
         var required=GraphObjectScriptPackageFile.RequiredComponents(package);
         var eventTypes=package.Events.Select(e=>e.EventTypeId).Distinct().ToArray();
         // Precompute package-wide requirements once, rather than reparsing its slots for every scene object.
@@ -347,7 +357,24 @@ internal sealed partial class GraphEditorWindow
                         var animations=AnimationBindingRows(panel,animationSlots,target,()=>animationChanged?.Invoke(),prefix);
                         var partners=PairBindingRows(panel,pairSlots,target,()=>animationChanged?.Invoke(),prefix);
                         var keys=KeyRows(panel,target,prefix+"Key",false,bindings);
-                        review=(panel,animations,partners,keys);
+                        Func<IReadOnlyDictionary<Guid,int>?> values=()=>null;
+                        if(package.Variables.Length>0)
+                        {
+                            var overrideValues=new CheckBox{Name=prefix+"OverrideValues",Content=Label(T("ObjScriptGroupOverrideValues"))};
+                            var customPanel=new StackPanel{Spacing=5,IsVisible=false};
+                            panel.Children.Add(overrideValues);panel.Children.Add(customPanel);
+                            List<(Guid Id,Func<int?> Read,Action Reset,Action<Action> Subscribe,string Error)>? custom=null;
+                            overrideValues.IsCheckedChanged+=(_,_)=>
+                            {
+                                if(overrideValues.IsChecked==true&&custom is null)
+                                    custom=ValueRows(customPanel,prefix+"Value",id=>fields.Single(f=>f.Id==id).Read());
+                                customPanel.IsVisible=overrideValues.IsChecked==true;
+                                animationChanged?.Invoke();
+                            };
+                            // Disabling overrides restores common defaults without destroying the separate reviewed values.
+                            values=()=>overrideValues.IsChecked==true&&custom is not null?ReadValues(custom):null;
+                        }
+                        review=(panel,animations,partners,keys,values);
                         groupFields.Add(id,review);
                     }
                     previews.Children.Add(review.Panel);
@@ -375,16 +402,8 @@ internal sealed partial class GraphEditorWindow
         {
             try
             {
-                var values = package.Variables.ToArray();
-                for (int i = 0; i < fields.Count; i++)
-                {
-                    if (fields[i].Read() is not int number)
-                        throw new InvalidOperationException(fields[i].Error);
-                    if(parameterTemplates.TryGetValue(values[i].Id,out var template)&&(number<template.Minimum||number>template.Maximum))
-                        throw new InvalidOperationException(fields[i].Error);
-                    values[i] = values[i] with { DefaultValue = System.Text.Json.JsonSerializer.SerializeToElement(number) };
-                }
-                reviewed=SceneGraphDraft.ReviewObjectScriptKeys(package with{Variables=values},ReadKeys(bindings));
+                var values=SceneGraphDraft.ReviewObjectScriptValues(package,ReadValues(fields));
+                reviewed=SceneGraphDraft.ReviewObjectScriptKeys(values,ReadKeys(bindings));
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
                 var selected=SelectedTargets();
@@ -398,7 +417,7 @@ internal sealed partial class GraphEditorWindow
                         if(id==entity.Id)return new SceneGraphDraft.ObjectScriptGroupTarget(id,
                             ReadAnimationBindingRows(animationFields),ReadPairBindingRows(pairFields));
                         var review=groupFields[id];
-                        return new SceneGraphDraft.ObjectScriptGroupTarget(id,ReadAnimationBindingRows(review.Animations),ReadPairBindingRows(review.Partners),ReadKeys(review.Keys));
+                        return new SceneGraphDraft.ObjectScriptGroupTarget(id,ReadAnimationBindingRows(review.Animations),ReadPairBindingRows(review.Partners),ReadKeys(review.Keys),review.Values());
                     }
                     catch(InvalidOperationException error){throw new SceneGraphDraft.ObjectScriptGroupTargetException(id,error);}
                 }).ToArray();
@@ -413,7 +432,6 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){status.Text=ReviewError(error);return false;}
         }
         animationChanged=()=>confirm.IsEnabled=Validate();
-        foreach (var field in fields) field.Subscribe(()=>confirm.IsEnabled=Validate());
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;

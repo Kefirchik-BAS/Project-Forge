@@ -575,6 +575,24 @@ public partial class MainWindow
         var legacy=await GraphObjectScriptPackageFile.ReadAsync(file);
         if(legacy.Functions.Length!=0||legacy.Metadata?.GetProperty(GraphObjectScriptPackageFile.VersionKey).GetInt32()!=1)
             throw new Exception("Object script v1 compatibility lost");
+        // Reuse a single portable script with per-copy initial values without editing its original defaults.
+        Guid thirdTarget=Guid.NewGuid();
+        var valuesDraft=SceneGraphDraft.Create("Values group",[b.Id,thirdTarget],sceneEntities:[b.Id,thirdTarget]);
+        var valueId=legacy.Variables.Single().Id;
+        SceneGraphDraft.ObjectScriptGroupTarget Initial(Guid target,int value)=>new(target,Values:new Dictionary<Guid,int>{{valueId,value}});
+        var beforeValues=valuesDraft.Document;
+        try{valuesDraft.AttachReviewedObjectScriptGroup(legacy,[Initial(b.Id,7),new(thirdTarget,Values:new Dictionary<Guid,int>{{Guid.NewGuid(),18}})]);
+            throw new Exception("Unknown variable accepted as group override");}
+        catch(SceneGraphDraft.ObjectScriptGroupTargetException error) when(error.Target==thirdTarget){}
+        if(!ReferenceEquals(valuesDraft.Document,beforeValues))throw new Exception("Partial variable override applied");
+        var valueTargets=new[]{Initial(b.Id,7),Initial(thirdTarget,18)};
+        valuesDraft.ValidateReviewedObjectScriptGroup(legacy,valueTargets);
+        valuesDraft.AttachReviewedObjectScriptGroup(legacy,valueTargets);
+        var valuesInstance=valuesDraft.Compile().Instantiate();valuesInstance.Start();
+        if(valuesInstance.Enter(b.Id).Message!="Visits: 8"||valuesInstance.Enter(thirdTarget).Message!="Visits: 19"||
+            legacy.Variables.Single().DefaultValue?.GetInt32()!=0)
+            throw new Exception("Group initial values shared state or modified the portable file");
+        valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeValues))throw new Exception("Group variable overrides not one Undo");
         Guid innerEntry=draft.AddFunction("Increment",40,900,740);
         var inner=draft.LocalFunctions().Single(f=>f.EntryNodeId==innerEntry);
         Guid innerReturn=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction).Id;
