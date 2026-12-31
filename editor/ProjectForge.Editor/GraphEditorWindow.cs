@@ -2049,7 +2049,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var linkedEntity = _scene.Entities.FirstOrDefault(e => e.Id == linkedId);
             if (linkedEntity is null) continue;
-            _inspector.Children.Add(ObjectCard(linkedEntity));
+            _inspector.Children.Add(ObjectCard(linkedEntity,compact:true));
             _inspector.Children.Add(MakeButton("ObjScripts", async () =>
             {
                 try { await ObjectScriptsAsync(linkedId); }

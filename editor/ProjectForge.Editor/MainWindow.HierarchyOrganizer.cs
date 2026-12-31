@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
@@ -13,10 +14,40 @@ public partial class MainWindow
     private HashSet<Guid> _hierarchyParentIds = [];
     private HashSet<Guid> _renderedCollapsedParents = [];
     private bool _renderedHierarchySearch;
+    private Guid? _renderedHierarchyPlayer;
     private const int HierarchyProjectionCacheMinRows = 128;
     private ForgeSceneEntity[]? _hierarchyProjectionSource;
     private ForgeSceneEntity[] _hierarchyProjectionRecords = [];
     private SceneHierarchyRow[] _hierarchyProjectionRows = [];
+
+    /// <summary>Stable role icon from authored component IDs and the exact scene player/branch identity.
+    /// No loading sprites, reading masks, interpreting object names or changing scene data is needed.</summary>
+    internal static (string Glyph,string Color,string Label) HierarchyStudioRole(ForgeSceneEntity entity,Guid? player,bool branch)
+    {
+        if(entity.Id==player)return ("◉","#FFC678","PlayerHeading");
+        if(entity.PrefabInstance is not null)return ("◇","#C6AEF3","LinkedPrefabHeading");
+        int role=0;
+        foreach(var component in entity.Components)
+        {
+            // Higher priority roles keep their distinctive symbol when a sprite/collider is also attached.
+            role=Math.Max(role,component.TypeId switch
+            {
+                SceneLighting2D.TypeId=>7,SceneParticleEmitter.TypeId=>6,SceneShadow2D.TypeId=>5,
+                SceneSpriteAnimation.TypeId=>4,SceneBox2D.TypeId=>3,"forge.sprite2d"=>2,_=>0
+            });
+        }
+        return role switch
+        {
+            7=>("☀","#FFC678","SimilarSceneLight"),
+            6=>("✦","#8DEBDD","SimilarSceneParticles"),
+            5=>("◩","#A7B7CE","ShadowHeading"),
+            4=>("▸","#B5C9FE","SimilarSceneAnimation"),
+            3=>("▣","#9FC8E9","SimilarSceneCollider"),
+            2=>("◫","#B1DECF","SimilarSceneSprite"),
+            _ when branch=>("▤","#AEBED2","HierarchyGroupDefaultName"),
+            _=>("▫","#9AABBE","HierarchyNewObject")
+        };
+    }
 
     /// <summary>Reuse only the exact immutable records in the exact stored order, rejecting even an in-place array edit.</summary>
     private bool MatchesHierarchyProjection(ForgeSceneEntity[] entities)
@@ -62,6 +93,10 @@ public partial class MainWindow
             treeChanged = !_hierarchyParentIds.SetEquals(parentIds) || _hierarchyParents.Count != byId.Count ||
                 byId.Any(pair => !_hierarchyParents.TryGetValue(pair.Key, out var previous) ||
                     previous.ParentId != pair.Value.ParentId || previous.Name != pair.Value.Name ||
+                    previous.Enabled!=pair.Value.Enabled ||
+                    (previous.PrefabInstance is null)!=(pair.Value.PrefabInstance is null) ||
+                    (!ReferenceEquals(previous.Components,pair.Value.Components) &&
+                        HierarchyStudioRole(previous,null,false).Glyph!=HierarchyStudioRole(pair.Value,null,false).Glyph) ||
                     _hierarchyDepths.GetValueOrDefault(pair.Key) != depths[pair.Key]);
             _hierarchyDepths = depths; _hierarchyParents = byId; _hierarchyParentIds = parentIds;
             if (reuseProjection)
@@ -76,18 +111,27 @@ public partial class MainWindow
         bool searching = query.Length > 0;
         _collapsedHierarchyParents.IntersectWith(_hierarchyParentIds);
         if (!searching) RevealHierarchyAncestors(_hierarchyParents, requested);
+        Guid? player=ScenePlayer.Read(_currentScene).Id;
         bool changed = _hierarchyTreeTemplate is null || _renderedHierarchySearch != searching ||
-            !_renderedCollapsedParents.SetEquals(_collapsedHierarchyParents) || treeChanged;
+            _renderedHierarchyPlayer != player || !_renderedCollapsedParents.SetEquals(_collapsedHierarchyParents) || treeChanged;
+        _renderedHierarchyPlayer=player;
         _renderedHierarchySearch = searching; _renderedCollapsedParents = _collapsedHierarchyParents.ToHashSet();
         // Keep a stable template for ordinary refreshes. When folding/parentage changes, rebuild stale row visuals.
         if (changed) _hierarchyTreeTemplate = new FuncDataTemplate<ForgeSceneEntity>((entity, _) =>
         {
             if (entity is null) return new TextBlock(); // Recycled containers may temporarily have null content.
             int depth = _hierarchyDepths.GetValueOrDefault(entity.Id);
-            var row = new Grid { Name = "HierarchyDragRow", Tag = entity.Id, ColumnDefinitions = new("24,16,*"),
+            var row = new Grid { Name = "HierarchyDragRow", Tag = entity.Id, ColumnDefinitions = new("24,16,16,*"),
                 Margin = new Thickness(Math.Min(depth, 10) * 12, 0, 0, 0) };
-            var text = new TextBlock { Text = entity.ToString(), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-            Grid.SetColumn(text, 2); row.Children.Add(text);
+            var role=HierarchyStudioRole(entity,_renderedHierarchyPlayer,_hierarchyParentIds.Contains(entity.Id));
+            var glyph=new TextBlock { Name="HierarchyObjectRole", Tag=entity.Id, Text=role.Glyph,
+                Foreground=Brush.Parse(role.Color), FontSize=12, HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Center,
+                VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center, IsHitTestVisible=false };
+            Avalonia.Automation.AutomationProperties.SetName(glyph,EditorLocalization.Get(role.Label));
+            Grid.SetColumn(glyph,2);row.Children.Add(glyph);
+            var text = new TextBlock { Text = entity.ToString(), TextTrimming=TextTrimming.CharacterEllipsis,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
+            Grid.SetColumn(text, 3); row.Children.Add(text);
             var handle = BuildHierarchyDragHandle(entity.Id);
             Grid.SetColumn(handle, 1); row.Children.Add(handle);
             if (_hierarchyParentIds.Contains(entity.Id))
@@ -103,7 +147,7 @@ public partial class MainWindow
                 arrow.Click += (_, args) => { args.Handled = true; ToggleHierarchyCollapse(entity.Id); };
                 row.Children.Add(arrow);
             }
-            ToolTip.SetTip(text, EditorLocalization.Format("HierarchyPathTip",
+            ToolTip.SetTip(text, EditorLocalization.Get(role.Label)+"\n"+EditorLocalization.Format("HierarchyPathTip",
                 HierarchySearch2D.PathOf(entity, _hierarchyParents), entity.Id.ToString("D"), depth));
             return row;
         });

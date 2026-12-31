@@ -25,7 +25,7 @@ internal sealed record GraphWorkspacePreferences
     public Dictionary<Guid, NodeAppearance> NodeOverrides { get; init; } = new();
     public Dictionary<string, NodeAppearance> NodeStyles { get; init; } = new();
 
-    internal sealed record NodeAppearance(double Width = 260, double Height = 190, string Shape = "rounded")
+    internal sealed record NodeAppearance(double Width = 230, double Height = 142, string Shape = "rounded")
     {
         /// <summary>Bound visual dimensions and restrict shapes to supported card outlines.</summary>
         internal bool Valid => double.IsFinite(Width) && double.IsFinite(Height) &&
