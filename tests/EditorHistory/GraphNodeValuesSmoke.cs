@@ -502,6 +502,25 @@ public partial class MainWindow
         {
             await Task.Delay(120);
             var baseline=editor.ObjectScriptDocumentForSmoke;
+            // Exercise the same frozen-event controls as F5, including a repeated visit.
+            var startNode=baseline.Nodes.Single(node=>node.Id==first);
+            var tracedCondition=baseline.Nodes.Single(node=>node.NodeTypeId==GraphNodeTypes.BranchIntGe);
+            var recorded=new LogicDebugSnapshot("GraphHistoryLive",null,
+                [new(first,startNode.NodeTypeId),new(tracedCondition.Id,tracedCondition.NodeTypeId),new(first,startNode.NodeTypeId)],
+                [],null,null) { NodeValues=[new(2,tracedCondition.Id,null,"Count",false,4,3,4,true)] };
+            editor.AttachRecordedEvent(recorded,first);
+            Click(Find<Button>("StudioEventNext"));
+            await Until(()=>editor.StructureSelectedNodeForSmoke==tracedCondition.Id &&
+                editor.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.Name=="StudioRecordedValue" &&
+                    label.Text?.Contains("4 → 4")==true),"Recorded condition was not shown");
+            Click(Find<Button>("StudioEventNext"));
+            if(Find<Button>("StudioEventNext").IsEnabled || editor.StructureSelectedNodeForSmoke!=first)
+                throw new Exception("Repeated occurrence lost its order");
+            Click(Find<Button>("StudioEventPrevious"));
+            Click(Find<Button>("StudioEventPrevious"));
+            Click(Find<Button>("StudioEventClose"));
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke) || Find<Grid>("StudioEventBar").IsVisible)
+                throw new Exception("Event inspection mutated the draft or failed to close");
             // The alternate workspace must navigate the exact same draft, not create a second graph.
             var savedLook=new GraphWorkspacePreferences.NodeAppearance(340,210,"rounded");
             var prefs=new GraphWorkspacePreferences();

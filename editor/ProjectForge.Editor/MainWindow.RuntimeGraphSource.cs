@@ -10,6 +10,7 @@ public partial class MainWindow
             ReferenceEquals(_runtimeService, runtime) && ReferenceEquals(_runtimePreview, preview) &&
             ReferenceEquals(_runtimeScene, level) && !HasChanges && !_saving && _switching == switching && !_confirming &&
             !_dragEntityId.HasValue && _hierarchyDrag is null;
+        var recordedEvent = preview.DisplayedGraphEvent;
         if (!Current()) return false;
         try
         {
@@ -47,7 +48,7 @@ public partial class MainWindow
                     return next;
                 }, requireClean: true)) return false;
             }
-            await ShowSceneGraphAsync(node, digest);
+            await ShowSceneGraphAsync(node, digest, recordedEvent: recordedEvent);
             return true;
         }
         catch (Exception issue) when (issue is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or
