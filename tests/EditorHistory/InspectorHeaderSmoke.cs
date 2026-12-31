@@ -428,6 +428,29 @@ public partial class MainWindow
         }
         finally{if(dialog.IsVisible)dialog.Close(null);}
         if(_cameraOffset!=new Point(275,-150)||_selectedEntityId!=b.Id||HasChanges)throw new Exception("Map cancel changed navigation.");
+        dialog=await Open();
+        try
+        {
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=1;
+            Field<CheckBox>(dialog,"SceneOverviewRegionMode").IsChecked=true;
+            var map=Field<SceneOverviewMap>(dialog,"SceneOverviewMap");
+            await Until(()=>map.RegionMode&&map.Bounds.Width>100,"Region mode not ready.");
+            var area=new Rect(-10,-120,250,350);
+            map.ChooseRegion(map.Projection.ToMap(area.TopLeft),map.Projection.ToMap(area.BottomRight));
+            var select=Field<Button>(dialog,"SceneOverviewSelect");
+            await Until(()=>select.IsEnabled&&Equals(select.Content,EditorLocalization.Format("SceneOverviewSelectRegion",2)),"Region did not select exact shown object origins.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-scene-overview-region");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=2;Click(select);
+            await Until(()=>!select.IsEnabled&&dialog.IsVisible,"Region retained stale group after filter change.");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=1;
+            await Until(()=>select.IsEnabled,"Region did not restore filtered selection.");
+            Click(select);await Until(()=>!_confirming&&!dialog.IsVisible,"Region navigation did not finish.");
+            if(!SelectedIds().ToHashSet().SetEquals(new[]{a.Id,c.Id})||
+                Math.Abs(_cameraOffset.X+area.Center.X*_cameraZoom)>1e-8||Math.Abs(_cameraOffset.Y+area.Center.Y*_cameraZoom)>1e-8||
+                _cameraZoom!=1.25||!ReferenceEquals(before,_currentScene)||!_hiddenObjects.Contains(b.Id)||!_fixedObjects.Contains(b.Id)||HasChanges)
+                throw new Exception("Region selection changed scene, protections or camera zoom.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
     }
 
     /// <summary>Review real sprite thumbnails, ordered basket and exact colliders in the actual resource creation workflow.</summary>
@@ -613,6 +636,46 @@ public partial class MainWindow
         finally{if(direct.IsVisible)direct.Close(null);}
         if(!ReferenceEquals(stable,_currentScene)||!File.ReadAllBytes(stable.SceneFilePath).SequenceEqual(stableBytes)||HasChanges)
             throw new Exception("Direct sprite preview changed scene or source before confirmation.");
+        RefreshHierarchy();await Task.Delay(45);
+        if(!InspectorEmptyActions.IsEffectivelyVisible||!InspectorEmptyCreate.IsEffectivelyVisible||InspectorMaterialRow.IsVisible)
+            throw new Exception("Empty inspector shows stale material or lacks authoring actions.");
+        CaptureEditorView("studio-group-dashboard-empty-inspector");
+        Click(InspectorEmptyCreate);
+        var emptyMenu=InspectorEmptyCreate.ContextMenu??throw new Exception("Empty inspector creation menu missing.");
+        if(!Command(emptyMenu,"BatchSpriteTitle").IsEnabled||!Command(emptyMenu,"RoomLayoutTitle").IsEnabled)
+            throw new Exception("Empty inspector lacks reviewed creation workflows.");
+        emptyMenu.Close();
+        Click(InspectorEmptyMap);
+        await Until(()=>OwnedWindows.OfType<SceneOverviewWindow>().Any(w=>w.IsVisible),"Empty inspector map action missing.");
+        var mapDialog=OwnedWindows.OfType<SceneOverviewWindow>().Single(w=>w.IsVisible);
+        Click(Field<Button>(mapDialog,"SceneOverviewCancel"));await Until(()=>!_confirming&&!mapDialog.IsVisible,"Empty inspector map cancel failed.");
+        RefreshHierarchy(stable.Entities[1].Id);
+        if(InspectorEmptyActions.IsVisible||!InspectorMaterialRow.IsVisible)throw new Exception("Object selection did not restore real inspector.");
+        Click(AddParameter);
+        var componentMenu=InspectorScrollViewer.ContextMenu??throw new Exception("Component menu missing.");
+        var catalogue=componentMenu.Items.OfType<MenuItem>().Single(i=>i.Name=="InspectorComponentCatalog");
+        Invoke(catalogue);
+        await Until(()=>OwnedWindows.OfType<InspectorComponentCatalogWindow>().Any(w=>w.IsVisible),"Component catalog did not open.");
+        var components=OwnedWindows.OfType<InspectorComponentCatalogWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            var query=Field<TextBox>(components,"ComponentCatalogSearch");var actions=Field<ListBox>(components,"ComponentCatalogRows");
+            var open=Field<Button>(components,"ComponentCatalogOpen");
+            query.Text="zz-no-component";await Until(()=>actions.ItemCount==0&&!open.IsEnabled,"No-result component search accepted an old row.");
+            query.Text="интенсивность радиус";
+            await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(i=>i.Key=="LightHeading"),"Component search did not match actual help text.");
+            actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(i=>i.Key=="LightHeading");
+            await Until(()=>open.IsEnabled&&Field<TextBlock>(components,"ComponentCatalogDescription").Text==EditorLocalization.Get("HelpLightHeading"),"Component purpose preview missing.");
+            CaptureTestWindow(components,"studio-group-dashboard-component-catalog");
+            Click(open);await Until(()=>!components.IsVisible,"Component catalog choice did not finish.");
+        }
+        finally{if(components.IsVisible)components.Close(null);}
+        var lightCard=InspectorScrollViewer.GetLogicalDescendants().OfType<Border>().Single(b=>b.Child is Expander{Tag:"LightHeading"});
+        await Until(()=>lightCard.IsVisible,"Component catalog did not reveal the exact section.");
+        if(!ReferenceEquals(stable,_currentScene)||SceneLighting2D.Read(stable.Entities[1]) is not null||HasChanges)
+            throw new Exception("Opening component settings changed scene data.");
+        var reset=InspectorScrollViewer.ContextMenu!.Items.OfType<MenuItem>().Single(i=>Equals(i.Header,EditorLocalization.Get("InspectorResetReveals")));
+        Invoke(reset);await Until(()=>!lightCard.IsVisible,"Component test reset did not close the revealed section.");
 
     }
 

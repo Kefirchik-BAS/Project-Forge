@@ -29,10 +29,13 @@ public partial class MainWindow
         if(choice is null)return;
         if(!CanOpenSceneOverview()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
             !double.IsFinite(choice.Center.X)||!double.IsFinite(choice.Center.Y)||
-            choice.SelectId is {} selected&&!scene.Entities.Any(e=>e.Id==selected))
+            choice.SelectId is {} selected&&!scene.Entities.Any(e=>e.Id==selected)||
+            choice.SelectIds is {} group&&(choice.SelectId.HasValue||group.Length is <1 or >256||
+                group.Distinct().Count()!=group.Length||group.Any(id=>!scene.Entities.Any(e=>e.Id==id))))
         {SetStatus(EditorLocalization.Get("SceneObjectFindStale"),warning:true);return;}
         _cameraOffset=new Point(-choice.Center.X*_cameraZoom,-choice.Center.Y*_cameraZoom);
-        if(choice.SelectId is {} id)RefreshHierarchy(id);
+        if(choice.SelectIds is {} ids)RefreshHierarchy(selectionIds:ids);
+        else if(choice.SelectId is {} id)RefreshHierarchy(id);
         else RenderScene();
         SceneCanvas.Focus();
         SetStatus(EditorLocalization.Get("SceneOverviewMoved"));
