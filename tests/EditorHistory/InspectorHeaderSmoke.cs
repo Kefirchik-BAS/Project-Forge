@@ -313,7 +313,7 @@ public partial class MainWindow
                 throw new Exception("Directional light filter lost a preset.");
             Field<TextBox>(light,"LightPresetSearch").Text="spotlight";await Task.Delay(100);
             var expected=PointLightPresets.All.Single(x=>x.Id=="spotlight");
-            if(list.SelectedItem!=expected)throw new Exception("Light search did not select the original settings.");
+            if((list.SelectedItem as PointLightPresets.Entry)!=expected)throw new Exception("Light search did not select the original settings.");
             var image=Field<Image>(light,"LightPresetPreview");var before=image.Source;
             Field<Slider>(light,"LightPresetAmbientPreview").Value=10;
             Field<Slider>(light,"LightPresetAnglePreview").Value=60;await Task.Delay(100);
