@@ -66,7 +66,34 @@ internal static class TileStampStore
         if (current.Digest != expected.Digest) throw Changed();
         if (current.Presets.Any(p => string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException(EditorLocalization.Get("TileStampDuplicate"));
-        var copy = current.Presets.Append(preset).Take(Limit + 1).ToArray();
+        var copy=current.Presets.Append(preset).Take(Limit+1).ToArray();
+        return Publish(directory,expected,copy);
+    }
+
+    /// <summary>Rename only the exact existing entry in the reviewed catalog; map cells and assets are not touched.</summary>
+    internal static TileStampSnapshot Rename(string directory,TileStampSnapshot expected,string oldName,string newName)
+    {
+        var current=Read(directory);
+        if(current.Digest!=expected.Digest)throw Changed();
+        if(!current.Presets.Any(p=>p.Name==oldName))throw Changed();
+        if(oldName==newName)return current;
+        if(current.Presets.Any(p=>p.Name!=oldName&&string.Equals(p.Name,newName,StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException(EditorLocalization.Get("TileStampDuplicate"));
+        var copy=current.Presets.Select(p=>p.Name==oldName?p with{Name=newName}:p).ToArray();
+        return Publish(directory,expected,copy);
+    }
+
+    /// <summary>Remove only the named catalog entry; textures, copied stamps and placed cells remain independent.</summary>
+    internal static TileStampSnapshot Remove(string directory,TileStampSnapshot expected,string name)
+    {
+        var current=Read(directory);
+        if(current.Digest!=expected.Digest||!current.Presets.Any(p=>p.Name==name))throw Changed();
+        return Publish(directory,expected,current.Presets.Where(p=>p.Name!=name).ToArray());
+    }
+
+    /// <summary>Validate and atomically replace exactly the reviewed catalog revision.</summary>
+    private static TileStampSnapshot Publish(string directory,TileStampSnapshot expected,TileStampPreset[] copy)
+    {
         Validate(copy);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new Catalog(copy.Any(p=>p.AllLayers)?2:1, copy), Options);
         if (bytes.Length > MaxBytes) throw Invalid();

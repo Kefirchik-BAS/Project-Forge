@@ -252,6 +252,7 @@ public partial class MainWindow
             if(!SelectedIds().SequenceEqual(new[]{c.Id}))throw new Exception("Read-only filter could not narrow a protected group.");
             Unchanged();
             await VerifyStudioTileToolDockAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
+            await VerifyStudioStampLibraryManagementAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
         }
         finally
         {
@@ -259,6 +260,65 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Exercise the actual reusable stamp catalog search, layer preview, rename and confirmed deletion without touching placed cells.</summary>
+    private async Task VerifyStudioStampLibraryManagementAsync(string directory)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        string texture=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle);
+        string second=PrototypeShapeAsset.Create(directory,PrototypeShape.Square);
+        var original=TileStampStore.Read(directory);
+        var one=new TileStampPreset("Один",32,0,false,1,1,[new TileCell(0,0,texture,true)]);
+        var full=new TileStampPreset("Строение",32,0,false,2,1,
+            [new TileCell(0,0,texture,true,0),new TileCell(1,0,second,false,2)],true);
+        var other=new TileStampPreset("Крупный",64,0,false,1,1,[new TileCell(0,0,texture)]);
+        var snapshot=TileStampStore.Append(directory,TileStampStore.Append(directory,TileStampStore.Append(directory,original,one),full),other);
+        var dialog=new TileStampLibraryWindow(directory,32,null);
+        var closed=dialog.ShowDialog<ReviewedTileStamp?>(this);
+        T Field<T>(string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            var list=Field<ListBox>("TileStampLibraryList");var filter=Field<ComboBox>("TileStampLibraryFilter");
+            filter.SelectedIndex=1;await Task.Delay(100);
+            if(list.Items.OfType<TileStampPreset>().Select(p=>p.Name).ToHashSet().SetEquals(new[]{"Один","Строение"})!=true)
+                throw new Exception("Stamp compatibility filter did not use the exact cell size.");
+            filter.SelectedIndex=3;await Task.Delay(100);
+            if(list.Items.OfType<TileStampPreset>().Single().Name!="Строение"||!Field<ComboBox>("TileStampLibraryLayer").IsEnabled)
+                throw new Exception("Composite stamp filter did not expose per-layer preview.");
+            Field<ComboBox>("TileStampLibraryLayer").SelectedIndex=3;
+            await Task.Delay(100);CaptureTestWindow(dialog,"studio-group-dashboard-stamp-library");
+            Field<TextBox>("TileStampLibraryRenameName").Text="Дом";
+            Click(Field<Button>("TileStampLibraryRename"));
+            await Task.Delay(100);
+            var renamed=TileStampStore.Read(directory);
+            if(renamed.Presets.Single(p=>p.Name=="Дом").Tiles.SequenceEqual(full.Tiles)!=true||
+                renamed.Presets.Any(p=>p.Name=="Строение"))throw new Exception("Stamp rename changed the exact pattern.");
+            try{TileStampStore.Remove(directory,snapshot,"Один");throw new Exception("Stale stamp catalog was overwritten.");}
+            catch(InvalidDataException){}
+            Field<TextBox>("TileStampLibrarySearch").Text="Дом";await Task.Delay(100);
+            if(list.Items.OfType<TileStampPreset>().Single().Name!="Дом")throw new Exception("Stamp search did not preserve the renamed entry.");
+            Click(Field<Button>("TileStampLibraryRemove"));
+            for(int i=0;i<100&&!dialog.OwnedWindows.Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var confirm=dialog.OwnedWindows.Single(w=>w.IsVisible);
+            Click(confirm.GetLogicalDescendants().OfType<Button>().Single(b=>b.Name=="TileStampLibraryRemoveCancel"));
+            for(int i=0;i<100&&(confirm.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
+            await Task.Delay(100);
+            if(TileStampStore.Read(directory).Digest!=renamed.Digest)throw new Exception("Cancelling stamp removal wrote the catalog.");
+            Click(Field<Button>("TileStampLibraryRemove"));
+            for(int i=0;i<100&&!dialog.OwnedWindows.Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var confirm2=dialog.OwnedWindows.Single(w=>w.IsVisible);
+            Click(confirm2.GetLogicalDescendants().OfType<Button>().Single(b=>b.Name=="TileStampLibraryRemoveConfirm"));
+            for(int i=0;i<100&&(confirm2.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
+            await Task.Delay(100);
+            var remaining=TileStampStore.Read(directory);
+            if(!remaining.Presets.Select(p=>p.Name).ToHashSet().SetEquals(new[]{"Один","Крупный"})||
+                !File.Exists(Path.Combine(directory,texture))||!File.Exists(Path.Combine(directory,second)))
+                throw new Exception("Removing one stamp altered other catalog entries or source assets.");
+            Click(Field<Button>("TileStampLibraryCancel"));
+            if(await closed is not null)throw new Exception("Catalog management unexpectedly armed a stamp.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await closed;}
     }
 
     /// <summary>Exercise the actual TileMap dock and two new stamp dialogs without starting a game or the full mechanics suite.</summary>
