@@ -613,23 +613,24 @@ public partial class MainWindow
                     if(reviewWindow is null)await Task.Delay(20);
                 }
                 var review=reviewWindow??throw new Exception("Object script attachment review missing");
-                Find<Expander>(review,"ObjectScriptAttachGroupExpander").IsExpanded=true;await Task.Delay(60);
-                var groupPicker=Find<ListBox>(review,"ObjectScriptAttachGroup");
+                TControl InReview<TControl>(string name) where TControl:Control => review.GetVisualDescendants().OfType<TControl>().Single(control=>control.Name==name);
+                InReview<Expander>("ObjectScriptAttachGroupExpander").IsExpanded=true;await Task.Delay(60);
+                var groupPicker=InReview<ListBox>("ObjectScriptAttachGroup");
                 groupPicker.SelectedItems!.Add(groupPicker.Items.Cast<object>().Single(item=>item.ToString()!.Contains(b.Id.ToString("D"))));
                 await Task.Delay(60);
                 string prefix="ObjectScriptGroup"+b.Id.ToString("N");
-                Find<CheckBox>(review,prefix+"OverrideValues").IsChecked=true;await Task.Delay(60);
-                Find<TextBox>(review,prefix+"Value0").Text="7";
-                var search=Find<TextBox>(review,"ObjectScriptAttachGroupSearch");
+                InReview<CheckBox>(prefix+"OverrideValues").IsChecked=true;await Task.Delay(60);
+                InReview<TextBox>(prefix+"Value0").Text="7";
+                var search=InReview<TextBox>("ObjectScriptAttachGroupSearch");
                 search.Text=searchTarget.Id.ToString("D");await Task.Delay(60);
                 if(groupPicker.Items.Count!=1||groupPicker.SelectedItems!.Count!=0||
-                    Find<TextBox>(review,prefix+"Value0").Text!="7")throw new Exception("Search removed hidden reviewed object");
+                    InReview<TextBox>(prefix+"Value0").Text!="7")throw new Exception("Search removed hidden reviewed object");
                 groupPicker.SelectedItems!.Add(groupPicker.Items.Cast<object>().Single());await Task.Delay(60);
                 search.Text="";await Task.Delay(60);
-                if(groupPicker.SelectedItems!.Count!=2||Find<TextBox>(review,prefix+"Value0").Text!="7"||
-                    !Find<Button>(review,"ObjectScriptAttachConfirm").IsEnabled)
+                if(groupPicker.SelectedItems!.Count!=2||InReview<TextBox>(prefix+"Value0").Text!="7"||
+                    !InReview<Button>("ObjectScriptAttachConfirm").IsEnabled)
                     throw new Exception("Search did not restore exact selected objects and reviewed values");
-                Find<Button>(review,"ObjectScriptGroupRemove"+searchTarget.Id.ToString("N")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                InReview<Button>("ObjectScriptGroupRemove"+searchTarget.Id.ToString("N")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Task.Delay(60);
                 if(groupPicker.SelectedItems!.Count!=1)throw new Exception("Removing a selected review did not update picker");
             }
