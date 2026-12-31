@@ -3523,6 +3523,19 @@ public partial class MainWindow
             { Id = Guid.NewGuid(), FromNodeId = steps[3].Node, FromPortId = "out", ToNodeId = root, ToPortId = "in" }).ToArray() };
         if (GraphRuleProjection.Read(cycle, root).Count(s => s.Kind == GraphRuleProjection.StepKind.Reference) != 2)
             throw new Exception("Cycle was not bounded in rule projection.");
+        var branchId=steps[1].Node;
+        var yesPath=StudioFlowPath.Read(original,branchId,StudioFlowPath.Direction.Yes);
+        var noPath=StudioFlowPath.Read(original,branchId,StudioFlowPath.Direction.No);
+        var upstream=StudioFlowPath.Read(original,steps[3].Node,StudioFlowPath.Direction.Before);
+        var allPaths=StudioFlowPath.Read(shared,branchId,StudioFlowPath.Direction.After);
+        var loopPath=StudioFlowPath.Read(cycle,branchId,StudioFlowPath.Direction.No);
+        if(!yesPath.Nodes.SetEquals(new[]{branchId,steps[2].Node,steps[3].Node}) ||
+            !noPath.Nodes.SetEquals(new[]{branchId,steps[4].Node}) || !noPath.Edges.SetEquals(new[]{linked.Id}) ||
+            !upstream.Nodes.SetEquals(new[]{root,branchId,steps[2].Node,steps[3].Node}) ||
+            allPaths.Nodes.Count!=3 || allPaths.Edges.Count!=3 ||
+            loopPath.Nodes.Count!=3 || loopPath.Edges.Count!=3 || loopPath.Nodes.Contains(steps[2].Node) ||
+            StudioFlowPath.Read(original,Guid.Empty,StudioFlowPath.Direction.After).Nodes.Count!=0 ||
+            !ReferenceEquals(graph.Document,original)) throw new Exception("Pinned flow crossed a branch or changed the draft");
         // Insert an adjacent ordinary action, move in both directions, and preserve the other branch and IDs.
         var action=steps[2].Node;
         var added=graph.InsertOnConnection(action,"out",GraphNodeTypes.Message,100,100);

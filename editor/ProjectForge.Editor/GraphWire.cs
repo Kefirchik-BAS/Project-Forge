@@ -9,6 +9,7 @@ internal sealed class GraphWire(IBrush stroke) : Control
 {
     internal IBrush Stroke { get; } = stroke;
     private double _strokeThickness = 2.5;
+    private static readonly Pen FocusBacking = new(Brush.Parse("#121820"), 7);
     private Pen _pen = new(stroke, 2.5);
     internal double StrokeThickness
     {
@@ -101,6 +102,12 @@ internal sealed class GraphWire(IBrush stroke) : Control
     {
         base.Render(context);
         if (!_ready) return;
+        // Separate emphasized connections from crossings without rebuilding cached geometry.
+        if (_strokeThickness >= 3.5)
+        {
+            if (_geometry is not null) context.DrawGeometry(null, FocusBacking, _geometry);
+            else context.DrawLine(FocusBacking, _localStart, _localEnd);
+        }
         if (_geometry is not null) context.DrawGeometry(null, _pen, _geometry);
         else context.DrawLine(_pen, _localStart, _localEnd);
         if(Arrow is { } mark)
