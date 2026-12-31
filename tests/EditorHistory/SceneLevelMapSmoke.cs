@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -44,6 +45,19 @@ public partial class MainWindow
             !report.Scenes.Any(node => node.Id==isolated.SceneId) ||
             report.UnreadableGraphs.Length!=1 || !report.Links.Any(link=>link.ReferenceId==broken.Id && link.Invalid && link.Disabled))
             throw new Exception("Level catalog omitted identities or partial/invalid links.");
+        // Review the same identities in the Studio archive window without moving files.
+        var archive=new SceneArchiveWindow(_projectService,project,baseline,
+            await _projectService.LoadSceneCatalogAsync(project,baseline),[]);
+        var archiveTask=archive.ShowDialog<bool>(this);
+        await Task.Delay(100);
+        var liveList=Find<ListBox>(archive,"LiveScenes");
+        var archiveMove=Find<Button>(archive,"ArchiveScene");
+        if(liveList.Items.Count!=4) throw new Exception("Archive review omitted scenes.");
+        liveList.SelectedItem=liveList.Items.Cast<object>().Single(row=>row.ToString()!.Contains(main.SceneId.ToString("D")));
+        if(archiveMove.IsEnabled)throw new Exception("Archive review allowed protected startup scene.");
+        CaptureTestWindow(archive,"studio-scene-archive");
+        archive.Close(false);await archiveTask;
+        if(!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(mainBytes))throw new Exception("Archive review wrote scene.");
         async Task<SceneConnectionsWindow> Open()
         {
             await Until(()=>!_sceneMapBusy,"Previous map operation was not finished.");
@@ -130,5 +144,45 @@ public partial class MainWindow
         await Until(()=>links.Items.Count==1&&Convert.ToString(links.Items[0])!.Contains("To main"),"Focused outgoing filter did not use selected level.");
         Click(Find<Button>(map,"ConnectionOpenSource")); await Closed(map);
         await Until(()=>_currentScene?.SceneId==b.SceneId&&_selectedEntityId==entry.Id,"Original source-link action did not navigate exact owner.");
+
+        // A graph transition must open its exact selected node, not merely the scene.
+        var graphDraft=SceneGraphDraft.Create("Map graph",[],sceneTargets:[b.SceneId]);
+        var message=graphDraft.Document.Nodes.Single(node=>node.NodeTypeId==GraphNodeTypes.Message);
+        var graphNode=graphDraft.InsertOnConnection(message.Id,"out",GraphNodeTypes.ChangeScene,520,50);
+        await ProjectService.SaveSceneGraphAsync(project,a,graphDraft.Document,null);
+        var graphFile=Path.Combine(directory,ProjectService.SceneGraphRelative(a.SceneId));
+        byte[] graphBytes=File.ReadAllBytes(graphFile);
+        async Task<SceneConnectionsWindow> OpenGraphReference()
+        {
+            var dialog=await Open();
+            await Select(dialog,a.SceneId);
+            Find<TextBox>(dialog,"ConnectionSearch").Text=graphNode.ToString("D");
+            await Until(()=>Find<ListBox>(dialog,"ConnectionList").Items.Count==1 &&
+                Find<TextBlock>(dialog,"SceneMapLinkDetails").Text!.Contains(graphNode.ToString("D")),
+                "Map link details did not identify the graph node.");
+            return dialog;
+        }
+        map=await OpenGraphReference();
+        File.AppendAllText(graphFile,"\n");
+        try
+        {
+            Click(Find<Button>(map,"ConnectionOpenSource")); await Closed(map);
+            await Until(()=>!_sceneMapBusy&&!_switching&&!_confirming,"Stale map graph navigation did not finish.");
+            if(_currentScene?.SceneId!=b.SceneId || OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible))
+                throw new Exception("Stale graph reference switched scenes or opened the graph.");
+        }
+        finally { File.WriteAllBytes(graphFile,graphBytes); }
+        map=await OpenGraphReference();
+        await Task.Delay(100); CaptureTestWindow(map,"studio-scene-level-map-graph");
+        Click(Find<Button>(map,"ConnectionOpenSource")); await Closed(map);
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Graph reference did not open graph editor.");
+        var graphWindow=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        var selected=typeof(GraphEditorWindow).GetField("_selected",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(graphWindow);
+        if(_currentScene?.SceneId!=a.SceneId || selected is not Guid selectedId || selectedId!=graphNode)
+            throw new Exception("Graph map navigation did not focus exact source node.");
+        Click(Find<Button>(graphWindow,"GraphCloseButton"));
+        await Until(()=>!graphWindow.IsVisible&&!_sceneMapBusy&&!_confirming,"Graph reference editor did not close.");
+        if(!File.ReadAllBytes(graphFile).SequenceEqual(graphBytes)) throw new Exception("Read-only graph map navigation saved changes.");
+
     }
 }

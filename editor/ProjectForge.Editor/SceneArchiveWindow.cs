@@ -28,18 +28,20 @@ internal sealed class SceneArchiveWindow : Window
     {
         (_service, _project, _active) = (service, project, active);
         Title = EditorLocalization.Get("SceneArchive");
-        Width = 780; Height = 540; MinWidth = 540; MinHeight = 380;
+        Width = 900; Height = 560; MinWidth = 620; MinHeight = 390;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto"), RowSpacing = 10 };
-        layout.Children.Add(new TextBlock { Text = EditorLocalization.Get("SceneArchiveHelp"), TextWrapping = TextWrapping.Wrap });
-        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
+        layout.Children.Add(StudioAssetCatalog.Surface(new TextBlock { Text = EditorLocalization.Get("SceneArchiveHelp"), TextWrapping = TextWrapping.Wrap }));
+        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("*,6,*"), ColumnSpacing = 5 };
+        columns.ColumnDefinitions[0].MinWidth=220;columns.ColumnDefinitions[2].MinWidth=220;
         Grid.SetRow(columns, 1); layout.Children.Add(columns);
+        StudioDialog.Divider(columns,1,0,"SceneArchiveDivider");
         _live = CreateList("LiveScenes");
         _archive = CreateList("ArchivedScenes");
         AddPanel(0, "SceneArchiveLive", _live);
-        AddPanel(1, "SceneArchiveStored", _archive);
+        AddPanel(2, "SceneArchiveStored", _archive);
         _status = new TextBlock { Name = "ArchiveStatus", TextWrapping = TextWrapping.Wrap };
-        Grid.SetRow(_status, 2); layout.Children.Add(_status);
+        var statusPanel=StudioAssetCatalog.Surface(_status);Grid.SetRow(statusPanel, 2); layout.Children.Add(statusPanel);
         _move = new Button { Name = "ArchiveScene", Content = EditorLocalization.Get("SceneArchiveMove") };
         _restore = new Button { Name = "RestoreScene", Content = EditorLocalization.Get("SceneArchiveRestore") };
         _close = new Button { Content = EditorLocalization.Get("InspectClose") };
@@ -59,14 +61,15 @@ internal sealed class SceneArchiveWindow : Window
         ListBox CreateList(string name) => new()
         {
             Name = name,
-            ItemTemplate = new FuncDataTemplate<ArchiveRow>((row, _) => new TextBlock
-                { Text = row?.Label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4) })
+            ItemTemplate = new FuncDataTemplate<ArchiveRow>((row, _) => new StackPanel
+            { Spacing=2, Margin=new Thickness(2), Children={
+                new TextBlock{Text=row?.Label,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=row?.Id.ToString("D"),FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap}
+            } })
         };
         void AddPanel(int column, string title, ListBox list)
         {
-            var panel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), RowSpacing = 6 };
-            panel.Children.Add(new TextBlock { Text = EditorLocalization.Get(title), FontWeight = FontWeight.SemiBold });
-            Grid.SetRow(list, 1); panel.Children.Add(list);
+            var panel = StudioDialog.Section(EditorLocalization.Get(title), list);
             Grid.SetColumn(panel, column); columns.Children.Add(panel);
         }
     }
