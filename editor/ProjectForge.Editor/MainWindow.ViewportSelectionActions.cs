@@ -10,6 +10,8 @@ public partial class MainWindow
     {
         StudioCreateActions.ContextMenu?.Close();
         StudioCreateActions.ContextMenu=null;
+        StudioSpriteTools.ContextMenu?.Close();
+        StudioSpriteTools.ContextMenu=null;
         StudioSelectionActions.ContextMenu?.Close();
         StudioSelectionActions.ContextMenu=null;
         StudioSelectionActions.IsVisible=selected.Length>0&&_currentScene is not null;
@@ -135,6 +137,73 @@ public partial class MainWindow
         Add("PrefabCatalog",()=>PrefabCatalogButton.IsEnabled,OnPrefabCatalogClick);
         Add("StudioCreateImport",()=>true,OnImportSpriteClick);
         return menu;
+    }
+
+    /// <summary>Expose existing sprite tools at the viewport with an explicit, exact source.</summary>
+    private ContextMenu? CreateViewportSpriteTools()
+    {
+        if(!CanOpenViewportAuthoringTools()||_currentProject is not {} project||_currentScene is not {} scene)return null;
+        var source=(SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath;
+        var region=_assetRegion;
+        var menu=new ContextMenu();
+        bool SameScene()=>CanOpenViewportAuthoringTools()&&ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene);
+        bool SameSource()=>SameScene()&&source is not null&&
+            StringComparer.Ordinal.Equals(source,(SpriteAssetsList.SelectedItem as SpriteAssetEntry)?.AssetPath)&&_assetRegion==region&&IsUsableSpriteAsset(source);
+        MenuItem Command(string key,string title,Func<bool> available,Action<RoutedEventArgs> run)
+        {
+            var item=new MenuItem{Tag=key,Header=title,IsEnabled=available()};
+            item.Click+=(_,args)=>{if(available())run(args);};
+            return item;
+        }
+        var filename=source is null?"":Path.GetFileName(source);
+        if(filename.Length>48)filename=filename[..45]+"…";
+        var caption=source is null?EditorLocalization.Get("StudioSpriteNoSource"):EditorLocalization.Format("StudioSpriteSource",filename);
+        if(region is {} crop)caption+=" · "+EditorLocalization.Format("TileRegionInfo",crop.X,crop.Y,crop.Width,crop.Height);
+        menu.Items.Add(new MenuItem{Tag="StudioSpriteSource",Header=caption,IsEnabled=false});
+        menu.Items.Add(Command("StudioSpriteChoose",EditorLocalization.Get("StudioSpriteChoose"),SameScene,
+            args=>
+            {
+                OnFloatingResourceBrowserClick(this,args);
+                _floatingResourceBrowser?.Browser.SelectCategory(ProjectResourceKind.Sprite);
+                _floatingResourceBrowser?.Browser.FocusSearch();
+            }));
+        menu.Items.Add(Command("PickSprite",EditorLocalization.Get("PickSprite"),()=>SameScene()&&PickSpriteButton.IsEnabled,
+            args=>OnPickSpriteClick(this,args)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Command("PlaceSprite",EditorLocalization.Get("PlaceSprite"),()=>SameSource()&&PlaceSpriteButton.IsEnabled,args=>OnPlaceSpriteClick(this,args)));
+        menu.Items.Add(Command("StudioSpriteCollider",EditorLocalization.Get(StampColliderInput.IsChecked==true?"StudioSpriteColliderOn":"StudioSpriteColliderOff"),
+            ()=>SameSource()&&StampColliderInput.IsEnabled,_=>StampColliderInput.IsChecked=StampColliderInput.IsChecked!=true));
+        menu.Items.Add(Command("PaintSprite",EditorLocalization.Get("PaintSprite"),()=>SameSource()&&PaintSpriteButton.IsEnabled,args=>OnPaintSpriteClick(this,args)));
+        var shapes=new MenuItem{Tag="StudioSpriteStamp",Header=EditorLocalization.Get("StudioSpriteStamp"),IsEnabled=SameSource()&&StampSpriteButton.IsEnabled};
+        string[] labels=["StampShapeRectangle","StampShapeOutline","StampShapeLine","StampShapeChecker"];
+        for(int i=0;i<labels.Length;i++)
+        {
+            int shape=i;
+            shapes.Items.Add(Command(labels[i],EditorLocalization.Get(labels[i]),()=>SameSource()&&StampShapeInput.IsEnabled&&StampSpriteButton.IsEnabled,args=>
+            {
+                StampShapeInput.SelectedIndex=shape;
+                OnStampSpriteClick(this,args);
+            }));
+        }
+        menu.Items.Add(shapes);
+        menu.Items.Add(Command("EraseSprite",EditorLocalization.Get("EraseSprite"),()=>SameSource()&&EraseSpriteButton.IsEnabled,args=>OnEraseSpriteClick(this,args)));
+        return menu;
+    }
+
+    /// <summary>Open sprite tools beside the view; this never arms or edits a tool until a command is chosen.</summary>
+    private void OnStudioSpriteTools(object? sender,RoutedEventArgs args)
+    {
+        var menu=CreateViewportSpriteTools();
+        if(menu is null)return;
+        StudioSpriteTools.ContextMenu=menu;menu.Open(StudioSpriteTools);
+    }
+
+    /// <summary>Cancel the active sprite or prefab operation without mutating the scene.</summary>
+    private void OnStudioCancelPlacement(object? sender,RoutedEventArgs args)
+    {
+        if(_placementAsset is null&&!_spritePickerMode&&_prefabPlacement is null)return;
+        CancelSpritePlacement();
+        SetStatus(EditorLocalization.Get("SpritePlacementCancelled"));
     }
 
     /// <summary>Open the available scene creation actions without changing the current selection or project.</summary>

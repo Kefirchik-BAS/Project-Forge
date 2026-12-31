@@ -411,6 +411,45 @@ public partial class MainWindow
         if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets)||
             !_currentScene.Entities.Skip(1).Select(SceneBox2D.Read).SequenceEqual(reviewed.Select(r=>(SceneBox2D?)new SceneBox2D(r.Marker.Width,r.Marker.Height))))
             throw new Exception("Sprite batch exact sprite and collider data changed after reopening.");
+        // The viewport uses the same source and tool state even with the resource rail closed.
+        RefreshSpriteAssets(square,false); await Task.Delay(80);
+        if(!PlaceSpriteButton.IsEnabled||!CanOpenViewportAuthoringTools())throw new Exception("Viewport sprite source not available.");
+        var stable=_currentScene;byte[] stableBytes=File.ReadAllBytes(stable!.SceneFilePath);
+        MenuItem Command(ContextMenu menu,string key)=>menu.Items.OfType<MenuItem>().Single(x=>Equals(x.Tag,key));
+        void Invoke(MenuItem item)=>item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(StudioSpriteTools);await Task.Delay(80);
+        var tools=StudioSpriteTools.ContextMenu??throw new Exception("Viewport sprite tools menu missing.");
+        if(!tools.IsOpen||!Command(tools,"PlaceSprite").IsEnabled||!Command(tools,"StudioSpriteStamp").IsEnabled||
+            !Command(tools,"StudioSpriteSource").Header!.ToString()!.Contains(Path.GetFileName(square)))throw new Exception("Viewport tools lost exact source or actions.");
+        CaptureEditorView("studio-group-dashboard-viewport-sprite-tools");
+        var stale=Command(tools,"PaintSprite");tools.Close();RefreshSpriteAssets(diamond,false);Invoke(stale);
+        if(_placementAsset is not null)throw new Exception("A stale menu armed a different sprite.");
+        Click(StudioSpriteTools);tools=StudioSpriteTools.ContextMenu!;StampColliderInput.IsChecked=false;
+        Invoke(Command(tools,"StudioSpriteCollider"));tools.Close();
+        if(StampColliderInput.IsChecked!=true)throw new Exception("Viewport collider selection not synchronized.");
+        Click(StudioSpriteTools);tools=StudioSpriteTools.ContextMenu!;
+        var shape=Command(tools,"StudioSpriteStamp").Items.OfType<MenuItem>().Single(x=>Equals(x.Tag,"StampShapeLine"));Invoke(shape);tools.Close();
+        await Task.Delay(80);
+        if(!_stampMode||_stampShape!=SceneStampShape.Line||!_stampCollider||_placementAsset!=diamond||!StudioCancelPlacement.IsVisible)
+            throw new Exception("Viewport stamp did not arm exact selected sprite, shape and collider.");
+        Click(StudioCancelPlacement);await Task.Delay(40);
+        if(_placementAsset is not null||_stampMode||StudioCancelPlacement.IsVisible||!ReferenceEquals(stable,_currentScene)||
+            !File.ReadAllBytes(stable.SceneFilePath).SequenceEqual(stableBytes)||HasChanges)
+            throw new Exception("Viewport cancel changed source, scene or save state.");
+        RefreshSpriteAssets(null,false);Click(StudioSpriteTools);tools=StudioSpriteTools.ContextMenu!;
+        if(Command(tools,"PlaceSprite").IsEnabled||!Command(tools,"PickSprite").IsEnabled)
+            throw new Exception("Viewport source-free tools were not correctly gated.");
+        Invoke(Command(tools,"StudioSpriteChoose"));tools.Close();
+        await Until(()=>_floatingResourceBrowser is {IsVisible:true},"Viewport sprite picker did not open resources.");
+        var picker=_floatingResourceBrowser!;
+        if(picker.Browser.State.Kind!=ProjectResourceKind.Sprite)throw new Exception("Viewport sprite picker opened the wrong resource category.");
+        picker.Close();await Task.Delay(40);
+        Click(StudioSpriteTools);tools=StudioSpriteTools.ContextMenu!;
+        Invoke(Command(tools,"PickSprite"));tools.Close();await Task.Delay(40);
+        if(!_spritePickerMode||!StudioCancelPlacement.IsVisible)throw new Exception("Viewport picker not armed.");
+        Click(StudioCancelPlacement);
+        if(_spritePickerMode||HasChanges||!ReferenceEquals(stable,_currentScene))throw new Exception("Viewport picker cancel changed scene.");
+
     }
 
     /// <summary>Create an adjustable room from the actual scene menu and keep the exact walls through Undo/Redo and reopen.</summary>

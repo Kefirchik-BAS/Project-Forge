@@ -699,6 +699,12 @@
                       <Button x:Name="StudioCreateActions" Margin="4,0,0,0" Padding="6,3" FontSize="12"
                               Content="{DynamicResource StudioCreateActions}" Click="OnStudioCreateActions"
                               AutomationProperties.Name="{DynamicResource StudioCreateActionsHint}" ToolTip.Tip="{DynamicResource StudioCreateActionsHint}"/>
+                      <Button x:Name="StudioSpriteTools" Margin="4,0,0,0" Padding="6,3" FontSize="12"
+                              Content="{DynamicResource StudioSpriteTools}" IsEnabled="{Binding !IsVisible, ElementName=SpritePlacementHint}" Click="OnStudioSpriteTools"
+                              AutomationProperties.Name="{DynamicResource StudioSpriteToolsHint}" ToolTip.Tip="{DynamicResource StudioSpriteToolsHint}"/>
+                      <Button x:Name="StudioCancelPlacement" Margin="4,0,0,0" Padding="6,3" FontSize="12"
+                              IsVisible="{Binding IsVisible, ElementName=SpritePlacementHint}" Content="{DynamicResource StudioCancelPlacement}"
+                              Click="OnStudioCancelPlacement" ToolTip.Tip="{DynamicResource CancelSpritePlacement}"/>
                       <Button x:Name="StudioSelectionActions" Margin="4,0,0,0" Padding="6,3" FontSize="12"
                               IsVisible="False" Click="OnStudioSelectionActions" AutomationProperties.Name="{DynamicResource StudioSelectionActionsHint}"
                               ToolTip.Tip="{DynamicResource StudioSelectionActionsHint}"/>
