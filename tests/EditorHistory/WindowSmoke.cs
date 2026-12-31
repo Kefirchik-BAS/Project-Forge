@@ -25187,6 +25187,12 @@ public partial class MainWindow
                 result=0;
                 return;
             }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-graph")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync),()=>VerifyStudioGraphRuleStripAsync(root));
+                result=0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "recipes")
             {
                 await TraceSmokeStageAsync(nameof(VerifyRecipeBatchAsync), () => VerifyRecipeBatchAsync(root));

@@ -2133,18 +2133,7 @@ internal sealed partial class GraphEditorWindow : Window
         _inspector.Children.Add(BuildStudioInspectorHeading(node));
         AddRecordedValues(id);
         AddVariableLinks(node);
-        var ruleOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
-        foreach (var linkedId in LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ruleOwner)?new[]{ruleOwner}:Array.Empty<Guid>()).Distinct())
-        {
-            var linkedEntity = _scene.Entities.FirstOrDefault(e => e.Id == linkedId);
-            if (linkedEntity is null) continue;
-            _inspector.Children.Add(ObjectCard(linkedEntity,compact:true));
-            _inspector.Children.Add(MakeButton("ObjScripts", async () =>
-            {
-                try { await ObjectScriptsAsync(linkedId); }
-                catch (Exception error) { _status.Text = error.Message; }
-            }));
-        }
+        BuildLinkedObjectCards(node);
         var owner = _draft.FunctionScope(id);
         if(owner is not null && owner.EntryNodeId!=id)
         {

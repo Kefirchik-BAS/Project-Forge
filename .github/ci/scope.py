@@ -11,9 +11,10 @@ def scopes(paths):
         "managed": any(p.startswith(("editor/", "engine/managed/", "tests/EditorHistory/", "tools/BuildProbe/",
                                      "Directory.", ".github/ci/")) or p in ("global.json", "NuGet.config", ".github/workflows/ci-windows.yml") for p in paths),
         "graph": graph,
-        # Only the group-specific authoring surface requests the real compact-window capture.
+        # Only changed, explicit authoring surfaces request real window captures; unrelated edits do not.
         "studio_group": any(p in ("editor/ProjectForge.Editor/MainWindow.GroupDashboard.cs",
                                    "tests/EditorHistory/InspectorHeaderSmoke.cs") for p in paths),
+        "studio_graph": any(p == "tests/EditorHistory/StudioGraphRuleStripSmoke.cs" for p in paths),
         "core": any(p.startswith(("engine/native/abi/", "engine/native/core/", "engine/native/ecs/",
                                   "tests/Unit/Core/")) or p == "CMakeLists.txt" for p in paths),
         "schemas": any(p.startswith(("schemas/", "tools/validation/", "tests/Contract/")) or p == "requirements-ci.txt" for p in paths),
