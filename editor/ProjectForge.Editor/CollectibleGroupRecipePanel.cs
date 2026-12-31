@@ -48,9 +48,9 @@ internal sealed class CollectibleGroupRecipePanel:StackPanel
         Children.Add(new TextBlock{Text=L(controlPrefix=="GraphCollectibleGroup"?"GraphCollectibleGroupHelp":"GraphCollectionObjectiveGroupHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8});
         void ShowSelection()
         {
-            _filtering=true;
+            bool wasFiltering=_filtering;_filtering=true;
             try{_items.SelectedItems!.Clear();foreach(var item in _visible.Where(item=>_selected.Contains(item.Id)))_items.SelectedItems!.Add(item);}
-            finally{_filtering=false;}
+            finally{_filtering=wasFiltering;}
         }
         void RefreshActions()
         {
@@ -89,7 +89,8 @@ internal sealed class CollectibleGroupRecipePanel:StackPanel
 
     private void Update()
     {
-        var selected=_items.SelectedItems!.OfType<PickupChoice>().Select(item=>item.Id).ToHashSet();
+        // The selection model is the full UUID set, not just the current ListBox projection.
+        var selected=_selected;
         _count.Text=EditorLocalization.Format("RecipeGroupSelected",selected.Count,_visible.Count(item=>selected.Contains(item.Id)),_visible.Length,_eligible.Length);
         var selectedLabels=_eligible.Where(item=>selected.Contains(item.Id)).Select(item=>item.Label);
         string guidance=_eligible.Length<2?EditorLocalization.Get("GraphCollectibleGroupUnavailable"):
