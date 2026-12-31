@@ -12,8 +12,9 @@ internal enum PrototypeShape { Square, Circle, Diamond, Triangle, Hexagon, Ring,
     ControlPlay, ControlPause, ControlStop, ControlRestart, ControlHome, ControlBack, ControlForward, ControlSave, ControlFolder, ControlSlider,
     ControlSpeaker, ControlMute, ControlInfo, ControlWarning, ControlKeyboard, ControlMouse,
     StatusEnergy, StatusWater, StatusFire, StatusFrost, StatusRegenerate, StatusPoison, StatusEye, StatusStealth,
-    StatusSpeed, StatusSlow, StatusBuff, StatusDebuff, StatusSleep, StatusAlert, StatusDuration, StatusFocus }
-internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting, Controls, Status }
+    StatusSpeed, StatusSlow, StatusBuff, StatusDebuff, StatusSleep, StatusAlert, StatusDuration, StatusFocus,
+    PropWindow, PropStairs, PropColumn, PropArch, PropRoof, PropWell, PropPine, PropCactus, PropBench, PropChair, PropTable, PropBed, PropShelf, PropRug, PropCart, PropSignpost }
+internal enum PrototypeSpriteCategory { Shapes, Navigation, Items, Interface, World, Characters, Interactive, Widgets, Terrain, Crafting, Controls, Status, Props }
 
 /// <summary>Original tintable silhouettes and terrain tiles, immediately usable as ordinary Sprite2D images.</summary>
 internal static class PrototypeShapeAsset
@@ -42,6 +43,8 @@ internal static class PrototypeShapeAsset
             PrototypeShape.StatusRegenerate or PrototypeShape.StatusPoison or PrototypeShape.StatusEye or PrototypeShape.StatusStealth or
             PrototypeShape.StatusSpeed or PrototypeShape.StatusSlow or PrototypeShape.StatusBuff or PrototypeShape.StatusDebuff or
             PrototypeShape.StatusSleep or PrototypeShape.StatusAlert or PrototypeShape.StatusDuration or PrototypeShape.StatusFocus=>PrototypeSpriteCategory.Status,
+        PrototypeShape.PropWindow or PrototypeShape.PropStairs or PrototypeShape.PropColumn or PrototypeShape.PropArch or PrototypeShape.PropRoof or PrototypeShape.PropWell or PrototypeShape.PropPine or PrototypeShape.PropCactus or
+            PrototypeShape.PropBench or PrototypeShape.PropChair or PrototypeShape.PropTable or PrototypeShape.PropBed or PrototypeShape.PropShelf or PrototypeShape.PropRug or PrototypeShape.PropCart or PrototypeShape.PropSignpost=>PrototypeSpriteCategory.Props,
         _ when IsTerrain(shape)=>PrototypeSpriteCategory.Terrain,
         _=>throw new ArgumentOutOfRangeException(nameof(shape))
     };
@@ -441,6 +444,78 @@ internal static class PrototypeShapeAsset
                 canvas.DrawCircle(32,32,9,paint);HoleCircle(32,32,4);
                 ThinStroke(5,32,5,32,17);ThinStroke(5,32,47,32,59);
                 ThinStroke(5,5,32,17,32);ThinStroke(5,47,32,59,32);break;
+            case PrototypeShape.PropWindow:
+                canvas.DrawRoundRect(new SKRect(8,5,56,59),5,5,paint);
+                HoleRoundRect(14,11,29,30,2);HoleRoundRect(35,11,50,30,2);
+                HoleRoundRect(14,36,29,51,2);HoleRoundRect(35,36,50,51,2);
+                canvas.DrawRoundRect(new SKRect(5,54,59,59),2,2,paint);break;
+            case PrototypeShape.PropStairs:
+                Polygon(5,58,5,45,19,45,19,33,33,33,33,21,47,21,47,7,59,7,59,58);
+                HoleRect(20,46,53,49);HoleRect(34,34,53,37);HoleRect(48,22,53,25);break;
+            case PrototypeShape.PropColumn:
+                canvas.DrawRoundRect(new SKRect(12,5,52,13),2,2,paint);
+                canvas.DrawRect(new SKRect(18,13,46,51),paint);
+                canvas.DrawRoundRect(new SKRect(9,51,55,59),2,2,paint);
+                HoleRoundRect(25,17,28,47,1);HoleRoundRect(35,17,38,47,1);break;
+            case PrototypeShape.PropArch:
+                canvas.DrawRoundRect(new SKRect(5,6,59,59),22,22,paint);
+                HoleRoundRect(16,18,48,66,15);HoleRect(5,35,11,38);HoleRect(53,35,59,38);break;
+            case PrototypeShape.PropRoof:
+                Polygon(3,27,32,5,61,27,55,34,32,17,9,34);
+                Polygon(12,35,32,20,52,35,52,56,12,56);
+                HoleRect(12,42,52,45);HoleRect(12,51,52,54);break;
+            case PrototypeShape.PropWell:
+                canvas.DrawOval(new SKRect(5,28,59,59),paint);HoleOval(12,33,52,51);
+                canvas.DrawRect(new SKRect(12,14,18,39),paint);canvas.DrawRect(new SKRect(46,14,52,39),paint);
+                Polygon(5,17,32,5,59,17,55,22,32,12,9,22);
+                ThinStroke(3,32,15,32,43);canvas.DrawRoundRect(new SKRect(27,42,37,48),2,2,paint);break;
+            case PrototypeShape.PropPine:
+                canvas.DrawRect(new SKRect(27,45,37,59),paint);
+                Polygon(32,3,48,24,40,24,55,39,45,39,60,53,4,53,19,39,9,39,24,24,16,24);break;
+            case PrototypeShape.PropCactus:
+                canvas.DrawRoundRect(new SKRect(25,5,39,57),7,7,paint);
+                ThinStroke(10,11,24,11,37,30,37);ThinStroke(10,53,17,53,30,34,30);
+                HoleRect(31,13,34,21);HoleRect(31,28,34,36);HoleRect(31,43,34,49);break;
+            case PrototypeShape.PropBench:
+                canvas.DrawRoundRect(new SKRect(7,13,57,27),3,3,paint);
+                canvas.DrawRoundRect(new SKRect(5,34,59,44),3,3,paint);
+                canvas.DrawRect(new SKRect(12,25,18,57),paint);canvas.DrawRect(new SKRect(46,25,52,57),paint);
+                HoleRect(10,19,54,21);break;
+            case PrototypeShape.PropChair:
+                canvas.DrawRoundRect(new SKRect(15,5,49,26),4,4,paint);
+                HoleRect(21,11,43,20);
+                canvas.DrawRoundRect(new SKRect(12,30,52,40),4,4,paint);
+                canvas.DrawRect(new SKRect(16,39,22,58),paint);canvas.DrawRect(new SKRect(42,39,48,58),paint);
+                ThinStroke(5,18,25,18,30);ThinStroke(5,46,25,46,30);break;
+            case PrototypeShape.PropTable:
+                canvas.DrawRoundRect(new SKRect(5,12,59,32),5,5,paint);
+                HoleRoundRect(10,17,54,19,1);
+                canvas.DrawRect(new SKRect(10,31,18,58),paint);canvas.DrawRect(new SKRect(46,31,54,58),paint);
+                ThinStroke(4,17,40,47,40);break;
+            case PrototypeShape.PropBed:
+                canvas.DrawRoundRect(new SKRect(8,9,56,51),7,7,paint);
+                HoleRoundRect(13,14,51,26,4);HoleRect(13,31,51,34);
+                canvas.DrawRect(new SKRect(8,50,15,58),paint);canvas.DrawRect(new SKRect(49,50,56,58),paint);
+                ThinStroke(4,17,18,30,18);ThinStroke(4,34,18,47,18);break;
+            case PrototypeShape.PropShelf:
+                canvas.DrawRoundRect(new SKRect(8,5,56,59),3,3,paint);
+                HoleRect(13,10,51,25);HoleRect(13,30,51,45);HoleRect(13,50,51,54);
+                canvas.DrawRect(new SKRect(16,13,22,25),paint);canvas.DrawRect(new SKRect(25,10,32,25),paint);
+                Polygon(35,13,40,12,44,25,39,25);canvas.DrawRoundRect(new SKRect(19,35,32,45),2,2,paint);
+                canvas.DrawRoundRect(new SKRect(36,33,47,45),2,2,paint);break;
+            case PrototypeShape.PropRug:
+                canvas.DrawRoundRect(new SKRect(7,9,57,55),4,4,paint);HoleRoundRect(12,14,52,50,2);
+                Polygon(32,18,46,32,32,46,18,32);HolePolygon(32,24,40,32,32,40,24,32);
+                for(int fringe=10;fringe<56;fringe+=8){canvas.DrawRect(new SKRect(fringe,5,fringe+3,10),paint);canvas.DrawRect(new SKRect(fringe,54,fringe+3,59),paint);}break;
+            case PrototypeShape.PropCart:
+                Polygon(7,11,52,11,47,37,15,37);HolePolygon(14,17,45,17,42,31,19,31);
+                ThinStroke(5,49,15,58,6);ThinStroke(5,19,38,44,38);
+                canvas.DrawCircle(20,49,10,paint);canvas.DrawCircle(43,49,10,paint);
+                HoleCircle(20,49,4);HoleCircle(43,49,4);break;
+            case PrototypeShape.PropSignpost:
+                canvas.DrawRoundRect(new SKRect(28,5,36,59),2,2,paint);
+                Polygon(7,10,47,10,58,19,47,28,7,28);HoleRect(12,17,43,20);
+                Polygon(57,32,17,32,6,41,17,50,57,50);HoleRect(21,39,52,42);break;
         }
         // Shared path and knockout helpers leave genuinely transparent pixels, including holes.
         void Polygon(params float[] points)=>DrawPolygon(paint,points);

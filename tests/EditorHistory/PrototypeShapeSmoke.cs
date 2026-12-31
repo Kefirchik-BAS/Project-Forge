@@ -100,13 +100,28 @@ public partial class MainWindow
                 image.Pixels.Any(p=>p.Alpha==255&&p!=SKColors.White))
                 throw new Exception("Gallery silhouette is not transparent and neutral: "+shape);
         }
-        if(hashes.Count!=113||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Status)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Controls)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Crafting)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
+        if(hashes.Count!=129||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Props)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Status)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Controls)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Crafting)!=16||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Terrain)!=12||Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.World)!=8||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Characters)!=6||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Interactive)!=12||
             Enum.GetValues<PrototypeShape>().Count(s=>PrototypeShapeAsset.Category(s)==PrototypeSpriteCategory.Widgets)!=8)
             throw new Exception("Expanded asset catalogue category counts differ.");
+        // Inspect every original environment prop together in the existing visual artifact, without publishing any resource.
+        if(Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS")=="1")
+        {
+            var props=Enum.GetValues<PrototypeShape>().Where(shape=>PrototypeShapeAsset.Category(shape)==PrototypeSpriteCategory.Props).ToArray();
+            using var sheet=new SKBitmap(4*80,4*80,SKColorType.Rgba8888,SKAlphaType.Premul);
+            using var canvas=new SKCanvas(sheet);canvas.Clear(new SKColor(22,28,38));
+            for(int i=0;i<props.Length;i++)
+            {
+                using var png=PrototypeShapeAsset.Encode(props[i]);using var image=SKBitmap.Decode(png)??throw new InvalidDataException("Prop preview decode failed.");
+                canvas.DrawBitmap(image,(i%4)*80+8,(i/4)*80+8);
+            }
+            canvas.Flush();using var sheetPng=sheet.Encode(SKEncodedImageFormat.Png,100)??throw new InvalidDataException("Prop preview encode failed.");
+            Directory.CreateDirectory("out/editor-views");
+            File.WriteAllBytes("out/editor-views/studio-environment-props-sheet.png",sheetPng.ToArray());
+        }
         var hudArt=ReadyHudArtCatalog.Entries();
-        if(hudArt.Count(e=>e.IsFrame)!=12||hudArt.Count(e=>!e.IsFrame)!=101||
+        if(hudArt.Count(e=>e.IsFrame)!=12||hudArt.Count(e=>!e.IsFrame)!=117||
             hudArt.Count(e=>e.Shape is PrototypeShape statusShape&&PrototypeShapeAsset.Category(statusShape)==PrototypeSpriteCategory.Status)!=16||
             hudArt.Count(e=>e.Shape is PrototypeShape shape&&PrototypeShapeAsset.Category(shape)==PrototypeSpriteCategory.Controls)!=16)
             throw new Exception("HUD control artwork not available in the shared catalog.");
@@ -151,6 +166,18 @@ public partial class MainWindow
         await Until(()=>list.Items.Count==16&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"Crafting category incorrect.");
         search.Text="CraftPotion";
         await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNameCraftPotion"),"Crafting asset exact search missing.");
+        search.Text="";
+        group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryProps"));
+        await Until(()=>list.Items.Count==16&&Find<Button>(gallery,"PrototypeGalleryImportSet").IsEnabled,"Environment prop category incorrect.");
+        if(Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS")=="1")
+        {
+            await Until(()=>list.GetVisualDescendants().OfType<Grid>().Any(row=>row.Name=="StudioReadySpriteRow"&&
+                row.IsEffectivelyVisible&&row.Bounds.Height>0),"Environment prop thumbnails did not render.");
+            await Task.Delay(150);CaptureTestWindow(gallery,"studio-environment-props");
+        }
+        search.Text="PropWell";
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNamePropWell"),
+            "Environment prop exact search missing.");
         search.Text="";
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWorld"));
         await Until(()=>list.Items.Count==8,"World category incorrect.");
@@ -261,7 +288,7 @@ public partial class MainWindow
         if(!ReferenceEquals(scene,_currentScene)||Images().Length!=original.Length+2||!File.Exists(saved)||!File.Exists(coin))
             throw new Exception("Gallery Undo removed reusable assets or did not restore the scene.");
         // Import each exact category through the same real gallery without creating scene snapshots.
-        foreach(var (set,count) in new[]{(PrototypeSpriteCategory.World,8),(PrototypeSpriteCategory.Interactive,12),(PrototypeSpriteCategory.Widgets,8),(PrototypeSpriteCategory.Terrain,12)})
+        foreach(var (set,count) in new[]{(PrototypeSpriteCategory.World,8),(PrototypeSpriteCategory.Interactive,12),(PrototypeSpriteCategory.Widgets,8),(PrototypeSpriteCategory.Terrain,12),(PrototypeSpriteCategory.Props,16)})
         {
             var beforeSet=Images();gallery=await Open();
             var category=Find<ComboBox>(gallery,"PrototypeGalleryCategory");
