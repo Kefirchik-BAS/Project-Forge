@@ -482,12 +482,31 @@ public partial class MainWindow
             Math.Abs(large.Floors.Sum(f=>f.Bounds.Width*f.Bounds.Height)-4096d*4096d)>0.001||
             RoomLayoutPlan.Review(request with{DoorWidth=300},0).CanApply||RoomLayoutPlan.Review(request,2047).CanApply)
             throw new Exception("Room segmentation, opening or scene limit was not enforced.");
+        var gridRequest=new RoomLayoutRequest(0,0,240,160,20,RoomOpening.Top,64,-130,PrototypeShape.TerrainBrick,
+            [new(RoomOpening.Bottom,64,130)],PrototypeShape.TerrainWood,2,2,64);
+        var gridPlan=RoomLayoutPlan.Review(gridRequest,0);
+        if(!gridPlan.CanApply||gridPlan.Walls.Length!=13||gridPlan.Floors.Length!=1||
+            gridPlan.Floors[0].Bounds!=new Rect(-250,-170,500,340)||
+            !gridPlan.Walls.Where(w=>w.Side=="RoomLayoutPartitionVertical").Select(w=>w.Bounds).SequenceEqual(
+                new[]{new Rect(-10,-170,20,48),new Rect(-10,-58,20,116),new Rect(-10,122,20,48)})||
+            !gridPlan.Walls.Where(w=>w.Side=="RoomLayoutPartitionHorizontal").Select(w=>w.Bounds).SequenceEqual(
+                new[]{new Rect(-250,-10,88,20),new Rect(-98,-10,88,20),new Rect(10,-10,88,20),new Rect(162,-10,88,20)})||
+            RoomLayoutPlan.Review(gridRequest with{DoorOffset=0},0).CanApply||
+            RoomLayoutPlan.Review(gridRequest with{InnerDoorWidth=160},0).CanApply||
+            RoomLayoutPlan.Review(gridRequest with{Columns=5},0).CanApply)
+            throw new Exception("Connected room plan lost exact internal passages, floor or invalid geometry guard.");
+        for(int i=0;i<gridPlan.Walls.Length;i++)for(int j=i+1;j<gridPlan.Walls.Length;j++)
+        {
+            var a=gridPlan.Walls[i].Bounds;var b=gridPlan.Walls[j].Bounds;
+            if(Math.Min(a.Right,b.Right)>Math.Max(a.Left,b.Left)&&Math.Min(a.Bottom,b.Bottom)>Math.Max(a.Top,b.Top))
+                throw new Exception("Room grid wall interiors overlap.");
+        }
         foreach(var kind in Enum.GetValues<RoomLayoutPresetKind>())
         {
             var preset=RoomLayoutPlan.Preset(kind);var first=preset.Openings[0];
             var presetPlan=RoomLayoutPlan.Review(new(0,0,preset.Width,preset.Height,preset.Thickness,first.Side,first.Width,first.Offset,
-                PrototypeShape.TerrainBrick,preset.Openings.Skip(1).ToArray()),0);
-            if(!presetPlan.CanApply||presetPlan.Walls.Length!=4+preset.Openings.Length)throw new Exception("Invalid ready room layout: "+kind);
+                PrototypeShape.TerrainBrick,preset.Openings.Skip(1).ToArray(),null,preset.Columns,preset.Rows,preset.InnerDoorWidth),0);
+            if(!presetPlan.CanApply||presetPlan.Walls.Length!=(kind==RoomLayoutPresetKind.Grid?13:4+preset.Openings.Length))throw new Exception("Invalid ready room layout: "+kind);
         }
         var project=await _projectService.CreateAsync(root.FullName,"Комната");
         var scene=await _projectService.LoadMainSceneAsync(project);
@@ -540,6 +559,48 @@ public partial class MainWindow
             _currentScene.Entities[1].Id!=existing.Id||ForgeSceneTransform2D.Read(_currentScene.Entities[0])!=expanded.Floors[0].Pose||
             SceneBox2D.Read(_currentScene.Entities[0]) is not null)
             throw new Exception("Room geometry changed after reopening.");
+        var original=_currentScene!;
+        var placement=RoomLayoutPlan.Review(gridRequest with{X=1000},original.Entities.Length);
+        var gridMenu=CreateViewportCreationMenu()??throw new Exception("Room grid menu missing.");
+        gridMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"RoomLayoutTitle")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<RoomLayoutWindow>().Any(w=>w.IsVisible),"Room grid window missing.");
+        var gridDialog=OwnedWindows.OfType<RoomLayoutWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            Field<TextBox>(gridDialog,"RoomLayoutX").Text="1000";Field<TextBox>(gridDialog,"RoomLayoutY").Text="0";
+            Field<ComboBox>(gridDialog,"RoomLayoutFloorMaterial").SelectedIndex=1;
+            Field<ComboBox>(gridDialog,"RoomLayoutPreset").SelectedIndex=(int)RoomLayoutPresetKind.Grid;
+            Click(Field<Button>(gridDialog,"RoomLayoutUsePreset"));
+            var apply=Field<Button>(gridDialog,"RoomLayoutApply");
+            if(!apply.IsEnabled||Field<ComboBox>(gridDialog,"RoomLayoutColumns").SelectedIndex!=1||
+                Field<ComboBox>(gridDialog,"RoomLayoutRows").SelectedIndex!=1||Field<Expander>(gridDialog,"RoomLayoutGridOptions").IsExpanded!=true||
+                !Field<ListBox>(gridDialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(placement.Walls)||
+                !Field<ListBox>(gridDialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(placement.Floors))
+                throw new Exception("Room grid preset not reflected in exact plan and controls.");
+            var report=Field<TextBlock>(gridDialog,"RoomLayoutReport");
+            Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="0";Click(apply);
+            if(!gridDialog.IsVisible)throw new Exception("Stale room grid approval closed the window.");
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutOuterPartitionConflict"),"Exterior doorway across partition was not rejected.");
+            Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="-130";
+            Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="160";
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutInnerOpeningInvalid"),"Excessive internal doorway was not rejected.");
+            Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="64";
+            await Until(()=>apply.IsEnabled,"Valid room grid review did not recover.");
+            if(!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Valid review mutated the existing project.");
+            CaptureTestWindow(gridDialog,"studio-group-dashboard-room-grid");
+            Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(original,_currentScene),"Room grid not applied.");
+        }
+        finally{if(gridDialog.IsVisible)gridDialog.Close(null);}
+        var built=_currentScene!;
+        if(built.Entities.Length!=original.Entities.Length+14||
+            !built.Entities.Skip(1).Take(original.Entities.Length).SequenceEqual(original.Entities)||
+            ForgeSceneTransform2D.Read(built.Entities[0])!=placement.Floors[0].Pose||SceneBox2D.Read(built.Entities[0]) is not null||
+            !built.Entities.Skip(1+original.Entities.Length).Select(ForgeSceneTransform2D.Read).SequenceEqual(placement.Walls.Select(w=>w.Pose))||
+            built.Entities.Skip(1+original.Entities.Length).Any(e=>SceneBox2D.Read(e)!=new SceneBox2D(64,64)))
+            throw new Exception("Room grid changed prior objects, floors or physical wall geometry.");
+        MoveHistory(false);if(!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Room grid not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(built,_currentScene)||!await SaveCurrentAsync())throw new Exception("Room grid redo/save failed.");
+
     }
 
     /// <summary>Exact C# group detachment through the real inspector, including graph safeguards and source preservation.</summary>
