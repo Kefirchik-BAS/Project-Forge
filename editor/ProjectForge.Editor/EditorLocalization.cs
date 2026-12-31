@@ -637,7 +637,7 @@ internal static class EditorLocalization
             ["GameAuthorFields"] = ("Настройка", "Settings"),
             ["GameAuthorPreview"] = ("Предпросмотр для игрока", "Player preview"),
             ["GameBriefingLength"] = ("Цель: {0}/{1} · инструкция: {2}/{3} · строк: {4}/4", "Objective: {0}/{1} · instructions: {2}/{3} · lines: {4}/4"),
-            ["GameBriefingPreviewEnabled"] = ("Показать игроку цель и подсказки при старте.", "Show the objective and instructions on startup."),
+            ["GameBriefingPreviewEnabled"] = ("Текст доступен при старте начальной сцены или в справке управления.", "Text is available on starting the entry scene or in the controls help."),
             ["GameBriefingPreviewDisabled"] = ("Пустые поля: запуск без дополнительного текста.", "Empty fields: launch without extra text."),
             ["GameAuthorDefault"] = ("Стандартный текст", "Default text"),
             ["GameAuthorDefaultMessage"] = ("Будет показано стандартное сообщение игры.", "The default game message will be shown."),

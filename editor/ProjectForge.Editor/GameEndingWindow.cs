@@ -61,8 +61,8 @@ internal sealed class GameEndingWindow : Window
             EditorLocalization.Get("GameEndingInvalid");
         string Count(string value)=>EditorLocalization.Format("GameEndingLength",value.Length,SceneGameEnding.MaximumLength,value.Length==0?0:value.Count(c=>c=='\n')+1);
         _winCount.Text=Count(next.Win);_loseCount.Text=Count(next.Lose);
-        _winCount.Foreground=SceneGameEnding.Valid(next.Win)?Brushes.Gray:Brushes.Gold;
-        _loseCount.Foreground=SceneGameEnding.Valid(next.Lose)?Brushes.Gray:Brushes.Gold;
+        _winCount.Foreground=SceneGameEnding.Valid(next.Win)?Brush.Parse("#A9B6C5"):Brushes.Gold;
+        _loseCount.Foreground=SceneGameEnding.Valid(next.Lose)?Brush.Parse("#A9B6C5"):Brushes.Gold;
         _winPreview.Text=Card(next.Win);_losePreview.Text=Card(next.Lose);
         _preview.Text=next.IsValid?Preview("GameWon",next.Win)+"\n\n"+Preview("GameLost",next.Lose):EditorLocalization.Get("GameEndingInvalid");
     }

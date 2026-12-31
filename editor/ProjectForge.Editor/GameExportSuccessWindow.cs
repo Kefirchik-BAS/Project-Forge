@@ -25,7 +25,7 @@ internal sealed class GameExportSuccessWindow : Window
     {
         _receipt=receipt;_canLaunch=windows&&receipt.CanQuickLaunch;
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("GameExportSuccessTitle");Width=850;Height=420;MinWidth=570;MinHeight=330;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=L("GameExportSuccessTitle");Width=850;Height=500;MinWidth=570;MinHeight=350;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _path.Text=receipt.Executable;
         _folder.Content=L("GameExportOpenFolder");_copy.Content=L("GameExportCopyPath");
         _launch.Content=L("GameExportLaunch");_close.Content=L("TrialClose");
@@ -38,8 +38,13 @@ internal sealed class GameExportSuccessWindow : Window
             new TextBlock{Text=L("GameExportSuccessTitle"),Foreground=Brushes.MediumTurquoise,FontSize=21,FontWeight=FontWeight.Bold},
             new TextBlock{Text=L("GameExportKeepFolder"),TextWrapping=TextWrapping.Wrap}}});
         Grid.SetColumnSpan(header,3);grid.Children.Add(header);
-        var paths=new StackPanel{Spacing=6,Children={new TextBlock{Text=L("GameExportExecutableLabel"),FontWeight=FontWeight.SemiBold},_path,_copy,
-            new TextBlock{Text=L("GameExportFolderLabel"),FontWeight=FontWeight.SemiBold},_folderPath,_copyFolder}};
+        Grid PathRow(TextBox path,Button copy)
+        {
+            var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={path}};
+            copy.VerticalAlignment=VerticalAlignment.Top;Grid.SetColumn(copy,1);row.Children.Add(copy);return row;
+        }
+        var paths=new StackPanel{Spacing=8,Children={new TextBlock{Text=L("GameExportExecutableLabel"),FontWeight=FontWeight.SemiBold},PathRow(_path,_copy),
+            new TextBlock{Text=L("GameExportFolderLabel"),FontWeight=FontWeight.SemiBold},PathRow(_folderPath,_copyFolder)}};
         var pathPanel=StudioDialog.Section(L("GameExportOutputLabel"),new ScrollViewer{Content=paths});Grid.SetRow(pathPanel,1);grid.Children.Add(pathPanel);
         StudioDialog.Divider(grid,1,1,"GameExportSuccessDivider");
         var actions=new StackPanel{Spacing=8,Children={_folder,_launch,reason,StudioAssetCatalog.Surface(_status)}};

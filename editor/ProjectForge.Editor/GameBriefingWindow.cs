@@ -35,7 +35,6 @@ internal sealed class GameBriefingWindow : Window
         var form=StudioDialog.Section(L("GameAuthorFields"),new ScrollViewer{Content=fields});Grid.SetRow(form,1);grid.Children.Add(form);
         StudioDialog.Divider(grid,1,1,"GameBriefingReviewDivider");
         var previewCard=StudioAssetCatalog.Surface(new StackPanel{Spacing=9,Children={
-            new TextBlock{Text=L("GameBriefingPreviewTitle"),FontSize=18,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
             _previewState,_preview}});
         var review=StudioDialog.Section(L("GameAuthorPreview"),new ScrollViewer{Content=previewCard});Grid.SetRow(review,1);Grid.SetColumn(review,2);grid.Children.Add(review);
         _apply.Content=L("ForgeApplyShort");_apply.Classes.Add("primary");
@@ -52,7 +51,7 @@ internal sealed class GameBriefingWindow : Window
         var next=Values();_apply.IsEnabled=next.IsValid&&next!=_original;
         _count.Text=EditorLocalization.Format("GameBriefingLength",next.Objective.Length,SceneGameBriefing.MaximumObjective,
             next.Instructions.Length,SceneGameBriefing.MaximumInstructions,next.Instructions.Length==0?0:next.Instructions.Count(c=>c=='\n')+1);
-        _count.Foreground=next.IsValid?Brushes.Gray:Brushes.Gold;
+        _count.Foreground=next.IsValid?Brush.Parse("#A9B6C5"):Brushes.Gold;
         _previewState.Text=EditorLocalization.Get(next.HasContent?"GameBriefingPreviewEnabled":"GameBriefingPreviewDisabled");
         _preview.Text=next.IsValid?(next.HasContent?next.Describe():EditorLocalization.Get("GameBriefingEmpty")):EditorLocalization.Get("GameBriefingInvalid");
     }
