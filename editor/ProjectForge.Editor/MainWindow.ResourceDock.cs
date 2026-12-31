@@ -45,6 +45,7 @@ public partial class MainWindow
             HideResourceButton.IsVisible = visible;
         if (!visible || _currentProject is not { } project)
         {
+            ResourceReadyLibraryButton.IsVisible = ResourceReadyLibraryButton.IsEnabled = false;
             ReleaseResourceDock();
             return;
         }
@@ -125,6 +126,44 @@ public partial class MainWindow
         StudioObjectsTab.Classes.Set("active", assets && kind == ProjectResourceKind.Prefab);
         StudioAudioTab.Classes.Set("active", assets && kind == ProjectResourceKind.Audio);
         StudioConsoleTab.Classes.Set("active", OutputPanelBorder.IsVisible && !_layout.ResourceTab);
+        bool hasBuiltIns=assets&&kind is (ProjectResourceKind.Sprite or ProjectResourceKind.Audio);
+        ResourceReadyLibraryButton.IsVisible=ResourceReadyLibraryButton.IsEnabled=hasBuiltIns;
+        if(hasBuiltIns)
+        {
+            string caption=EditorLocalization.Get(kind==ProjectResourceKind.Sprite?"StudioReadySpritesHint":"StudioReadySoundsHint");
+            ToolTip.SetTip(ResourceReadyLibraryButton,caption);
+            Avalonia.Automation.AutomationProperties.SetName(ResourceReadyLibraryButton,caption);
+        }
+    }
+
+    /// <summary>Open the appropriate built-in library directly from its resource family; do not create assets merely by browsing.</summary>
+    private async void OnStudioResourceLibraryClick(object? sender,RoutedEventArgs args)
+    {
+        if(sender!=ResourceReadyLibraryButton||!ResourceReadyLibraryButton.IsEffectivelyVisible||
+            !ResourceReadyLibraryButton.IsEnabled||!CanUseResources()||_isPanning||_brushStroke is not null||
+            _eraseOperation is not null||_dockPointer is not null||_runtimeService is not null||_boundPreviewBusy||
+            _bindingBusy||_currentProject is not {} project||_currentScene is not {} scene||_resourceDock is not {} dock)return;
+        if(dock.State.Kind==ProjectResourceKind.Sprite)
+        {
+            await BrowsePrototypeSpritesAsync(project,scene,locateImported:true);
+            return;
+        }
+        if(dock.State.Kind!=ProjectResourceKind.Audio)return;
+        // The audio picker returns only an explicit confirmation; preserve the exact project, scene and catalog host.
+        bool Current()=>ReferenceEquals(_currentProject,project)&&ReferenceEquals(_currentScene,scene)&&
+            ReferenceEquals(_resourceDock,dock)&&dock.State.Kind==ProjectResourceKind.Audio;
+        _confirming=true;
+        try
+        {
+            var choice=await new BuiltInSoundWindow().ShowDialog<BuiltInSoundCatalog.Entry?>(this);
+            if(choice is null||!Current())return;
+            var asset=await Task.Run(()=>ProjectAudioAssets.ImportReadyAsync(Path.GetDirectoryName(project.ProjectFilePath)!,choice));
+            if(!Current())return;
+            await dock.LocateAsync(ProjectResourceKind.Audio,asset.RelativePath);
+            SetStatus(EditorLocalization.Format("StudioReadySoundImported",asset.RelativePath));
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("ReadySoundTitle"),error);}
+        finally{_confirming=false;}
     }
 
     /// <summary>Open the resource tab or focus the existing query for immediate replacement.</summary>
