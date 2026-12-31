@@ -46,15 +46,33 @@ internal sealed class CollectionDeliveryRecipePanel:StackPanel
         var captions=new StackPanel{Spacing=5,Children={Label("GraphMissionTwoInitial"),_initial,Label("GraphMissionTwoProgress"),_progress,Label("GraphMissionReady"),_ready}};
         _preview=new TextBlock{Name="CollectionDeliveryPreview",TextWrapping=TextWrapping.Wrap};
         Children.Add(Label("GraphCollectionDeliveryHelp"));Children.Add(_group);
-        Children.Add(Label("GraphCollectionDeliveryReceiver"));Children.Add(_receiver);Children.Add(Label("GraphCollectionDeliveryKey"));Children.Add(_key);Children.Add(Label("GraphCollectionDeliveryButton"));Children.Add(_button);
+        Children.Add(Label("GraphCollectionDeliveryReceiver"));Children.Add(StudioChoiceFilter.Wrap<Choice>(_receiver,"CollectionDeliveryReceiver",choice=>choice.Label));Children.Add(Label("GraphCollectionDeliveryKey"));Children.Add(_key);Children.Add(Label("GraphCollectionDeliveryButton"));Children.Add(StudioChoiceFilter.Wrap<Choice>(_button,"CollectionDeliveryButton",choice=>choice.Label));
         Children.Add(Label("GraphCollectionObjectiveThreshold"));Children.Add(_required);Children.Add(Label("GraphCollectionDeliveryCompletion"));Children.Add(_completion);Children.Add(Label("GraphCollectionDeliverySuccess"));Children.Add(_success);
         Children.Add(Label("GraphCollectionDeliveryOutcome"));Children.Add(_outcome);Children.Add(_rewardEnabled);Children.Add(rewards);
-        Children.Add(Label("GraphCollectionObjectiveHud"));Children.Add(_hud);Children.Add(captions);Children.Add(_preview);
+        Children.Add(Label("GraphCollectionObjectiveHud"));Children.Add(StudioChoiceFilter.Wrap<Choice>(_hud,"CollectionDeliveryHud",choice=>choice.Label));Children.Add(captions);Children.Add(_preview);
+        string Guidance()
+        {
+            if(_group.Read() is not {} group)return L("RecipeChoosePickupsFirst");
+            if(_receiver.SelectedItem is not Choice receiver)return L("RecipeChooseReceiver");
+            if(group.Entities.Contains(receiver.Id))return L("RecipeSeparateReceiver");
+            if((_key.SelectedItem as KeyChoice)?.Key is null&&(_button.SelectedItem is not Choice button||button.Id==Guid.Empty))return L("RecipeChooseInput");
+            int maximum=group.Entities.Length*group.Item.Amount;
+            if(!int.TryParse(_required.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int required)||required<1||required>maximum)
+                return EditorLocalization.Format("RecipeAchievableLimit",maximum);
+            if(!CollectibleScriptSettings.IsCounterKey(_completion.Text)||_completion.Text==group.Item.CounterKey)return L("RecipeDistinctCompletionKey");
+            if(string.IsNullOrWhiteSpace(_success.Text))return L("RecipeMissingCaption");
+            if(_rewardEnabled.IsChecked==true&&(!CollectibleScriptSettings.IsCounterKey(_rewardKey.Text)||_rewardKey.Text==group.Item.CounterKey||
+                _rewardKey.Text==_completion.Text||!int.TryParse(_rewardAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int reward)||reward is <1 or >1_000_000))
+                return L("RecipeDistinctReward");
+            if(_hud.SelectedItem is Choice h&&h.Id!=Guid.Empty&&
+                (!GraphNodeTypes.ValidHudText(_initial.Text)||!GraphNodeTypes.ValidHudText(_progress.Text)||!GraphNodeTypes.ValidHudText(_ready.Text)))return L("RecipeMissingHudCaptions");
+            return L("GraphCollectionDeliveryInvalid");
+        }
         void Update()
         {
             rewards.IsVisible=_rewardEnabled.IsChecked==true;captions.IsVisible=_hud.SelectedItem is Choice choice&&choice.Id!=Guid.Empty;
             var options=Read();
-            _preview.Text=options is null?L("GraphCollectionDeliveryInvalid"):EditorLocalization.Format("GraphCollectionDeliveryPreview",options.Group.Item.CounterKey,
+            _preview.Text=options is null?Guidance():EditorLocalization.Format("GraphCollectionDeliveryPreview",options.Group.Item.CounterKey,
                 options.Group.Entities.Length*options.Group.Item.Amount,options.Delivery.Required,(_receiver.SelectedItem as Choice)?.Label??"",
                 options.Delivery.Key??L("GraphCollectionDeliveryNone"),(_button.SelectedItem as Choice)?.Label??"",options.Delivery.CompletionKey,
                 options.Delivery.RewardKey is null?L("GraphCollectionDeliveryNone"):options.Delivery.RewardKey+" +"+options.Delivery.RewardAmount,

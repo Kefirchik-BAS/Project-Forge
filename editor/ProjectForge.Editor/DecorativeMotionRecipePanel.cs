@@ -15,6 +15,7 @@ internal sealed class DecorativeMotionRecipePanel:StackPanel
     private readonly ComboBox _target,_axis,_direction;
     private readonly TextBox _amplitude,_period;
     private readonly TextBlock _preview;
+    private readonly TextBlock _pathPreview;
     internal event Action? Changed;
 
     internal DecorativeMotionRecipePanel(ForgeSceneManifest scene,GraphDocument document)
@@ -30,8 +31,10 @@ internal sealed class DecorativeMotionRecipePanel:StackPanel
         _amplitude=new TextBox{Name="DecorMotionAmplitude",Text="30",MaxLength=3};
         _period=new TextBox{Name="DecorMotionPeriod",Text="120",MaxLength=3};
         _preview=new TextBlock{Name="DecorMotionPreview",TextWrapping=TextWrapping.Wrap,Opacity=.9};
-        foreach(var c in new Control[]{Label("GraphDecorMotionTarget"),_target,Label("GraphDecorMotionAxis"),_axis,Label("GraphDecorMotionDirection"),_direction,
-            Label("GraphDecorMotionAmplitude"),_amplitude,Label("GraphDecorMotionPeriod"),_period,_preview,Label("GraphDecorMotionHelp")})Children.Add(c);
+        _pathPreview=new TextBlock{Name="DecorMotionPathPreview",TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold};
+        var targetSelector=StudioChoiceFilter.Wrap<Choice>(_target,"DecorMotionTarget",item=>item.Label);
+        foreach(var c in new Control[]{Label("GraphDecorMotionTarget"),targetSelector,Label("GraphDecorMotionAxis"),_axis,Label("GraphDecorMotionDirection"),_direction,
+            Label("GraphDecorMotionAmplitude"),_amplitude,Label("GraphDecorMotionPeriod"),_period,_preview,_pathPreview,Label("GraphDecorMotionHelp")})Children.Add(c);
         _target.SelectionChanged+=(_,_)=>Update();_axis.SelectionChanged+=(_,_)=>Update();_direction.SelectionChanged+=(_,_)=>Update();
         _amplitude.TextChanged+=(_,_)=>Update();_period.TextChanged+=(_,_)=>Update();Update();
     }
@@ -45,14 +48,28 @@ internal sealed class DecorativeMotionRecipePanel:StackPanel
         return result.TargetAvailable(_scene,_document)?result:null;
     }
 
-    internal string Error()=>_target.Items.Count==0?"GraphDecorMotionNoTarget":"GraphDecorMotionInvalid";
+    /// <summary>Explain the precise invalid field without conflating a search filter with absence of eligible objects.</summary>
+    internal string Error()
+    {
+        if(DecorativeMotionRecipeSettings.AvailableTargets(_scene,_document).Length==0)return "GraphDecorMotionNoTarget";
+        if(_target.SelectedItem is not Choice)return "GraphDecorMotionChoose";
+        if(_axis.SelectedIndex is <0 or >2||_direction.SelectedIndex is <0 or >1)return "GraphDecorMotionInvalid";
+        if(!int.TryParse(_amplitude.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int amplitude)||
+            amplitude<1||amplitude>(_axis.SelectedIndex==2?180:500))return _axis.SelectedIndex==2?"DecorMotionAngleRange":"DecorMotionDistanceRange";
+        if(!int.TryParse(_period.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int period)||
+            period<30||period>600||period%2!=0)return "DecorMotionPeriodRange";
+        return "DecorMotionBounds";
+    }
 
     private void Update()
     {
-        _preview.Text=Read() is {} options?EditorLocalization.Format("GraphDecorMotionPreview",(_target.SelectedItem as Choice)?.Label??"",
+        var cycle=Read();
+        _preview.Text=cycle is {} options?EditorLocalization.Format("GraphDecorMotionPreview",(_target.SelectedItem as Choice)?.Label??"",
             _axis.SelectedItem?.ToString()??"",options.Positive?"+":"−",options.Amplitude,
             EditorLocalization.Get(options.Axis==DecorativeMotionAxis.Rotation?"GraphDecorMotionDegrees":"GraphDecorMotionPixels"),
-            options.Half,options.Period,(options.Period/60d).ToString("0.##",CultureInfo.InvariantCulture)):"";
+            options.Half,options.Period,(options.Period/60d).ToString("0.##",CultureInfo.InvariantCulture)):EditorLocalization.Get(Error());
+        _pathPreview.Text=cycle is not null?EditorLocalization.Format("DecorMotionPathPreview",
+            cycle.Half,cycle.Positive?cycle.Amplitude:-cycle.Amplitude,cycle.Period):"";
         Changed?.Invoke();
     }
 }

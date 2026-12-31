@@ -35,14 +35,27 @@ internal sealed class CollectionObjectiveRecipePanel:StackPanel
         _preview=new TextBlock{Name="CollectionObjectivePreview",TextWrapping=TextWrapping.Wrap};
         var captions=new StackPanel{Spacing=6,Children={new TextBlock{Text=L("GraphMissionInitial")},_initial,new TextBlock{Text=L("GraphMissionProgress")},_progress,new TextBlock{Text=L("GraphMissionReady")},_ready}};
         Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveHelp"),TextWrapping=TextWrapping.Wrap});Children.Add(_group);
-        Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveChooseExit")});Children.Add(_exit);
+        Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveChooseExit")});Children.Add(StudioChoiceFilter.Wrap<Choice>(_exit,"CollectionObjectiveExit",choice=>choice.Label));
         Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveThreshold")});Children.Add(_threshold);
         Children.Add(new TextBlock{Text=L("ScriptObjectiveBlockedText"),TextWrapping=TextWrapping.Wrap});Children.Add(_blocked);
-        Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveHud")});Children.Add(_hud);Children.Add(captions);Children.Add(_preview);
+        Children.Add(new TextBlock{Text=L("GraphCollectionObjectiveHud")});Children.Add(StudioChoiceFilter.Wrap<Choice>(_hud,"CollectionObjectiveHud",choice=>choice.Label));Children.Add(captions);Children.Add(_preview);
+        string Guidance()
+        {
+            if(_group.Read() is not {} group)return L("RecipeChoosePickupsFirst");
+            if(_exit.SelectedItem is not Choice selected)return L("RecipeChooseExit");
+            if(group.Entities.Contains(selected.Id))return L("RecipeSeparateExit");
+            int maximum=group.Entities.Length*group.Item.Amount;
+            if(!int.TryParse(_threshold.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int threshold)||threshold<1||threshold>maximum)
+                return EditorLocalization.Format("RecipeAchievableLimit",maximum);
+            if(string.IsNullOrWhiteSpace(_blocked.Text))return L("RecipeMissingCaption");
+            if(_hud.SelectedItem is Choice h&&h.Id!=Guid.Empty&&
+                (!GraphNodeTypes.ValidHudText(_initial.Text)||!GraphNodeTypes.ValidHudText(_progress.Text)||!GraphNodeTypes.ValidHudText(_ready.Text)))return L("RecipeMissingHudCaptions");
+            return L("GraphCollectionObjectiveInvalid");
+        }
         void Update()
         {
             captions.IsVisible=_hud.SelectedItem is Choice choice&&choice.Id!=Guid.Empty;
-            var options=Read();_preview.Text=options is null?L("GraphCollectionObjectiveInvalid"):
+            var options=Read();_preview.Text=options is null?Guidance():
                 EditorLocalization.Format("GraphCollectionObjectivePreview",options.Group.Item.CounterKey,options.Group.Entities.Length*options.Group.Item.Amount,
                     options.Threshold,(_exit.SelectedItem as Choice)?.Label??"",(_hud.SelectedItem as Choice)?.Label??"");
             Changed?.Invoke();

@@ -26,8 +26,23 @@ public partial class MainWindow
         var ids=selected.Select(e=>e.Id).ToHashSet();
         var locked=_fixedObjects.ToHashSet();var hidden=_hiddenObjects.ToHashSet();
         GroupEffectEditReview? review;
+        GroupEffectRemovalGuard removalGuard=GroupEffectRemovalGuard.Unknown;
         _confirming=true;
-        try{review=await new GroupEffectEditWindow(scene,selected,locked,hidden).ShowDialog<GroupEffectEditReview?>(this);}
+        try
+        {
+            // An unreadable graph disables deletion only, never blocks ordinary effect creation or editing.
+            try{removalGuard=GroupEffectRemovalGuard.From(await ProjectService.ReadSceneGraphSourceAsync(project,scene));}
+            catch(Exception error) when(error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException){}
+            if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||!ids.SetEquals(SelectedIds()))return;
+            review=await new GroupEffectEditWindow(scene,selected,locked,hidden,removalGuard).ShowDialog<GroupEffectEditReview?>(this);
+            if(review is {CanApply:true,RemovesEffects:true})
+            {
+                var currentGuard=GroupEffectRemovalGuard.From(await ProjectService.ReadSceneGraphSourceAsync(project,scene));
+                if(!removalGuard.Known||!currentGuard.Known||currentGuard.Digest!=removalGuard.Digest||
+                    !currentGuard.References.SetEquals(removalGuard.References))
+                {SetStatus(EditorLocalization.Get("GroupEffectRemoveGraphChanged"),warning:true);return;}
+            }
+        }
         catch(Exception error){ReportError(EditorLocalization.Get("GroupEffectEditTitle"),error);return;}
         finally{_confirming=false;}
         if(review is not {CanApply:true})return;
