@@ -350,7 +350,8 @@ public partial class MainWindow
         try
         {
             await browser.Browser.LocateAsync(ProjectResourceKind.Sprite,square);
-            if(browser.Browser.Selected is not {} entry||entry.RelativePath!=square)throw new Exception("Sprite batch exact source missing.");
+            await Until(()=>browser.Browser.Selected?.RelativePath==square,"Sprite batch exact source missing after catalog load.");
+            var entry=browser.Browser.Selected!;
             var thin=new SpriteBatchAsset(entry,"fixture",new PixelSize(8192,1));
             try
             {
