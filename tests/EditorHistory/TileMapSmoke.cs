@@ -787,6 +787,35 @@ public partial class MainWindow
         if(!setCollision.CanApply||setCollision.Changed!=1||setCollision.SolidCells!=3||setCollision.Rectangles!=2||
             !collisionEditDraft.EditCollision(setCollision)||collisionEditDraft.ValueAt((-16,-16))?.Solid!=true)
             throw new Exception("Collision rectangle preview or whole scene edit");
+        var orientationMap=new SceneTileMap(32,[new(-17,-16,atlasPath,true,Layer:0,Region:new TileSourceRect(0,0,4,2),Orientation:new(3,true,false)),
+            new(-17,-16,atlasPath,false,Layer:2),new(-16,-16,alternate,Orientation:new(2,false,true)),new(30,30,atlasPath),
+            new(-10,-10,atlasPath,Region:new TileSourceRect(0,0,16,16),AutoTerrain:true)]);
+        var orientationDraft=new TileMapDraft(orientationMap);
+        var snapshot=orientationDraft.FindSnapshot();
+        if(TileMapFindPlan.Find(snapshot,-1,0,atlasPath,"-17, -16").Length!=2||
+            !TileMapFindPlan.Find(snapshot,2,2,atlasPath,"").SequenceEqual(snapshot.Where(c=>c.Layer==2))||
+            TileMapFindPlan.Find(snapshot,-1,3,null,"").Single().X!=-10||
+            TileMapFindPlan.Find(snapshot,-1,4,atlasPath,"").Length!=2||orientationDraft.Revision!=0||orientationDraft.CanUndo)
+            throw new Exception("Tile finder signed coordinate, layer, asset, terrain or read-only scope.");
+        var orientationRequest=new TileOrientationRequest(0,false,atlasPath,TileOrientationOperation.Clockwise,default,-18,-17,32,0);
+        var turn=orientationDraft.ReviewOrientation(orientationRequest);
+        if(!turn.CanApply||turn.Matched!=2||turn.Skipped!=1||turn.Changes.Length!=1||
+            turn.Changes[0].After!=(turn.Changes[0].Before with{Orientation=new(0,true,false)})||
+            !orientationDraft.EditOrientation(turn)||orientationDraft.ValueAt((-17,-16),2)?.Orientation!=default(TileOrientation)||
+            orientationDraft.ValueAt((30,30))?.Orientation!=default(TileOrientation)||
+            !orientationDraft.Finish(32).IsSolidCell(-17,-16))
+            throw new Exception("Tile orientation scope, crop, reflection, collision or automatic terrain.");
+        Reject(()=>orientationDraft.EditOrientation(turn));
+        orientationDraft.Undo(false);
+        if(!orientationDraft.Finish(32).Cells.SequenceEqual(orientationMap.Cells)||orientationDraft.CanUndo)
+            throw new Exception("Tile orientation exact Undo");
+        var brushOrientation=new TileOrientation(2,false,true);
+        var wholeOrientation=orientationDraft.ReviewOrientation(orientationRequest with{Layer=-1,Whole=true,
+            Operation=TileOrientationOperation.Brush,Brush=brushOrientation,Revision=orientationDraft.Revision});
+        if(wholeOrientation.Changes.Length!=3||wholeOrientation.Skipped!=1||!orientationDraft.EditOrientation(wholeOrientation)||
+            orientationDraft.ValueAt((-17,-16),2)?.Orientation!=brushOrientation||orientationDraft.ValueAt((30,30))?.Orientation!=brushOrientation||
+            orientationDraft.ValueAt((-10,-10))?.Orientation!=default(TileOrientation))
+            throw new Exception("Whole map orientation or automatic terrain protection.");
         Reject(()=>new SceneTileMap(32,[new(0,0,tile),new(0,0,alternate)]));
         Reject(()=>new SceneTileMap(32,[new(313,0,tile)]));
         Reject(()=>new SceneTileMap(2,[]));

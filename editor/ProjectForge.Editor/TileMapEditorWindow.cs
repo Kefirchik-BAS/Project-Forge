@@ -18,6 +18,8 @@ internal sealed class TileMapDraft
     internal long Revision { get; private set; }
     /// <summary>Inspect the current draft's signed occupied chunks only on explicit overview request.</summary>
     internal TileMapOverviewChunk[] Overview()=>TileMapOverviewPlan.Build(_cells.Values);
+    /// <summary>Capture immutable occupied cells only for explicit navigation; a revision guards the result.</summary>
+    internal TileCell[] FindSnapshot()=>_cells.Values.ToArray();
     internal bool CanUndo => _undo.Count>0;
     internal bool CanRedo => _redo.Count>0;
     internal TileMapDraft(SceneTileMap source) => _cells=source.Cells.ToDictionary(c=>(c.Layer,c.X,c.Y));
@@ -278,6 +280,33 @@ internal sealed class TileMapDraft
         return Commit(CollisionChanges(reviewed.Request,out _),reviewed.Request.Size);
     }
 
+    /// <summary>Review exact existing cells in one layer/page or all layers/map. Automatic terrain owns its orientation.</summary>
+    internal TileOrientationReview ReviewOrientation(TileOrientationRequest request)
+    {
+        if(request.Revision!=Revision)return new(request,0,0,[],"TileMoveStale");
+        if(request.Layer is <-1 or >=SceneTileMap.LayerCount||!Enum.IsDefined(request.Operation)||!request.Brush.IsValid||
+            request.Size is <SceneTileMap.MinCellSize or >SceneTileMap.MaxCellSize)
+            return new(request,0,0,[],"TileMapInvalidStroke");
+        var source=AssetScope(request.Layer,request.Whole,request.X,request.Y).Where(c=>request.Asset is null||c.AssetPath==request.Asset)
+            .OrderBy(c=>c.Layer).ThenBy(c=>c.Y).ThenBy(c=>c.X).ToArray();
+        if(source.Any(c=>!SceneTileMap.ValidCell(request.Size,c.X,c.Y)))
+            return new(request,source.Length,0,[],"TileMapInvalidStroke");
+        int skipped=source.Count(c=>c.AutoTerrain);
+        var changes=source.Where(c=>!c.AutoTerrain).Select(c=>new TileOrientationChange(c,c with{
+            Orientation=TileOrientationReview.Transform(c.Orientation,request.Operation,request.Brush)})).Where(row=>row.Before!=row.After).ToArray();
+        return new(request,source.Length,skipped,changes,changes.Length==0?"TileLayerNoChange":null);
+    }
+
+    /// <summary>Recompute the exact reviewed orientations and publish them as one map undo without changing asset, crop, layer or solidity.</summary>
+    internal bool EditOrientation(TileOrientationReview reviewed)
+    {
+        var current=ReviewOrientation(reviewed.Request);
+        if(!reviewed.CanApply||!current.CanApply||current.Matched!=reviewed.Matched||current.Skipped!=reviewed.Skipped||
+            !current.Changes.SequenceEqual(reviewed.Changes))
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        return Commit(current.Changes.Select(row=>new CellChange((row.Before.Layer,row.Before.X,row.Before.Y),row.Before,row.After)).ToArray(),reviewed.Request.Size);
+    }
+
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
@@ -485,6 +514,8 @@ internal sealed class TileMapEditorWindow : Window
         Nav(Button("GraphHome",()=>Navigate(-Columns/2,-Rows/2)));
         var overview=new Button{Name="TileOverview",Content=T("TileOverviewTitle")};
         ToolTip.SetTip(overview,T("TileOverviewHelp"));overview.Click+=async(_,_)=>await OpenOverviewAsync();Nav(overview);
+        var find=new Button{Name="TileMapFind",Content=T("TileFindTitle")};ToolTip.SetTip(find,T("TileFindHelp"));
+        find.Click+=async(_,_)=>await OpenTileFindAsync();Nav(find);
         Nav(new TextBlock{Text=T("TileMapOrigin")+" X",VerticalAlignment=VerticalAlignment.Center});Nav(_originX);
         Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
         Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
@@ -510,6 +541,9 @@ internal sealed class TileMapEditorWindow : Window
         var collisionEdit=new Button{Name="TileCollisionEdit",Content=T("TileCollisionEditTitle")};
         ToolTip.SetTip(collisionEdit,T("TileCollisionEditHelp"));collisionEdit.Click+=async(_,_)=>await OpenCollisionEditAsync();
         Filter(collisionEdit);
+        var orientationEdit=new Button{Name="TileOrientationEdit",Content=T("TileOrientationTitle")};
+        ToolTip.SetTip(orientationEdit,T("TileOrientationHelp"));orientationEdit.Click+=async(_,_)=>await OpenOrientationEditAsync();
+        Filter(orientationEdit);
         var layers=new WrapPanel{Orientation=Orientation.Horizontal};
         layers.Children.Add(new TextBlock{Text=T("TileMapVisualLayer"),Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center});
         _layer.Margin=new Thickness(3);layers.Children.Add(_layer);
@@ -915,6 +949,23 @@ internal sealed class TileMapEditorWindow : Window
         catch(InvalidDataException error){RefreshStatus(error.Message);}
     }
 
+    /// <summary>Open a scoped orientation review without painting any cells or changing the active brush.</summary>
+    private async Task OpenOrientationEditAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion)return;
+        try
+        {
+            int size=ReadSize();string? brush=(_asset.SelectedItem as AssetChoice)?.Path;var orientation=CurrentOrientation;
+            var review=await new TileMapOrientationWindow(_draft,_cache.Get,_x,_y,size,_layer.SelectedIndex,brush,orientation)
+                .ShowDialog<TileOrientationReview?>(this);
+            if(review is null||_surface.HasActiveGesture||_movingRegion)return;
+            if(ReadSize()!=size||CurrentOrientation!=orientation||(_asset.SelectedItem as AssetChoice)?.Path!=brush||
+                _x!=review.Request.X||_y!=review.Request.Y)throw new InvalidDataException(T("TileMoveStale"));
+            if(_draft.EditOrientation(review)){_moveSource=null;RefreshStatus(EditorLocalization.Format("TileOrientationDone",review.Changes.Length));}
+        }
+        catch(InvalidDataException error){RefreshStatus(error.Message);}
+    }
+
     /// <summary>Use the current brush's exact image as a replacement; retain every existing tile's other properties.</summary>
     private async Task OpenAssetReplacementAsync()
     {
@@ -961,6 +1012,27 @@ internal sealed class TileMapEditorWindow : Window
         if(choice is null||_draft.Revision!=revision||_surface.HasActiveGesture||_movingRegion)return;
         var target=choice.Chunk.ViewOrigin;
         Navigate(target.X,target.Y);
+    }
+
+    /// <summary>Find and focus a reviewed exact cell without changing brush texture, scene data, or draft history.</summary>
+    private async Task OpenTileFindAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion)return;
+        long revision=_draft.Revision;
+        int size;
+        try{size=ReadSize();}catch(InvalidDataException error){RefreshStatus(error.Message);return;}
+        var choice=await new TileMapFindWindow(_draft.FindSnapshot(),_cache.Get,_layer.SelectedIndex,(_asset.SelectedItem as AssetChoice)?.Path)
+            .ShowDialog<TileCell?>(this);
+        if(choice is null||_surface.HasActiveGesture||_movingRegion)return;
+        try
+        {
+            if(_draft.Revision!=revision||ReadSize()!=size||!SceneTileMap.ValidCell(size,choice.X,choice.Y)||_draft.ValueAt((choice.X,choice.Y),choice.Layer)!=choice)
+                throw new InvalidDataException(T("TileMoveStale"));
+            Navigate(choice.X-Columns/2,choice.Y-Rows/2);_layer.SelectedIndex=choice.Layer;
+            _surface.FocusCell((choice.X,choice.Y));
+            RefreshStatus(EditorLocalization.Format("TileFindFocused",choice.X,choice.Y,T("TileMapVisualLayer"+choice.Layer)));
+        }
+        catch(InvalidDataException error){RefreshStatus(error.Message);}
     }
 
     /// <summary>Move the fixed-size paint viewport without changing authored coordinates or history.</summary>
@@ -1055,7 +1127,7 @@ internal sealed class TileMapEditorWindow : Window
         // Resizing the painting viewport during an active stroke would change its coordinate frame.
         internal bool HasActiveGesture => _pointer is not null;
         private TileMapPaintMode _gestureMode;
-        private (int X,int Y)? _copyStart,_hover;
+        private (int X,int Y)? _copyStart,_hover,_focusCell;
         internal (int X,int Y)? PointerCell {get;private set;}
         private double _pixels=PixelCell;
 
@@ -1072,6 +1144,11 @@ internal sealed class TileMapEditorWindow : Window
         {
             if(PointerCell==cell)return;
             PointerCell=cell;hoverInfo(cell);
+        }
+        /// <summary>Draw a persistent navigation outline until a new gesture or page navigation; never place a brush.</summary>
+        internal void FocusCell((int X,int Y) cell)
+        {
+            _focusCell=cell;SetPointerCell(cell);InvalidateVisual();
         }
         private TileMapStamp? _placingStamp;
         private bool _placeHoles;
@@ -1216,6 +1293,11 @@ internal sealed class TileMapEditorWindow : Window
                     context.DrawRectangle(new SolidColorBrush(Color.Parse(color)),null,rect);
                 }
             }
+            if(_focusCell is {} focus&&focus.X>=ox&&focus.X<ox+Columns&&focus.Y>=oy&&focus.Y<oy+Rows)
+            {
+                var outline=new Rect((focus.X-ox)*_pixels,(focus.Y-oy)*_pixels,_pixels,_pixels).Deflate(2);
+                context.DrawRectangle(null,new Pen(Brushes.Gold,3),outline);
+            }
             if(route)
             {
                 Point Center(NavigationCell cell)=>new((cell.X-ox+.5)*_pixels,(cell.Y-oy+.5)*_pixels);
@@ -1237,7 +1319,7 @@ internal sealed class TileMapEditorWindow : Window
         {
             base.OnPointerPressed(e);
             if(_pointer is not null || Cell(e.GetPosition(this)) is not {} cell) return;
-            SetPointerCell(cell);
+            _focusCell=null;SetPointerCell(cell);InvalidateVisual();
             var props=e.GetCurrentPoint(this).Properties;
             if(stampSelection().Mode==TileMapPaintMode.Route)
             {
@@ -1348,7 +1430,7 @@ internal sealed class TileMapEditorWindow : Window
         protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e){base.OnPointerCaptureLost(e);Cancel();}
         internal void Cancel()
         {
-            var pointer=_pointer;_pointer=null;_stroke=null;_copyStart=null;_placingStamp=null;_hover=null;
+            var pointer=_pointer;_pointer=null;_stroke=null;_copyStart=null;_placingStamp=null;_hover=null;_focusCell=null;
             _routeStart=null;_routeGoal=null;_routeResult=null;SetPointerCell(null);
             if(pointer?.Captured==this) pointer.Capture(null);
             InvalidateVisual();
