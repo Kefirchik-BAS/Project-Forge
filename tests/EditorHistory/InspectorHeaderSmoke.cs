@@ -11,6 +11,85 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise the actual compact group inspector and exact component presence/absence filters.</summary>
+    private async Task VerifyStudioGroupDashboardAsync(DirectoryInfo root)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var project=await _projectService.CreateAsync(root.FullName,"Группа объектов");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Object(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=enabled},new ForgeTransform2D(x,0,0,1,1));
+        var a=SceneBox2D.Write(Object("Стена", -100),new SceneBox2D(44,40));
+        var b=SceneBox2D.Write(Object("Ящик", 0),new SceneBox2D(36,36));
+        var c=ForgeSceneSprite2D.Write(Object("Декор",100,false),
+            PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,PrototypeShape.Circle));
+        await _projectService.SaveSceneAsync(project,scene with{Entities=[a,b,c]});
+        await ShowProjectAsync(project);
+        var baseline=_currentScene!;
+        var saved=File.ReadAllBytes(baseline.SceneFilePath);
+        var layout=CapturePanels();
+        var ids=new[]{a.Id,b.Id,c.Id};
+        void Unchanged()
+        {
+            if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges||
+                !saved.SequenceEqual(File.ReadAllBytes(baseline.SceneFilePath)))
+                throw new Exception("Group component filter modified authored state or history.");
+        }
+        try
+        {
+            ApplyPanelProfile(layout with{Right=255,Inspector=true});
+            GroupTransformExpander.IsExpanded=true;
+            GroupAppearanceExpander.IsExpanded=GroupPhysicsExpander.IsExpanded=GroupLogicExpander.IsExpanded=false;
+            RefreshHierarchy(selectionIds:ids);
+            InspectorScrollViewer.Offset=new Vector(0,0);
+            await Task.Delay(150);
+            var choices=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().ToArray();
+            var collider=choices.Single(row=>row.TypeId==SceneBox2D.TypeId);
+            GroupComponentPicker.SelectedItem=collider;
+            await Task.Delay(80);
+            if(!GroupEditDashboard.IsEffectivelyVisible||!GroupTransformButton.IsEffectivelyVisible||
+                GroupAppearanceButton.IsEffectivelyVisible||InspectorSearchBar.IsVisible||StudioInspectorFilterToggle.IsVisible||
+                collider.Count!=2||collider.Total!=3||!GroupCoverageHas.IsEnabled||!GroupCoverageMissing.IsEnabled||
+                !GroupComponentQueryButton.IsEnabled||!GroupRuntimePanel.IsEffectivelyVisible)
+                throw new Exception("Group inspector lost its compact categories or exact coverage.");
+            bool Reachable(Button button)=>button.IsEffectivelyVisible&&button.IsEnabled&&button.Bounds.Width>20&&button.Bounds.Height>10&&
+                button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),this) is Point point&&
+                this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(button);
+            for(int i=0;i<80&&(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing));i++)await Task.Delay(25);
+            if(!Reachable(GroupCoverageHas)||!Reachable(GroupCoverageMissing))
+                throw new Exception("Group quick component filters are not reachable at narrow inspector width.");
+            CaptureEditorView("studio-group-dashboard");
+            GroupAppearanceExpander.IsExpanded=true;
+            await Task.Delay(80);
+            if(!GroupAppearanceButton.IsEffectivelyVisible||GroupAppearanceButton.Bounds.Width<=30||
+                GroupMaterialsButton.Bounds.Width<=30||GroupAppearanceButton.Bounds.Right>GroupMaterialsButton.Bounds.Left+1)
+                throw new Exception("Appearance group did not fit into the narrow inspector.");
+            CaptureEditorView("studio-group-dashboard-appearance");
+            Click(GroupCoverageHas);
+            if(!SelectedIds().ToHashSet().SetEquals(new[]{a.Id,b.Id}))throw new Exception("Group has filter included a different object.");
+            Unchanged();
+            RefreshHierarchy(selectionIds:ids);
+            GroupComponentPicker.SelectedItem=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().Single(row=>row.TypeId==SceneBox2D.TypeId);
+            Click(GroupCoverageMissing);
+            if(!SelectedIds().SequenceEqual(new[]{c.Id})||GroupEditDashboard.IsVisible||!InspectorHeaderActions.IsVisible)
+                throw new Exception("Group absence filter did not reveal the single exact object.");
+            Unchanged();
+            _fixedObjects.Add(a.Id);RefreshHierarchy(selectionIds:ids);
+            GroupComponentPicker.SelectedItem=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().Single(row=>row.TypeId==SceneBox2D.TypeId);
+            if(!GroupCoverageLocked.IsVisible||GroupTransformButton.IsEnabled||!GroupCoverageMissing.IsEnabled)
+                throw new Exception("A protected group did not distinguish read-only filtering from editing.");
+            Click(GroupCoverageMissing);
+            if(!SelectedIds().SequenceEqual(new[]{c.Id}))throw new Exception("Read-only filter could not narrow a protected group.");
+            Unchanged();
+        }
+        finally
+        {
+            _fixedObjects.Remove(a.Id);
+            ApplyPanelProfile(layout);
+            RefreshHierarchy(a.Id);
+        }
+    }
+
     /// <summary>Exercise the real sticky inspector controls at minimum dock width; runtime, lock and editor visibility are distinct.</summary>
     private async Task VerifyInspectorHeaderAsync(DirectoryInfo root)
     {

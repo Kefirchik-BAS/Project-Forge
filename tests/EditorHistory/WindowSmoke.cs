@@ -25121,6 +25121,12 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-group")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyStudioGroupDashboardAsync),()=>VerifyStudioGroupDashboardAsync(root));
+                result=0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "recipes")
             {
                 await TraceSmokeStageAsync(nameof(VerifyRecipeBatchAsync), () => VerifyRecipeBatchAsync(root));
@@ -25197,6 +25203,7 @@ public partial class MainWindow
             await TraceAuthoringSmokeStageAsync(nameof(VerifySceneObjectFinderAsync), () => VerifySceneObjectFinderAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHierarchyGroupingAsync), () => VerifyHierarchyGroupingAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyInspectorHeaderAsync), () => VerifyInspectorHeaderAsync(root));
+            await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioGroupDashboardAsync),()=>VerifyStudioGroupDashboardAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync), () => VerifyStudioGraphRuleStripAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyHudStudioLayoutAsync), () => VerifyHudStudioLayoutAsync(root));
             await TraceAuthoringSmokeStageAsync(nameof(VerifyStudioMechanicContextAsync), () => VerifyStudioMechanicContextAsync(root));

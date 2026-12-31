@@ -39,6 +39,8 @@ jobs:
     name: Выборочная проверка изменений
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    outputs:
+      studio_group: ${{ steps.scope.outputs.studio_group }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,6 +75,48 @@ jobs:
           python3 -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt
           python3 tools/validation/validate_schemas.py
           python3 -m unittest discover -s tests/Contract/SchemaValidation
+  windows-studio-group:
+    needs: quick
+    if: github.event_name == 'pull_request' && needs.quick.outputs.studio_group == 'true'
+    name: Редактор · вид и фильтры группы
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Подготовка только нативного ABI редактора
+        run: |
+          cmake --preset windows-msvc
+          cmake --build out/build/windows-msvc --config Release --target forge_abi_shared --parallel 4
+      - name: Сборка оконного редактора
+        run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -p:ForgeEditorTest=true -o out/test-studio-group
+      - name: Реальное окно группы при узком инспекторе
+        shell: pwsh
+        run: |
+          $env:FORGE_WINDOW_PART = 'studio-group'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-group.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-group.err"
+          if (!$p.WaitForExit(150000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/studio-group.out" -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/studio-group.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки инспектора группы'
+          }
+          Get-Content "$env:RUNNER_TEMP/studio-group.out" -Tail 40
+          Get-Content "$env:RUNNER_TEMP/studio-group.err"
+          if ($p.ExitCode -ne 0) { throw "Сбой проверки инспектора группы ($($p.ExitCode))" }
+      - name: Снимки компактного инспектора группы
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-studio-group-${{ github.run_number }}
+          path: out/editor-views/studio-group-dashboard*.png
+          if-no-files-found: error
+          retention-days: 7
+
   windows-recipes:
     if: github.event_name != 'pull_request'
     name: Редактор · механики Windows
