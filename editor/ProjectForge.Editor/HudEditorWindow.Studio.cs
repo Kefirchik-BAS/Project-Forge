@@ -1,0 +1,129 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ProjectForge.GameUI;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class HudEditorWindow
+{
+    private readonly TextBlock _studioHudSelection = new() { Name = "HudStudioSelection", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _studioHudEmpty = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+    private readonly StackPanel _studioHudFields = new() { Name = "HudStudioFields", Spacing = 6 };
+    private readonly StackPanel _studioHudBinding = new() { Name = "HudStudioBindingGroup", Spacing = 3 };
+    private readonly StackPanel _studioHudSession = new() { Spacing = 3 };
+    private readonly StackPanel _studioHudMeter = new() { Name = "HudStudioMeterGroup", Spacing = 3 };
+    private readonly StackPanel _studioHudImage = new() { Name = "HudStudioImageGroup", Spacing = 3 };
+    private readonly StackPanel _studioHudBackground = new() { Spacing = 3 };
+    private readonly CheckBox _studioHudGuides = new() { Name = "HudStudioAnchorGuides", IsChecked = true };
+
+    /// <summary>Keep the workspace header compact; the complete original usage hint remains available in place.</summary>
+    private Control BuildHudStudioHeader()
+    {
+        var title = new TextBlock { Text = T("HudEditor"), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var help = new TextBlock { Text = T("HudHelp"), TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        var toggle = new ToggleButton { Name = "HudStudioHelpToggle", Content = "?", Padding = new Thickness(7, 3) };
+        ToolTip.SetTip(toggle, T("HudHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(toggle, T("HudStudioHelp"));
+        toggle.IsCheckedChanged += (_, _) => help.IsVisible = toggle.IsChecked == true;
+        var line = new Grid { ColumnDefinitions = new("*,Auto"), Children = { title, toggle } };
+        Grid.SetColumn(toggle, 1);
+        return new StackPanel { Spacing = 4, Children = { line, help } };
+    }
+
+    /// <summary>Use the actual existing fields in compact responsive pairs, retaining their original validation and values.</summary>
+    private static Control StudioHudField(string key, Control control, string? caption = null)
+    {
+        ToolTip.SetTip(control, T(key));
+        Avalonia.Automation.AutomationProperties.SetName(control, T(key));
+        return new StackPanel { Spacing = 2, Children = { new TextBlock { Text = caption ?? T(key), FontSize = 11,
+            TextWrapping = TextWrapping.Wrap }, control } };
+    }
+
+    private static Control StudioHudPair(string leftKey, Control left, string rightKey, Control right, string? leftCaption = null, string? rightCaption = null)
+    {
+        var a = StudioHudField(leftKey, left, leftCaption);
+        var b = StudioHudField(rightKey, right, rightCaption);
+        var grid = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 5, Children = { a, b } };
+        Grid.SetColumn(b, 1);
+        return grid;
+    }
+
+    /// <summary>Anchor first, then the current element's own appearance and binding; hidden fields are not changed.</summary>
+    private Control BuildHudStudioProperties()
+    {
+        _studioHudEmpty.Text = T("HudStudioEmpty");
+        string[] names = ["HudStudioOffsetX", "HudStudioOffsetY", "HudStudioWidth", "HudStudioHeight", "HudStudioFontSize"];
+        for (int i = 0; i < names.Length; i++) _numbers[i].Name = names[i];
+        _rotation.Name = "HudStudioRotation";
+        _anchor.Name = "HudStudioAnchor";
+        _text.Name = "HudStudioText";
+        _studioHudGuides.Content = T("HudStudioAnchorGuides");
+        ToolTip.SetTip(_studioHudGuides, T("HudStudioAnchorGuidesHelp"));
+        _studioHudGuides.IsCheckedChanged += (_, _) =>
+        {
+            _manipulation.ShowAnchorGuides = _studioHudGuides.IsChecked == true;
+            _manipulation.InvalidateVisual();
+        };
+        var geometry = new StackPanel { Spacing = 4, Children =
+        {
+            StudioHudField("HudAnchor", _anchor),
+            new TextBlock { Text = T("HudStudioInsets"), FontSize = 11 },
+            StudioHudPair("HudX", _numbers[0], "HudY", _numbers[1], "X", "Y"),
+            StudioHudPair("HudWidth", _numbers[2], "HudHeight", _numbers[3], T("HudStudioWidthShort"), T("HudStudioHeightShort")),
+            StudioHudPair("HudRotation", _rotation, "HudFont", _numbers[4], T("HudStudioAngleShort"), T("HudStudioFontShort")),
+            _studioHudGuides
+        }};
+        _studioHudFields.Children.Add(StudioDialog.Section(T("HudStudioPlacement"), geometry));
+        var appearance = new StackPanel { Spacing = 4 };
+        appearance.Children.Add(StudioHudField("HudText", _text));
+        appearance.Children.Add(StudioHudField("HudColor", _color));
+        _studioHudBackground.Children.Add(StudioHudField("HudBackground", _background));
+        appearance.Children.Add(_studioHudBackground);
+        _studioHudMeter.Children.Add(StudioHudField("HudMeterFill", _fill));
+        _studioHudMeter.Children.Add(StudioHudPair("HudMinimum", _minimum, "HudMaximum", _maximum));
+        appearance.Children.Add(_studioHudMeter);
+        _studioHudImage.Children.Add(StudioHudField("HudImageAsset", _asset));
+        _stretch.Content = T("HudImageStretch");
+        _studioHudImage.Children.Add(_stretch);
+        _slice.Content = T("HudNineSlice"); ToolTip.SetTip(_slice, T("HudNineSliceHelp"));
+        _studioHudImage.Children.Add(_slice);
+        _marginFields.IsVisible = false;
+        string[] marginLabels = ["HudNineSliceLeft", "HudNineSliceTop", "HudNineSliceRight", "HudNineSliceBottom"];
+        for (int i = 0; i < 4; i++) _marginFields.Children.Add(StudioHudField(marginLabels[i], _margins[i]));
+        _studioHudImage.Children.Add(_marginFields);
+        _slice.IsCheckedChanged += (_, _) => RefreshSliceControls();
+        appearance.Children.Add(_studioHudImage);
+        _studioHudFields.Children.Add(StudioDialog.Section(T("HudStudioAppearance"), appearance));
+        _studioHudBinding.Children.Add(StudioHudField("HudBinding", _binding));
+        _studioHudSession.Children.Add(StudioHudField("GraphSessionKey", _sessionKey));
+        _studioHudSession.Children.Add(_sessionSuggestions);
+        _studioHudBinding.Children.Add(_studioHudSession);
+        _studioHudFields.Children.Add(_studioHudBinding);
+        _binding.SelectionChanged += (_, _) => UpdateSessionKeyField();
+        _studioHudFields.Children.Add(_readyButtonGuide);
+        _initialHidden.Content = T("HudInitiallyHidden"); _initialDisabled.Content = T("HudInitiallyDisabled");
+        ToolTip.SetTip(_initialHidden, T("HudInitialStateHelp")); ToolTip.SetTip(_initialDisabled, T("HudInitialStateHelp"));
+        _studioHudFields.Children.Add(_initialHidden); _studioHudFields.Children.Add(_initialDisabled);
+        _studioHudFields.Children.Add(_apply);
+        _initialPreview.Content = T("HudInitialPreview"); ToolTip.SetTip(_initialPreview, T("HudInitialPreviewHelp"));
+        _initialPreview.IsCheckedChanged += (_, _) => UpdateHudInitialPreview();
+        return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, _studioHudFields, _initialPreview } };
+    }
+
+    /// <summary>Present only the selected subtype; all fields retain their existing instance and draft semantics.</summary>
+    private void RefreshHudStudioProperties(HudText? item)
+    {
+        _studioHudSelection.IsVisible = item is not null;
+        _studioHudSelection.Text = item?.Text.Replace('\n', ' ').Replace('\r', ' ') ?? "";
+        ToolTip.SetTip(_studioHudSelection, _studioHudSelection.Text);
+        _studioHudEmpty.IsVisible = item is null;
+        _studioHudFields.IsVisible = item is not null;
+        _studioHudBinding.IsVisible = item is not null && item is not HudButton && item is not HudImage;
+        _studioHudMeter.IsVisible = item is HudMeter;
+        _studioHudImage.IsVisible = item is HudImage;
+        _studioHudBackground.IsVisible = item is HudMeter or HudButton;
+    }
+}

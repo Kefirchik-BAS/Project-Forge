@@ -10,6 +10,115 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Check the actual compact HUD workspace and exact anchor guides without repeating the full group-layout suite.</summary>
+    private async Task VerifyHudStudioLayoutAsync(DirectoryInfo root)
+    {
+        static T Find<T>(Control parent, string name) where T : Control =>
+            parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
+        async Task Until(Func<bool> done, string error)
+        {
+            for (int i = 0; i < 180; i++) { if (done()) return; await Task.Delay(20); }
+            throw new Exception(error);
+        }
+        static HudText[] Elements(HudDocument doc) => doc.Texts.Concat(doc.Images).Concat(doc.Meters).Concat(doc.Buttons).ToArray();
+        var a = new HudText { Id = Guid.NewGuid(), Text = "Очки", Anchor = HudAnchor.TopLeft,
+            OffsetX = 24, OffsetY = 24, Width = 185, Height = 42, FontSize = 17, Color = "#FFDD88" };
+        var b = new HudButton { Id = Guid.NewGuid(), Text = "Инвентарь", Anchor = HudAnchor.BottomRight,
+            OffsetX = 32, OffsetY = 32, Width = 130, Height = 42, FontSize = 16, Color = "#FFFFFF",
+            Background = "#405A78" };
+        var c = new HudMeter { Id = Guid.NewGuid(), Text = "Здоровье: ", Anchor = HudAnchor.TopLeft,
+            OffsetX = 24, OffsetY = 76, Width = 185, Height = 45, FontSize = 14, Color = "#FFFFFF",
+            Binding = new HudBinding { Source = HudValueSource.Health }, Minimum = 0, Maximum = 100,
+            Fill = "#397E6D", Background = "#263142" };
+        var topRight = a with { Id = Guid.NewGuid(), Text = "Инвентарь", Anchor = HudAnchor.TopRight, OffsetX = 28, OffsetY = 28 };
+        var bottomLeft = a with { Id = Guid.NewGuid(), Text = "Цель", Anchor = HudAnchor.BottomLeft, OffsetX = 28, OffsetY = 28 };
+        var centerText = a with { Id = Guid.NewGuid(), Text = "⊕", Anchor = HudAnchor.Center, OffsetX = 0, OffsetY = 0 };
+        var original = HudDocument.Empty with { Texts = [a, topRight, bottomLeft, centerText], Buttons = [b], Meters = [c] };
+        var project = await _projectService.CreateAsync(root.FullName, "HUD studio anchor");
+        var scene = SceneHud.Write(await _projectService.LoadMainSceneAsync(project), original);
+        await _projectService.SaveSceneAsync(project, scene);
+        await ShowProjectAsync(project);
+        var baseline = _currentScene!;
+        byte[] source = File.ReadAllBytes(baseline.SceneFilePath);
+        ResetHistory();
+        var action = ShowHudEditorAsync(a.Id);
+        HudEditorWindow? dialog = null;
+        try
+        {
+            await Until(() => (dialog = OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w => w.IsVisible)) is not null,
+                "HUD studio did not open.");
+            var editor = dialog!;
+            var layer = editor.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+            await Until(() => layer.Bounds.Width > 200 && layer.Bounds.Height > 150, "HUD studio preview did not lay out.");
+            // The chosen 6B workspace exposes real anchor, insets and dimensions before lower appearance fields.
+            var propertyFields = Find<StackPanel>(editor, "HudStudioFields");
+            var list = Find<ListBox>(editor, "HudElementList");
+            var snapStep = Find<ComboBox>(editor, "HudStudioSnapStep");
+            var snapEnabled = Find<CheckBox>(editor, "HudStudioSnapEnabled");
+            var guides = Find<CheckBox>(editor, "HudStudioAnchorGuides");
+            var anchor = Find<ComboBox>(editor, "HudStudioAnchor");
+            double originalWindowWidth = editor.Width, originalBoundsWidth = editor.Bounds.Width;
+            void CheckCompactFields()
+            {
+                foreach (string key in new[] { "HudStudioOffsetX", "HudStudioOffsetY", "HudStudioWidth", "HudStudioHeight", "HudStudioRotation", "HudStudioFontSize" })
+                {
+                    var field = Find<TextBox>(editor, key);
+                    if (!field.IsEffectivelyVisible || !field.IsEnabled || field.Bounds.Width < 30 ||
+                        field.TranslatePoint(new Point(0, 0), propertyFields) is not Point origin ||
+                        field.TranslatePoint(new Point(field.Bounds.Width, field.Bounds.Height), propertyFields) is not Point end ||
+                        origin.X < -1 || end.X > propertyFields.Bounds.Width + 1)
+                        throw new Exception("HUD compact geometry field clipped: " + key);
+                }
+            }
+            CheckCompactFields();
+            editor.Width = editor.MinWidth;
+            await Until(() => editor.Bounds.Width <= editor.MinWidth + 2 && layer.Bounds.Width > 100, "HUD minimum width not arranged.");
+            CheckCompactFields();
+            editor.Width = originalWindowWidth;
+            await Until(() => Math.Abs(editor.Bounds.Width - originalBoundsWidth) < 3 && layer.Bounds.Width > 200, "HUD normal width not restored.");
+            if (!guides.IsChecked.GetValueOrDefault() || !layer.ShowAnchorGuides || anchor.SelectedIndex != (int)HudAnchor.TopLeft ||
+                snapStep.SelectedIndex != 3 || layer.SnapStep != 10)
+                throw new Exception("HUD studio default guide, anchor or grid step.");
+            foreach (var placement in HudLayout.Arrange(original, layer.Bounds.Width, layer.Bounds.Height))
+            {
+                var guide = HudManipulationLayer.AnchorGuide(placement, layer.Bounds.Size);
+                var model = placement.Element;
+                bool right = model.Anchor is HudAnchor.TopRight or HudAnchor.BottomRight;
+                bool bottom = model.Anchor is HudAnchor.BottomLeft or HudAnchor.BottomRight;
+                bool center = model.Anchor == HudAnchor.Center;
+                if (guide.Viewport != new Point(center ? layer.Bounds.Width / 2 : right ? layer.Bounds.Width : 0,
+                        center ? layer.Bounds.Height / 2 : bottom ? layer.Bounds.Height : 0) ||
+                    guide.Element != new Point(placement.X + (center ? placement.Width / 2 : right ? placement.Width : 0),
+                        placement.Y + (center ? placement.Height / 2 : bottom ? placement.Height : 0)))
+                    throw new Exception("HUD anchor guide did not use actual measured placement.");
+            }
+            guides.IsChecked = false;
+            snapStep.SelectedIndex = 2; snapEnabled.IsChecked = true;
+            if (layer.ShowAnchorGuides || layer.SnapStep != 8 || !layer.Snap)
+                throw new Exception("HUD guide and snap controls are not connected to actual manipulation.");
+            guides.IsChecked = true;
+            list.SelectedIndex = Array.FindIndex(Elements(original), item => item.Id == c.Id);
+            await Until(() => layer.Selected?.Invoke() == c.Id && Find<StackPanel>(editor, "HudStudioMeterGroup").IsEffectivelyVisible,
+                "HUD selected meter settings missing.");
+            if (Find<StackPanel>(editor, "HudStudioImageGroup").IsEffectivelyVisible)
+                throw new Exception("HUD meter exposed unrelated image settings.");
+            var aspect = Find<ComboBox>(editor, "HudPreviewAspect");
+            aspect.SelectedIndex = 1;
+            await Until(() => layer.Bounds.Height > 1 && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
+                "HUD studio did not show the actual 16:9 preview.");
+            CaptureTestWindow(editor, "hud-studio-anchor");
+            list.SelectedIndex = Array.FindIndex(Elements(original), item => item.Id == a.Id);
+            await Until(() => layer.Selected?.Invoke() == a.Id && !Find<StackPanel>(editor, "HudStudioMeterGroup").IsEffectivelyVisible,
+                "HUD text did not hide irrelevant meter settings.");
+            snapEnabled.IsChecked = false; snapStep.SelectedIndex = 3;
+            if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+                throw new Exception("HUD presentation controls modified authored scene or history.");
+        }
+        finally { if (dialog?.IsVisible == true) dialog.Close(null); await action; }
+        if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+            throw new Exception("Cancelling HUD studio modified authored scene.");
+    }
+
     /// <summary>Exercise the ordinary HUD modal, marquee selection, geometry commands and whole-scene history.</summary>
     private async Task VerifyHudGroupLayoutAsync(DirectoryInfo root)
     {

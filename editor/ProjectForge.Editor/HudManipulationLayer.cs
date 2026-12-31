@@ -19,6 +19,10 @@ internal sealed class HudManipulationLayer : Control
     private Rect? _box;
     private bool _extend;
     internal bool Snap { get; set; }
+    internal int SnapStep { get; set; } = 10;
+    internal bool ShowAnchorGuides { get; set; } = true;
+    private static readonly IBrush AnchorGuideBrush = new SolidColorBrush(Color.Parse("#D9AA56"));
+    private static readonly Pen AnchorGuidePen = new(AnchorGuideBrush, 1);
     internal Action? SelectionChanged { get; set; }
     internal bool GestureActive => _start.HasValue || _box.HasValue;
 
@@ -52,6 +56,31 @@ internal sealed class HudManipulationLayer : Control
             r.BottomRight, new Point(r.Center.X, r.Bottom), r.BottomLeft, new Point(r.Left, r.Center.Y),
             new Point(r.Center.X, r.Top - 22) }.Select(p => Rotate(p, r.Center, angle)).ToArray();
 
+    /// <summary>Resolve the actual screen anchor and the matching unrotated layout point after viewport clipping.</summary>
+    internal static (Point Viewport, Point Element) AnchorGuide(HudPlacement placement, Size viewport)
+    {
+        bool right = placement.Element.Anchor is HudAnchor.TopRight or HudAnchor.BottomRight;
+        bool bottom = placement.Element.Anchor is HudAnchor.BottomLeft or HudAnchor.BottomRight;
+        bool center = placement.Element.Anchor == HudAnchor.Center;
+        return (new Point(center ? viewport.Width / 2 : right ? viewport.Width : 0,
+            center ? viewport.Height / 2 : bottom ? viewport.Height : 0),
+            new Point(placement.X + (center ? placement.Width / 2 : right ? placement.Width : 0),
+                placement.Y + (center ? placement.Height / 2 : bottom ? placement.Height : 0)));
+    }
+
+    /// <summary>Draw the exact anchor and its two layout insets without changing hit testing or HUD rendering.</summary>
+    private void DrawAnchorGuide(DrawingContext context, HudPlacement placement)
+    {
+        var (origin, target) = AnchorGuide(placement, Bounds.Size);
+        var corner = new Point(target.X, origin.Y);
+        context.DrawLine(AnchorGuidePen, origin, corner);
+        context.DrawLine(AnchorGuidePen, corner, target);
+        // Keep the marker visible on the actual viewport boundary as well as centered anchors.
+        double x = Math.Clamp(origin.X, 3, Math.Max(3, Bounds.Width - 3));
+        double y = Math.Clamp(origin.Y, 3, Math.Max(3, Bounds.Height - 3));
+        context.DrawRectangle(AnchorGuideBrush, null, new Rect(x - 3, y - 3, 6, 6));
+    }
+
     /// <summary>Draw handles only for the selected element.</summary>
     public override void Render(DrawingContext context)
     {
@@ -69,6 +98,7 @@ internal sealed class HudManipulationLayer : Control
         }
         var selected = placements.FirstOrDefault(p => p.Element.Id == Selected?.Invoke());
         if (selected.Element is null) return;
+        if (ShowAnchorGuides) DrawAnchorGuide(context, selected);
         var points = Handles(Rectangle(selected), selected.Element.Rotation);
         var pen = new Pen(Brushes.DeepSkyBlue, 1.5);
         for (int i = 0; i < 8; i++) context.DrawLine(pen, points[i], points[(i + 1) % 8]);
@@ -135,7 +165,7 @@ internal sealed class HudManipulationLayer : Control
             x += p.X - _pointer.X; y += p.Y - _pointer.Y;
             if (Snap)
             {
-                double step = 10 * Scale;
+                double step = Math.Max(1, SnapStep) * Scale;
                 x = Math.Round(x / step) * step; y = Math.Round(y / step) * step;
                 foreach (double target in new[] { 0d, (Bounds.Width - w) / 2, Bounds.Width - w })
                     if (Math.Abs(x - target) < 7) x = target;
@@ -152,8 +182,12 @@ internal sealed class HudManipulationLayer : Control
             double dx = local.X - initial.X, dy = local.Y - initial.Y;
             w = Math.Clamp(r.Width + (right ? dx : left ? -dx : 0), 32 * Scale, HudLayout.ReferenceWidth * Scale);
             h = Math.Clamp(r.Height + (bottom ? dy : top ? -dy : 0), 16 * Scale, HudLayout.ReferenceHeight * Scale);
-            if (Snap) { w = Math.Max(32 * Scale, Math.Round(w / (10 * Scale)) * 10 * Scale);
-                h = Math.Max(16 * Scale, Math.Round(h / (10 * Scale)) * 10 * Scale); }
+            if (Snap)
+            {
+                double step = Math.Max(1, SnapStep) * Scale;
+                w = Math.Max(32 * Scale, Math.Round(w / step) * step);
+                h = Math.Max(16 * Scale, Math.Round(h / step) * step);
+            }
             double cx = r.Center.X + (right ? 1 : left ? -1 : 0) * (w - r.Width) / 2;
             double cy = r.Center.Y + (bottom ? 1 : top ? -1 : 0) * (h - r.Height) / 2;
             var center = Rotate(new Point(cx, cy), r.Center, item.Rotation);
