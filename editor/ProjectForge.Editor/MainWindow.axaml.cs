@@ -126,6 +126,9 @@ public partial class MainWindow : Window
         WelcomeLanguageSelector.SelectionChanged += OnLanguageSelectionChanged;
         SceneHierarchySearch.TextChanged += OnHierarchySearchChanged;
         InspectorSearch.TextChanged += OnInspectorSearchChanged;
+        SceneHierarchySearch.TextChanged += (_, _) => StudioClearObjectFilter.IsVisible = !string.IsNullOrEmpty(SceneHierarchySearch.Text);
+        InspectorSearch.TextChanged += (_, _) => RevealActiveStudioFilter();
+        InspectorFavoritesOnly.IsCheckedChanged += (_, _) => RevealActiveStudioFilter();
         SpriteAssetsList.SelectionChanged += OnSpriteAssetSelectionChanged;
         SpriteAssetSearch.TextChanged += OnSpriteAssetSearchChanged;
         AnimationFrameList.SelectionChanged += OnAnimationFrameSelectionChanged;
