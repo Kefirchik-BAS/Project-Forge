@@ -74,6 +74,31 @@ public partial class MainWindow
             for(int i=0;i<100&&(variation.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
             if(variation.IsVisible||_confirming||!IsEnabled)throw new Exception("Variation review did not cancel.");
             Unchanged();
+            // The component query's spatial bounds use authored centers, including exact boundary points.
+            var rectangle=new SceneQueryArea(SceneQueryAreaKind.Rectangle,-100,-10,0,10);
+            var circle=new SceneQueryArea(SceneQueryAreaKind.Circle,0,0,50,0);
+            if(!rectangle.Contains(a)||!rectangle.Contains(b)||rectangle.Contains(c)||!circle.Contains(b)||circle.Contains(a)||
+                circle.Contains(c)||new SceneQueryArea(SceneQueryAreaKind.Circle,0,0,-1,0).IsValid)
+                throw new Exception("Spatial component query boundaries changed.");
+            Click(GroupComponentQueryButton);
+            for(int i=0;i<100&&!OwnedWindows.OfType<SceneComponentQueryWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var query=OwnedWindows.OfType<SceneComponentQueryWindow>().Single(w=>w.IsVisible);
+            T QueryField<T>(string name) where T:Control=>query.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            QueryField<Expander>("ComponentQueryAreaSection").IsExpanded=true;
+            QueryField<ComboBox>("ComponentQueryAreaMode").SelectedIndex=2;
+            QueryField<TextBox>("ComponentQueryAreaValue2").Text="-1";
+            if(QueryField<Button>("ComponentQueryApply").IsEnabled)
+                throw new Exception("Invalid radius enabled selection.");
+            QueryField<TextBox>("ComponentQueryAreaValue2").Text="50";
+            if(!QueryField<Button>("ComponentQueryApply").IsEnabled||
+                !QueryField<ListBox>("ComponentQueryResults").Items.OfType<ForgeSceneEntity>().Select(e=>e.Id).SequenceEqual(new[]{b.Id}))
+                throw new Exception("Circle query did not show the exact middle object.");
+            await Task.Delay(100);CaptureTestWindow(query,"studio-group-dashboard-spatial-query");
+            Click(QueryField<Button>("ComponentQueryApply"));
+            for(int i=0;i<100&&(query.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
+            if(!SelectedIds().SequenceEqual(new[]{b.Id}))throw new Exception("Spatial query applied a different UUID.");
+            Unchanged();RefreshHierarchy(selectionIds:ids);
+            GroupComponentPicker.SelectedItem=GroupComponentPicker.ItemsSource!.Cast<GroupCoverageChoice>().Single(row=>row.TypeId==SceneBox2D.TypeId);
             GroupAppearanceExpander.IsExpanded=true;
             await Task.Delay(80);
             if(!GroupAppearanceButton.IsEffectivelyVisible||GroupAppearanceButton.Bounds.Width<=30||

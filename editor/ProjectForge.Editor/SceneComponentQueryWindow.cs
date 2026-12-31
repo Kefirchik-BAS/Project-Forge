@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -5,6 +6,41 @@ using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace ProjectForge.Editor;
+
+/// <summary>Optional finite world-space center filter. Hierarchy is organizational; transforms already use world coordinates.</summary>
+internal enum SceneQueryAreaKind { None, Rectangle, Circle }
+internal readonly record struct SceneQueryArea(SceneQueryAreaKind Kind,double X,double Y,double A,double B)
+{
+    internal bool IsValid=>Enum.IsDefined(Kind)&&
+        (Kind==SceneQueryAreaKind.None||double.IsFinite(X)&&double.IsFinite(Y)&&double.IsFinite(A)&&double.IsFinite(B)&&
+        Math.Abs(X)<=100000&&Math.Abs(Y)<=100000&&Math.Abs(A)<=100000&&Math.Abs(B)<=100000&&
+        (Kind==SceneQueryAreaKind.Rectangle?X<=A&&Y<=B:A>0));
+
+    /// <summary>Objects without an authored 2D transform do not belong to a spatial query. Boundaries are inclusive.</summary>
+    internal bool Contains(ForgeSceneEntity entity)
+    {
+        if(Kind==SceneQueryAreaKind.None)return true;
+        if(!IsValid||!entity.Components.Any(c=>c.TypeId=="forge.transform2d"))return false;
+        var p=ForgeSceneTransform2D.Read(entity);
+        if(!double.IsFinite(p.PositionX)||!double.IsFinite(p.PositionY))return false;
+        if(Kind==SceneQueryAreaKind.Rectangle)return p.PositionX>=X&&p.PositionX<=A&&p.PositionY>=Y&&p.PositionY<=B;
+        double dx=p.PositionX-X,dy=p.PositionY-Y;
+        return dx*dx+dy*dy<=A*A;
+    }
+
+    /// <summary>Suggest the selected centers plus a finite margin; one selected object gives an immediately useful neighborhood.</summary>
+    internal static SceneQueryArea Around(ForgeSceneEntity[] selected,SceneQueryAreaKind kind)
+    {
+        var poses=selected.Where(e=>e.Components.Any(c=>c.TypeId=="forge.transform2d")).Select(ForgeSceneTransform2D.Read)
+            .Where(p=>double.IsFinite(p.PositionX)&&double.IsFinite(p.PositionY)).ToArray();
+        if(poses.Length==0)return kind==SceneQueryAreaKind.Circle?new(kind,0,0,100,0):new(kind,-100,-100,100,100);
+        double x0=poses.Min(p=>p.PositionX),x1=poses.Max(p=>p.PositionX),y0=poses.Min(p=>p.PositionY),y1=poses.Max(p=>p.PositionY);
+        if(kind!=SceneQueryAreaKind.Circle)return new(kind,x0-100,y0-100,x1+100,y1+100);
+        double x=(x0+x1)/2,y=(y0+y1)/2;
+        double radius=Math.Sqrt(poses.Max(p=>Math.Pow(p.PositionX-x,2)+Math.Pow(p.PositionY-y,2)))+100;
+        return new(kind,x,y,radius,0);
+    }
+}
 
 /// <summary>Review authored components by stable type IDs, including unknown extension components.</summary>
 internal sealed class SceneComponentQueryWindow : Window
@@ -37,6 +73,38 @@ internal sealed class SceneComponentQueryWindow : Window
         var search=new TextBox { PlaceholderText=T("HierarchySearch"), MaxLength=160 };
         ToolTip.SetTip(search,T("HierarchySearchHelp"));
         var filters=new StackPanel { Spacing=4 };
+        var areaMode=new ComboBox { Name="ComponentQueryAreaMode",ItemsSource=new[]{T("ComponentQueryAreaNone"),
+            T("ComponentQueryAreaRectangle"),T("ComponentQueryAreaCircle")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch };
+        var coordinates=Enumerable.Range(0,4).Select(i=>new TextBox{Name="ComponentQueryAreaValue"+i,MaxLength=24,
+            HorizontalAlignment=HorizontalAlignment.Stretch}).ToArray();
+        var captions=Enumerable.Range(0,4).Select(_=>new TextBlock{FontSize=11,Opacity=.85}).ToArray();
+        var fieldsPanel=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto,Auto,Auto"),ColumnSpacing=6,RowSpacing=3};
+        for(int i=0;i<4;i++)
+        {
+            Grid.SetColumn(captions[i],i%2);Grid.SetRow(captions[i],i/2*2);fieldsPanel.Children.Add(captions[i]);
+            Grid.SetColumn(coordinates[i],i%2);Grid.SetRow(coordinates[i],i/2*2+1);fieldsPanel.Children.Add(coordinates[i]);
+        }
+        var around=new Button{Name="ComponentQueryAreaAround",Content=T("ComponentQueryAreaAround")};
+        var areaHelp=new TextBlock{Text=T("ComponentQueryAreaHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.8};
+        var areaPanel=new StackPanel{Spacing=5,Children={areaMode,fieldsPanel,around,areaHelp}};
+        var areaSection=new Expander{Name="ComponentQueryAreaSection",Header=T("ComponentQueryArea"),Content=areaPanel,IsExpanded=false};
+        var selectedEntities=scene.Entities.Where(e=>ids.Contains(e.Id)).ToArray();
+        string N(double value)=>value.ToString("G17",CultureInfo.InvariantCulture);
+        bool TryNumber(string? value,out double result)=>
+            (double.TryParse(value,NumberStyles.Float,CultureInfo.CurrentCulture,out result)||
+             double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out result))&&double.IsFinite(result);
+        bool TryArea(out SceneQueryArea area)
+        {
+            var kind=(SceneQueryAreaKind)areaMode.SelectedIndex;
+            area=new(kind,0,0,0,0);
+            if(kind==SceneQueryAreaKind.None)return true;
+            if(!TryNumber(coordinates[0].Text,out double x)||!TryNumber(coordinates[1].Text,out double y)||
+                !TryNumber(coordinates[2].Text,out double a))return false;
+            double b=0;
+            if(kind==SceneQueryAreaKind.Rectangle&&!TryNumber(coordinates[3].Text,out b))return false;
+            area=new(kind,x,y,a,b);return area.IsValid;
+        }
+        filters.Children.Add(areaSection);
         var requirements=new Dictionary<string,bool>(StringComparer.Ordinal);
         var counts=new Dictionary<string,TextBlock>();
         var fields=new List<ComboBox>();
@@ -49,9 +117,11 @@ internal sealed class SceneComponentQueryWindow : Window
             if(entity is null)return new TextBlock();
             var state=(hidden.Contains(entity.Id)?" · "+T("ComponentQueryHidden"):"")+
                 (locked.Contains(entity.Id)?" · "+T("ComponentQueryLocked"):"");
+            var pose=ForgeSceneTransform2D.Read(entity);
+            string point=entity.Components.Any(c=>c.TypeId=="forge.transform2d")?" · X "+N(pose.PositionX)+" / Y "+N(pose.PositionY):"";
             var item=new StackPanel { Children={
                 new TextBlock { Text=HierarchySearch2D.PathOf(entity,byId)+state,TextWrapping=TextWrapping.Wrap },
-                new TextBlock { Text=entity.Id.ToString("D"),FontSize=11,Opacity=.7 } } };
+                new TextBlock { Text=entity.Id.ToString("D")+point,FontSize=11,Opacity=.7,TextWrapping=TextWrapping.Wrap } } };
             ToolTip.SetTip(item,string.Join("\n",entity.Components.Select(c=>SceneSimilarSelectionWindow.ComponentLabel(c.TypeId))));
             return item;
         });
@@ -66,9 +136,15 @@ internal sealed class SceneComponentQueryWindow : Window
         void Review()
         {
             if(resetting)return;
+            if(!TryArea(out var area))
+            {
+                foreach(var label in counts.Values)label.Text="–";
+                rows.ItemsSource=Array.Empty<ForgeSceneEntity>();result=[];
+                status.Text=T("ComponentQueryAreaInvalid");apply.IsEnabled=false;return;
+            }
             var predicate=HierarchySearch2D.Create(scene.Entities,search.Text??"");
             var candidates=scene.Entities.Where(e=>(scope.IsChecked!=true||ids.Contains(e.Id)) &&
-                (exclude.IsChecked!=true||(!hidden.Contains(e.Id)&&!locked.Contains(e.Id))) && predicate(e)).ToArray();
+                (exclude.IsChecked!=true||(!hidden.Contains(e.Id)&&!locked.Contains(e.Id))) && predicate(e) && area.Contains(e)).ToArray();
             var totals=candidates.SelectMany(e=>e.Components.Select(c=>c.TypeId).Distinct(StringComparer.Ordinal))
                 .GroupBy(type=>type).ToDictionary(group=>group.Key,group=>group.Count());
             foreach(var (type,label) in counts)label.Text=totals.GetValueOrDefault(type).ToString();
@@ -98,10 +174,34 @@ internal sealed class SceneComponentQueryWindow : Window
             row.Children.Add(title);Grid.SetColumn(count,1);row.Children.Add(count);
             Grid.SetColumn(field,2);row.Children.Add(field);filters.Children.Add(row);
         }
+        // Change mode or recenter intentionally; never rewrite coordinates during an ordinary preview.
+        void ResetArea()
+        {
+            bool before=resetting;resetting=true;
+            var kind=(SceneQueryAreaKind)areaMode.SelectedIndex;
+            bool circle=kind==SceneQueryAreaKind.Circle;
+            bool active=kind!=SceneQueryAreaKind.None;
+            areaSection.Header=T("ComponentQueryArea")+(active?" · "+T(circle?"ComponentQueryAreaCircle":"ComponentQueryAreaRectangle"):"");
+            fieldsPanel.IsVisible=active;around.IsVisible=active;areaHelp.IsVisible=active;
+            captions[0].Text=T(circle?"ComponentQueryCenterX":"ComponentQueryMinX");
+            captions[1].Text=T(circle?"ComponentQueryCenterY":"ComponentQueryMinY");
+            captions[2].Text=T(circle?"ComponentQueryRadius":"ComponentQueryMaxX");
+            captions[3].Text=T("ComponentQueryMaxY");captions[3].IsVisible=!circle;coordinates[3].IsVisible=!circle;
+            if(active)
+            {
+                var defaults=SceneQueryArea.Around(selectedEntities,kind);
+                coordinates[0].Text=N(defaults.X);coordinates[1].Text=N(defaults.Y);
+                coordinates[2].Text=N(defaults.A);coordinates[3].Text=N(defaults.B);
+            }
+            resetting=before;Review();
+        }
+        areaMode.SelectionChanged+=(_,_)=>ResetArea();
+        around.Click+=(_,_)=>ResetArea();
+        foreach(var coordinate in coordinates)coordinate.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Review();};
         reset.Click+=(_,_)=>{
             resetting=true;
             foreach(var field in fields)field.SelectedIndex=0;
-            requirements.Clear();search.Text="";
+            requirements.Clear();search.Text="";areaMode.SelectedIndex=0;areaSection.IsExpanded=false;ResetArea();
             resetting=false;Review();
         };
         search.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Review();};
@@ -123,6 +223,6 @@ internal sealed class SceneComponentQueryWindow : Window
         var buttons=new StackPanel { Orientation=Orientation.Horizontal,Spacing=6,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply} };
         Grid.SetRow(buttons,1);Grid.SetColumnSpan(buttons,3);layout.Children.Add(buttons);
         Content=layout;
-        Review();
+        ResetArea();
     }
 }
