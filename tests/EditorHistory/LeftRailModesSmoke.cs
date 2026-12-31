@@ -92,13 +92,13 @@ public partial class MainWindow
             }
             return true;
         }
-        if(!FitsRow(HierarchyPrimaryActions,HierarchyAddPrimary,HierarchyDeletePrimary,HierarchyFocusToolsToggle)||
-            !FitsRow(HierarchyTreeStatus,HierarchyTreeToggle,SceneObjectCountText,HierarchyCollapseActions)||
+        if(!FitsRow(HierarchyPrimaryActions,SceneHierarchySearch,SceneObjectFindButton,HierarchyAddPrimary)||
+            !FitsRow(HierarchyTreeStatus,HierarchyTreeToggle,SceneObjectCountText,HierarchyDeletePrimary,HierarchyFocusToolsToggle)||
             !FitsRow(HierarchyCollapseActions,HierarchyCollapseAllButton,HierarchyExpandAllButton)||
             !FitsRow(InspectorLogicActions,InspectorObjectSources,InspectorObjectScripts,InspectorLogicAdd)||
             ToolTip.GetTip(HierarchyFocusToolsToggle) is not string ||
             ToolTip.GetTip(HierarchyCollapseAllButton) is not string || ToolTip.GetTip(HierarchyExpandAllButton) is not string)
-            throw new Exception("Compact Studio hierarchy controls clipped or left their two rows.");
+            throw new Exception("Compact Studio hierarchy controls clipped or left their assigned rows.");
         // The four real tools have distinct gesture semantics. Changing tool and cancelling an actual preview
         // must never modify the scene, selection or history; the automatic mode remains the default.
         var toolBaseline=_currentScene!;
