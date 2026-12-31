@@ -64,9 +64,12 @@ internal sealed partial class GraphEditorWindow
         var dialog=new Window {Name="GraphReadyFunctionWindow",Title=T("GraphReadyConfigure"),Width=640,Height=580,
             MinWidth=420,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var fields=new StackPanel{Spacing=8};
-        var header=Label(root.Name,true);header.Foreground=Brush.Parse("#FFC070");fields.Children.Add(header);
-        fields.Children.Add(Label(root.Description??""));
-        fields.Children.Add(Label(T(dialogOwner is not null?"GraphRuleFunctionReviewHelp":existingCall is not null?"GraphEditCallHelp":importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
+        var heading=new StackPanel{Spacing=4};
+        var header=Label(root.Name,true);header.Name="StudioFunctionConfigureTitle";header.FontSize=16;heading.Children.Add(header);
+        if(!string.IsNullOrWhiteSpace(root.Description))heading.Children.Add(Label(root.Description));
+        heading.Children.Add(Label(T(dialogOwner is not null?"GraphRuleFunctionReviewHelp":existingCall is not null?"GraphEditCallHelp":importing?"GraphReadyHelp":"GraphExistingFunctionHelp")));
+        var inputPanel=new StackPanel{Name="StudioFunctionInputs",Spacing=6};
+        var outputPanel=new StackPanel{Name="StudioFunctionOutputs",Spacing=6};
         var inputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Literal,Guid DefaultId)>();
         var outputFields=new List<(GraphFunctionParameter Parameter,ComboBox Mode,TextBox Name)>();
         // The identity belongs to the reviewed card, not to the result name. Renaming a result retains later bindings.
@@ -86,7 +89,8 @@ internal sealed partial class GraphEditorWindow
             while(!reserved.Add(name))name=baseName+" "+suffix++;
             return name;
         }
-        fields.Children.Add(Label(T("GraphFunctionLibraryInputs"),true));
+        fields.Children.Add(StudioDialog.Section(T("GraphFunctionLibraryInputs"),inputPanel));
+        if(root.Inputs.Length==0)inputPanel.Children.Add(Label("—"));
         foreach(var p in root.Inputs)
         {
             int i=inputFields.Count;
@@ -104,9 +108,10 @@ internal sealed partial class GraphEditorWindow
             var mode=new ComboBox{Name="GraphReadyInputMode"+i,ItemsSource=options,SelectedIndex=selected,HorizontalAlignment=HorizontalAlignment.Stretch};
             var value=new TextBox{Name="GraphReadyInputValue"+i,Text=number,MaxLength=12};
             var row=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};row.Children.Add(mode);Grid.SetColumn(value,1);row.Children.Add(value);
-            fields.Children.Add(Label(p.Name));fields.Children.Add(row);inputFields.Add((p,mode,value,defaultId));
+            inputPanel.Children.Add(Label(p.Name));inputPanel.Children.Add(row);inputFields.Add((p,mode,value,defaultId));
         }
-        fields.Children.Add(Label(T("GraphFunctionLibraryResults"),true));
+        fields.Children.Add(StudioDialog.Section(T("GraphFunctionLibraryResults"),outputPanel));
+        if(root.Outputs.Length==0)outputPanel.Children.Add(Label("—"));
         foreach(var p in root.Outputs)
         {
             int i=outputFields.Count;
@@ -127,10 +132,10 @@ internal sealed partial class GraphEditorWindow
             }
             var mode=new ComboBox{Name="GraphReadyOutputMode"+i,ItemsSource=outputModes,SelectedIndex=selected,HorizontalAlignment=HorizontalAlignment.Stretch};
             var name=new TextBox{Name="GraphReadyOutputName"+i,Text=suggested,MaxLength=80,IsVisible=selected==1};
-            fields.Children.Add(Label(p.Name));fields.Children.Add(mode);fields.Children.Add(name);outputFields.Add((p,mode,name));
+            outputPanel.Children.Add(Label(p.Name));outputPanel.Children.Add(mode);outputPanel.Children.Add(name);outputFields.Add((p,mode,name));
         }
         var status=Label("");status.Name="GraphReadyStatus";status.Foreground=Brush.Parse("#FFC070");
-        var apply=new Button{Name="GraphReadyApply",Content=T(existingCall is not null||dialogOwner is not null?"GraphApply":"GraphReadyInsert"),Background=Brush.Parse("#FFC070"),Foreground=Brushes.Black};
+        var apply=new Button{Name="GraphReadyApply",Content=T(existingCall is not null||dialogOwner is not null?"GraphApply":"GraphReadyInsert")};apply.Classes.Add("primary");
         var cancel=new Button{Name="GraphReadyCancel",Content=T("Cancel"),IsCancel=true};
         ReadyFunctionBindings? Read()
         {
@@ -164,7 +169,11 @@ internal sealed partial class GraphEditorWindow
         }
         void Update()
         {
-            foreach(var field in inputFields)field.Literal.IsVisible=(field.Mode.SelectedItem as Choice)?.Id==Guid.Empty;
+            foreach(var field in inputFields)
+            {
+                field.Literal.IsVisible=(field.Mode.SelectedItem as Choice)?.Id==Guid.Empty;
+                Grid.SetColumnSpan(field.Mode,field.Literal.IsVisible?1:2);
+            }
             foreach(var field in outputFields)field.Name.IsVisible=(field.Mode.SelectedItem as Choice)?.Id==create.Id;
             var bindings=Read();apply.IsEnabled=bindings is not null;
             status.Text=bindings is null?T("GraphReadyInvalid"):
@@ -174,9 +183,11 @@ internal sealed partial class GraphEditorWindow
         foreach(var field in outputFields){field.Mode.SelectionChanged+=(_,_)=>Update();field.Name.TextChanged+=(_,_)=>Update();}
         apply.Click+=(_,_)=>{if(Read() is { } reviewed)dialog.Close(reviewed);else Update();};
         cancel.Click+=(_,_)=>dialog.Close(null);
-        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=10};
-        layout.Children.Add(new ScrollViewer{Content=fields});Grid.SetRow(status,1);layout.Children.Add(status);
-        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};Grid.SetRow(buttons,2);layout.Children.Add(buttons);
+        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("Auto,*,Auto,Auto"),RowSpacing=8};
+        layout.Children.Add(StudioSurface(heading));
+        var scroll=new ScrollViewer{Content=fields,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        Grid.SetRow(scroll,1);layout.Children.Add(scroll);Grid.SetRow(status,2);layout.Children.Add(status);
+        var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};Grid.SetRow(buttons,3);layout.Children.Add(buttons);
         dialog.Content=layout;Update();return await dialog.ShowDialog<ReadyFunctionBindings?>(dialogOwner??this);
     }
 
