@@ -37,7 +37,7 @@ internal sealed class JointConnectionsWindow : Window
 
     internal JointConnectionsWindow(ForgeSceneEntity target, IReadOnlyList<IncomingJointConnection> connections, bool dirtyDraft)
     {
-        Title = T("PresetIncomingJointTitle"); Width = 660; Height = 470; MinWidth = 420; MinHeight = 350;
+        Title = T("PresetIncomingJointTitle"); Width = 860; Height = 565; MinWidth = 620; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var search = new TextBox { Name = "JointConnectionSearch", PlaceholderText = T("PresetIncomingJointSearch"), MaxLength = 100 };
         var count = new TextBlock { Name = "JointConnectionCount", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
@@ -46,8 +46,7 @@ internal sealed class JointConnectionsWindow : Window
         var header = new StackPanel { Spacing = 6, Children =
         {
             new TextBlock { Text = target.Name, FontSize = 20, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-            new TextBlock { Text = T("PresetIncomingJointHint"), TextWrapping = TextWrapping.Wrap },
-            search, count, consent
+            new TextBlock { Text = T("PresetIncomingJointHint"), TextWrapping = TextWrapping.Wrap }
         }};
         var rows = new ListBox { Name = "JointConnectionRows" };
         rows.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<IncomingJointConnection>((row, _) =>
@@ -58,16 +57,15 @@ internal sealed class JointConnectionsWindow : Window
                     Opacity = .8, TextWrapping = TextWrapping.Wrap }
             }});
         var detail = new TextBox { Name = "JointConnectionDetail", IsReadOnly = true, AcceptsReturn = true,
-            TextWrapping = TextWrapping.Wrap };
-        var body = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 10 };
-        body.Children.Add(rows); Grid.SetColumn(detail, 1); body.Children.Add(detail);
+            TextWrapping = TextWrapping.Wrap,MinHeight=200 };
+        var selectedTitle=new TextBlock{Name="StudioJointConnectionSelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
         var select = new Button { Name = "JointConnectionSelect", Content = T("PresetIncomingJointSelect"), IsEnabled = false };
-        var close = new Button { Name = "JointConnectionClose", Content = T("PresetOverviewClose") };
-        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Children = { select, close } };
-        var grid = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 10 };
-        grid.Children.Add(header); Grid.SetRow(body, 1); grid.Children.Add(body); Grid.SetRow(footer, 2); grid.Children.Add(footer);
-        Content = grid;
+        select.Classes.Add("primary");
+        var close = new Button { Name = "JointConnectionClose", Content = T("PresetOverviewClose"),IsCancel=true };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8, Children = { close, select } };
+        var footer = new StackPanel{Spacing=8,Children={consent,actions}};
+        Content=StudioAssetCatalog.Build(this,Title,header,search,search,rows,count,selectedTitle,detail,footer,"StudioJointConnections");
 
         /// <summary>Only a selected, still filtered owner and explicit discard consent may leave the catalog.</summary>
         bool CanSelect() => rows.SelectedItem is IncomingJointConnection row && rows.Items.Contains(row) &&
@@ -77,7 +75,9 @@ internal sealed class JointConnectionsWindow : Window
         void ShowSelection()
         {
             select.IsEnabled = CanSelect();
-            if (rows.SelectedItem is not IncomingJointConnection row) { detail.Text = ""; return; }
+            if (rows.SelectedItem is not IncomingJointConnection row)
+            { selectedTitle.Text=T("StudioJointConnectionChoose");detail.Text = ""; return; }
+            selectedTitle.Text=row.OwnerName+" → "+target.Name;
             var joint = row.Joint;
             detail.Text = row.OwnerName + "\n" + row.Owner.ToString("D") + "\n\n" + T(row.KindKey) + "\n" +
                 F("PresetIncomingJointLength", Number(joint.Length)) + "\n" +

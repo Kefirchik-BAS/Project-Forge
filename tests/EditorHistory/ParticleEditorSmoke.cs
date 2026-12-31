@@ -37,6 +37,11 @@ public partial class MainWindow
         if(rate.Text!="17"||end.Text!="#E2B8A0"||Find<ComboBox>(dialog,"ParticleShapeInput").SelectedIndex!=(int)original.Shape)
             throw new Exception("Original particle parameters were not restored.");
         select.SelectedIndex=chosenIndex;
+        await Until(()=>preview.Count>0,"Restored preset has no visible preview.");
+        var focus=Find<Button>(dialog,"StudioParticleFocus");var inspector=Find<ScrollViewer>(dialog,"StudioParticleInspector");
+        Click(focus);if(inspector.IsVisible)throw new Exception("Particle canvas focus did not hide inspector.");
+        Click(focus);if(!inspector.IsVisible)throw new Exception("Particle canvas focus did not restore inspector.");
+        await Task.Delay(80);CaptureTestWindow(dialog,"studio-particle-emitter");
         Click(Find<Button>(dialog,"ParticleApply"));
         if(await task!=chosen.Settings)throw new Exception("Preset did not return exact ordinary particle settings.");
         dialog=new ParticleEmitterWindow(original);task=dialog.ShowDialog<ParticleEmitterSettings?>(this);

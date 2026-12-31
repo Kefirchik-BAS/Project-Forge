@@ -2000,6 +2000,23 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>Open a private copy of the existing shipped 2D fixture for the focused collision editor PR gate.</summary>
+    private async Task VerifyStudioMaskEditorAsync(DirectoryInfo root)
+    {
+        var source=Path.GetFullPath("samples/2D-Demo");
+        var target=Path.Combine(root.FullName,"Studio collider mask");
+        foreach(var file in Directory.EnumerateFiles(source,"*",SearchOption.AllDirectories))
+        {
+            var destination=Path.Combine(target,Path.GetRelativePath(source,file));
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);File.Copy(file,destination);
+        }
+        var project=await _projectService.OpenAsync(Path.Combine(target,"Project.forgeproj"));
+        await ShowProjectAsync(project);
+        var scene=_currentScene??throw new Exception("Missing collider fixture scene");
+        var id=ScenePlayer.Read(scene).Id??throw new Exception("Missing collider fixture player");
+        await VerifyMaskEditorAsync(project,scene.Entities.Single(entity=>entity.Id==id));
+    }
+
     /// <summary>Checks concave outlines, subtracting holes, the live mask dialog and prefab persistence.</summary>
     private async Task VerifyMaskEditorAsync(ForgeProjectManifest project, ForgeSceneEntity robot)
     {
@@ -2111,6 +2128,10 @@ public partial class MainWindow
         ClickMaskTool("RedoStroke");
         if (button.IsEnabled) throw new Exception("Redo mask edit");
         ClickMaskTool("UndoStroke");
+        var inspector=window.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>c.Name=="StudioMaskInspector");
+        ClickMaskTool("StudioMaskFocus");if(inspector.IsVisible)throw new Exception("Mask focus did not hide inspector");
+        ClickMaskTool("StudioMaskFocus");if(!inspector.IsVisible)throw new Exception("Mask focus did not restore inspector");
+        await Task.Delay(80);
         if (Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS") == "1")
         {
             using var image = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)window.Bounds.Width, (int)window.Bounds.Height));
@@ -17109,6 +17130,9 @@ public partial class MainWindow
                 {
                     await Until(()=>!window.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==EditorLocalization.Get("JointInvalid")),
                         "Corrected joint draft retained stale validation feedback");
+                    await Until(()=>Control<Canvas>(window,"StudioJointDiagram").Children.Count==7&&
+                        Control<TextBlock>(window,"StudioJointSelected").Text?.Contains(target.ToString("D"))==true,
+                        "Exact joint endpoints missing from diagram");
                     await Task.Delay(60);
                     CaptureTestWindow(window,isSpring?"mechanics-joint-spring":"mechanics-joint-rigid");
                     // Even a synthetic change to the disabled checkbox cannot convert the preset type.
@@ -25993,6 +26017,13 @@ public partial class MainWindow
                     // The mandatory prefab placement scenario already verifies the visual catalog on every canonical run.
                     if (Changes("AssetAudit", "Material", "SpriteUsage", "Resource"))
                         await TraceSmokeStageAsync(nameof(VerifyMaterialAuditAsync), () => VerifyMaterialAuditAsync(root));
+                    if (Changes("Collider","Mask","SceneBox2D"))
+                        await TraceSmokeStageAsync(nameof(VerifyStudioMaskEditorAsync), () => VerifyStudioMaskEditorAsync(root));
+                    if (Changes("Joint"))
+                    {
+                        await TraceSmokeStageAsync(nameof(VerifyJointMechanicCatalogAsync), () => VerifyJointMechanicCatalogAsync(root));
+                        await TraceSmokeStageAsync(nameof(VerifyIncomingJointConnectionsAsync), () => VerifyIncomingJointConnectionsAsync(root));
+                    }
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }

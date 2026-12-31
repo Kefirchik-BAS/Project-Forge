@@ -35,9 +35,16 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="LightPresetWindow"),"Light preset picker missing.");
         var picker=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="LightPresetWindow");
         var list=Find<Avalonia.Controls.ListBox>(picker,"LightPresetList");
-        list.SelectedItem=selected;
-        await Until(()=>Find<Avalonia.Controls.Image>(picker,"LightPresetPreview").Source is not null&&
+        var search=Find<TextBox>(picker,"LightPresetSearch");
+        var apply=Find<Button>(picker,"LightPresetApply");
+        var previewImage=Find<Image>(picker,"LightPresetPreview");
+        search.Text="unavailable preset 012345";
+        await Until(()=>list.ItemCount==0&&!apply.IsEnabled&&previewImage.Source is null,"Stale light preview after empty search.");
+        search.Text=selected.Id;
+        await Until(()=>list.ItemCount==1&&Equals(list.SelectedItem,selected)&&apply.IsEnabled&&previewImage.Source is not null&&
             Find<Avalonia.Controls.TextBlock>(picker,"LightPresetDetails").Text!.Contains("38"),"Exact cone preview missing.");
+        if(!apply.Classes.Contains("primary"))throw new Exception("Light preset primary action missing.");
+        await Task.Delay(80);CaptureTestWindow(picker,"studio-light-preset");
         Click(Find<Avalonia.Controls.Button>(picker,"LightPresetCancel"));
         await Until(()=>!picker.IsVisible,"Light preset cancellation failed.");
         if(!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled ready light changed the scene.");
