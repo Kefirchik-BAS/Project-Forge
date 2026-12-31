@@ -23,12 +23,16 @@ public partial class MainWindow
             InspectorReadyAppearance.IsVisible = InspectorReadyAppearance.IsEnabled = false;
             RefreshObjectResourceSourceAction(null);
             InspectorObjectScripts.IsVisible = InspectorObjectScripts.IsEnabled = false;
+            ResetInspectorOwnedRules();
             InspectorLogicActions.IsVisible = InspectorLogicAdd.IsVisible = InspectorLogicAdd.IsEnabled = false;
             InspectorHeaderEnabled.IsEnabled = InspectorHeaderVisibility.IsEnabled = InspectorHeaderLock.IsEnabled = false;
             return;
         }
 
         var entity = selected[0];
+        if(_inspectorRuleTarget is {} oldTarget &&
+            (oldTarget.Owner!=entity.Id||oldTarget.Scene!=_currentScene?.SceneId||
+             oldTarget.ProjectFile!=_currentProject?.ProjectFilePath))ResetInspectorOwnedRules();
         InspectorHeaderName.Text = entity.Name;
         ToolTip.SetTip(InspectorHeaderName, entity.Name + " · " + entity.Id.ToString("D"));
         InspectorHeaderActions.IsVisible = true;

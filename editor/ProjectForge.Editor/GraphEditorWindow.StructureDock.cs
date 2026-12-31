@@ -39,7 +39,7 @@ internal sealed partial class GraphEditorWindow
         return _structureDockToggle;
     }
 
-    /// <summary>The left dock is optional, defaulting to open on wide windows; the right inspector is unchanged.</summary>
+    /// <summary>The left dock is optional, defaulting to open whenever the graph and inspector fit; the right inspector is unchanged.</summary>
     private Control BuildStudioStructureDock(Control workspace)
     {
         _structureDockSurface = StudioSurface(_structureDock);
@@ -65,7 +65,8 @@ internal sealed partial class GraphEditorWindow
         if (ClientSize.Width>16) width=Math.Min(width,ClientSize.Width-16);
         if (width <= 0) return;
         bool canDock = width >= 980;
-        bool show = canDock && (_studioStructureRequested ?? width >= 1200);
+        bool show = canDock && (_studioStructureRequested ?? true);
+        double dockWidth=Math.Clamp(Math.Round(width*0.17),166,198);
         _structureDockToggle.IsEnabled = canDock;
         _structureDockToggle.IsChecked = show;
         if (show != _studioStructureDocked)
@@ -77,7 +78,7 @@ internal sealed partial class GraphEditorWindow
                 _structureHome.IsVisible = false;
                 _structureDock.Children.Add(_structureSection);
                 _structureSection.IsExpanded = true;
-                _structureDockLayout.ColumnDefinitions[0].Width = new GridLength(198);
+                _structureDockLayout.ColumnDefinitions[0].Width = new GridLength(dockWidth);
                 _structureDockLayout.ColumnSpacing = 4;
                 _structureDockSurface.IsVisible = true;
                 RefreshStructureNavigator();
@@ -95,7 +96,9 @@ internal sealed partial class GraphEditorWindow
             }
         }
         // A newly docked column must not leave the right inspector beyond the real window edge.
-        double workspaceWidth=Math.Max(0,width-(show?202:0));
+        if(show && _structureDockLayout.ColumnDefinitions[0].Width.Value!=dockWidth)
+            _structureDockLayout.ColumnDefinitions[0].Width=new GridLength(dockWidth);
+        double workspaceWidth=Math.Max(0,width-(show?dockWidth+4:0));
         if (_structureWorkspace is {} workspace && workspace.MaxWidth!=workspaceWidth)
             workspace.MaxWidth=workspaceWidth;
         // Keep the search and explicit Go button below the tree inside the visible panel.

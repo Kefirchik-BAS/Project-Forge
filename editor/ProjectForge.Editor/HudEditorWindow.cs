@@ -241,11 +241,11 @@ internal sealed partial class HudEditorWindow : Window
         var scroll = new ScrollViewer { Content = fields, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
         var propertiesPane=StudioDialog.Section(T("HeadingInspector"),scroll);
         Grid.SetColumn(propertiesPane,4); Grid.SetRow(propertiesPane,1);grid.Children.Add(propertiesPane);
-        var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 4 };
+        var previewStack = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"), RowSpacing = 4 };
         var snap = new CheckBox { Name = "HudStudioSnapEnabled", Content = T("HudSnap"), IsChecked = false };
         ToolTip.SetTip(snap, T("HudSnapHelp"));
         snap.IsCheckedChanged += (_, _) => _manipulation.Snap = snap.IsChecked == true;
-        previewStack.Children.Add(BuildHudAspectToolbar(snap));
+        previewStack.Children.Add(BuildHudAspectToolbar(snap,out var aspectFooter));
         var groupTools = BuildGroupLayoutTools();
         Grid.SetRow(groupTools, 1); previewStack.Children.Add(groupTools);
         var viewport = new Grid { ClipToBounds = true };
@@ -254,6 +254,7 @@ internal sealed partial class HudEditorWindow : Window
         var previewHost = new Grid { ClipToBounds = true, Children = { viewport } };
         ConfigureHudAspect(previewHost, viewport);
         Grid.SetRow(previewHost, 2); previewStack.Children.Add(previewHost);
+        Grid.SetRow(aspectFooter,3); previewStack.Children.Add(aspectFooter);
         var sample = new Border { Background = new SolidColorBrush(Color.Parse("#141B26")), ClipToBounds = true, Child = previewStack };
         Grid.SetColumn(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
         _manipulation.Document = () => _draft;

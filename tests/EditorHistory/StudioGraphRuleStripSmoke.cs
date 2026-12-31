@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
 
@@ -71,6 +72,10 @@ public partial class MainWindow
             var fit = Find<Button>(window, "StudioGraphRuleFit");
             var ownerButton = Find<Button>(window,"StudioGraphRuleOwner");
             var canvas = Find<ScrollViewer>(window, "GraphCanvasScroll");
+            if(canvas.Content is not LayoutTransformControl { Child:Canvas graphPaper } ||
+                graphPaper.Background is not DrawingBrush { TileMode:TileMode.Tile, Drawing:DrawingGroup gridDrawing } gridBrush ||
+                gridDrawing.Children.Count!=3||gridBrush.DestinationRect!=new RelativeRect(0,0,32,32,RelativeUnit.Absolute))
+                throw new Exception("The Studio graph should use one repeated drawing for its grid, not extra hit-testable controls.");
             var breadcrumb=Find<TextBlock>(window,"GraphStudioBreadcrumb");
             var zoomBar=Find<StackPanel>(window,"GraphStudioZoomBar");
             var zoomValue=Find<TextBlock>(window,"GraphZoomValue");
@@ -207,7 +212,8 @@ public partial class MainWindow
             var dockToggle = Find<ToggleButton>(window, "GraphStructureDockToggle");
             for (int i=0; i<100 && !dockToggle.IsEnabled; i++) await Task.Delay(20);
             if (!dockToggle.IsEnabled) throw new Exception("Structure dock is not reachable at desktop width.");
-            if (dockToggle.IsChecked != true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&dockToggle.IsChecked!=true;i++)await Task.Delay(20);
+            if(dockToggle.IsChecked!=true)throw new Exception("Studio did not default to the structure beside the graph where room is available.");
             for (int i=0; i<100 && !Find<Grid>(window,"GraphStructureDock").IsEffectivelyVisible; i++) await Task.Delay(20);
             var dock = Find<Grid>(window, "GraphStructureDock");
             // Visibility of the host changes synchronously, but the relocated Expander's

@@ -32,7 +32,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ForgeSceneManifest[] _targets;
     private readonly string? _digest;
     private KeyOption[]? _audioOptions;
-    private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#141B26")) };
+    private readonly Canvas _canvas = new() { Background = BuildStudioGraphGrid() };
     private readonly ScrollViewer _scroll;
     private readonly LayoutTransformControl _canvasLayout;
     private double _zoom=1;
