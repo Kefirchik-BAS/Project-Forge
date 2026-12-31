@@ -105,6 +105,43 @@ public partial class MainWindow
                 GroupMaterialsButton.Bounds.Width<=30||GroupAppearanceButton.Bounds.Right>GroupMaterialsButton.Bounds.Left+1)
                 throw new Exception("Appearance group did not fit into the narrow inspector.");
             CaptureEditorView("studio-group-dashboard-appearance");
+            Click(GroupAppearanceButton);
+            for(int i=0;i<100&&!OwnedWindows.OfType<GroupAppearanceWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var appearance=OwnedWindows.OfType<GroupAppearanceWindow>().Single(w=>w.IsVisible);
+            T AppearanceField<T>(string name) where T:Control=>appearance.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            Click(AppearanceField<Button>("GroupAppearancePresetDecor"));
+            var appearanceRows=AppearanceField<ListBox>("GroupAppearanceRows");
+            var reviewed=appearanceRows.Items.OfType<GroupAppearanceWindow.AppearanceReviewRow>().ToArray();
+            if(reviewed.Length!=3||reviewed.Any(row=>!row.Changed||row.After?.OpacityPercent!=60||row.Error is not null)||
+                !AppearanceField<Button>("GroupAppearanceApply").IsEnabled)
+                throw new Exception("Group appearance preset did not preview the exact three objects.");
+            appearanceRows.SelectedItem=reviewed.Single(row=>row.Id==c.Id);
+            await Task.Delay(100);CaptureTestWindow(appearance,"studio-group-dashboard-appearance-preview");
+            Click(AppearanceField<Button>("GroupAppearanceCancel"));
+            for(int i=0;i<100&&(appearance.IsVisible||_confirming||!IsEnabled);i++)await Task.Delay(25);
+            if(appearance.IsVisible||_confirming||!IsEnabled)throw new Exception("Appearance review did not cancel.");
+            Unchanged();
+            var mat=new ForgeMaterial{Id=Guid.NewGuid(),Name="Янтарь",Tint="#FFC060",Opacity=70,Physics=new ForgeMaterialPhysics(2,.3,.2)};
+            var other=mat with{Id=Guid.NewGuid(),Name="Янтарь"};
+            var materials=new GroupMaterialsWindow([a,b,c],[mat,other]);
+            var materialsClosed=materials.ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);
+            T MaterialField<T>(string name) where T:Control=>materials.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                MaterialField<TextBox>("GroupMaterialsSearch").Text=mat.Id.ToString("D");
+                var list=MaterialField<ListBox>("GroupMaterialsList");
+                if(list.Items.Count!=1)throw new Exception("Material search did not preserve the exact UUID.");
+                list.SelectedIndex=0;
+                if(MaterialField<TextBlock>("GroupMaterialsReviewSummary").Text!=EditorLocalization.Format("GroupMaterialsReviewCount",3,0,0,3,3)||
+                    MaterialField<ListBox>("GroupMaterialsReview").Items.Count!=3||
+                    !MaterialField<Button>("GroupMaterialsAssign").IsEnabled||MaterialField<Button>("GroupMaterialsPhysics").IsEnabled)
+                    throw new Exception("Material review did not describe the exact group and skip static physics.");
+                await Task.Delay(100);CaptureTestWindow(materials,"studio-group-dashboard-material-review");
+                Click(MaterialField<Button>("GroupMaterialsCancel"));
+                if(await materialsClosed is not null)throw new Exception("Material review cancellation returned changes.");
+            }
+            finally{if(materials.IsVisible)materials.Close();await materialsClosed;}
+            Unchanged();
             Click(GroupCoverageHas);
             if(!SelectedIds().ToHashSet().SetEquals(new[]{a.Id,b.Id}))throw new Exception("Group has filter included a different object.");
             Unchanged();
@@ -150,7 +187,7 @@ public partial class MainWindow
                 control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),dialog) is Point point&&
                 dialog.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(control);
             for(int i=0;i<60&&(!Reachable(mode)||!Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset")));i++)await Task.Delay(25);
-            CaptureTestWindow(dialog,"studio-group-tile-tool-dock");
+            CaptureTestWindow(dialog,"studio-group-dashboard-tile-tool-dock");
             if(!main.IsEffectivelyVisible||mode.Bounds.Width<110||!Reachable(mode)||
                 !Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset"))||
                 !Field<Control>("TileMapBulkTools").IsVisible||Field<Button>("TileStampArray").IsEnabled)
@@ -176,7 +213,7 @@ public partial class MainWindow
                 throw new Exception("The quick copy did not arm the exact two-cell stamp.");
             if(!Reachable(Field<Button>("TileStampTransform"))||!Reachable(Field<Button>("TileStampArray")))
                 throw new Exception("Armed stamp transforms or array are not reachable at narrow width.");
-            CaptureTestWindow(dialog,"studio-group-tile-stamp-dock");
+            CaptureTestWindow(dialog,"studio-group-dashboard-tile-stamp-dock");
             Click(Field<Button>("TileStampTransform"));
             for(int i=0;i<100&&!dialog.OwnedWindows.OfType<TileStampTransformWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
             var transform=dialog.OwnedWindows.OfType<TileStampTransformWindow>().Single(w=>w.IsVisible);
@@ -185,7 +222,7 @@ public partial class MainWindow
             if(!TransformField<Button>("TileStampTransformApply").IsEnabled||
                 TransformField<TextBlock>("TileStampTransformInfo").Text?.Contains(EditorLocalization.Format("TileStampSize",1,2,2))!=true)
                 throw new Exception("Stamp turn preview did not rotate the exact pattern.");
-            await Task.Delay(80);CaptureTestWindow(transform,"studio-group-tile-stamp-transform");
+            await Task.Delay(80);CaptureTestWindow(transform,"studio-group-dashboard-tile-stamp-transform");
             Click(TransformField<Button>("TileStampTransformApply"));
             for(int i=0;i<100&&(transform.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
             if(transform.IsVisible||!dialog.IsEnabled||Field<Button>("TileMoveRegion").IsEnabled||
@@ -198,7 +235,7 @@ public partial class MainWindow
             if(!ArrayField<Button>("TileStampArrayApply").IsEnabled||
                 ArrayField<ListBox>("TileStampArrayChanges").Items.OfType<TileStampArrayChange>().Count()!=8)
                 throw new Exception("Stamp array did not review exactly four disjoint copies.");
-            await Task.Delay(100);CaptureTestWindow(array,"studio-group-tile-stamp-array");
+            await Task.Delay(100);CaptureTestWindow(array,"studio-group-dashboard-tile-stamp-array");
             array.Close(null);
             for(int i=0;i<100&&(array.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
             if(array.IsVisible||!dialog.IsEnabled||Field<Button>("TileMapUndo").IsEnabled)

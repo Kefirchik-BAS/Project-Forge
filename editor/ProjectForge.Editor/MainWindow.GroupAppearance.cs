@@ -7,7 +7,7 @@ public partial class MainWindow
 {
     /// <summary>Apply a validated partial appearance plan to the same group as a single undoable scene edit.</summary>
     private async void OnGroupAppearanceClick(object? sender, RoutedEventArgs args) =>
-        await EditGroupEntityPlanAsync((entities, _) => new GroupAppearanceWindow(entities), "GroupAppearanceTitle", "GroupAppearanceApplied");
+        await EditGroupEntityPlanAsync((entities, project) => new GroupAppearanceWindow(entities,directory:Path.GetDirectoryName(project.ProjectFilePath)), "GroupAppearanceTitle", "GroupAppearanceApplied");
 
     /// <summary>Assign or detach an existing material for the selected group without editing its library.</summary>
     private async void OnGroupMaterialsClick(object? sender, RoutedEventArgs args) =>
