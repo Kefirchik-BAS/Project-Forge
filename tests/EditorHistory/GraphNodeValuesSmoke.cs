@@ -555,6 +555,16 @@ public partial class MainWindow
             await Until(()=>ruleRows.IsEffectivelyVisible&&ruleRows.Items.Count==5,"Rules did not restore the event.");
             var ruleFilter=Find<TextBox>("GraphRuleFilter");
             var condition=baseline.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchIntGe);
+            var stepScope=Find<ComboBox>("StudioStepFilter");
+            stepScope.SelectedIndex=2;
+            await Until(()=>ruleRows.Items.Count==1 && ruleRows.Items[0] is ListBoxItem { Tag:GraphRuleProjection.Step step } && step.Node==condition.Id,
+                "Condition filter lost the original node");
+            ruleFilter.Text=Guid.NewGuid().ToString();
+            await Until(()=>ruleRows.Items[0] is ListBoxItem {IsEnabled:false},"Step filter ignored search");
+            Click(Find<Button>("StudioResetSteps"));
+            await Until(()=>ruleRows.Items.Count==5 && stepScope.SelectedIndex==0 && string.IsNullOrEmpty(ruleFilter.Text),
+                "Reset did not restore the full rule");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Step filters mutated the draft");
             async Task NavigateRule(Guid targetNode)
             {
                 Click(Find<Button>("OpenRuleLookup"));

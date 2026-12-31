@@ -37,6 +37,8 @@ internal sealed partial class GraphEditorWindow
     private Guid? _ruleOwnerId;
     private bool _ruleUnowned;
     private string? _ruleQuery;
+    private int _shownStepFilter;
+    private Guid? _shownTarget;
     private bool _refreshingRules;
 
     /// <summary>Switch the main workspace without changing the graph, selected object or undo history.</summary>
@@ -51,23 +53,24 @@ internal sealed partial class GraphEditorWindow
         var ownerField = new StackPanel { Spacing = 3, Children = { Label(T("GraphDependencyKindOwner"), true), _ruleOwnerFilter } };
         var eventField = new StackPanel { Spacing = 3, Children = { Label(T("GraphStudioEntry"), true), _ruleRoot } };
         selectors.Children.Add(ownerField); Grid.SetColumn(eventField, 1); selectors.Children.Add(eventField);
-        var searchBar = new Grid { ColumnDefinitions=new("*,Auto,Auto,Auto"), ColumnSpacing=4 };
+        var searchBar = new Grid { ColumnDefinitions=new("*,Auto,Auto,Auto,Auto,Auto"), ColumnSpacing=4 };
+        BuildStepFilters(searchBar);
         searchBar.Children.Add(_ruleFilter);
-        Grid.SetColumn(_rulePosition,1); searchBar.Children.Add(_rulePosition);
-        Grid.SetColumn(_previousRuleMatch,2); searchBar.Children.Add(_previousRuleMatch);
-        Grid.SetColumn(_nextRuleMatch,3); searchBar.Children.Add(_nextRuleMatch);
+        Grid.SetColumn(_rulePosition,3); searchBar.Children.Add(_rulePosition);
+        Grid.SetColumn(_previousRuleMatch,4); searchBar.Children.Add(_previousRuleMatch);
+        Grid.SetColumn(_nextRuleMatch,5); searchBar.Children.Add(_nextRuleMatch);
         ToolTip.SetTip(_ruleFilter,T("RuleFilterKeys"));
         ToolTip.SetTip(_previousRuleMatch,T("PreviousRuleMatch"));
         ToolTip.SetTip(_nextRuleMatch,T("NextRuleMatch"));
         _previousRuleMatch.Click+=(_,_)=>MoveRuleMatch(-1);
         _nextRuleMatch.Click+=(_,_)=>MoveRuleMatch(1);
         _ruleFilter.KeyDown+=(_,e)=>{
-            if(e.Key==Key.Escape && !string.IsNullOrEmpty(_ruleFilter.Text))
-            { _ruleFilter.Text=""; e.Handled=true; }
+            if(e.Key==Key.Escape && HasRuleFilters)
+            { ResetStepFilters(); e.Handled=true; }
             else if(e.Key==Key.Enter && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             { MoveRuleMatch(e.KeyModifiers==KeyModifiers.Shift?-1:1); e.Handled=true; }
         };
-        var header = new StackPanel { Spacing = 5, Children = { selectors, ownerContext, searchBar } };
+        var header = new StackPanel { Spacing = 5, Children = { selectors, ownerContext, searchBar, _targetChip } };
         ToolTip.SetTip(selectors, T("RuleViewHelp"));
         ToolTip.SetTip(_ruleOwnerFilter,T("RuleOwnerFilterHelp"));
         var actions = new WrapPanel();
@@ -306,7 +309,7 @@ internal sealed partial class GraphEditorWindow
         var scope=_ruleOwnerFilter.SelectedItem as RuleOwnerOption;
         Guid? selectedOwner=scope?.Owner;bool unowned=scope?.Unowned==true;
         bool changedDocument=!ReferenceEquals(document,_ruleDocument);
-        if(!changedDocument&&selectedRoot==_ruleEntry&&query==_ruleQuery&&selectedOwner==_ruleOwnerId&&unowned==_ruleUnowned)return;
+        if(_shownStepFilter==_stepFilter.SelectedIndex && _shownTarget==_targetFilter && !changedDocument&&selectedRoot==_ruleEntry&&query==_ruleQuery&&selectedOwner==_ruleOwnerId&&unowned==_ruleUnowned)return;
         _refreshingRules = true;
         try
         {
@@ -340,6 +343,10 @@ internal sealed partial class GraphEditorWindow
                 selectedRoot = (_ruleRoot.SelectedItem as Choice)?.Id ?? Guid.Empty;
             }
             var words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            _resetSteps.IsVisible = HasRuleFilters;
+            _targetChip.IsVisible = _targetFilter.HasValue;
+            if (_targetFilter is Guid currentTarget)
+                _targetChip.Content = "×  " + OwnerName(currentTarget,false);
             var rows = new List<ListBoxItem>();
             var owners = SceneGraphDraft.ParameterOwners(document);
             Guid? contextOwner=selectedRoot!=Guid.Empty&&ruleOwners.TryGetValue(selectedRoot,out var explicitOwner)?explicitOwner:null;
@@ -364,12 +371,18 @@ internal sealed partial class GraphEditorWindow
                         "" or "out" => "", _ => PortLabel(step.Port) + " · " };
                     string caption = route + T(kind) + (node is null ? "" : " · " + RuleCaption(node, animationReads));
                     // A variable UUID by itself is not an entity reference. Explicit parameter owners are.
-                    Guid[] targets = node is null ? [] : LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Concat(SceneGraphDraft.VariableReferences(node)
-                        .Where(v => owners.ContainsKey(v.Id)).Select(v => owners[v.Id].Entity)).Distinct().ToArray();
-                    if (targets.Length != 0) caption += " · " + string.Join(", ", targets.Select(id =>
-                        (entities.TryGetValue(id, out var entity) ? entity.Name : T("GraphMissing")) + " [" + id.ToString("N")[..8] + "]"));
-                    string identities = step.Node.ToString("D") + " " + string.Join(" ", targets.Select(id => id.ToString("D")));
-                    if (!words.All(w => (caption + " " + identities).Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
+                    var variables = node is null ? Array.Empty<Guid>() : SceneGraphDraft.VariableReferences(node).Select(v=>v.Id).Distinct().ToArray();
+                    Guid[] targets = node is null ? [] : LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ownerId)?new[]{ownerId}:Array.Empty<Guid>()).Concat(variables
+                        .Where(owners.ContainsKey).Select(v => owners[v].Entity)).Distinct().ToArray();
+                    if (!StepMatchesFilter(step,targets,variables,entities)) continue;
+                    string targetNames = string.Join(", ",targets.Select(id=>OwnerName(id,false)));
+                    string identities = step.Node.ToString("D") + " " + string.Join(" ", targets.Concat(variables).Select(id => id.ToString("D")));
+                    if (words.Length > 0)
+                    {
+                        string names = string.Join(" ",variables.Select(v=>_draft.VariableNameForNode(step.Node,v)));
+                        string corpus = caption+" "+targetNames+" "+identities+" "+names+" "+node?.NodeTypeId;
+                        if (!words.All(w => ContainsPaletteTerm(corpus,w))) continue;
+                    }
                     var heading = route + T(kind);
                     var tone = step.Kind is GraphRuleProjection.StepKind.Entry or GraphRuleProjection.StepKind.Condition ? "#FFC070" :
                         step.Port == "false" ? "#E3A7AD" : step.Port == "true" ? "#A2D8C6" : "#BAC5D6";
@@ -378,16 +391,27 @@ internal sealed partial class GraphEditorWindow
                     var detail = Label(caption.Length > heading.Length ? caption[(heading.Length + 3)..] : "");
                     detail.IsVisible = detail.Text?.Length > 0;
                     var content = new StackPanel { Spacing = 3, Children = { headingText, detail } };
-                    var card = new Border { Child = content, Background = Brush.Parse("#232A35"),
+                    if (targets.Length > 0)
+                        content.Children.Add(BuildRuleTargetLinks(targets, id => OwnerName(id,false), entities));
+                    var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4 };
+                    body.Children.Add(content);
+                    if (node is not null)
+                    {
+                        var jump = BuildStepJump(step.Node, document);
+                        Grid.SetColumn(jump,1);
+                        body.Children.Add(jump);
+                    }
+                    var card = new Border { Child = body, Background = Brush.Parse("#232A35"),
                         BorderBrush = Brush.Parse(tone), BorderThickness = new Thickness(2,0,0,0),
                         CornerRadius = new CornerRadius(4), Padding = new Thickness(8,5),
                         Margin = new Thickness(Math.Min(6, step.Depth) * 14, 2, 4, 2) };
                     var row = new ListBoxItem { Content = card, Tag = step, IsEnabled = node is not null,
                         HorizontalContentAlignment = HorizontalAlignment.Stretch };
-                    ToolTip.SetTip(row, caption + "\n" + identities);
+                    ToolTip.SetTip(row, caption + " " + targetNames + "\n" + identities);
                     rows.Add(row);
                 }
             if (rows.Count == 0) rows.Add(new ListBoxItem { Content = Label(T("RuleNone")), IsEnabled = false });
+            _shownStepFilter = _stepFilter.SelectedIndex; _shownTarget = _targetFilter;
             _ruleDocument = document; _ruleEntry = selectedRoot; _ruleQuery = query;
             _ruleOwnerId=selectedOwner;_ruleUnowned=unowned;
             _ruleRows.ItemsSource = rows;
