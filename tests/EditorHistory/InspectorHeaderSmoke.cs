@@ -299,6 +299,7 @@ public partial class MainWindow
             await VerifyStudioColliderOverviewAsync(a);
             await VerifyStudioSelectionReviewsAsync(baseline,a);
             await VerifyStudioObjectLayersAsync(a);
+            await VerifyStudioPrefabReviewsAsync(baseline,a);
         }
         finally
         {
@@ -306,6 +307,106 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Review filtered prefab revisions, complete batch scope, explicit reset marks and exact branch identities.</summary>
+    private async Task VerifyStudioPrefabReviewsAsync(ForgeSceneManifest scene,ForgeSceneEntity source)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window dialog,string name) where T:Control=>dialog.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+        var entries=new[]{
+            new PrefabBackupEntry("revision-one.bak",100,new DateTime(2026,12,31,20,0,0,DateTimeKind.Utc)),
+            new PrefabBackupEntry("revision-two.bak",200,new DateTime(2026,12,31,19,0,0,DateTimeKind.Utc)),
+            new PrefabBackupEntry("revision-three.bak",300,new DateTime(2026,12,31,18,0,0,DateTimeKind.Utc))};
+        var backup=new PrefabBackupPickerWindow("Шаблон.forgePrefab",entries);
+        var backupClosed=backup.ShowDialog<PrefabBackupEntry?>(this);
+        try
+        {
+            var list=Field<ListBox>(backup,"PrefabBackupList");var compare=Field<Button>(backup,"PrefabBackupCompare");
+            await Task.Delay(80);if(compare.IsEnabled)throw new Exception("Backup had a default selection.");
+            list.SelectedItem=entries[1];await Task.Delay(80);if(!compare.IsEnabled)throw new Exception("Backup compare disabled.");
+            Field<TextBox>(backup,"PrefabBackupSearch").Text="revision-three";await Task.Delay(80);
+            if(compare.IsEnabled||list.Items.OfType<PrefabBackupEntry>().Single()!=entries[2])
+                throw new Exception("Backup filter changed selection identity.");
+            list.SelectedItem=entries[2];await Task.Delay(80);CaptureTestWindow(backup,"studio-group-dashboard-prefab-backup");
+            Click(compare);if(await backupClosed!=entries[2])throw new Exception("Backup exact selection failed.");
+        }
+        finally{if(backup.IsVisible)backup.Close(null);await backupClosed;}
+        var a=source with{Name="Станция",PrefabInstance=new ForgePrefabInstance{PrefabId=Guid.NewGuid()}};
+        var b=a with{Id=Guid.NewGuid(),Name="Контейнер"};
+        var changed=a with{Name="Станция 2"};
+        var rows=new[]{
+            new PrefabBatchRefreshRow(a,new PrefabRefreshResult(changed,"Станция",1,0)),
+            new PrefabBatchRefreshRow(b,new PrefabRefreshResult(b,"Контейнер",0,1))};
+        var plan=new PrefabBatchRefreshPlan(scene,[changed,b],rows,new Dictionary<Guid,string>());
+        var batch=new PrefabBatchRefreshWindow(plan,0,0);
+        var batchClosed=batch.ShowDialog<bool>(this);
+        try
+        {
+            var list=Field<ListBox>(batch,"PrefabBatchRows");
+            var filter=Field<ComboBox>(batch,"PrefabBatchFilter");var search=Field<TextBox>(batch,"PrefabBatchSearch");
+            filter.SelectedIndex=2;await Task.Delay(80);
+            if(list.Items.OfType<PrefabBatchRefreshRow>().Single().Before.Id!=b.Id||!Field<Button>(batch,"PrefabBatchApply").IsEnabled)
+                throw new Exception("Prefab batch filter altered confirmation scope.");
+            filter.SelectedIndex=0;search.Text=a.Id.ToString("D");await Task.Delay(80);
+            if(list.Items.OfType<PrefabBatchRefreshRow>().Single().Before.Id!=a.Id||
+                Field<SelectableTextBlock>(batch,"PrefabBatchDetails").Text?.Contains("Станция 2",StringComparison.Ordinal)!=true)
+                throw new Exception("Prefab batch did not expose actual proposed values.");
+            CaptureTestWindow(batch,"studio-group-dashboard-prefab-batch");
+            Click(Field<Button>(batch,"PrefabBatchCancel"));if(await batchClosed)throw new Exception("Batch cancel applied plan.");
+        }
+        finally{if(batch.IsVisible)batch.Close(false);await batchClosed;}
+        var root=source with{Id=Guid.NewGuid(),Name="Корень",ParentId=null,PrefabInstance=null};
+        var removed=root with{Id=Guid.NewGuid(),Name="Старый узел",ParentId=root.Id};
+        var added=removed with{Id=Guid.NewGuid(),Name="Новый узел"};
+        var prefab=new ForgePrefabManifest{PrefabId=a.PrefabInstance!.PrefabId,Name="Шаблон",Root=root,SchemaVersion=2,Children=[removed],RootIndex=0};
+        var overridePlan=new PrefabOverrideResetPlan(a,prefab,new string('a',64),[
+            new PrefabLocalGroup("physics",[],[],[SceneBox2D.TypeId]),
+            new PrefabLocalGroup("visual",["forge.sprite2d"],[],[])]);
+        var reset=new PrefabOverrideResetWindow(overridePlan);
+        var resetClosed=reset.ShowDialog<string[]?>(this);
+        try
+        {
+            var physics=Field<CheckBox>(reset,"PrefabReset_physics");
+            var apply=Field<Button>(reset,"PrefabResetApply");
+            await Task.Delay(80);if(apply.IsEnabled)throw new Exception("Override reset marked default groups.");
+            physics.IsChecked=true;await Task.Delay(80);
+            Field<TextBox>(reset,"PrefabResetSearch").Text="forge.sprite2d";await Task.Delay(80);
+            if(physics.IsChecked!=true||!apply.IsEnabled||Field<CheckBox>(reset,"PrefabReset_visual").IsChecked==true)
+                throw new Exception("Override search changed explicit reset marks.");
+            Field<TextBox>(reset,"PrefabResetSearch").Text="";await Task.Delay(80);
+            CaptureTestWindow(reset,"studio-group-dashboard-prefab-overrides");
+            Click(apply);var selected=await resetClosed;
+            if(selected is null||!selected.SequenceEqual(new[]{"physics"}))throw new Exception("Override scope was not exact.");
+        }
+        finally{if(reset.IsVisible)reset.Close(null);await resetClosed;}
+        var next=prefab with{Root=root with{Name="Корень 2"},Children=[added]};
+        var comparison=new PrefabSourceReplaceWindow(new PrefabReplacementPlan(Guid.NewGuid(),"fixture","Шаблон.forgePrefab",prefab,next,[],[],true));
+        var comparisonClosed=comparison.ShowDialog<bool>(this);
+        try
+        {
+            var filter=Field<ComboBox>(comparison,"PrefabReviewMemberFilter");
+            var search=Field<TextBox>(comparison,"PrefabReviewMemberSearch");
+            var list=Field<ListBox>(comparison,"PrefabReviewMembers");
+            filter.SelectedIndex=3;search.Text=removed.Id.ToString("D");await Task.Delay(80);
+            list.SelectedItem=list.Items.OfType<PrefabReviewMember>().Single();await Task.Delay(80);
+            if(list.SelectedItem is not PrefabReviewMember {Id:var id,State:PrefabReviewState.Removed}||id!=removed.Id||
+                Field<TextBlock>(comparison,"ReplacePrefabBeforeDetails").Text?.Contains(removed.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                Field<TextBlock>(comparison,"ReplacePrefabAfterDetails").Text!=EditorLocalization.Get("PrefabReviewMemberMissing"))
+                throw new Exception("Prefab review paired removed UUID incorrectly.");
+            filter.SelectedIndex=2;search.Text=added.Id.ToString("D");await Task.Delay(80);
+            list.SelectedItem=list.Items.OfType<PrefabReviewMember>().Single();await Task.Delay(80);
+            if(Field<TextBlock>(comparison,"ReplacePrefabAfterDetails").Text?.Contains(added.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                Field<TextBlock>(comparison,"ReplacePrefabBeforeDetails").Text!=EditorLocalization.Get("PrefabReviewMemberMissing"))
+                throw new Exception("Prefab review paired added UUID incorrectly.");
+            search.Text="";filter.SelectedIndex=0;await Task.Delay(80);
+            Click(Field<Button>(comparison,"PrefabReviewWhole"));await Task.Delay(80);
+            if(list.SelectedItem is not null||Field<TextBlock>(comparison,"ReplacePrefabAfterDetails").Text?.Contains(added.Id.ToString("D"),StringComparison.Ordinal)!=true)
+                throw new Exception("Whole prefab preview did not restore stored layer order.");
+            CaptureTestWindow(comparison,"studio-group-dashboard-prefab-compare");
+            Click(Field<Button>(comparison,"ReplacePrefabCancel"));if(await comparisonClosed)throw new Exception("Comparison cancel changed source.");
+        }
+        finally{if(comparison.IsVisible)comparison.Close(false);await comparisonClosed;}
     }
 
     /// <summary>Review exact layer dimensions and the preserved custom mask, then return an independent draft.</summary>
