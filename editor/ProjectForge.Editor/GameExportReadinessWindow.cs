@@ -1,6 +1,7 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -16,6 +17,13 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly TextBlock _status = new() { Name = "ExportReadinessStatus", FontSize = 19, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _summary = new() { Name = "ExportReadinessSummary", TextWrapping = TextWrapping.Wrap };
     private readonly TextBox _report = new() { Name = "ExportReadinessReport", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
+    private readonly TextBox _issueSearch=new(){Name="ExportReadinessIssueSearch",MaxLength=200};
+    private readonly ComboBox _issueFilter=new(){Name="ExportReadinessIssueFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly ListBox _issueRows=new(){Name="ExportReadinessIssueRows"};
+    private readonly TextBlock _issueCount=new(){Name="ExportReadinessIssueCount",TextWrapping=TextWrapping.Wrap,FontSize=11};
+    private readonly SelectableTextBlock _issueDetail=new(){Name="ExportReadinessIssueDetail",TextWrapping=TextWrapping.Wrap};
+    private Control? _issueDetailSurface;
+    private readonly Grid _reportGrid=new(){ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
     private readonly TextBlock _startLabel = new() { Text = EditorLocalization.Get("ExportStartScene"), IsVisible = false };
     private readonly ComboBox _start = new() { Name = "ExportReadinessEntry", IsVisible = false, IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _continue = new() { Name = "ExportReadinessContinue", IsEnabled = false, IsDefault = true, MinWidth = 140 };
@@ -33,7 +41,7 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
-    private bool _closed, _scanning;
+    private bool _closed, _scanning, _issueBoardVisible=true;
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
     private sealed record LocationChoice(CSharpExportDiagnosticTarget Target, string Label) { public override string ToString() => Label; }
@@ -41,7 +49,7 @@ internal sealed class GameExportReadinessWindow : Window
 
     internal GameExportReadinessWindow(Func<CancellationToken, Task<GameExportReadiness>> scan, bool unsavedActive)
     {
-        Title = T("ExportReadinessTitle"); Width = 795; Height = 535; MinWidth = 570; MinHeight = 430;
+        Title = T("ExportReadinessTitle"); Width = 1050; Height = 655; MinWidth = 690; MinHeight = 440;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         if (OperatingSystem.IsWindows()) FontFamily = new("Segoe UI");
         _status.Text = T("InspectScanning");
@@ -69,14 +77,35 @@ internal sealed class GameExportReadinessWindow : Window
             Name = "ExportReadinessUnsaved", Text = T("ExportReadinessUnsaved"), Foreground = Brushes.Gold,
             IsVisible = unsavedActive, TextWrapping = TextWrapping.Wrap
         };
-        var header = new StackPanel { Spacing = 8, Children = { _status, intro, snapshotNote, _summary } };
+        var header = StudioAssetCatalog.Surface(new StackPanel { Spacing = 6, Children = { _status, intro, snapshotNote, _summary } });
+        _continue.Classes.Add("primary");
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Children = { _refresh, _code, _inspect, cancel, _continue } };
         foreach (var button in buttons.Children.OfType<Button>()) button.Margin = new Thickness(4, 0, 0, 4);
         _csharpTrust.Content = new TextBlock { Text = T("BoundExportTrust"), TextWrapping = TextWrapping.Wrap };
-        var footer = new StackPanel { Spacing = 8, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, _spritePanel, buttons } };
-        var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(14) };
-        body.Children.Add(header); Grid.SetRow(_report, 1); body.Children.Add(_report);
+        var settings = new StackPanel { Spacing = 6, Children = { _csharpTrust, _startLabel, _start, _codeLocationPanel, _spritePanel } };
+        var footer = new StackPanel { Spacing = 6, Children = { settings, buttons } };
+        _issueSearch.PlaceholderText=T("ExportReadinessIssueSearchHint");
+        _issueFilter.ItemsSource=new[]{T("PrefabReviewAll"),T("ExportReadinessProjectIssues"),T("ExportReadinessRuntimeIssues"),T("ExportReadinessCodeIssues"),T("ExportReadinessSpriteIssues")};
+        _issueFilter.SelectedIndex=0;
+        _issueRows.ItemTemplate=new FuncDataTemplate<GameExportIssue>((issue,_)=>issue is null?null:
+            new StackPanel{Spacing=3,Children={new TextBlock{Text=T(issue.Explanation),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=Safe(issue.Location),FontSize=11,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=Safe(issue.Code),FontSize=10,Opacity=.8,TextWrapping=TextWrapping.Wrap}}});
+        var list=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5,Children={_issueSearch}};
+        Grid.SetRow(_issueFilter,1);list.Children.Add(_issueFilter);Grid.SetRow(_issueRows,2);list.Children.Add(_issueRows);
+        Grid.SetRow(_issueCount,3);list.Children.Add(_issueCount);
+        var detail=StudioAssetCatalog.Surface(_issueDetail);_issueDetailSurface=detail;
+        var report=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={detail}};
+        Grid.SetRow(_report,1);report.Children.Add(_report);
+        _reportGrid.Children.Add(StudioDialog.Section(T("ExportReadinessIssueCatalog"),list));
+        StudioDialog.Divider(_reportGrid,1,0,"ExportReadinessReportDivider");
+        var right=StudioDialog.Section(T("ExportReadinessCompleteReport"),report);Grid.SetColumn(right,2);_reportGrid.Children.Add(right);
+        var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
+        body.Children.Add(header); Grid.SetRow(_reportGrid, 1); body.Children.Add(_reportGrid);
         Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
+        _issueRows.SelectionChanged+=(_,_)=>DescribeSelectedIssue();
+        _issueFilter.SelectionChanged+=(_,_)=>FilterIssues();_issueSearch.TextChanged+=(_,_)=>FilterIssues();
+        FilterIssues();
         _start.SelectionChanged += (_, _) => UpdateContinue();
         _csharpTrust.IsCheckedChanged += (_, _) => UpdateContinue();
         _continue.Click += (_, _) =>
@@ -126,6 +155,7 @@ internal sealed class GameExportReadinessWindow : Window
         if (_closed || _scanning) return;
         _scanning = true;
         _snapshot = null;
+        _issueSearch.Text="";_issueFilter.SelectedIndex=0;FilterIssues();
         _refresh.IsEnabled = _continue.IsEnabled = _inspect.IsEnabled = _code.IsEnabled = _codeJump.IsEnabled = _spriteUses.IsEnabled = false;
         _code.IsVisible = _codeLocationPanel.IsVisible = _spritePanel.IsVisible = _startLabel.IsVisible = _start.IsVisible = _csharpTrust.IsVisible = false;
         _csharpTrust.IsChecked = false;
@@ -242,7 +272,51 @@ internal sealed class GameExportReadinessWindow : Window
             _startLabel.IsVisible = _start.IsVisible = true;
             _start.IsEnabled = choices.Length > 1;
         }
-        UpdateContinue();
+        FilterIssues();UpdateContinue();
+    }
+
+    /// <summary>Filter only the bounded visible list; the full report and export eligibility are never filtered.</summary>
+    private void FilterIssues()
+    {
+        if(_issueFilter.SelectedIndex<0)return;
+        var previous=_issueRows.SelectedItem as GameExportIssue;
+        string search=_issueSearch.Text?.Trim()??"";
+        var all=_snapshot?.Issues??[];
+        bool board=all.Length>0;
+        if(board!=_issueBoardVisible)
+        {
+            _issueBoardVisible=board;
+            _reportGrid.Children[0].IsVisible=board;_reportGrid.Children[1].IsVisible=board;
+            _reportGrid.ColumnDefinitions[0].MinWidth=0;_reportGrid.ColumnDefinitions[1].MinWidth=0;
+            _reportGrid.ColumnDefinitions[0].Width=board?new GridLength(1,GridUnitType.Star):new GridLength(0);
+            _reportGrid.ColumnDefinitions[1].Width=new GridLength(board?6:0);
+            _reportGrid.ColumnDefinitions[2].Width=new GridLength(1,GridUnitType.Star);
+        }
+        if(_issueDetailSurface is not null)_issueDetailSurface.IsVisible=board;
+        var rows=all.Where(issue=>(_issueFilter.SelectedIndex switch{
+                1=>issue.ProjectIssue,2=>!issue.ProjectIssue,3=>issue.CodeTarget is not null,
+                4=>ForgeSceneSprite2D.IsValidAssetPath(issue.SpritePath),_=>true})&&
+            (issue.Code+" "+issue.Location+" "+T(issue.Explanation)).Contains(search,StringComparison.OrdinalIgnoreCase)).ToArray();
+        _issueRows.ItemsSource=rows;_issueRows.SelectedItem=rows.FirstOrDefault(issue=>ReferenceEquals(issue,previous));
+        _issueCount.Text=EditorLocalization.Format("ExportReadinessIssueCount",rows.Length,all.Length,_snapshot?.IssueCount??0);
+        DescribeSelectedIssue();
+    }
+
+    /// <summary>Details and navigation use the selected current issue's typed target, never a path parsed from the text.</summary>
+    private void DescribeSelectedIssue()
+    {
+        if(_snapshot is not {} report||_issueRows.SelectedItem is not GameExportIssue issue||
+            !report.Issues.Any(candidate=>ReferenceEquals(candidate,issue)))
+        {
+            _issueDetail.Text=T(_snapshot is {CanExport:true}?"ExportReadinessReadyHelp":"ExportReadinessSelectIssue");
+            _codeLocations.SelectedItem=null;_spriteTargets.SelectedItem=null;
+            return;
+        }
+        _issueDetail.Text=Safe(issue.Code)+" · "+Safe(issue.Location)+"\n"+T(issue.Explanation);
+        _codeLocations.SelectedItem=_codeLocations.Items.OfType<LocationChoice>()
+            .FirstOrDefault(choice=>ReferenceEquals(choice.Target,issue.CodeTarget));
+        _spriteTargets.SelectedItem=_spriteTargets.Items.OfType<SpriteChoice>()
+            .FirstOrDefault(choice=>string.Equals(choice.Path,issue.SpritePath,StringComparison.Ordinal));
     }
 
     /// <summary>Only an explicit typed sprite from the currently blocked report grants a read-only usage review.</summary>
