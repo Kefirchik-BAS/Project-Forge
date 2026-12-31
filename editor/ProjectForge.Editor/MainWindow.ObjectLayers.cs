@@ -10,12 +10,19 @@ public partial class MainWindow
     /// <summary>Apply a confirmed layer edit as one scene history entry.</summary>
     private async void OnEditObjectLayers()
     {
-        if (_currentScene is not { } scene || _selectedEntityId is not Guid id || _fixedObjects.Contains(id) ||
-            scene.Entities.FirstOrDefault(e => e.Id == id) is not { } entity) return;
-        Bitmap? bitmap = ForgeSceneSprite2D.ReadAssetPath(entity) is string path ? GetSpriteBitmap(path) : null;
-        var dialog = new ObjectLayerEditorWindow(entity, bitmap);
-        var result = await dialog.ShowDialog<(ForgeSceneEntity Entity, SceneBox2D? Box)?>(this);
-        if (result is not { } edit || !ReferenceEquals(scene, _currentScene)) return;
+        if(!TryInspectorHeaderTarget(out var scene,out var entity)||_currentProject is not {} project||
+            _fixedObjects.Contains(entity.Id)||_runtimeService is not null||_boundPreviewBusy||_hierarchyDrag is not null)return;
+        var id=entity.Id;
+        Bitmap? bitmap=ForgeSceneSprite2D.ReadAssetPath(entity) is string path?GetSpriteBitmap(path):null;
+        var dialog=new ObjectLayerEditorWindow(entity,bitmap);
+        (ForgeSceneEntity Entity,SceneBox2D? Box)? result;
+        _confirming=true;
+        try{result=await dialog.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);}
+        finally{_confirming=false;}
+        if(result is not {} edit||!TryInspectorHeaderTarget(out var current,out var actual)||
+            !ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,current)||actual.Id!=id||
+            _fixedObjects.Contains(id)||_runtimeService is not null||_boundPreviewBusy||
+            !InspectorTransformRules.IsValid(ForgeSceneTransform2D.Read(edit.Entity)))return;
         var updated = SceneBox2D.Write(edit.Entity, edit.Box);
         if (ForgeSceneTransform2D.Read(updated) == ForgeSceneTransform2D.Read(entity) &&
             SceneBox2D.Read(updated) == SceneBox2D.Read(entity)) return;

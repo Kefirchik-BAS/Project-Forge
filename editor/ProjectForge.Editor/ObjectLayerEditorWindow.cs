@@ -4,22 +4,30 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using System.Globalization;
 
 namespace ProjectForge.Editor;
 
 /// <summary>Edits a detached object draft using local axes. Changes are committed only on Save.</summary>
 internal sealed class ObjectLayerEditorWindow : Window
 {
-    private readonly Canvas _view = new() { Width = 600, Height = 410, Background = new SolidColorBrush(Color.Parse("#192332")), ClipToBounds = true };
-    private readonly ComboBox _layers = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly Canvas _view = new() { Name="ObjectLayerCanvas", Background = new SolidColorBrush(Color.Parse("#171C25")), ClipToBounds = true };
+    private readonly ComboBox _layers = new() { Name="ObjectLayerPicker",HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _values = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _warning=new(){Name="ObjectLayerWarning",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Orange};
+    private readonly TextBlock[] _labels=Enumerable.Range(0,4).Select(_=>new TextBlock{TextWrapping=TextWrapping.Wrap}).ToArray();
+    private readonly TextBox[] _fields=Enumerable.Range(0,4).Select(i=>new TextBox{Name="ObjectLayerValue"+i,MaxLength=32}).ToArray();
+    private readonly Button _save=new(){Name="ObjectLayerSave"};
+    private readonly SceneBox2D? _originalBox;
+    private bool _syncing,_valid=true;
     private readonly ForgeTransform2D _original;
     private readonly Bitmap? _bitmap;
     private readonly TileSourceRect? _region;
     private readonly Size _spriteSize;
     private ForgeTransformHolder _pose;
     private SceneBox2D? _box;
-    private readonly double _scale;
+    private double _scale=1;
+    private Point _viewOrigin;
     private bool _drag;
     private Point _start;
     private ForgeTransformHolder _startPose;
@@ -34,53 +42,116 @@ internal sealed class ObjectLayerEditorWindow : Window
     internal ObjectLayerEditorWindow(ForgeSceneEntity entity, Bitmap? bitmap)
     {
         Title = EditorLocalization.Get("EditObjectLayers") + " · " + entity.Name;
-        Width = 820; Height = 540;
+        Width=940;Height=640;MinWidth=650;MinHeight=450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _original = ForgeSceneTransform2D.Read(entity);
-        _pose = new(_original); _box = SceneBox2D.Read(entity); _bitmap = bitmap; _region = SceneSpriteRegion.Read(entity);
+        _pose = new(_original); _box = _originalBox=SceneBox2D.Read(entity); _bitmap = bitmap; _region = SceneSpriteRegion.Read(entity);
         _spriteSize = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, SceneSpriteRegion.Read(entity)));
-        double extent = Math.Max(100, Math.Max(_spriteSize.Width * _original.ScaleX, _spriteSize.Height * _original.ScaleY));
-        if (_box is { } b) extent = Math.Max(extent, Math.Max((Math.Abs(b.OffsetX) * 2 + b.Width) * _original.ScaleX,
-            (Math.Abs(b.OffsetY) * 2 + b.Height) * _original.ScaleY));
-        _scale = Math.Min(1, 330 / extent);
         var labels = new List<string> { EditorLocalization.Get("ObjectLayerTransform") };
         if (ForgeSceneSprite2D.ReadAssetPath(entity) is not null) labels.Add(EditorLocalization.Get("ObjectLayerSprite"));
         if (_box.HasValue) labels.Add(EditorLocalization.Get("ObjectLayerCollider"));
         _layers.ItemsSource = labels;
         // Collider may be the second entry when there is no sprite.
         _colliderIndex = _box.HasValue ? labels.Count - 1 : -1;
-        _spriteIndex = ForgeSceneSprite2D.ReadAssetPath(entity) is not null ? 1 : -1;
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,190"), Margin = new Thickness(12) };
-        var border = new Border { Child = _view, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
-        grid.Children.Add(border);
-        var side = new StackPanel { Spacing = 10, Margin = new Thickness(10, 0, 0, 0) };
-        Grid.SetColumn(side, 1); grid.Children.Add(side); Content = grid;
-        side.Children.Add(new TextBlock { Text = EditorLocalization.Get("ObjectLayerSelect") });
-        side.Children.Add(_layers);
-        side.Children.Add(new TextBlock { Text = EditorLocalization.Get("ObjectLayerHelp"), TextWrapping = TextWrapping.Wrap });
-        side.Children.Add(_values);
-        var save = new Button { Content = EditorLocalization.Get("ButtonSave"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        var cancel = new Button { Content = EditorLocalization.Get("Cancel"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        save.Click += (_, _) => Close((ForgeSceneTransform2D.Write(entity, _pose.Value), _box));
-        cancel.Click += (_, _) => Close();
-        side.Children.Add(save); side.Children.Add(cancel);
-        _layers.SelectionChanged += (_, _) => { if (!_drag) Draw(); };
+        var grid=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("*,6,260"),RowSpacing=8,ColumnSpacing=5};
+        var header=StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={
+            new TextBlock{Text=entity.Name+" · "+entity.Id.ToString("D"),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=EditorLocalization.Get("ObjectLayerHelp"),TextWrapping=TextWrapping.Wrap}}});
+        Grid.SetColumnSpan(header,3);grid.Children.Add(header);
+        var fit=new Button{Name="ObjectLayerFit",Content=EditorLocalization.Get("ButtonFitView")};
+        var legend=new TextBlock{Text=EditorLocalization.Get("ObjectLayerLegend"),TextWrapping=TextWrapping.Wrap,FontSize=11};
+        var toolbar=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=7,Children={fit}};Grid.SetColumn(legend,1);toolbar.Children.Add(legend);
+        var viewport=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6,Children={toolbar}};
+        Grid.SetRow(_view,1);viewport.Children.Add(_view);var canvasPanel=StudioDialog.Section(EditorLocalization.Get("ObjectLayerPreview"),viewport);
+        Grid.SetRow(canvasPanel,1);grid.Children.Add(canvasPanel);StudioDialog.Divider(grid,1,1,"ObjectLayerDivider");
+        var reset=new Button{Name="ObjectLayerReset",Content=EditorLocalization.Get("ObjectLayerReset"),HorizontalAlignment=HorizontalAlignment.Stretch};
+        var side=new StackPanel{Spacing=6,Children={_layers,_values}};
+        for(int field=0;field<_fields.Length;field++){side.Children.Add(_labels[field]);side.Children.Add(_fields[field]);}
+        side.Children.Add(reset);side.Children.Add(_warning);
+        var settings=StudioDialog.Section(EditorLocalization.Get("ObjectLayerSelect"),new ScrollViewer{Content=side,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        Grid.SetRow(settings,1);Grid.SetColumn(settings,2);grid.Children.Add(settings);
+        _save.Content=EditorLocalization.Get("ButtonSave");_save.Classes.Add("primary");
+        var cancel=new Button{Name="ObjectLayerCancel",Content=EditorLocalization.Get("Cancel"),IsCancel=true};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,_save}};
+        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);grid.Children.Add(footer);Content=grid;
+        _save.Click+=(_,_)=>{if(ReadCurrent())Close((ForgeSceneTransform2D.Write(entity,_pose.Value),_box));};
+        cancel.Click+=(_,_)=>Close();
+        fit.Click+=(_,_)=>{if(!_drag)Fit();};
+        reset.Click+=(_,_)=>{if(_drag)return;if(Layer==_colliderIndex)_box=_originalBox;else _pose=new(_original);SyncFields();Fit();};
+        _layers.SelectionChanged+=(_,_)=>{if(!_drag){SyncFields();Draw();}};
+        foreach(var field in _fields)field.TextChanged+=(_,_)=>{if(!_syncing&&ReadCurrent())Draw();};
+        _view.SizeChanged+=(_,_)=>{if(!_drag)Fit();};
         _view.PointerPressed += OnPressed;
         _view.PointerMoved += OnMoved;
         _view.PointerReleased += (_, _) => { _drag = false; };
         _view.PointerCaptureLost += (_, _) => { _drag = false; };
         _layers.SelectedIndex = 0;
+        SyncFields();Fit();
+    }
+
+    /// <summary>Keep exact authored values in the controls, including very small valid scales and decimal precision.</summary>
+    private void SyncFields()
+    {
+        _syncing=true;
+        try
+        {
+            bool collider=Layer==_colliderIndex&&_box.HasValue;
+            string[] keys=collider?["ObjectLayerOffsetX","ObjectLayerOffsetY","GroupColliderWidthLabel","GroupColliderHeightLabel"]:
+                ["LabelX","LabelY","LabelScaleX","LabelScaleY"];
+            var t=_pose.Value;
+            double[] values=collider&&_box is {} b?[b.OffsetX,b.OffsetY,b.Width,b.Height]:[t.PositionX,t.PositionY,t.ScaleX,t.ScaleY];
+            for(int i=0;i<4;i++){_labels[i].Text=EditorLocalization.Get(keys[i]);_fields[i].Text=values[i].ToString("R",CultureInfo.InvariantCulture);}
+            _values.Text=collider?EditorLocalization.Get("ObjectLayerColliderExact"):EditorLocalization.Format("ObjectLayerSharedPose",t.RotationDegrees);
+        }
+        finally{_syncing=false;}
+        ReadCurrent();
+    }
+
+    /// <summary>Invalid input never changes the detached draft or enables saving it.</summary>
+    private bool ReadCurrent()
+    {
+        var numbers=new double[4];
+        bool ok=true;
+        for(int i=0;i<4;i++)ok&=double.TryParse(_fields[i].Text?.Trim().Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out numbers[i])&&double.IsFinite(numbers[i]);
+        if(ok&&Layer==_colliderIndex&&_box is {} b)
+        {
+            ok=Math.Abs(numbers[0])<=10000&&Math.Abs(numbers[1])<=10000&&numbers[2] is >=.1 and <=20000&&numbers[3] is >=.1 and <=20000;
+            if(ok)_box=b with{OffsetX=numbers[0],OffsetY=numbers[1],Width=numbers[2],Height=numbers[3]};
+        }
+        else if(ok)
+        {
+            var next=_pose.Value with{PositionX=numbers[0],PositionY=numbers[1],ScaleX=numbers[2],ScaleY=numbers[3]};
+            ok=InspectorTransformRules.IsValid(next);
+            if(ok)_pose=new(next);
+        }
+        _valid=ok;_save.IsEnabled=ok;_warning.Text=ok?"":EditorLocalization.Get(Layer==_colliderIndex?"ObjectLayerColliderInvalid":"InspectorTransformInvalid");
+        return ok;
+    }
+
+    /// <summary>Fit the current authored outline and mask in the responsive local-axis viewport.</summary>
+    private void Fit()
+    {
+        var t=_pose.Value;
+        _viewOrigin=new Point(t.PositionX,t.PositionY);
+        double x=Math.Max(50,_spriteSize.Width*t.ScaleX/2),y=Math.Max(50,_spriteSize.Height*t.ScaleY/2);
+        if(_box is {} b)
+        {
+            x=Math.Max(x,(Math.Abs(b.OffsetX)+b.Width/2)*t.ScaleX);
+            y=Math.Max(y,(Math.Abs(b.OffsetY)+b.Height/2)*t.ScaleY);
+        }
+        double width=_view.Bounds.Width>40?_view.Bounds.Width:600,height=_view.Bounds.Height>40?_view.Bounds.Height:400;
+        _scale=Math.Min(6,Math.Min((width-28)/(2*x),(height-28)/(2*y)));
         Draw();
     }
 
-    private readonly int _colliderIndex, _spriteIndex;
+    private readonly int _colliderIndex;
 
     /// <summary>Convert the selected layer's local dimensions into view coordinates.</summary>
     private Rect BoundsFor(int layer)
     {
         var t = _pose.Value;
-        double x = 300 + (t.PositionX - _original.PositionX) * _scale;
-        double y = 205 + (t.PositionY - _original.PositionY) * _scale;
+        double x = _view.Bounds.Width/2 + (t.PositionX - _viewOrigin.X) * _scale;
+        double y = _view.Bounds.Height/2 + (t.PositionY - _viewOrigin.Y) * _scale;
         double w = _spriteSize.Width * t.ScaleX * _scale, h = _spriteSize.Height * t.ScaleY * _scale;
         if (layer == _colliderIndex && _box is { } b)
         {
@@ -100,12 +171,19 @@ internal sealed class ObjectLayerEditorWindow : Window
             var image = new Image { Source = SceneSpriteRegion.Image(_bitmap, _region), Width = sprite.Width, Height = sprite.Height, Stretch = Stretch.Fill, Opacity = .8 };
             Canvas.SetLeft(image, sprite.X); Canvas.SetTop(image, sprite.Y); _view.Children.Add(image);
         }
-        if (_box.HasValue) Outline(BoundsFor(_colliderIndex), Brushes.Orange, false);
+        if (_box is {} collider)
+        {
+            var bounds=BoundsFor(_colliderIndex);
+            if(collider.Mask is string mask)
+            {
+                var surface=new MaskSurface(mask,collider.IsTrigger){Width=bounds.Width,Height=bounds.Height};
+                Canvas.SetLeft(surface,bounds.X);Canvas.SetTop(surface,bounds.Y);_view.Children.Add(surface);
+            }
+            Outline(bounds, Brushes.Orange, false);
+        }
         var rect = BoundsFor(Layer);
         Outline(rect, Brushes.DeepSkyBlue, true);
-        _values.Text = Layer == _colliderIndex && _box is { } b
-            ? $"X {b.OffsetX:F1}   Y {b.OffsetY:F1} | W {b.Width:F1}   H {b.Height:F1}"
-            : $"X {_pose.Value.PositionX:F1}   Y {_pose.Value.PositionY:F1} | Scale {_pose.Value.ScaleX:F2} × {_pose.Value.ScaleY:F2}";
+
     }
 
     /// <summary>Draw an outline and optional handles using hit-test-independent visuals.</summary>
@@ -130,7 +208,7 @@ internal sealed class ObjectLayerEditorWindow : Window
     /// <summary>Pick a handle or begin translating the selected layer.</summary>
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
+        if (!_valid||!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
         var p = e.GetPosition(_view); var r = BoundsFor(Layer);
         int index = Array.FindIndex(Handles(r), h => (h.X - p.X) * (h.X - p.X) + (h.Y - p.Y) * (h.Y - p.Y) <= 100);
         if (index < 0 && !r.Contains(p)) return;
@@ -149,7 +227,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             if (Layer == _colliderIndex && _startBox is { } b)
                 _box = b with { OffsetX = Math.Clamp(b.OffsetX + delta.X / (_scale * t.ScaleX), -10000, 10000),
                     OffsetY = Math.Clamp(b.OffsetY + delta.Y / (_scale * t.ScaleY), -10000, 10000) };
-            else _pose = new(t with { PositionX = t.PositionX + delta.X / _scale, PositionY = t.PositionY + delta.Y / _scale });
+            else _pose = new(t with { PositionX = Math.Clamp(t.PositionX + delta.X / _scale,-10000,10000), PositionY = Math.Clamp(t.PositionY + delta.Y / _scale,-10000,10000) });
         }
         else
         {
@@ -165,9 +243,9 @@ internal sealed class ObjectLayerEditorWindow : Window
                     OffsetX = Math.Clamp(b.OffsetX + (west ? -1 : east ? 1 : 0) * (width - b.Width) / 2, -10000, 10000),
                     OffsetY = Math.Clamp(b.OffsetY + (north ? -1 : south ? 1 : 0) * (height - b.Height) / 2, -10000, 10000) };
             }
-            else _pose = new(t with { ScaleX = Math.Clamp(w / (_spriteSize.Width * _scale), .01, 100),
-                ScaleY = Math.Clamp(h / (_spriteSize.Height * _scale), .01, 100) });
+            else _pose = new(t with { ScaleX = west||east?Math.Clamp(w / (_spriteSize.Width * _scale), .000001,10):t.ScaleX,
+                ScaleY = north||south?Math.Clamp(h / (_spriteSize.Height * _scale), .000001,10):t.ScaleY });
         }
-        Draw();
+        SyncFields();Draw();
     }
 }

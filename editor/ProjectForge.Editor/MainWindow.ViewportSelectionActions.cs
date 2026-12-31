@@ -8,6 +8,8 @@ public partial class MainWindow
     /// <summary>Keep the transient scene tool tied to the actual authored selection.</summary>
     private void RefreshViewportSelectionActions(ForgeSceneEntity[] selected)
     {
+        StudioCreateActions.ContextMenu?.Close();
+        StudioCreateActions.ContextMenu=null;
         StudioSelectionActions.ContextMenu?.Close();
         StudioSelectionActions.ContextMenu=null;
         StudioSelectionActions.IsVisible=selected.Length>0&&_currentScene is not null;
@@ -17,7 +19,7 @@ public partial class MainWindow
     }
 
     /// <summary>Only stable authoring contexts may expose or execute selection commands.</summary>
-    private bool CanOpenViewportSelectionActions()=>CanUseResources()&&_layoutOpen&&_currentProject is not null&&
+    private bool CanOpenViewportAuthoringTools()=>CanUseResources()&&_layoutOpen&&_currentProject is not null&&
         _currentScene is not null&&_runtimeService is null&&!_boundPreviewBusy&&!_bindingBusy&&!_importingSprites&&
         _placementAsset is null&&_prefabPlacement is null&&!_spritePickerMode&&!_isPanning&&_dragEntityId is null&&_marquee is null&&_brushStroke is null&&
         _eraseOperation is null&&_dockPointer is null&&_hierarchyDrag is null&&_overlayPointer is null;
@@ -25,10 +27,10 @@ public partial class MainWindow
     /// <summary>Build a selection-specific menu using existing commands, never a second write path.</summary>
     private ContextMenu? CreateViewportSelectionMenu()
     {
-        if(!CanOpenViewportSelectionActions()||_currentProject is not {} project||_currentScene is not {} scene)return null;
+        if(!CanOpenViewportAuthoringTools()||_currentProject is not {} project||_currentScene is not {} scene)return null;
         var ids=SelectedIds().ToHashSet();
         if(ids.Count==0||scene.Entities.Count(e=>ids.Contains(e.Id))!=ids.Count)return null;
-        bool SameContext()=>CanOpenViewportSelectionActions()&&ReferenceEquals(project,_currentProject)&&
+        bool SameContext()=>CanOpenViewportAuthoringTools()&&ReferenceEquals(project,_currentProject)&&
             ReferenceEquals(scene,_currentScene)&&ids.SetEquals(SelectedIds());
         var menu=new ContextMenu();
         MenuItem Command(string key,Func<bool> available,Action<object?,RoutedEventArgs> handler)
@@ -53,6 +55,7 @@ public partial class MainWindow
         {
             var entity=scene.Entities.Single(e=>ids.Contains(e.Id));
             Add("MechanicsTitle",WorkspaceMechanicsTool,OnMechanicsClick);
+            Add("EditObjectLayers",EditObjectLayersButton,OnEditObjectLayersButton);
             Add("InspectorReadyAppearance",InspectorReadyAppearance,OnReadySpriteClick);
             Add("ObjectSourcesTitle",InspectorObjectSources,OnObjectResourceSourcesClick);
             Add("InspectorObjectScriptsLabel",InspectorObjectScripts,OnInspectorObjectScriptsClick);
@@ -96,8 +99,45 @@ public partial class MainWindow
                 ("GroupEnableTitle",GroupEnableMenu,OnGroupEnableClick),
                 ("GroupDisableTitle",GroupDisableMenu,OnGroupDisableClick));
         }
+        // Selection navigation remains useful even if all selected objects are protected from editing.
+        if(CanUseSceneSelectionSets())
+        {
+            var selection=new MenuItem{Header=EditorLocalization.Get("StudioSelectionNavigation"),Tag="StudioSelectionNavigation"};
+            selection.Items.Add(Command("ComponentQueryTitle",CanUseSceneSelectionSets,OnComponentQueryClick));
+            selection.Items.Add(Command("SelectionCombineTitle",CanUseSceneSelectionSets,OnSceneSelectionCombineClick));
+            selection.Items.Add(Command("SceneSelectionSetsManage",CanUseSceneSelectionSets,OnSceneSelectionSetsManageClick));
+            menu.Items.Add(selection);
+        }
         if(menu.Items.Count==0)menu.Items.Add(new MenuItem{Header=EditorLocalization.Get("StudioSelectionUnavailable"),IsEnabled=false});
         return menu;
+    }
+
+    /// <summary>One creation path from the scene, including the existing asset and prefab catalogues.</summary>
+    private ContextMenu? CreateViewportCreationMenu()
+    {
+        if(!CanOpenViewportAuthoringTools()||_currentProject is not {} project||_currentScene is not {} scene)return null;
+        var menu=new ContextMenu();
+        bool SameScene()=>CanOpenViewportAuthoringTools()&&ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene);
+        void Add(string key,Func<bool> available,Action<object?,RoutedEventArgs> command)
+        {
+            if(!available())return;
+            var item=new MenuItem{Tag=key,Header=EditorLocalization.Get(key)};
+            item.Click+=(_,args)=>{if(SameScene()&&available())command(this,args);};
+            menu.Items.Add(item);
+        }
+        Add("StudioCreateEmpty",()=>HierarchyAddPrimary.IsEnabled,OnAddObjectClick);
+        Add("PrototypeGalleryTitle",CanCreatePrototypeShape,OnPrototypeGalleryClick);
+        Add("PrefabCatalog",()=>PrefabCatalogButton.IsEnabled,OnPrefabCatalogClick);
+        Add("StudioCreateImport",()=>true,OnImportSpriteClick);
+        return menu;
+    }
+
+    /// <summary>Open the available scene creation actions without changing the current selection or project.</summary>
+    private void OnStudioCreateActions(object? sender,RoutedEventArgs args)
+    {
+        var menu=CreateViewportCreationMenu();
+        if(menu is null)return;
+        StudioCreateActions.ContextMenu=menu;menu.Open(StudioCreateActions);
     }
 
     /// <summary>Open the compact menu beside the existing viewport controls.</summary>
