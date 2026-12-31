@@ -307,6 +307,7 @@ public partial class MainWindow
             await VerifyStudioCodeNavigationAsync();
             await VerifyStudioMechanicPreviewsAsync(baseline);
             await VerifyStudioMechanicExamplesAsync(baseline);
+            await VerifyStudioEconomyPuzzleExamplesAsync(baseline);
         }
         finally
         {
@@ -379,6 +380,76 @@ public partial class MainWindow
         }finally{if(drafts.IsVisible)drafts.Close(null);await rc;}
     }
 
+
+    /// <summary>Exercise read-only economy, gate, switch and countdown examples against exact recognized recipes.</summary>
+    private async Task VerifyStudioEconomyPuzzleExamplesAsync(ForgeSceneManifest scene)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(16,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var quest=Zone("Обмен",60);var objective=Zone("Цель",120);var portal=Zone("Выход",180);
+        var first=ForgeSceneSprite2D.Write(Zone("Ключ",220),"Assets/Sprites/key.png");
+        var second=ForgeSceneSprite2D.Write(Zone("Ключ",260),"Assets/Sprites/key.png");
+        var station=Zone("Переключатель",300);var lamp=ForgeSceneSprite2D.Write(Object("Индикатор",340),"Assets/Sprites/lamp.png");
+        var exit=Zone("Ворота",380);var timer=Zone("Таймер",420);
+        var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,quest,objective,portal,first,second,station,lamp,exit,timer]});
+        var target=fixture with{SceneId=Guid.NewGuid(),Name="Архив"};
+        SceneGraphDraft Draft()=>SceneGraphDraft.Create("Примеры",ProjectService.GraphTriggers(fixture),[target.SceneId],ProjectService.GraphEntities(fixture));
+        var qd=Draft();qd.AttachQuestTurnIn(fixture,quest,new("Items.Stock",3,"Quest.Done","Готово","E",null,QuestTurnInAction.Stay,RewardKey:"Gold.Count",RewardAmount:2));
+        var od=Draft();od.AttachObjectiveGate(objective,new("Items.Stock",3,"Нужны предметы.",ObjectiveGateAction.Win));
+        var cd=Draft();cd.AttachPersistentCollectible(first,new("Keys.Stock",1,"Ключи"));cd.AttachPersistentCollectible(second,new("Keys.Stock",1,"Ключи"));
+        cd.AttachLockedPortal(fixture,portal,new("Keys.Stock",2,"Нужны ключи.","E",null,target.SceneId));
+        var sd=Draft();sd.InsertSwitchPuzzle(fixture,new(station.Id,lamp.Id,exit.Id,new("Switch.State","Включён","Выключен","E",null),"Включите питание.",ObjectiveGateAction.Win,null));
+        var td=Draft();td.AttachTimedActivation(fixture,timer,new("Timer.Remaining",2,"Таймер запущен","Время вышло","E",null));
+        var books=new[]{qd,od,cd,sd,td};var originals=books.Select(d=>d.Document).ToArray();
+        var delivery=new QuestTurnInEditWindow(qd.QuestTurnInEdits(fixture).Single(),quest,[]);var qc=delivery.ShowDialog<QuestTurnInEditValues?>(this);
+        try{
+            Field<TextBox>(delivery,"QuestPreviewStock").Text="3";Field<TextBox>(delivery,"QuestPreviewReward").Text=int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await Task.Delay(60);var result=Field<TextBlock>(delivery,"QuestPreviewResult");var apply=Field<Button>(delivery,"QuestEditApply");
+            if(result.Text!=EditorLocalization.Get("ScriptQuestRewardFull")||apply.IsEnabled)throw new Exception("Quest sample ignored reward overflow.");
+            Field<TextBox>(delivery,"QuestPreviewReward").Text="5";await Task.Delay(60);
+            if(result.Text?.Contains(EditorLocalization.Format("RecipeQuestValue","Gold.Count",5,7),StringComparison.Ordinal)!=true||apply.IsEnabled)throw new Exception("Quest sample lost transactional reward.");
+            CaptureTestWindow(delivery,"studio-group-dashboard-quest-example");
+            Field<CheckBox>(delivery,"QuestPreviewCompleted").IsChecked=true;await Task.Delay(60);
+            if(result.Text!=EditorLocalization.Get("ScriptQuestAlready"))throw new Exception("Quest sample ignored prior completion.");
+        }finally{if(delivery.IsVisible)delivery.Close(null);await qc;}
+        var gate=new ObjectiveGateEditWindow(od.ObjectiveGateEdits(fixture).Single(),fixture,[],[]);var oc=gate.ShowDialog<ObjectiveGateEditValues?>(this);
+        try{
+            Field<TextBox>(gate,"ObjectivePreviewValue").Text="3";await Task.Delay(60);
+            if(Field<TextBlock>(gate,"ObjectivePreviewResult").Text?.Contains(EditorLocalization.Get("ScriptObjectiveWin"),StringComparison.Ordinal)!=true||
+                Field<Button>(gate,"ObjectiveEditApply").IsEnabled)throw new Exception("Gate sample missed exact threshold.");
+            CaptureTestWindow(gate,"studio-group-dashboard-objective-example");
+        }finally{if(gate.IsVisible)gate.Close(null);await oc;}
+        var collection=new CollectionPortalEditWindow(cd.CollectionPortalEdits(fixture).Single(),fixture);var cc=collection.ShowDialog<CollectionPortalEditValues?>(this);
+        try{
+            Field<TextBox>(collection,"CollectionPortalPreviewStock").Text="2";await Task.Delay(60);
+            if(Field<TextBlock>(collection,"CollectionPortalPreviewResult").Text?.Contains(target.SceneId.ToString("D"),StringComparison.Ordinal)!=true||
+                Field<Button>(collection,"CollectionPortalApply").IsEnabled)throw new Exception("Finite portal example lost exact destination.");
+            CaptureTestWindow(collection,"studio-group-dashboard-collection-portal-example");
+        }finally{if(collection.IsVisible)collection.Close(null);await cc;}
+        var puzzle=new SwitchPuzzleEditWindow(sd.SwitchPuzzleEdits(fixture).Single(),fixture,[]);var sc=puzzle.ShowDialog<SwitchPuzzleEditValues?>(this);
+        try{
+            Click(Field<Button>(puzzle,"SwitchPuzzlePreviewToggle"));await Task.Delay(60);
+            var result=Field<TextBlock>(puzzle,"SwitchPuzzlePreviewState");
+            if(result.Text?.Contains("Switch.State = 1",StringComparison.Ordinal)!=true||Field<Button>(puzzle,"SwitchPuzzleEditApply").IsEnabled)
+                throw new Exception("Puzzle sample missed binary toggle.");
+            CaptureTestWindow(puzzle,"studio-group-dashboard-switch-example");
+            Click(Field<Button>(puzzle,"SwitchPuzzlePreviewToggle"));await Task.Delay(60);
+            if(result.Text?.Contains("Switch.State = 0",StringComparison.Ordinal)!=true)throw new Exception("Puzzle sample did not turn off.");
+        }finally{if(puzzle.IsVisible)puzzle.Close(null);await sc;}
+        var timed=new TimedActivationEditWindow(td.TimedActivationEdits(fixture).Single(),timer,fixture,null);var tc=timed.ShowDialog<TimedActivationEditValues?>(this);
+        try{
+            var begin=Field<Button>(timed,"TimedPreviewStart");var tick=Field<Button>(timed,"TimedPreviewTick");var state=Field<TextBlock>(timed,"TimedPreviewResult");
+            Click(begin);await Task.Delay(60);
+            if(begin.IsEnabled||!tick.IsEnabled||Field<Button>(timed,"TimedEditApply").IsEnabled)throw new Exception("Countdown sample allowed renewal or altered draft.");
+            Click(tick);await Task.Delay(60);CaptureTestWindow(timed,"studio-group-dashboard-timer-example");
+            Click(tick);await Task.Delay(60);
+            if(tick.IsEnabled||!begin.IsEnabled||state.Text?.Contains("Время вышло",StringComparison.Ordinal)!=true)throw new Exception("Countdown sample did not terminate exactly.");
+        }finally{if(timed.IsVisible)timed.Close(null);await tc;}
+        if(books.Where((d,i)=>!ReferenceEquals(d.Document,originals[i])).Any())throw new Exception("Economy/puzzle preview mutated graph.");
+    }
 
     /// <summary>Exercise live read-only examples of recognized collectible, HUD, dialogue and proximity mechanics.</summary>
     private async Task VerifyStudioMechanicExamplesAsync(ForgeSceneManifest scene)
