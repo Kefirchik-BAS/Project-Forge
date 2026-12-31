@@ -239,6 +239,20 @@ public partial class MainWindow
                                 !scriptOwner.IsEffectivelyVisible||!scriptGrip.IsEffectivelyVisible||!configure.Classes.Contains("primary")||
                                 !scriptOwner.GetVisualDescendants().OfType<Image>().Any(image=>Equals(image.Tag,a.Id)&&image.Source is not null))
                                 throw new Exception("Ready script Studio lost the exact owner preview, resize grip or primary action.");
+                            // Selection changes before Avalonia realizes a virtualized row and applies the new
+                            // visibility of the filters and preview. Wait for the actual arranged visuals, not
+                            // just Items.Count or a selected title; otherwise a screenshot can show an empty shelf.
+                            bool ReadyVisuals()
+                            {
+                                nested.UpdateLayout();
+                                return rows.SelectedItem is ProjectObjectScriptLibrary.Entry entry&&
+                                    rows.GetVisualDescendants().OfType<StackPanel>().Any(row=>row.Name=="StudioScriptRow"&&Equals(row.Tag,entry.File)&&
+                                        row.IsEffectivelyVisible&&row.Bounds.Height>20&&row.Bounds.Width>40)&&
+                                    purposes.IsEffectivelyVisible&&purposes.Bounds.Height>20&&
+                                    nested.GetVisualDescendants().OfType<StackPanel>().Any(p=>p.Name=="ObjectScriptLibraryFlow"&&p.IsEffectivelyVisible&&p.Bounds.Height>20)&&
+                                    nested.GetVisualDescendants().OfType<StackPanel>().Any(p=>p.Name=="ObjectScriptLibrarySettings"&&p.IsEffectivelyVisible&&p.Bounds.Height>20);
+                            }
+                            await Until(ReadyVisuals,"Ready script catalogue list, filters and full package preview were not actually arranged.");
                             CaptureTestWindow(nested,"studio-script-ready-catalog");
                         }
                         nested.Close(null);

@@ -184,18 +184,19 @@ internal sealed partial class GraphEditorWindow
         var searchHints=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         // Each built-in row gives its task and whether the selected object already has the required components.
-        list.ItemTemplate=new FuncDataTemplate<ProjectObjectScriptLibrary.Entry>((entry,_)=>entry is null?null:new StackPanel
-        {
-            Spacing=3,Margin=new Thickness(3),
-            Children=
-            {
-                new TextBlock{Text=(favorites.Contains(entry)?"★ ":"")+entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-                new TextBlock{Text=entry.IsBuiltIn?ReadyObjectScriptGuide.Categories(entry):"",
-                    FontSize=11,Opacity=.8,IsVisible=entry.IsBuiltIn,TextWrapping=TextWrapping.Wrap},
-                new TextBlock{Text=entry.Package is null?T("ReadyScriptInvalid"):unavailable.ContainsKey(entry)?T("ReadyScriptUnavailable"):T("ReadyScriptCompatible"),
-                    FontSize=11,Opacity=.85,IsVisible=entity is not null,
-                    Foreground=unavailable.ContainsKey(entry)||entry.Package is null?Brush.Parse("#FFA78F"):Brush.Parse("#A4D7B3")}
-            }
+        list.ItemTemplate=new FuncDataTemplate<ProjectObjectScriptLibrary.Entry>((entry,_)=>{
+            if(entry is null)return null;
+            var category=entry.IsBuiltIn?ReadyObjectScriptGuide.Categories(entry):"";
+            var compatibility=entry.Package is null?T("ReadyScriptInvalid"):unavailable.ContainsKey(entry)?T("ReadyScriptUnavailable"):T("ReadyScriptCompatible");
+            var row=new StackPanel{Name="StudioScriptRow",Tag=entry.File,Spacing=3,Margin=new Thickness(3)};
+            row.Children.Add(new TextBlock{Name="StudioScriptRowTitle",Text=(favorites.Contains(entry)?"★ ":"")+entry.ToString(),
+                FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
+            row.Children.Add(new TextBlock{Text=category,FontSize=11,Opacity=.8,IsVisible=entry.IsBuiltIn,
+                TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
+            row.Children.Add(new TextBlock{Text=compatibility,FontSize=11,Opacity=.85,IsVisible=entity is not null,
+                Foreground=unavailable.ContainsKey(entry)||entry.Package is null?Brush.Parse("#FFA78F"):Brush.Parse("#A4D7B3")});
+            ToolTip.SetTip(row,entry.ToString()+"\n"+category+"\n"+(unavailable.GetValueOrDefault(entry)??compatibility));
+            return row;
         });
         bool MatchEvent(GraphDocument? package,GraphRuleRecipeCatalog.EventCategory category)
         {
