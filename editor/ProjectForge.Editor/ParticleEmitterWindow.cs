@@ -14,7 +14,7 @@ internal sealed class ParticleEmitterWindow : Window
     private readonly TextBox[] _fields;
     private readonly ComboBox _shape;
     private readonly ComboBox _preset;
-    private readonly ParticleCanvas _preview=new([],new Point(0,0),1){Name="ParticlePresetPreview",Height=140,ClipToBounds=true,IsHitTestVisible=false};
+    private readonly ParticleCanvas _preview=new([],new Point(0,0),1){Name="ParticlePresetPreview",MinHeight=180,ClipToBounds=true,IsHitTestVisible=false};
     private readonly DispatcherTimer _previewTimer=new(){Interval=TimeSpan.FromMilliseconds(50)};
     private readonly TextBlock _previewHint=new(){TextWrapping=TextWrapping.Wrap,FontSize=12,Opacity=.85};
     private readonly ParticleEmitterSettings _original;
@@ -29,7 +29,7 @@ internal sealed class ParticleEmitterWindow : Window
     {
         _original=settings;
         Title = EditorLocalization.Get("ParticleEdit");
-        Width = 540; Height = 800; MinWidth = 390; MinHeight = 430;
+        Width = 1000; Height = 690; MinWidth = 680; MinHeight = 430;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         string[] labels = ["ParticleRate", "ParticleLife", "ParticleSpeed", "ParticleDirection",
             "ParticleSpread", "ParticleGravity", "ParticleSize", "ParticleColor", "ParticleEndSize", "ParticleEndColor"];
@@ -40,9 +40,12 @@ internal sealed class ParticleEmitterWindow : Window
             settings.EndSize == 0 ? "" : settings.EndSize.ToString(CultureInfo.InvariantCulture),
             settings.EndRgb == -1 ? "" : "#" + settings.EndRgb.ToString("X6", CultureInfo.InvariantCulture)];
         _fields = new TextBox[labels.Length];
-        var form = new Grid { ColumnDefinitions = new ColumnDefinitions("*,120"), ColumnSpacing = 10, RowSpacing = 7 };
+        Grid Form()=>new(){ColumnDefinitions=new("*,120"),ColumnSpacing=10,RowSpacing=7};
+        var emission=Form();var motion=Form();var appearance=Form();
         for (int i = 0; i < labels.Length; i++)
         {
+            var form=i<2?emission:i<6?motion:appearance;
+            int row=form.RowDefinitions.Count;
             form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
             var label = new TextBlock { Text = EditorLocalization.Get(labels[i]), TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center };
@@ -50,25 +53,24 @@ internal sealed class ParticleEmitterWindow : Window
                 PlaceholderText = i >= 8 ? EditorLocalization.Get("ParticleKeepStart") : null };
             // Field listeners are wired after all controls exist.
             Avalonia.Automation.AutomationProperties.SetName(box, label.Text);
-            Grid.SetRow(label, i); form.Children.Add(label);
-            Grid.SetRow(box, i); Grid.SetColumn(box, 1); form.Children.Add(box);
+            Grid.SetRow(label, row); form.Children.Add(label);
+            Grid.SetRow(box, row); Grid.SetColumn(box, 1); form.Children.Add(box);
         }
-        form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        int shapeRow=appearance.RowDefinitions.Count;
+        appearance.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         var shapeLabel = new TextBlock { Text = EditorLocalization.Get("ParticleShape"), VerticalAlignment = VerticalAlignment.Center };
         _shape = new ComboBox { Name = "ParticleShapeInput", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ParticleSquare"), EditorLocalization.Get("ParticleCircle"), EditorLocalization.Get("ParticleDiamond") },
             SelectedIndex = (int)settings.Shape };
         // Shape changes share the same bounded preview reset as other fields.
         Avalonia.Automation.AutomationProperties.SetName(_shape, shapeLabel.Text);
-        Grid.SetRow(shapeLabel, labels.Length); form.Children.Add(shapeLabel);
-        Grid.SetRow(_shape, labels.Length); Grid.SetColumn(_shape, 1); form.Children.Add(_shape);
+        Grid.SetRow(shapeLabel, shapeRow); appearance.Children.Add(shapeLabel);
+        Grid.SetRow(_shape, shapeRow); Grid.SetColumn(_shape, 1); appearance.Children.Add(_shape);
         _preset=new ComboBox{Name="ParticlePresetSelect",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=new[]{EditorLocalization.Get("ParticlePresetCustom")}.Concat(ParticleEmitterPresets.All.Select(entry=>entry.ToString())).ToArray(),SelectedIndex=0};
         var restore=new Button{Name="ParticlePresetRestore",Content=EditorLocalization.Get("ParticlePresetRestore")};
-        var presets=new StackPanel{Spacing=5,Children={
-            new TextBlock{Text=EditorLocalization.Get("ParticlePresetTitle"),FontWeight=FontWeight.SemiBold},
-            _preset,restore,new Border{Background=Brush.Parse("#17181D"),BorderBrush=Brush.Parse("#4B4A52"),
-                BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5),Child=_preview},_previewHint}};
+        var presets=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
+        presets.Children.Add(_preset);Grid.SetColumn(restore,1);presets.Children.Add(restore);
         _preset.SelectionChanged+=(_,_)=>{if(!_filling&&_preset.SelectedIndex>0&&_preset.SelectedIndex<=ParticleEmitterPresets.All.Count)
             Fill(ParticleEmitterPresets.All[_preset.SelectedIndex-1].Settings,false);};
         restore.Click+=(_,_)=>Fill(_original,true);
@@ -81,17 +83,28 @@ internal sealed class ParticleEmitterWindow : Window
         var cancel = new Button { Name = "ParticleCancel", Content = EditorLocalization.Get("Cancel") };
         accept.Click += (_, _) => { if (TryRead(out var result)) Close(result); else _error.Text = EditorLocalization.Get("ParticleInvalid"); };
         cancel.Click += (_, _) => Close(null);
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Children = { accept, cancel } };
-        var body = new StackPanel { Spacing = 12, Margin = new Thickness(14), Children =
-        {
-            new TextBlock { Text = EditorLocalization.Get("ParticleHint"), TextWrapping = TextWrapping.Wrap },
-            presets, form, _error
-        } };
-        // Keep Apply/Cancel accessible even on a compact display when the preview and fields scroll.
-        var layout=new Grid{RowDefinitions=new RowDefinitions("*,Auto")};
-        layout.Children.Add(new ScrollViewer{Content=body});
-        buttons.Margin=new Thickness(14,4,14,14);Grid.SetRow(buttons,1);layout.Children.Add(buttons);
+        accept.Classes.Add("primary");
+        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=8};
+        layout.Children.Add(StudioAssetCatalog.Surface(new TextBlock{Text=EditorLocalization.Get("ParticleHint"),TextWrapping=TextWrapping.Wrap}));
+        var work=new Grid{ColumnDefinitions=new("*,6,345"),ColumnSpacing=6};
+        work.ColumnDefinitions[0].MinWidth=240;work.ColumnDefinitions[2].MinWidth=295;
+        var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=6};
+        left.Children.Add(StudioDialog.Section(EditorLocalization.Get("ParticlePresetTitle"),presets));
+        var previewSurface=new Border{Background=Brush.Parse("#17181D"),BorderBrush=Brush.Parse("#4B4A52"),
+            BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5),Child=_preview,ClipToBounds=true};
+        Grid.SetRow(previewSurface,1);left.Children.Add(previewSurface);
+        var hint=StudioAssetCatalog.Surface(_previewHint);Grid.SetRow(hint,2);left.Children.Add(hint);
+        work.Children.Add(left);var divider=StudioDialog.Divider(work,1,0,"StudioParticleDivider");
+        var inspector=new ScrollViewer{Name="StudioParticleInspector",Content=new StackPanel{Spacing=8,Children={
+            StudioDialog.Section(EditorLocalization.Get("StudioParticleEmission"),emission),
+            StudioDialog.Section(EditorLocalization.Get("StudioParticleMotion"),motion),
+            StudioDialog.Section(EditorLocalization.Get("StudioParticleAppearance"),appearance)}}};
+        Grid.SetColumn(inspector,2);work.Children.Add(inspector);Grid.SetRow(work,1);layout.Children.Add(work);
+        var focus=StudioPaneFocus.Create(this,work,divider,inspector,"StudioParticleFocus");
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,
+            Spacing=8,Children={focus,cancel,accept}};
+        var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=8,Children={_error}};
+        Grid.SetColumn(buttons,1);footer.Children.Add(buttons);Grid.SetRow(footer,2);layout.Children.Add(footer);
         Content=layout;
     }
 

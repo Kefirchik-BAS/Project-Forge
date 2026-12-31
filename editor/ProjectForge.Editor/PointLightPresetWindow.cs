@@ -14,7 +14,10 @@ internal sealed class PointLightPresetWindow : Window
     private readonly LightMap2D _map=new();
     private readonly Image _preview=new(){Name="LightPresetPreview",Stretch=Stretch.Uniform,Height=245};
     private readonly TextBlock _details=new(){Name="LightPresetDetails",TextWrapping=TextWrapping.Wrap};
-    private readonly ListBox _list=new(){Name="LightPresetList",ItemsSource=PointLightPresets.All};
+    private readonly ListBox _list=new(){Name="LightPresetList"};
+    private readonly TextBox _search=new(){Name="LightPresetSearch",MaxLength=128};
+    private readonly TextBlock _count=new(){Opacity=.8};
+    private readonly TextBlock _selected=new(){TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
     private readonly int _ambient;
     private readonly double _rotation;
     private Bitmap? _bitmap;
@@ -22,28 +25,44 @@ internal sealed class PointLightPresetWindow : Window
     internal PointLightPresetWindow(int ambient,double rotation)
     {
         _ambient=ambient;_rotation=rotation;
-        Name="LightPresetWindow";Title=T("LightPresetTitle");Width=720;Height=495;MinWidth=450;MinHeight=350;
+        Name="LightPresetWindow";Title=T("LightPresetTitle");Width=850;Height=585;MinWidth=620;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var grid=new Grid{Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
-        grid.Children.Add(new TextBlock{Text=T("LightPresetHelp"),TextWrapping=TextWrapping.Wrap});
-        var body=new Grid{ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12};
-        _list.ItemTemplate=new FuncDataTemplate<PointLightPresets.Entry>((entry,_)=>entry is null?null:new TextBlock
-        {Text=entry.ToString(),Margin=new Thickness(4),TextWrapping=TextWrapping.Wrap});
-        body.Children.Add(_list);
-        var right=new StackPanel{Spacing=8,Children={new Border{BorderBrush=Brush.Parse("#4B4A52"),BorderThickness=new Thickness(1),
-            CornerRadius=new CornerRadius(5),Child=_preview},_details}};
-        var scroll=new ScrollViewer{Content=right};Grid.SetColumn(scroll,1);body.Children.Add(scroll);
-        Grid.SetRow(body,1);grid.Children.Add(body);
-        var apply=new Button{Name="LightPresetApply",Content=T("LightPresetApply"),IsEnabled=false};
-        var cancel=new Button{Name="LightPresetCancel",Content=T("Cancel")};
-        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={apply,cancel}};
-        Grid.SetRow(actions,2);grid.Children.Add(actions);
-        Content=grid;
+        _search.PlaceholderText=T("PrototypeGallerySearch");
+        _list.ItemTemplate=new FuncDataTemplate<PointLightPresets.Entry>((entry,_)=>entry is null?null:new StackPanel
+        {
+            Margin=new Thickness(4),Spacing=3,Children={
+                new TextBlock{Text=entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=entry.Id,FontSize=11,Opacity=.65}}
+        });
+        var right=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_preview),StudioAssetCatalog.Surface(_details)}};
+        var apply=new Button{Name="LightPresetApply",Content=T("LightPresetApply"),IsEnabled=false,IsDefault=true};
+        apply.Classes.Add("primary");
+        var cancel=new Button{Name="LightPresetCancel",Content=T("Cancel"),IsCancel=true};
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        Content=StudioAssetCatalog.Build(this,Title,new TextBlock{Text=T("LightPresetHelp"),TextWrapping=TextWrapping.Wrap},
+            _search,_search,_list,_count,_selected,right,actions,"StudioLightPreset");
+        PointLightPresets.Entry[] CurrentRows()
+        {
+            string query=_search.Text?.Trim()??"";
+            return PointLightPresets.All.Where(entry=>entry.Id.Contains(query,StringComparison.OrdinalIgnoreCase)||
+                entry.ToString().Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+        }
+        void Confirm(){if(_list.SelectedItem is PointLightPresets.Entry choice&&CurrentRows().Contains(choice))Close(choice.Settings);}
+        void Refresh()
+        {
+            var old=(_list.SelectedItem as PointLightPresets.Entry)?.Id;var rows=CurrentRows();
+            _list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(entry=>entry.Id==old)??rows.FirstOrDefault();
+            _count.Text=EditorLocalization.Format("StudioLightCount",rows.Length,PointLightPresets.All.Count);
+            apply.IsEnabled=_list.SelectedItem is PointLightPresets.Entry;RenderSelection();
+        }
         _list.SelectionChanged+=(_,_)=>{apply.IsEnabled=_list.SelectedItem is PointLightPresets.Entry;RenderSelection();};
-        apply.Click+=(_,_)=>{if(_list.SelectedItem is PointLightPresets.Entry choice)Close(choice.Settings);};
+        _search.TextChanged+=(_,_)=>Refresh();
+        _list.DoubleTapped+=(_,_)=>Confirm();
+        apply.Click+=(_,_)=>Confirm();
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{_preview.Source=null;_bitmap?.Dispose();_bitmap=null;};
-        _list.SelectedIndex=0;
+        Opened+=(_,_)=>_search.Focus();
+        Refresh();
     }
 
     private static string T(string key)=>EditorLocalization.Get(key);
@@ -67,7 +86,12 @@ internal sealed class PointLightPresetWindow : Window
 
     private void RenderSelection()
     {
-        if(_list.SelectedItem is not PointLightPresets.Entry entry)return;
+        if(_list.SelectedItem is not PointLightPresets.Entry entry)
+        {
+            _selected.Text=T("PrototypeGalleryNoResults");_details.Text="";
+            _preview.Source=null;_bitmap?.Dispose();_bitmap=null;return;
+        }
+        _selected.Text=entry.ToString();
         var light=entry.Settings;
         using var sample=RenderSample(_map,light,_ambient,_rotation);
         using var png=sample.Encode(SKEncodedImageFormat.Png,100);

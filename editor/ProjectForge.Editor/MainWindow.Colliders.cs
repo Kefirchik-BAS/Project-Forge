@@ -374,11 +374,13 @@ public partial class MainWindow
         var cells = (original ?? new string('0', n * n)).ToCharArray();
         var dialog = new Window
         {
-            Title = EditorLocalization.Get("MaskShape") + $" · {n} × {n}", Width = 590, Height = 700,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner, Background = new SolidColorBrush(Color.Parse("#242938"))
+            Title = EditorLocalization.Get("MaskShape") + $" · {n} × {n}", Width = 1000, Height = 720, MinWidth=680, MinHeight=430,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
-        var panel = new StackPanel { Margin = new Thickness(16), Spacing = 6 };
-        dialog.Content = new ScrollViewer { Content = panel };
+        var status=new TextBlock{Name="StudioMaskCount",TextWrapping=TextWrapping.Wrap};
+        var generation=new StackPanel{Spacing=5};
+        var panel = new StackPanel { Spacing = 8 };
+        bool painting = false, clearing = false;
         var board = new Canvas { Width = 448 * Math.Min(1, ratio), Height = 448 * Math.Min(1, 1 / ratio),
             Background = new SolidColorBrush(Color.Parse("#171B27")), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
         double cw = board.Width / n, ch = board.Height / n;
@@ -389,6 +391,7 @@ public partial class MainWindow
         var brush = new ComboBox { ItemsSource = new[] { "1", "3", "5", "9", "15" }, SelectedIndex = 0, Width = 68 };
         var threshold = new Slider { Minimum = 1, Maximum = 255, Value = 64, Width = 125 };
         var tools = new WrapPanel();
+        var generationTools=tools; var editTools=new WrapPanel(); var historyTools=new WrapPanel();
         var apply = new Button { Name = "CommitMask", Content = EditorLocalization.Get("MaskApply") };
         var erase = new CheckBox { Content = EditorLocalization.Get("Eraser") };
         var process = new Button { Content = EditorLocalization.Get("MaskProcess"), Name = "ProcessMask" };
@@ -418,6 +421,7 @@ public partial class MainWindow
             surface.Cells = cells;
             surface.InvalidateVisual();
             apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
+            if(!painting)status.Text=EditorLocalization.Format("StudioMaskCount",cells.Count(cell=>cell=='1'),cells.Length);
         }
         // Show the pending contour above the mask without committing intermediate points.
         void RedrawContour()
@@ -485,8 +489,9 @@ public partial class MainWindow
             }
             Tool("MaskAnimationUnion", () => GenerateAnimationMask(false));
             Tool("MaskAnimationIntersection", () => GenerateAnimationMask(true));
-            panel.Children.Add(new TextBlock { Text = EditorLocalization.Get("MaskAnimationHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
+            generation.Children.Add(new TextBlock { Text = EditorLocalization.Get("MaskAnimationHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 });
         }
+        tools=editTools;
         Tool("ClearShape", () => { SaveStroke(); Array.Fill(cells, '0'); Refresh(); });
         Tool("FillShape", () => { SaveStroke(); Array.Fill(cells, '1'); Refresh(); });
         // Polygon points are provisional until the contour is closed.
@@ -507,19 +512,20 @@ public partial class MainWindow
             cells = redo.Pop();
             Refresh();
         }
+        tools=historyTools;
         Tool("UndoStroke", UndoStroke);
         Tool("RedoStroke", RedoStroke);
         var controls = new WrapPanel();
         controls.Children.Add(new TextBlock { Text = EditorLocalization.Get("AlphaThreshold"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         controls.Children.Add(threshold);
-        controls.Children.Add(erase);
-        panel.Children.Add(controls);
-        panel.Children.Add(tools);
+        generation.Children.Insert(0,controls);
+        generation.Children.Add(generationTools);
         var shapeRow = new WrapPanel();
         shapeRow.Children.Add(mode);
         shapeRow.Children.Add(finish);
         shapeRow.Children.Add(new TextBlock { Text = EditorLocalization.Get("BrushWidth"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
         shapeRow.Children.Add(brush);
+        shapeRow.Children.Add(erase);
         var operations = new ContextMenu();
         foreach (var operation in Enum.GetValues<MaskOperation>())
         {
@@ -535,18 +541,31 @@ public partial class MainWindow
             operations.Items.Add(item);
         }
         process.Click += (_, _) => operations.Open(process);
-        controls.Children.Add(process);
-        panel.Children.Add(shapeRow);
-        panel.Children.Add(board);
-        var footer = new WrapPanel();
-        footer.Children.Add(apply);
-        var cancel = new Button { Content = EditorLocalization.Get("CloseMask"), Margin = new Thickness(6,0) };
-        footer.Children.Add(cancel);
-        panel.Children.Add(footer);
+        editTools.Children.Add(process);
+        panel.Children.Add(StudioDialog.Section(EditorLocalization.Get("StudioMaskShapeTools"),shapeRow));
+        panel.Children.Add(StudioDialog.Section(EditorLocalization.Get("StudioMaskGeneration"),generation));
+        panel.Children.Add(StudioDialog.Section(EditorLocalization.Get("MaskProcess"),editTools));
+        panel.Children.Add(StudioDialog.Section(EditorLocalization.Get("StudioMaskHistory"),historyTools));
+        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=8};
+        layout.Children.Add(StudioAssetCatalog.Surface(new TextBlock{
+            Text=EditorLocalization.Get("StudioMaskPaintHelp"),TextWrapping=TextWrapping.Wrap}));
+        var work=new Grid{ColumnDefinitions=new("*,6,320"),ColumnSpacing=6};
+        work.ColumnDefinitions[0].MinWidth=215;work.ColumnDefinitions[2].MinWidth=260;
+        // The logical canvas retains its original cell coordinates; only its display size adapts.
+        var view=new Viewbox{Stretch=Stretch.Uniform,Child=board};
+        work.Children.Add(StudioAssetCatalog.Surface(view));var divider=StudioDialog.Divider(work,1,0,"StudioMaskDivider");
+        var inspector=new ScrollViewer{Name="StudioMaskInspector",Content=panel};
+        Grid.SetColumn(inspector,2);work.Children.Add(inspector);Grid.SetRow(work,1);layout.Children.Add(work);
+        var focus=StudioPaneFocus.Create(dialog,work,divider,inspector,"StudioMaskFocus",()=>!painting);
+        apply.Classes.Add("primary");
+        var cancel = new Button { Content = EditorLocalization.Get("CloseMask") };
+        var actions=new StackPanel{Orientation=Avalonia.Layout.Orientation.Horizontal,Spacing=8,Children={focus,cancel,apply}};
+        var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=10,Children={status}};
+        Grid.SetColumn(actions,1);footer.Children.Add(actions);Grid.SetRow(footer,2);layout.Children.Add(footer);
+        dialog.Content=layout;
         string? result = null;
         cancel.Click += (_, _) => dialog.Close();
         apply.Click += (_, _) => { result = new string(cells); dialog.Close(); };
-        bool painting = false, clearing = false;
         char[]? baseline = null;
         int anchorX = 0, anchorY = 0;
         dialog.KeyDown += (_, e) =>
@@ -623,8 +642,9 @@ public partial class MainWindow
             painting = false;
             baseline = null;
             e.Pointer.Capture(null);
+            Refresh();
         };
-        board.PointerCaptureLost += (_, _) => { painting = false; baseline = null; };
+        board.PointerCaptureLost += (_, _) => { if(painting){painting=false;baseline=null;Refresh();} };
         if (auto && bitmap != null) { SaveStroke(); cells = SceneBox2D.FromAlpha(bitmap, 64, n).ToCharArray(); }
         Refresh();
         await dialog.ShowDialog(this);
