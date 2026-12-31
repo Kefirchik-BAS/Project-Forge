@@ -76,8 +76,9 @@ public partial class MainWindow
             bool HasRole(Guid id,string glyph,string color)
             {
                 if(Card(id).Child is not Canvas content||content.Children.FirstOrDefault() is not Border header||
-                    header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not TextBlock label)return false;
-                return brush.Color==Avalonia.Media.Color.Parse(color)&&label.Text?.StartsWith(glyph,StringComparison.Ordinal)==true;
+                    header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not Grid title||
+                    title.Children.Count!=2||title.Children[0] is not TextBlock icon||title.Children[1] is not TextBlock label)return false;
+                return brush.Color==Avalonia.Media.Color.Parse(color)&&icon.Text==glyph.TrimEnd()&&!string.IsNullOrWhiteSpace(label.Text);
             }
             if(!HasRole(start,"⚡ ","#54313F")||!HasRole(branch,"◇ ","#45375F")||
                 !HasRole(yes,"▶ ","#25473F")||!HasRole(end,"■ ","#343D49"))

@@ -1294,13 +1294,15 @@ internal sealed partial class GraphEditorWindow : Window
             StudioGraphCardRole.Function => ("#283D54","#C6E2FF"),
             _ => ("#343D49","#D7DEE8")
         };
-        var header = new Border
-        {
-            Background = Brush.Parse(colors.Item1),
-            Child = new TextBlock { Text = CardTitle(node,kind), Foreground=Brush.Parse(colors.Item2), Margin = new Thickness(4),
-                FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
-        };
-        Avalonia.Automation.AutomationProperties.SetName(header,T("StudioGraphCard"+kind)+" · "+CardTitle(node,kind));
+        var titleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*"), Margin = new Thickness(4) };
+        var glyph = new TextBlock { Text = StudioCardGlyph(kind), Foreground = Brush.Parse(colors.Item2),
+            FontSize = 14, FontWeight = FontWeight.SemiBold };
+        var titleLabel = new TextBlock { Text = CardTitle(node), Foreground = Brush.Parse(colors.Item2),
+            FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
+        titleGrid.Children.Add(glyph);
+        Grid.SetColumn(titleLabel, 1); titleGrid.Children.Add(titleLabel);
+        var header = new Border { Background = Brush.Parse(colors.Item1), Child = titleGrid };
+        Avalonia.Automation.AutomationProperties.SetName(header,T("StudioGraphCard"+kind)+" · "+CardTitle(node));
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
         var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
@@ -1565,15 +1567,17 @@ internal sealed partial class GraphEditorWindow : Window
         _=>StudioGraphCardRole.Action
     };
 
-    /// <summary>Measured and rendered titles share the same readable role marker and exact declaration label.</summary>
-    private string CardTitle(GraphNode node,StudioGraphCardRole kind)
-    {
-        string label=node.NodeTypeId==GraphNodeTypes.CallFunction&&
+    /// <summary>Keep the semantic node label separate from its decorative role glyph.</summary>
+    private string CardTitle(GraphNode node) =>
+        node.NodeTypeId==GraphNodeTypes.CallFunction&&
             _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } function
             ? function.Name : NodeLabel(node.NodeTypeId);
-        return (kind switch {StudioGraphCardRole.Event=>"⚡ ",StudioGraphCardRole.Condition=>"◇ ",
-            StudioGraphCardRole.Action=>"▶ ",StudioGraphCardRole.Function=>"ƒ ",_=>"■ "})+label;
-    }
+
+    private static string StudioCardGlyph(StudioGraphCardRole kind) => kind switch
+    {
+        StudioGraphCardRole.Event => "⚡", StudioGraphCardRole.Condition => "◇",
+        StudioGraphCardRole.Action => "▶", StudioGraphCardRole.Function => "ƒ", _ => "■"
+    };
 
     /// <summary>Give named calls a concise signature; the inspector keeps exact editable bindings.</summary>
     private string CardDetails(GraphNode node)
