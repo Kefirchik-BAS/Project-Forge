@@ -5,6 +5,21 @@ internal static class GridBrushSmoke
     /// <summary>Verifies direction, deduplication, event gaps and the hard atomic edit bound.</summary>
     internal static void Run()
     {
+        var rectangle=GridStampPlan.Build(SceneStampShape.Rectangle,(3,4),(1,2));
+        var outline=GridStampPlan.Build(SceneStampShape.Outline,(3,4),(1,2));
+        var checker=GridStampPlan.Build(SceneStampShape.Checkerboard,(3,4),(0,2));
+        var line=GridStampPlan.Build(SceneStampShape.Line,(3,4),(1,2));
+        if(rectangle.Count!=9||rectangle.Cells.Length!=9||outline.Count!=8||outline.Cells.Contains((2,3))||
+            checker.Count!=6||checker.Cells.Length!=6||!checker.Cells.Contains((3,4))||
+            line.Count!=3||!line.Cells.SequenceEqual(new[]{(3,4),(2,3),(1,2)}))
+            throw new Exception("Two-point stamp cells or counts differ from the selected shape.");
+        var tooLarge=GridStampPlan.Build(SceneStampShape.Rectangle,(int.MinValue,int.MinValue),(int.MaxValue,int.MaxValue));
+        var largeLine=GridStampPlan.Build(SceneStampShape.Line,(0,0),(256,0));
+        var exactLine=GridStampPlan.Build(SceneStampShape.Line,(0,0),(255,0));
+        var thinOutline=GridStampPlan.Build(SceneStampShape.Outline,(int.MaxValue,2),(int.MaxValue,4));
+        if(!tooLarge.Exceeded||tooLarge.Cells.Length!=0||!largeLine.Exceeded||largeLine.Cells.Length!=0||
+            exactLine.Exceeded||exactLine.Cells.Length!=256||thinOutline.Count!=3||thinOutline.Cells.Length!=3)
+            throw new Exception("Two-point stamp bounds or atomic limit failed.");
         var stroke = new GridBrushStroke();
         stroke.Extend((-2, -2));
         stroke.Extend((2, 2));

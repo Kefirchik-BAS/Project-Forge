@@ -9,10 +9,11 @@ public partial class MainWindow
 {
     private bool _stampMode;
     private bool _stampCollider;
+    private SceneStampShape _stampShape;
     private (int X, int Y)? _stampStart;
     private const int StampLimit = GridBrushStroke.Limit;
 
-    /// <summary>Arms an atomic two-corner grid fill using a project sprite.</summary>
+    /// <summary>Arms an atomic two-point shape using the selected project sprite and explicit mode.</summary>
     private void OnStampSpriteClick(object? sender, RoutedEventArgs e)
     {
         if (_spritePickerMode) CancelSpritePlacement();
@@ -28,12 +29,15 @@ public partial class MainWindow
         _placementAsset = entry.AssetPath;
         _placementRegion = _assetRegion;
         _stampMode = true;
+        _stampShape=Enum.IsDefined((SceneStampShape)StampShapeInput.SelectedIndex)?
+            (SceneStampShape)StampShapeInput.SelectedIndex:SceneStampShape.Rectangle;
+        StampShapeInput.IsEnabled=false;
         _stampCollider = StampColliderInput.IsChecked == true;
         StampColliderInput.IsEnabled = false;
         SpritePlacementHint.IsVisible = true;
-        SpritePlacementMessage.Text = EditorLocalization.Get("StampFirstCorner");
+        SpritePlacementMessage.Text = EditorLocalization.Get(_stampShape==SceneStampShape.Line?"StampFirstPoint":"StampFirstCorner");
         StampSpriteButton.Content = EditorLocalization.Get("CancelSpritePlacement");
-        SetStatus(EditorLocalization.Get("StampFirstCorner"));
+        SetStatus(EditorLocalization.Get(_stampShape==SceneStampShape.Line?"StampFirstPoint":"StampFirstCorner"));
     }
 
     /// <summary>Converts screen coordinates to a valid integer grid index, including scene boundaries.</summary>
@@ -46,65 +50,71 @@ public partial class MainWindow
             Math.Clamp((int)Math.Round(world.Value.PositionY / _gridStep), -limit, limit));
     }
 
-    /// <summary>Normalizes reversed corners and counts inclusively without allocating objects.</summary>
-    private static (int Left, int Top, int Right, int Bottom, long Count) StampExtent((int X, int Y) a, (int X, int Y) b)
+    /// <summary>Paint exact cells on a single noninteractive drawing surface; large invalid shapes allocate no markers.</summary>
+    private sealed class StampShapePreview:Control
     {
-        var left = Math.Min(a.X, b.X); var right = Math.Max(a.X, b.X);
-        var top = Math.Min(a.Y, b.Y); var bottom = Math.Max(a.Y, b.Y);
-        return (left, top, right, bottom, (long)(right - left + 1) * (bottom - top + 1));
+        private GridStampPlan? _plan;
+        internal void ShowPlan(GridStampPlan plan){_plan=plan;InvalidateVisual();}
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);
+            if(_plan is not {} plan||Bounds.Width<=0||Bounds.Height<=0)return;
+            var fill=new SolidColorBrush(Color.Parse(plan.Exceeded?"#40FF3333":"#408AA9FF"));
+            var pen=new Pen(plan.Exceeded?Brushes.Red:Brushes.Orange,1);
+            // Filled rectangles and one-dimensional lines need only a single draw operation.
+            if(plan.Exceeded||plan.Count==((long)plan.Right-plan.Left+1)*((long)plan.Bottom-plan.Top+1))
+            {
+                context.DrawRectangle(fill,pen,new Rect(Bounds.Size));
+                return;
+            }
+            double width=Bounds.Width/((long)plan.Right-plan.Left+1),height=Bounds.Height/((long)plan.Bottom-plan.Top+1);
+            foreach(var (x,y) in plan.Cells)
+            {
+                var cell=new Rect(((long)x-plan.Left)*width,((long)y-plan.Top)*height,width,height);
+                context.DrawRectangle(fill,pen,cell);
+            }
+        }
     }
 
-    /// <summary>Draws a camera-correct bounded selection preview instead of allocating one ghost per cell.</summary>
+    /// <summary>Draw a camera-correct preview of precisely the selected cells and the atomic operation count.</summary>
     private void UpdateStampGhost(Point point)
     {
         if (StampCell(point) is not { } cell) return;
-        var bounds = StampExtent(_stampStart ?? cell, cell);
-        var start = ScreenCenter(new ForgeTransform2D((bounds.Left - 0.5) * _gridStep,
-            (bounds.Top - 0.5) * _gridStep, 0, 1, 1));
-        var end = ScreenCenter(new ForgeTransform2D((bounds.Right + 0.5) * _gridStep,
-            (bounds.Bottom + 0.5) * _gridStep, 0, 1, 1));
-        _ghost ??= new Border
+        var plan=GridStampPlan.Build(_stampShape,_stampStart??cell,cell);
+        var start=ScreenCenter(new ForgeTransform2D((plan.Left-0.5)*_gridStep,(plan.Top-0.5)*_gridStep,0,1,1));
+        var end=ScreenCenter(new ForgeTransform2D((plan.Right+0.5)*_gridStep,(plan.Bottom+0.5)*_gridStep,0,1,1));
+        if(_ghost is null)
         {
-            IsHitTestVisible = false, BorderThickness = new Thickness(2),
-            Child = new TextBlock { IsHitTestVisible = false, Foreground = Brushes.White,
-                FontSize = 11, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }
-        };
-        var allowed = bounds.Count <= StampLimit;
-        _ghost.BorderBrush = allowed ? Brushes.Orange : Brushes.Red;
-        _ghost.Background = new SolidColorBrush(Color.Parse(allowed ? "#30FF995A" : "#40FF3333"));
-        ((TextBlock)_ghost.Child!).Text = EditorLocalization.Format("StampCellCount", bounds.Count);
-        _ghost.Width = end.X - start.X;
-        _ghost.Height = end.Y - start.Y;
-        Canvas.SetLeft(_ghost, start.X);
-        Canvas.SetTop(_ghost, start.Y);
-        if (_ghost.Parent is null) SceneCanvas.Children.Add(_ghost);
+            var preview=new StampShapePreview{Name="SceneStampPreview",IsHitTestVisible=false,ClipToBounds=true};
+            var count=new TextBlock{IsHitTestVisible=false,Foreground=Brushes.White,FontSize=11,
+                HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Center,VerticalAlignment=Avalonia.Layout.VerticalAlignment.Center};
+            _ghost=new Border{IsHitTestVisible=false,Child=new Grid{Children={preview,count}}};
+        }
+        var overlay=(Grid)_ghost.Child!;
+        ((StampShapePreview)overlay.Children[0]).ShowPlan(plan);
+        ((TextBlock)overlay.Children[1]).Text=EditorLocalization.Format("StampCellCount",plan.Count);
+        _ghost.Width=end.X-start.X;_ghost.Height=end.Y-start.Y;
+        Canvas.SetLeft(_ghost,start.X);Canvas.SetTop(_ghost,start.Y);
+        if(_ghost.Parent is null)SceneCanvas.Children.Add(_ghost);
     }
 
-    /// <summary>Commits the selected grid rectangle in one history entry, preserving proportion and existing objects.</summary>
-    private bool TryStampSprite(Point point, string path)
+    /// <summary>Commit exactly the previewed two-point shape in one history entry, preserving existing objects.</summary>
+    private bool TryStampSprite(Point point,string path)
     {
-        if (_currentScene is null || StampCell(point) is not { } cell) return true;
-        if (_stampStart is null)
+        if(_currentScene is null||StampCell(point) is not {} cell)return true;
+        if(_stampStart is null)
         {
-            _stampStart = cell;
-            SpritePlacementMessage.Text = EditorLocalization.Get("StampSecondCorner");
-            SetStatus(EditorLocalization.Get("StampSecondCorner"));
-            UpdateStampGhost(point);
-            return true;
+            _stampStart=cell;
+            SpritePlacementMessage.Text=EditorLocalization.Get(_stampShape==SceneStampShape.Line?"StampSecondPoint":"StampSecondCorner");
+            SetStatus(SpritePlacementMessage.Text);
+            UpdateStampGhost(point);return true;
         }
-        var bounds = StampExtent(_stampStart.Value, cell);
-        if (bounds.Count > StampLimit)
+        var plan=GridStampPlan.Build(_stampShape,_stampStart.Value,cell);
+        if(plan.Exceeded)
         {
-            SetStatus(EditorLocalization.Get("StampLimit"));
-            UpdateStampGhost(point);
-            return true;
+            SetStatus(EditorLocalization.Get("StampLimit"));UpdateStampGhost(point);return true;
         }
-        var cells = new List<(int X, int Y)>((int)bounds.Count);
-        for (var y = bounds.Top; y <= bounds.Bottom; y++)
-        for (var x = bounds.Left; x <= bounds.Right; x++)
-            cells.Add((x, y));
-        CommitGridCells(path, cells, _stampCollider, _placementRegion);
+        CommitGridCells(path,plan.Cells,_stampCollider,_placementRegion);
         return true;
     }
 

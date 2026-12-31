@@ -398,7 +398,17 @@
           </Grid>
           <Button x:Name="ImportLibraryButton" Content="{DynamicResource ImportLibrary}" ContentTemplate="{StaticResource SidebarCaption}" Click="OnImportLibraryClick" IsEnabled="False" HorizontalAlignment="Stretch"/>
           <Button x:Name="PlaceSpriteButton" Content="{DynamicResource PlaceSprite}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Click="OnPlaceSpriteClick" HorizontalAlignment="Stretch"/>
-          <Button x:Name="StampSpriteButton" Content="{DynamicResource StampSprite}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Click="OnStampSpriteClick" HorizontalAlignment="Stretch"/>
+          <Grid ColumnDefinitions="*,1.2*" ColumnSpacing="4">
+            <Button x:Name="StampSpriteButton" Content="{DynamicResource StampSprite}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False"
+                    Click="OnStampSpriteClick" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource StampShapeHelp}"/>
+            <ComboBox Grid.Column="1" x:Name="StampShapeInput" SelectedIndex="0" IsEnabled="False" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{DynamicResource StampShapeLabel}" ToolTip.Tip="{DynamicResource StampShapeHelp}">
+              <ComboBoxItem Content="{DynamicResource StampShapeRectangle}"/>
+              <ComboBoxItem Content="{DynamicResource StampShapeOutline}"/>
+              <ComboBoxItem Content="{DynamicResource StampShapeLine}"/>
+              <ComboBoxItem Content="{DynamicResource StampShapeChecker}"/>
+            </ComboBox>
+          </Grid>
 
           <Button x:Name="PaintSpriteButton" Content="{DynamicResource PaintSprite}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Click="OnPaintSpriteClick" HorizontalAlignment="Stretch"/>
           <Button x:Name="PickSpriteButton" Content="{DynamicResource PickSprite}" ContentTemplate="{StaticResource SidebarCaption}" IsEnabled="False" Click="OnPickSpriteClick" HorizontalAlignment="Stretch"/>
