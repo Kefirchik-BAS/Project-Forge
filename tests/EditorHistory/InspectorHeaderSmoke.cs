@@ -51,7 +51,8 @@ public partial class MainWindow
                 GroupAppearanceButton.IsEffectivelyVisible||InspectorSearchBar.IsVisible||StudioInspectorFilterToggle.IsVisible||
                 collider.Count!=2||collider.Total!=3||!GroupCoverageHas.IsEnabled||!GroupCoverageMissing.IsEnabled||
                 !GroupComponentQueryButton.IsEnabled||!GroupRuntimePanel.IsEffectivelyVisible)
-                throw new Exception("Group inspector lost its compact categories or exact coverage.");
+                { CaptureEditorView("studio-group-dashboard-failed");
+                throw new Exception($"Group inspector lost compact categories or coverage: dashboard={GroupEditDashboard.IsEffectivelyVisible}, transform={GroupTransformButton.IsEffectivelyVisible}, appearance={GroupAppearanceButton.IsEffectivelyVisible}, search={InspectorSearchBar.IsVisible}, toggle={StudioInspectorFilterToggle.IsVisible}, collider={collider.Count}/{collider.Total}, has={GroupCoverageHas.IsEnabled}, missing={GroupCoverageMissing.IsEnabled}, query={GroupComponentQueryButton.IsEnabled}, runtime={GroupRuntimePanel.IsEffectivelyVisible}, canSelect={CanUseSceneSelectionSets()}, selected={SelectedIds().Length}"); }
             bool Reachable(Button button)=>button.IsEffectivelyVisible&&button.IsEnabled&&button.Bounds.Width>20&&button.Bounds.Height>10&&
                 button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),this) is Point point&&
                 this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(button);

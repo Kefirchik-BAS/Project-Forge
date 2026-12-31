@@ -835,14 +835,14 @@
           </StackPanel>
               <Border Height="1" Background="#303947"/>
               <Expander x:Name="GroupTransformExpander" Header="{DynamicResource GroupDashboardTransform}" IsExpanded="True" HorizontalContentAlignment="Stretch">
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupTransformExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupTransformButton" Content="{DynamicResource GroupTransformTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupTransformClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupTransformHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupPivotButton" Content="{DynamicResource GroupPivotTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPivotClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupPivotHelp}"/>
                   <Button Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2" x:Name="GroupRenameButton" Content="{DynamicResource GroupRenameTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupRenameClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupRenameHelp}"/>
                 </Grid>
               </Expander>
               <Expander x:Name="GroupAppearanceExpander" Header="{DynamicResource GroupDashboardAppearance}" IsExpanded="False" HorizontalContentAlignment="Stretch">
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupAppearanceExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupAppearanceButton" Content="{DynamicResource GroupAppearanceTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAppearanceClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupAppearanceHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupMaterialsButton" Content="{DynamicResource GroupMaterialsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupMaterialsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupMaterialsHelp}"/>
                   <Button Grid.Column="0" Grid.Row="1" x:Name="GroupAnimationButton" Content="{DynamicResource GroupAnimationTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupAnimationClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupAnimationShortHelp}"/>
@@ -851,14 +851,14 @@
                 </Grid>
               </Expander>
               <Expander x:Name="GroupPhysicsExpander" Header="{DynamicResource GroupDashboardPhysics}" IsExpanded="False" HorizontalContentAlignment="Stretch">
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupPhysicsExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupColliderButton" Content="{DynamicResource GroupColliderTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupPhysicsButton" Content="{DynamicResource GroupPhysicsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPhysicsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupPhysicsHelp}"/>
                   <Button Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2" x:Name="GroupColliderCopyButton" Content="{DynamicResource GroupColliderCopyTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderCopyClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderCopyHelp}"/>
                 </Grid>
               </Expander>
               <Expander x:Name="GroupLogicExpander" Header="{DynamicResource GroupDashboardLogic}" IsExpanded="False" HorizontalContentAlignment="Stretch">
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupLogicExpander}" ColumnDefinitions="*,*" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupBindingButton" Content="{DynamicResource GroupBindingTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupBindingClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupBindingHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupParameterButton" Content="{DynamicResource GroupParameterTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupParameterClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupParameterHelp}"/>
                 </Grid>
