@@ -25949,6 +25949,8 @@ public partial class MainWindow
                     await TraceSmokeStageAsync(nameof(VerifyGraphNodeValuesAsync), () => VerifyGraphNodeValuesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyGraphDependenciesAsync), () => VerifyGraphDependenciesAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyMaterialSurfaceAudioAsync), () => VerifyMaterialSurfaceAudioAsync(root));
+                    // The focused animation authoring path supplies its actual Studio window on the canonical PR gate; main still runs it in the full profile.
+                    await TraceSmokeStageAsync(nameof(VerifyAnimationTimelineEditAsync), () => VerifyAnimationTimelineEditAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }
