@@ -17237,10 +17237,17 @@ public partial class MainWindow
                 throw new Exception("General settings did not show actual project name and start scene.");
             name.Text="Studio project renamed";
             startup.SelectedItem=startup.Items.OfType<SceneChoice>().Single(choice=>choice.Id==second.SceneId);
+            await Until(()=>apply.IsEnabled,"Changed name and startup scene cannot be applied.");
+            byte[] originalManifest=File.ReadAllBytes(project.ProjectFilePath);
             width.Text="10";
-            if(apply.IsEnabled)throw new Exception("Invalid game dimensions could be saved.");
+            // TextChanged is dispatched by Avalonia; even a click before that notification must reject invalid dimensions.
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!apply.IsEnabled&&width.Text=="10","Invalid game dimensions could be saved.");
+            if(!originalManifest.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))
+                throw new Exception("An invalid setting modified the actual project manifest.");
             width.Text="1100";height.Text="680";mode.SelectedIndex=1;
-            if(!apply.IsEnabled)throw new Exception("Changed general settings cannot be applied.");
+            await Until(()=>apply.IsEnabled&&width.Text=="1100"&&height.Text=="680"&&mode.SelectedIndex==1,
+                "Changed general settings cannot be applied.");
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>_currentProject?.Name=="Studio project renamed"&&_currentProject.DefaultScene==second.SceneId&&apply.IsEnabled==false,
                 "General settings did not persist.");
@@ -17279,6 +17286,7 @@ public partial class MainWindow
             await ProjectService.SaveProjectRevisionAsync(disk,disk with {EngineVersionRange="^0.2.0"});
             var changed=File.ReadAllBytes(project.ProjectFilePath);
             name.Text="Stale write";
+            await Until(()=>apply.IsEnabled,"Stale settings fixture did not enable the changed draft.");
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>status.Text==EditorLocalization.Get("SaveConflictProject")&&apply.IsEnabled,
                 "General settings did not report the exact stale manifest conflict.");
