@@ -165,6 +165,19 @@ public partial class MainWindow
             Unchanged();
             await Until(ReadyButtonHittable,"Ready library action left the visible resource dock after import.");
             CaptureEditorView("studio-resource-ready-audio");
+            var more=Find<Button>(_resourceDock!,"ResourceMore");
+            bool MoreHittable()=>more.IsEffectivelyVisible&&more.IsEnabled&&
+                more.TranslatePoint(new Point(more.Bounds.Width/2,more.Bounds.Height/2),this) is Point point&&
+                this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(more);
+            await Until(MoreHittable,"Compact sound overflow is not reachable.");
+            Click(more);
+            await Until(()=>more.ContextMenu?.IsOpen==true,"Compact sound overflow did not open.");
+            var audioMenu=more.ContextMenu!;
+            if(!audioMenu.Items.OfType<MenuItem>().Select(item=>item.Name).SequenceEqual(
+                new[]{"ResourceMoreRename","ResourceMoreCopy"}))
+                throw new Exception("Sound overflow offered unrelated sprite operations.");
+            audioMenu.Close();
+            Unchanged();
 
             window = await Open(() => Click(InspectorObjectSources));
             await Select(window, frame); await Finish(window, "ObjectSourceLocate");
@@ -204,6 +217,29 @@ public partial class MainWindow
             Unchanged();
             await Until(ReadyButtonHittable,"Ready library action left the visible sprite dock after import.");
             CaptureEditorView("studio-resource-ready-sprite");
+            more=Find<Button>(_resourceDock!,"ResourceMore");
+            var detailScroll=Find<ScrollViewer>(_resourceDock!,"ResourceDetailsScroll");
+            var image=_resourceDock!.Preview;
+            bool FullThumbnail()=>image.IsEffectivelyVisible&&image.Source is not null&&image.Bounds.Height>=32&&
+                image.TranslatePoint(new Point(0,0),detailScroll) is Point top&&
+                image.TranslatePoint(new Point(image.Bounds.Width,image.Bounds.Height),detailScroll) is Point bottom&&
+                top.Y>=-1&&bottom.Y<=detailScroll.Viewport.Height+1&&bottom.X<=detailScroll.Viewport.Width+1;
+            await Until(FullThumbnail,"Compact sprite thumbnail is clipped by secondary actions.");
+            CaptureEditorView("studio-resource-compact-preview");
+            await Until(MoreHittable,"Compact sprite overflow is not reachable.");
+            Click(more);
+            await Until(()=>more.ContextMenu?.IsOpen==true,"Compact sprite overflow did not open.");
+            var spriteMenu=more.ContextMenu!;
+            if(!spriteMenu.Items.OfType<MenuItem>().Select(item=>item.Name).SequenceEqual(
+                new[]{"ResourceMoreBatchCreate","ResourceMoreUses","ResourceMoreRename","ResourceMoreCopy","ResourceMoreSpriteSwap"}))
+                throw new Exception("Sprite overflow lost existing creation or resource commands.");
+            var findUses=spriteMenu.Items.OfType<MenuItem>().Single(item=>item.Name=="ResourceMoreUses");
+            if(!findUses.IsEnabled)throw new Exception("Exact sprite usage action unavailable.");
+            findUses.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>!spriteMenu.IsOpen,"Secondary action did not dismiss its popup.");
+            if(_selectedEntityId!=actor.Id||_resourceDock?.Selected?.RelativePath!=importedPath)
+                throw new Exception("Usage review of an unused sprite changed scene or resource selection.");
+            Unchanged();
 
             // A stale selection or immediate raw query change cannot navigate an old reviewed choice.
             window = await Open(() => Click(InspectorObjectSources));

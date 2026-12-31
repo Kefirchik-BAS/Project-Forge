@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -54,7 +55,9 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly Button _swap = new() { Name = "ResourceSpriteSwap", IsVisible = false };
     private readonly Button _assign = new() { Name = "ResourceAssignSelection", IsVisible = false };
     private readonly Button _batch = new() { Name = "ResourceBatchCreate", IsVisible = false };
+    private readonly Button _more = new() { Name = "ResourceMore", IsVisible = false, IsEnabled = false };
     private readonly bool _compact;
+    private readonly Button[] _secondaryActions;
     private string? _requestedPath;
     internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
     internal Action? CategoryChanged { get; set; }
@@ -78,6 +81,7 @@ internal sealed class ResourceBrowserView : UserControl
         Func<ProjectResourceEntry, bool> canOpen, ResourceFavorites favorites, bool compact, bool floating, ResourceViewState? initial)
     {
         _load = load; _preview = preview; _canOpen = canOpen; _favorites = favorites; _compact = compact;
+        _secondaryActions=[_batch,_uses,_rename,_copy,_swap];
         string T(string key) => EditorLocalization.Get(key);
         var root = new Grid { Margin = new Thickness(compact ? 0 : 12),
             RowDefinitions = new("Auto,Auto,*,Auto"), RowSpacing = compact ? 3 : 8 };
@@ -137,7 +141,7 @@ internal sealed class ResourceBrowserView : UserControl
             return row;
         });
         body.Children.Add(_list);
-        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = _rename.Padding = _copy.Padding = _swap.Padding = _assign.Padding = _batch.Padding = new Thickness(7, 3);
+        _open.Padding = _star.Padding = _place.Padding = _uses.Padding = _rename.Padding = _copy.Padding = _swap.Padding = _assign.Padding = _batch.Padding = _more.Padding = new Thickness(7, 3);
         _rename.Content = T("RenameTitle");
         Describe(_rename, T("RenameHelp"));
         _copy.Content = T("CopyResourceTitle");
@@ -150,6 +154,8 @@ internal sealed class ResourceBrowserView : UserControl
         Describe(_assign, T("ResourceAssignTip"));
         _place.Content = T("DockPlace");
         _uses.Content = T("DockUses");
+        _more.Content = T("DockMoreActions");
+        Describe(_more,T("DockMoreActionsHelp"));
         Describe(_place, T("DockPlaceHelp"));
         Describe(_uses, T("DockUsesHelp"));
         var detail = new Grid { ColumnDefinitions = new(compact ? "Auto,*" : "*"), ColumnSpacing = 8,
@@ -157,6 +163,8 @@ internal sealed class ResourceBrowserView : UserControl
         if (compact)
         {
             _image.Height = 80; _image.Width = 82;
+            _image.VerticalAlignment=VerticalAlignment.Top;
+            _details.VerticalAlignment=VerticalAlignment.Top;
             _image.Cursor = new Cursor(StandardCursorType.Hand);
             Describe(_image, T("DockDrag"));
             Grid.SetColumn(_details, 1);
@@ -164,11 +172,19 @@ internal sealed class ResourceBrowserView : UserControl
         else Grid.SetRow(_details, 1);
         _details.FontSize = compact ? 12 : 13;
         detail.Children.Add(_image); detail.Children.Add(_details);
-        var detailScroll = new ScrollViewer { Content = detail };
+        var detailScroll = new ScrollViewer { Name="ResourceDetailsScroll", Content = detail, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+        if (compact) detailScroll.SizeChanged += (_,_) =>
+        {
+            // Use the available thumbnail height after the compact action tray is arranged;
+            // no extra decoding or thumbnail regeneration is needed when the splitter moves.
+            if(detailScroll.Bounds.Height>0)
+                _image.Height=Math.Clamp(detailScroll.Bounds.Height-4,32,80);
+        };
         var side = new Grid { RowDefinitions = new("*,Auto"), RowSpacing = 3 };
         side.Children.Add(detailScroll);
         var actions = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var button in new[] { _star, _open, _assign, _place, _batch, _uses, _rename, _copy, _swap })
+        foreach (var button in compact ? new[] { _star, _open, _assign, _place, _more } :
+            new[] { _star, _open, _assign, _place, _batch, _uses, _rename, _copy, _swap })
         {
             button.Margin = new Thickness(0, 1, 4, 1);
             actions.Children.Add(button);
@@ -196,17 +212,15 @@ internal sealed class ResourceBrowserView : UserControl
         _starred.IsCheckedChanged += (_, _) => ApplyFilter();
         _star.Click += (_, _) => ToggleFavorite();
         _place.Click += (_, _) => Place();
-        _uses.Click += (_, _) => { if (Selected is { } entry) SelectUses?.Invoke(entry); };
+        foreach(var button in _secondaryActions)
+            button.Click += async (_,_) => { if(Selected is {} entry) await InvokeSecondaryAsync(button,entry); };
+        _more.Click += (_,_) => OpenSecondaryMenu();
         _category.SelectionChanged += (_, _) => { ApplyFilter(); CategoryChanged?.Invoke(); };
         _search.TextChanged += (_, _) => ApplyFilter();
         _list.SelectionChanged += (_, _) => { if (!_filtering) ShowSelection(); };
         _refresh.Click += async (_, _) => await RefreshAsync();
         _open.Click += (_, _) => Accept();
-        _rename.Click += async (_, _) => { if (_rename.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite or ProjectResourceKind.Audio } entry && RenameResource is { } rename) await rename(entry); };
-        _copy.Click += async (_, _) => { if (_copy.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite or ProjectResourceKind.Audio } entry && CopyResource is { } copy) await copy(entry); };
-        _swap.Click += async (_, _) => { if (_swap.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite } sprite && SwapSprite is { } swap) await swap(sprite); };
         _assign.Click += async (_, _) => { if (_assign.IsEnabled && Selected is { } entry && AssignResource is { } assign) await assign(entry); };
-        _batch.Click += async (_, _) => { if (_batch.IsEnabled && Selected is { Kind: ProjectResourceKind.Sprite } sprite && CreateSpriteBatch is { } create) await create(sprite); };
         _list.DoubleTapped += (_, e) =>
         {
             if (e.Source is Control control && control.GetSelfAndVisualAncestors().OfType<ListBoxItem>().Any()) Accept();
@@ -223,6 +237,34 @@ internal sealed class ResourceBrowserView : UserControl
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         ShowSelection();
+    }
+
+    /// <summary>Revalidate the exact entry and the currently available action after any popup interaction.</summary>
+    private async Task InvokeSecondaryAsync(Button action,ProjectResourceEntry expected)
+    {
+        if(Selected!=expected||!action.IsVisible||!action.IsEnabled)return;
+        if(action==_uses)SelectUses?.Invoke(expected);
+        else if(action==_rename&&expected.Kind is (ProjectResourceKind.Sprite or ProjectResourceKind.Audio)&&RenameResource is {} rename)await rename(expected);
+        else if(action==_copy&&expected.Kind is (ProjectResourceKind.Sprite or ProjectResourceKind.Audio)&&CopyResource is {} copy)await copy(expected);
+        else if(action==_swap&&expected.Kind==ProjectResourceKind.Sprite&&SwapSprite is {} swap)await swap(expected);
+        else if(action==_batch&&expected.Kind==ProjectResourceKind.Sprite&&CreateSpriteBatch is {} batch)await batch(expected);
+    }
+
+    /// <summary>Keep primary selection and placement visible; expose secondary operations without consuming preview height.</summary>
+    private void OpenSecondaryMenu()
+    {
+        if(!_compact||!_more.IsEffectivelyVisible||!_more.IsEnabled||Selected is not {} entry)return;
+        var menu=new ContextMenu();
+        foreach(var action in _secondaryActions.Where(button=>button.IsVisible))
+        {
+            var item=new MenuItem { Name="ResourceMore"+action.Name!["Resource".Length..], Header=action.Content, IsEnabled=action.IsEnabled };
+            if(ToolTip.GetTip(action) is string tip)Describe(item,tip);
+            item.Click+=async (_,_)=>{menu.Close();await InvokeSecondaryAsync(action,entry);};
+            menu.Items.Add(item);
+        }
+        if(menu.Items.Count==0)return;
+        _more.ContextMenu=menu;
+        menu.Open(_more);
     }
 
     /// <summary>Keep concise buttons discoverable to pointer and screen reader users.</summary>
@@ -250,6 +292,7 @@ internal sealed class ResourceBrowserView : UserControl
     internal void Release()
     {
         _closed = true;
+        _more.ContextMenu?.Close();
         ClearPreview();
     }
 
@@ -307,7 +350,8 @@ internal sealed class ResourceBrowserView : UserControl
     internal async Task RefreshAsync()
     {
         if (_busy || _closed) return;
-        _busy = true; _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = _rename.IsEnabled = _copy.IsEnabled = _swap.IsEnabled = false;
+        _busy = true; _more.ContextMenu?.Close();
+        _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = _rename.IsEnabled = _copy.IsEnabled = _swap.IsEnabled = _more.IsEnabled = false;
         _count.Text = EditorLocalization.Get("ResourceLoading");
         try { _snapshot = await _load(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -374,7 +418,7 @@ internal sealed class ResourceBrowserView : UserControl
     {
         var entry = Selected;
         bool previewChanged = entry != _previewEntry;
-        if (previewChanged) { ClearPreview(); _previewEntry = entry; }
+        if (previewChanged) { _more.ContextMenu?.Close(); ClearPreview(); _previewEntry = entry; }
         bool reveal = entry?.Kind is ProjectResourceKind.Sprite or ProjectResourceKind.Prefab;
         var action = EditorLocalization.Get(reveal ? "ResourceReveal" : "ResourceOpen");
         _open.Content = _compact ? EditorLocalization.Get(reveal ? "DockReveal" : "DockOpen") : action;
@@ -397,6 +441,8 @@ internal sealed class ResourceBrowserView : UserControl
         UpdateAssignmentAvailability();
         _batch.IsVisible = CreateSpriteBatch is not null && entry?.Kind == ProjectResourceKind.Sprite;
         _batch.IsEnabled = _batch.IsVisible && entry is not null && _canOpen(entry);
+        _more.IsVisible=_compact&&_secondaryActions.Any(button=>button.IsVisible);
+        _more.IsEnabled=_more.IsVisible&&_secondaryActions.Any(button=>button.IsVisible&&button.IsEnabled);
         if (entry is null) { _details.Text = EditorLocalization.Get("ResourceSelect"); return; }
         _details.Text = (_compact ? "" : Label(entry.Kind) + "\n") + entry.Name + "\n" + entry.RelativePath;
         if (entry.Bytes is long bytes) _details.Text += "\n" + EditorLocalization.Format("ResourceBytes", bytes);
