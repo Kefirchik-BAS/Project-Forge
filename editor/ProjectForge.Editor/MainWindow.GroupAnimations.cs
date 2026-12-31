@@ -25,7 +25,7 @@ public partial class MainWindow
         var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
         Dictionary<Guid,ForgeSceneEntity>? changes;
         _confirming=true;
-        try{changes=await new GroupAnimationPlaybackWindow(selected,hidden).ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);}
+        try{changes=await new GroupAnimationPlaybackWindow(selected,hidden,Path.GetDirectoryName(project.ProjectFilePath)).ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);}
         catch(Exception error){ReportError(EditorLocalization.Get("GroupPlaybackTitle"),error);return;}
         finally{_confirming=false;}
         if(changes is null||changes.Count==0)return;

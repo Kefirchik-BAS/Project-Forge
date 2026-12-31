@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -27,7 +28,18 @@ internal sealed class GroupPhysicsWindow : Window
         new("JumpSpeed", "JumpSpeedLabel", 0.1, 30, b=>b.JumpSpeed,(b,v)=>b with{JumpSpeed=v})
     ];
 
+    internal sealed record ReviewRow(Guid Id,string Name,string Details,bool Changed,bool Missing);
     private readonly Target[] _targets;
+    private readonly ForgeSceneEntity[] _entities;
+    private readonly TextBox _search=new(){Name="GroupPhysicsSearch"};
+    private readonly TextBlock _reviewSummary=new(){Name="GroupPhysicsReviewSummary",TextWrapping=TextWrapping.Wrap};
+    private readonly ListBox _reviewList=new(){Name="GroupPhysicsReviewRows",ItemTemplate=new FuncDataTemplate<ReviewRow>((row,_)=>row is null?null:
+        new StackPanel{Spacing=3,Margin=new Thickness(3),Children={
+            new TextBlock{Text=row.Name+" · "+row.Id.ToString("N")[..8],FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=row.Details,TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Brush.Parse(row.Changed?"#A4D7B3":row.Missing?"#8792A2":"#BDC8D8")}
+        }})};
+    private ReviewRow[] _review=[];
+    private bool _filling,_valid;
     private readonly ComboBox _layer = new() { Name = "GroupPhysicsLayer", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox[] _filters;
     private readonly TextBox[] _numbers;
@@ -39,11 +51,12 @@ internal sealed class GroupPhysicsWindow : Window
     /// <summary>Count selected colliders and dynamic bodies explicitly; missing components are never created.</summary>
     internal GroupPhysicsWindow(ForgeSceneEntity[] entities)
     {
+        _entities=entities;
         _targets = entities.Select(e => (Entity: e, Box: SceneBox2D.Read(e)))
             .Where(item => item.Box.HasValue).Select(item => new Target(item.Entity, item.Box!.Value)).ToArray();
         var dynamicTargets = _targets.Where(t => t.Box.Dynamic).ToArray();
         string T(string key) => EditorLocalization.Get(key);
-        Title = T("GroupPhysicsTitle"); Width = 560; Height = 720; MinHeight = 440; MinWidth = 480;
+        Title = T("GroupPhysicsTitle"); Width=940;Height=720;MinHeight=470;MinWidth=740;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock { Name = "GroupPhysicsCount",
@@ -53,7 +66,7 @@ internal sealed class GroupPhysicsWindow : Window
         void Row(string label, Control control)
         {
             Avalonia.Automation.AutomationProperties.SetName(control, label);
-            var row = new Grid { ColumnDefinitions = new("205,*"), ColumnSpacing = 8 };
+            var row = new Grid { ColumnDefinitions = new("170,*"), ColumnSpacing = 8 };
             row.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(control, 1); row.Children.Add(control); panel.Children.Add(row);
         }
@@ -75,12 +88,19 @@ internal sealed class GroupPhysicsWindow : Window
             ("GroupPhysicsAll", "GroupPhysicsAll", 2), ("GroupPhysicsNone", "GroupPhysicsNone", 1), ("GroupPhysicsKeep", "GroupPhysicsKeep", 0) })
         {
             var button = new Button { Name = name, Content = T(key), IsEnabled = _targets.Length > 0, Margin = new Thickness(3) };
-            button.Click += (_, _) => { foreach (var combo in _filters) combo.SelectedIndex = choice; };
+            button.Click += (_, _) => { _filling=true;try{foreach(var combo in _filters)combo.SelectedIndex=choice;}finally{_filling=false;RefreshApply();} };
             filterCommands.Children.Add(button);
         }
         panel.Children.Add(filterCommands);
-        for (int bit = 0; bit < _filters.Length; bit++)
-            Row(EditorLocalization.Format("GroupPhysicsLayerNumber", bit + 1), _filters[bit]);
+        var masks=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto,Auto,Auto"),ColumnSpacing=6,RowSpacing=5};
+        for(int bit=0;bit<_filters.Length;bit++)
+        {
+            string label=EditorLocalization.Format("GroupPhysicsLayerNumber",bit+1);
+            Avalonia.Automation.AutomationProperties.SetName(_filters[bit],label);
+            var pair=new StackPanel{Spacing=2,Children={new TextBlock{Text=label,FontSize=11},_filters[bit]}};
+            Grid.SetRow(pair,bit/2);Grid.SetColumn(pair,bit%2);masks.Children.Add(pair);
+        }
+        panel.Children.Add(masks);
         panel.Children.Add(new TextBlock { Text = EditorLocalization.Format("GroupPhysicsDynamic", dynamicTargets.Length),
             FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         _numbers = Fields.Select(field => new TextBox { Name = "GroupPhysics" + field.Name,
@@ -104,8 +124,13 @@ internal sealed class GroupPhysicsWindow : Window
             if(preset.SelectedItem is not BodyMotionPresets.Entry selected)return;
             var values=new Dictionary<string,double>{{"Density",selected.Density},{"Friction",selected.Friction},{"Bounce",selected.Bounce},
                 {"Gravity",selected.Gravity},{"LinearDamping",selected.LinearDamping},{"AngularDamping",selected.AngularDamping},{"JumpSpeed",selected.JumpSpeed}};
-            for(int i=0;i<Fields.Length;i++)if(values.TryGetValue(Fields[i].Name,out var amount))_numbers[i].Text=amount.ToString("R",CultureInfo.InvariantCulture);
-            _rotationLock.SelectedIndex=selected.FixedRotation?2:1;_platformer.SelectedIndex=selected.Platformer?2:1;
+            _filling=true;
+            try
+            {
+                for(int i=0;i<Fields.Length;i++)if(values.TryGetValue(Fields[i].Name,out var amount))_numbers[i].Text=amount.ToString("R",CultureInfo.InvariantCulture);
+                _rotationLock.SelectedIndex=selected.FixedRotation?2:1;_platformer.SelectedIndex=selected.Platformer?2:1;
+            }
+            finally{_filling=false;RefreshApply();}
         };
         for (int i = 0; i < Fields.Length; i++)
         {
@@ -121,8 +146,18 @@ internal sealed class GroupPhysicsWindow : Window
                 f.Max.ToString("R", CultureInfo.InvariantCulture)) + " " + T("InspectorNumericExpressionHelp"));
             Row(T(f.Label), input);
         }
-        var layout = new Grid { Margin = new Thickness(16), RowDefinitions = new("*,Auto,Auto"), RowSpacing = 10 };
-        layout.Children.Add(new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
+        var layout = new Grid { Margin = new Thickness(12), RowDefinitions = new("*,Auto,Auto"), RowSpacing = 8 };
+        var split=new Grid{ColumnDefinitions=new("380,6,*"),ColumnSpacing=6};
+        split.ColumnDefinitions[0].MinWidth=295;split.ColumnDefinitions[2].MinWidth=300;
+        split.Children.Add(StudioDialog.Section(T("GroupPhysicsTitle"),new ScrollViewer{Content=panel,
+            HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled}));
+        StudioDialog.Divider(split,1,0,"GroupPhysicsDivider");
+        _search.PlaceholderText=T("GroupGeometrySearch");
+        var right=new Grid{RowDefinitions=new("Auto,Auto,*"),RowSpacing=5,Children={_search}};
+        Grid.SetRow(_reviewSummary,1);right.Children.Add(_reviewSummary);
+        Grid.SetRow(_reviewList,2);right.Children.Add(_reviewList);
+        var section=StudioDialog.Section(T("GroupVariationPreview"),right);Grid.SetColumn(section,2);split.Children.Add(section);
+        layout.Children.Add(split);_search.TextChanged+=(_,_)=>FilterReview();
         Grid.SetRow(_error, 1); layout.Children.Add(_error);
         _apply.Content = T("SpritePresentationApply"); _apply.Click += (_, _) => Apply();
         var cancel = new Button { Name = "GroupPhysicsCancel", Content = T("Cancel"), IsCancel = true };
@@ -135,6 +170,7 @@ internal sealed class GroupPhysicsWindow : Window
         _platformer.SelectionChanged += (_, _) => RefreshApply();
         foreach (var combo in _filters) combo.SelectionChanged += (_, _) => RefreshApply();
         foreach (var input in _numbers) input.TextChanged += (_, _) => RefreshApply();
+        RefreshApply();
     }
 
     /// <summary>Use exact common values or a mixed-value hint without creating an edit.</summary>
@@ -151,9 +187,12 @@ internal sealed class GroupPhysicsWindow : Window
     /// <summary>Enable apply only for a chosen filter/layer or an editable nonempty body field.</summary>
     private void RefreshApply()
     {
+        if(_filling)return;
         _error.Text = "";
         _apply.IsEnabled = _targets.Length > 0 && (_layer.SelectedIndex > 0 || _filters.Any(c => c.SelectedIndex > 0) ||
             _rotationLock.SelectedIndex>0 || _platformer.SelectedIndex>0 || _numbers.Any(n => n.IsEnabled && !string.IsNullOrWhiteSpace(n.Text)));
+        _valid=TryPlan(out var changes,out var error,out _);_error.Text=error;
+        BuildReview(_valid?changes:null);
     }
 
     /// <summary>Apply explicit per-bit choices, leaving all other collision filters unchanged.</summary>
@@ -165,10 +204,9 @@ internal sealed class GroupPhysicsWindow : Window
     }
 
     /// <summary>Build a complete plan first; one invalid dynamic-body value rejects the entire group operation.</summary>
-    private void Apply()
+    private bool TryPlan(out Dictionary<Guid,SceneBox2D> changes,out string error,out TextBox? focus)
     {
-        if (!_apply.IsEnabled) return;
-        var changes = new Dictionary<Guid, ForgeSceneEntity>();
+        changes=new();error="";focus=null;
         foreach (var target in _targets)
         {
             var before = target.Box;
@@ -187,19 +225,70 @@ internal sealed class GroupPhysicsWindow : Window
                         !InspectorNumberExpression.TryEvaluate(_numbers[i].Text, current, out value)) ||
                         !double.IsFinite(value) || value < field.Min || value > field.Max)
                     {
-                        _error.Text = EditorLocalization.Format("GroupTransformInvalid", target.Entity.Name, EditorLocalization.Get(field.Label));
-                        _numbers[i].Focus(); return;
+                        error=EditorLocalization.Format("GroupTransformInvalid",target.Entity.Name,EditorLocalization.Get(field.Label));
+                        focus=_numbers[i];return false;
                     }
                     next = field.Write(next, value);
                 }
                 // Refuse rather than silently erase authored angular velocity when rotation is locked.
                 if(next.FixedRotation&&next.InitialAngularVelocity!=0)
                 {
-                    _error.Text=EditorLocalization.Format("GroupPhysicsLockedSpin",target.Entity.Name);
-                    _numbers[Array.FindIndex(Fields,f=>f.Name=="InitialAngularVelocity")].Focus();return;
+                    error=EditorLocalization.Format("GroupPhysicsLockedSpin",target.Entity.Name);
+                    focus=_numbers[Array.FindIndex(Fields,f=>f.Name=="InitialAngularVelocity")];return false;
                 }
             }
-            if (next == before) continue;
+            if(next!=before)changes.Add(target.Entity.Id,next);
+        }
+        return true;
+    }
+
+    /// <summary>Show actual collider kind, exact filter bits and changed body fields, including skipped objects.</summary>
+    private void BuildReview(IReadOnlyDictionary<Guid,SceneBox2D>? plan)
+    {
+        string T(string key)=>EditorLocalization.Get(key);
+        string N(double value)=>value.ToString("R",CultureInfo.InvariantCulture);
+        string Mask(int bits)=>bits==0?"—":string.Join(", ",Enumerable.Range(1,8).Where(i=>(bits&(1<<(i-1)))!=0));
+        string Flag(bool value)=>T(value?"GroupAppearanceOn":"GroupAppearanceOff");
+        var lookup=_targets.ToDictionary(t=>t.Entity.Id,t=>t.Box);
+        _review=_entities.Select(entity=>{
+            if(!lookup.TryGetValue(entity.Id,out var before))return new ReviewRow(entity.Id,entity.Name,T("GroupPhysicsReviewMissing"),false,true);
+            var lines=new List<string>{T(before.Dynamic?"GroupPhysicsReviewDynamic":before.IsTrigger?"GroupPhysicsReviewTrigger":"GroupPhysicsReviewStatic"),
+                T("ColliderLayer")+": "+before.Layer+" · "+T("ColliderFilter")+": "+Mask(before.CollidesWith)};
+            bool changed=plan is not null&&plan.TryGetValue(entity.Id,out _);
+            if(changed)
+            {
+                var next=plan![entity.Id];
+                if(before.Layer!=next.Layer)lines.Add(T("ColliderLayer")+": "+before.Layer+" → "+next.Layer);
+                if(before.CollidesWith!=next.CollidesWith)lines.Add(T("ColliderFilter")+": "+Mask(before.CollidesWith)+" → "+Mask(next.CollidesWith));
+                foreach(var field in Fields)if(field.Read(before)!=field.Read(next))
+                    lines.Add(T(field.Label)+": "+N(field.Read(before))+" → "+N(field.Read(next)));
+                if(before.FixedRotation!=next.FixedRotation)lines.Add(T("BodyLock")+": "+Flag(before.FixedRotation)+" → "+Flag(next.FixedRotation));
+                if(before.Platformer!=next.Platformer)lines.Add(T("BodyPlatform")+": "+Flag(before.Platformer)+" → "+Flag(next.Platformer));
+            }
+            if(!before.Dynamic)lines.Add(T("GroupPhysicsReviewSkipBody"));
+            return new ReviewRow(entity.Id,entity.Name,string.Join("\n",lines),changed,false);
+        }).ToArray();
+        FilterReview();
+    }
+
+    private void FilterReview()
+    {
+        string q=_search.Text?.Trim()??"";
+        var filtered=_review.Where(r=>(r.Name+" "+r.Id.ToString("D")+" "+r.Details).Contains(q,StringComparison.OrdinalIgnoreCase)).ToArray();
+        _reviewList.ItemsSource=filtered.Take(256).ToArray();
+        _reviewSummary.Text=_valid?EditorLocalization.Format("GroupPhysicsReviewCount",_review.Count(r=>r.Changed),
+            _review.Count(r=>r.Missing),Math.Min(256,filtered.Length),filtered.Length,_review.Length):EditorLocalization.Get("GroupPoseInvalidReview");
+    }
+
+    private void Apply()
+    {
+        if(!_apply.IsEnabled)return;
+        if(!TryPlan(out var plan,out var error,out var focus)){_error.Text=error;focus?.Focus();return;}
+        var changes=new Dictionary<Guid,ForgeSceneEntity>();
+        foreach(var target in _targets)
+        {
+            if(!plan.TryGetValue(target.Entity.Id,out var next))continue;
+            var filterEdit=target.Box with{Layer=next.Layer,CollidesWith=next.CollidesWith};
             // Keep the original component encoding and unrelated fields for a filter-only edit.
             var updated = next == filterEdit
                 ? SceneBox2D.WriteFilter(target.Entity, next.Layer, next.CollidesWith)

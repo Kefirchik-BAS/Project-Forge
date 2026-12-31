@@ -105,6 +105,97 @@ public partial class MainWindow
                 GroupMaterialsButton.Bounds.Width<=30||GroupAppearanceButton.Bounds.Right>GroupMaterialsButton.Bounds.Left+1)
                 throw new Exception("Appearance group did not fit into the narrow inspector.");
             CaptureEditorView("studio-group-dashboard-appearance");
+            string clipDir=Path.GetDirectoryName(project.ProjectFilePath)!;
+            var animated=new SceneSpriteAnimation([PrototypeShapeAsset.Create(clipDir,PrototypeShape.Circle),
+                PrototypeShapeAsset.Create(clipDir,PrototypeShape.Square)],12,true).Write(a);
+            var playback=new GroupAnimationPlaybackWindow([animated,c],new HashSet<Guid>(),clipDir);
+            var playbackClosed=playback.ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);
+            T PlaybackField<T>(string name) where T:Control=>playback.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                Click(PlaybackField<Button>("GroupPlaybackReversePreset"));
+                Click(PlaybackField<Button>("GroupPlaybackHalfSpeed"));
+                string Duration(double value)=>value.ToString("0.###",System.Globalization.CultureInfo.CurrentCulture);
+                await Task.Delay(100);
+                if(PlaybackField<TextBlock>("GroupPlaybackBeforeInfo").Text!=EditorLocalization.Format("GroupPlaybackPreviewFrame",1,2,Duration(2.0/12))||
+                    PlaybackField<TextBlock>("GroupPlaybackAfterInfo").Text!=EditorLocalization.Format("GroupPlaybackPreviewFrame",2,2,Duration(2.0/6))||
+                    !PlaybackField<Button>("GroupPlaybackApply").IsEnabled)
+                    throw new Exception("Animation comparison did not show the original clip and exact slowed reverse.");
+                CaptureTestWindow(playback,"studio-group-dashboard-animation-playback");
+                Click(PlaybackField<Button>("GroupPlaybackCancel"));
+                if(await playbackClosed is not null)throw new Exception("Animation preview cancellation returned edits.");
+            }
+            finally{if(playback.IsVisible)playback.Close();await playbackClosed;}
+            Unchanged();
+            var dynamicBox=SceneBox2D.Write(b,SceneBox2D.Read(b)!.Value with{Dynamic=true});
+            var physics=new GroupPhysicsWindow([a,dynamicBox,c]);
+            var physicsClosed=physics.ShowDialog<Dictionary<Guid,ForgeSceneEntity>?>(this);
+            T PhysicsField<T>(string name) where T:Control=>physics.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                PhysicsField<ComboBox>("GroupPhysicsLayer").SelectedIndex=2;
+                PhysicsField<TextBox>("GroupPhysicsFriction").Text="0.8";
+                await Task.Delay(100);
+                var list=PhysicsField<ListBox>("GroupPhysicsReviewRows");
+                var review=list.Items.OfType<GroupPhysicsWindow.ReviewRow>().ToArray();
+                if(review.Length!=3||review.Count(row=>row.Changed)!=2||!review.Single(row=>row.Id==c.Id).Missing||
+                    review.Single(row=>row.Id==a.Id).Details.Contains("0.8")||!review.Single(row=>row.Id==b.Id).Details.Contains("0.8"))
+                    throw new Exception("Physics review did not distinguish dynamic body, static collider and missing component.");
+                PhysicsField<TextBox>("GroupPhysicsFriction").Text="11";
+                await Task.Delay(100);
+                if(list.Items.OfType<GroupPhysicsWindow.ReviewRow>().Any(row=>row.Changed))
+                    throw new Exception("Invalid physics inputs exposed a partial plan.");
+                PhysicsField<TextBox>("GroupPhysicsFriction").Text="0.8";
+                await Task.Delay(100);CaptureTestWindow(physics,"studio-group-dashboard-physics-preview");
+                Click(PhysicsField<Button>("GroupPhysicsCancel"));
+                if(await physicsClosed is not null)throw new Exception("Physics preview cancellation returned edits.");
+            }
+            finally{if(physics.IsVisible)physics.Close();await physicsClosed;}
+            Unchanged();
+            var poses=new[]{a,b,c}.Select(entity=>new GroupTransformTarget(entity.Id,entity.Name,ForgeSceneTransform2D.Read(entity))).ToArray();
+            var transform=new GroupTransformWindow(poses);
+            var transformClosed=transform.ShowDialog<Dictionary<Guid,ForgeTransform2D>?>(this);
+            T PoseField<T>(string name) where T:Control=>transform.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                Click(PoseField<Button>("GroupPoseAlignX"));
+                var list=PoseField<ListBox>("GroupTransformPreviewRows");
+                if(list.Items.OfType<GroupPoseReviewPanel.Row>().Count(row=>row.Changed)!=2||
+                    list.Items.OfType<GroupPoseReviewPanel.Row>().Any(row=>row.After?.PositionX!=0))
+                    throw new Exception("Group transform review is not the exact alignment.");
+                PoseField<TextBox>("GroupTransformPositionX").Text="10001";
+                await Task.Delay(100);
+                if(list.Items.OfType<GroupPoseReviewPanel.Row>().Any(row=>row.After is not null))
+                    throw new Exception("Invalid group input exposes a partial plan.");
+                Click(PoseField<Button>("GroupPoseAlignX"));
+                await Task.Delay(100);CaptureTestWindow(transform,"studio-group-dashboard-transform-preview");
+                Click(PoseField<Button>("GroupTransformCancel"));
+                if(await transformClosed is not null)throw new Exception("Group transform cancellation returned changes.");
+            }
+            finally{if(transform.IsVisible)transform.Close();await transformClosed;}
+            Unchanged();
+            var pivot=new GroupPivotWindow(poses);
+            var pivotClosed=pivot.ShowDialog<Dictionary<Guid,ForgeTransform2D>?>(this);
+            T PivotField<T>(string name) where T:Control=>pivot.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            try
+            {
+                Click(PivotField<Button>("GroupPoseTurnRight"));
+                var list=PivotField<ListBox>("GroupPivotPreviewRows");
+                var rows=list.Items.OfType<GroupPoseReviewPanel.Row>().ToArray();
+                if(rows.Length!=3||rows.Any(row=>!row.Changed||row.After?.RotationDegrees!=90)||
+                    rows.Single(row=>row.Id==a.Id).After?.PositionY!=-100||rows.Single(row=>row.Id==c.Id).After?.PositionY!=100)
+                    throw new Exception("Pivot preview did not use the exact authored group center.");
+                PivotField<TextBox>("GroupPivotPreviewSearch").Text=c.Id.ToString("D");
+                await Task.Delay(100);
+                if(!list.Items.OfType<GroupPoseReviewPanel.Row>().Select(row=>row.Id).SequenceEqual(new[]{c.Id}))
+                    throw new Exception("Pivot review search did not preserve the exact UUID.");
+                PivotField<TextBox>("GroupPivotPreviewSearch").Text="";
+                await Task.Delay(100);CaptureTestWindow(pivot,"studio-group-dashboard-pivot-preview");
+                Click(PivotField<Button>("GroupPivotCancel"));
+                if(await pivotClosed is not null)throw new Exception("Pivot review cancellation returned changes.");
+            }
+            finally{if(pivot.IsVisible)pivot.Close();await pivotClosed;}
+            Unchanged();
             Click(GroupAppearanceButton);
             for(int i=0;i<100&&!OwnedWindows.OfType<GroupAppearanceWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
             var appearance=OwnedWindows.OfType<GroupAppearanceWindow>().Single(w=>w.IsVisible);
