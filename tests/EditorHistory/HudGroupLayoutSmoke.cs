@@ -70,10 +70,17 @@ public partial class MainWindow
                         throw new Exception("HUD compact geometry field clipped: " + key);
                 }
             }
-            CheckCompactFields();
+            void CheckQuickActions()
+            {
+                foreach(string name in new[]{"HudStudioAddText","HudStudioAddButton","HudStudioAddMeter","HudStudioAddImage","HudStudioDuplicate","HudStudioRemove",
+                    "HudStudioReadyTemplates","HudAddReadyControls","HudAddReadyArt"})
+                    if(Find<Button>(editor,name) is not {IsEffectivelyVisible:true,Bounds.Width:>24})
+                        throw new Exception("HUD quick action was hidden or clipped: "+name);
+            }
+            CheckCompactFields();CheckQuickActions();
             editor.Width = editor.MinWidth;
             await Until(() => editor.Bounds.Width <= editor.MinWidth + 2 && layer.Bounds.Width > 100, "HUD minimum width not arranged.");
-            CheckCompactFields();
+            CheckCompactFields();CheckQuickActions();
             editor.Width = originalWindowWidth;
             await Until(() => Math.Abs(editor.Bounds.Width - originalBoundsWidth) < 3 && layer.Bounds.Width > 200, "HUD normal width not restored.");
             if (!guides.IsChecked.GetValueOrDefault() || !layer.ShowAnchorGuides || anchor.SelectedIndex != (int)HudAnchor.TopLeft ||
@@ -107,7 +114,25 @@ public partial class MainWindow
             await Until(() => layer.Bounds.Height > 1 && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
                 "HUD studio did not show the actual 16:9 preview.");
             CaptureTestWindow(editor, "hud-studio-anchor");
-            list.SelectedIndex = Array.FindIndex(Elements(original), item => item.Id == a.Id);
+            var duplicate=Find<Button>(editor,"HudStudioDuplicate");
+            if(!duplicate.IsEnabled)throw new Exception("Selected meter has no copy action.");
+            duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>layer.Document!().Meters.Length==2&&layer.Selected?.Invoke()!=c.Id,"Meter copy did not select its new identity.");
+            var draft=layer.Document!();
+            var copy=draft.Meters.Single(m=>m.Id!=c.Id);
+            if(copy!=(c with {Id=copy.Id,OffsetX=40,OffsetY=92})||draft.Meters.Single(m=>m.Id==c.Id)!=c||
+                layer.Selected?.Invoke()!=copy.Id)
+                throw new Exception("Meter copy did not preserve the exact authored binding, style or source.");
+            list.SelectedIndex=Array.FindIndex(Elements(draft),item=>item.Id==b.Id);
+            await Until(()=>layer.Selected?.Invoke()==b.Id&&duplicate.IsEnabled,"Button copy fixture could not select the original.");
+            duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>layer.Document!().Buttons.Length==2&&layer.Selected?.Invoke()!=b.Id,"Button copy did not select its new identity.");
+            draft=layer.Document!();
+            var buttonCopy=draft.Buttons.Single(button=>button.Id!=b.Id);
+            if(buttonCopy!=(b with {Id=buttonCopy.Id,OffsetX=16,OffsetY=16})||draft.Buttons.Single(button=>button.Id==b.Id)!=b||
+                layer.Selected?.Invoke()!=buttonCopy.Id||copy.Id==buttonCopy.Id)
+                throw new Exception("Button copy lost its independent UUID, anchor or properties.");
+            list.SelectedIndex = Array.FindIndex(Elements(draft), item => item.Id == a.Id);
             await Until(() => layer.Selected?.Invoke() == a.Id && !Find<StackPanel>(editor, "HudStudioMeterGroup").IsEffectivelyVisible,
                 "HUD text did not hide irrelevant meter settings.");
             snapEnabled.IsChecked = false; snapStep.SelectedIndex = 3;
@@ -117,6 +142,34 @@ public partial class MainWindow
         finally { if (dialog?.IsVisible == true) dialog.Close(null); await action; }
         if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
             throw new Exception("Cancelling HUD studio modified authored scene.");
+        // Apply one real copy as a normal scene-history edit; the cancelled draft above must not leak.
+        dialog=null;
+        var saveAction=ShowHudEditorAsync();
+        try
+        {
+            await Until(()=>(dialog=OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,
+                "HUD duplicate save did not reopen.");
+            var editor=dialog!;
+            var list=Find<ListBox>(editor,"HudElementList");
+            var layer=editor.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+            list.SelectedIndex=Array.FindIndex(Elements(original),item=>item.Id==b.Id);
+            var duplicate=Find<Button>(editor,"HudStudioDuplicate");
+            await Until(()=>layer.Selected?.Invoke()==b.Id&&duplicate.IsEnabled,"HUD duplicate save fixture was not ready.");
+            duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>layer.Document!().Buttons.Length==2,"HUD duplicate was not staged.");
+            editor.GetVisualDescendants().OfType<Button>().Single(button=>Equals(button.Content,EditorLocalization.Get("SaveNow")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!editor.IsVisible,"HUD duplicate draft was not saved.");
+            await saveAction;
+            var savedHud=SceneHud.Read(_currentScene!);
+            if(savedHud.Buttons.Length!=2||savedHud.Meters.Length!=1||savedHud.Buttons.Single(button=>button.Id==b.Id)!=b||
+                !UndoMenu.IsEnabled||!HasChanges||!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
+                throw new Exception("HUD duplicate save did not use ordinary one-command history or leaked the cancelled draft.");
+            MoveHistory(false);
+            if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges)
+                throw new Exception("One Undo did not restore the original HUD.");
+        }
+        finally {if(dialog?.IsVisible==true)dialog.Close(null);await saveAction;}
     }
 
     /// <summary>Exercise the ordinary HUD modal, marquee selection, geometry commands and whole-scene history.</summary>

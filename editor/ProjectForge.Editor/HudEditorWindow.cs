@@ -48,7 +48,7 @@ internal sealed partial class HudEditorWindow : Window
     private readonly TextBox _rotation = new() { Text = "0" };
     private readonly HudManipulationLayer _manipulation = new();
     private readonly HudPreviewCanvas _preview = new();
-    private readonly Button _remove, _apply;
+    private readonly Button _remove, _apply, _duplicate;
     private bool _refreshing;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
@@ -166,15 +166,44 @@ internal sealed partial class HudEditorWindow : Window
             else if(e.Key==Key.Escape&&!string.IsNullOrEmpty(find.Text)){find.Text="";e.Handled=true;}
         };
         KeyDown+=(_,e)=>{if(e.Key==Key.F&&e.KeyModifiers==KeyModifiers.Control){find.Focus();find.SelectAll();e.Handled=true;}};
-        var listButtons = new WrapPanel();
-        // Put direct creation first; ready sets and reuse remain available in the same list.
-        listButtons.Children.Add(Button("HudAdd", Add));
-        listButtons.Children.Add(Button("HudAddButton", AddButton));
-        listButtons.Children.Add(Button("HudAddMeter", AddMeter));
-        listButtons.Children.Add(Button("HudAddImage", AddImage));
-        _remove = Button("HudRemove", Remove);
-        listButtons.Children.Add(_remove);
-        listButtons.Children.Add(Button("GenreTemplates", PickGenre));
+        // Always expose basic creation and selection actions; the ready library is the first scrollable group.
+        Button Compact(Button command, string shortKey, string? name = null)
+        {
+            if(name is not null)command.Name=name;
+            string full=command.Content?.ToString()??T(shortKey);
+            ToolTip.SetTip(command,full);
+            Avalonia.Automation.AutomationProperties.SetName(command,full);
+            command.ContentTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((_,_)=>new TextBlock
+                {Text=T(shortKey),TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center});
+            command.Padding=new Thickness(5,3);command.Margin=new Thickness(0);command.FontSize=12;
+            command.HorizontalAlignment=HorizontalAlignment.Stretch;
+            return command;
+        }
+        var quick=new Grid { Name="HudStudioCreateGrid",ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto,Auto"),ColumnSpacing=4,RowSpacing=4 };
+        void Quick(Button command,int row,int column)
+        {Grid.SetRow(command,row);Grid.SetColumn(command,column);quick.Children.Add(command);}
+        Quick(Compact(Button("HudAdd",Add),"HudStudioAddTextShort","HudStudioAddText"),0,0);
+        Quick(Compact(Button("HudAddButton",AddButton),"HudStudioAddButtonShort","HudStudioAddButton"),0,1);
+        Quick(Compact(Button("HudAddMeter",AddMeter),"HudStudioAddMeterShort","HudStudioAddMeter"),1,0);
+        Quick(Compact(Button("HudAddImage",AddImage),"HudStudioAddImageShort","HudStudioAddImage"),1,1);
+        _duplicate=Compact(Button("HudStudioDuplicate",DuplicateSelected),"HudStudioDuplicateShort","HudStudioDuplicate");
+        _remove=Compact(Button("HudRemove",Remove),"HudStudioRemoveShort","HudStudioRemove");
+        Quick(_duplicate,2,0);Quick(_remove,2,1);
+        var listButtons=new WrapPanel();
+        var libraryHeader=new TextBlock {Text=T("HudStudioReadyLabel"),Foreground=Brush.Parse("#FFC070"),FontSize=12,FontWeight=FontWeight.SemiBold};
+        var genre=Compact(Button("GenreTemplates",PickGenre),"HudStudioReadyTemplatesShort","HudStudioReadyTemplates");
+        var readyControls=Compact(Button("HudReadyControls",async()=>await AddReadyControlsAsync()),"HudStudioReadyButtonsShort","HudAddReadyControls");
+        ToolTip.SetTip(readyControls,T("HudReadyControlsHelp"));
+        var readyArt=Compact(Button("HudArtTitle",async()=>await AddReadyArtAsync()),"HudStudioReadyArtShort","HudAddReadyArt");
+        readyArt.IsEnabled=projectDirectory is not null;
+        ToolTip.SetTip(readyArt,T("HudArtHelp"));
+        var ready=new Grid {Name="HudStudioReadyGrid",ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto"),ColumnSpacing=4,RowSpacing=4};
+        Grid.SetColumnSpan(genre,2);ready.Children.Add(genre);
+        Grid.SetRow(readyControls,1);ready.Children.Add(readyControls);
+        Grid.SetRow(readyArt,1);Grid.SetColumn(readyArt,1);ready.Children.Add(readyArt);
+        var frameButton=Button("HudAddFrame",AddFrame);frameButton.Name="HudAddFrame";
+        frameButton.IsEnabled=projectDirectory is not null;
+        ToolTip.SetTip(frameButton,T("HudAddFrameHint"));listButtons.Children.Add(frameButton);
         AddHudReuseTools(listButtons);
         if(owned.Length>0)
         {
@@ -186,15 +215,6 @@ internal sealed partial class HudEditorWindow : Window
             ToolTip.SetTip(pick,T("HudOwnHint"));
             listButtons.Children.Add(pick);
         }
-        var readyControls=Button("HudReadyControls",async()=>await AddReadyControlsAsync());readyControls.Name="HudAddReadyControls";
-        ToolTip.SetTip(readyControls,T("HudReadyControlsHelp"));listButtons.Children.Add(readyControls);
-        var readyArt=Button("HudArtTitle",async ()=>await AddReadyArtAsync());readyArt.Name="HudAddReadyArt";
-        readyArt.IsEnabled=projectDirectory is not null;
-        ToolTip.SetTip(readyArt,T("HudArtHelp"));listButtons.Children.Add(readyArt);
-        var frameButton=Button("HudAddFrame",AddFrame);frameButton.Name="HudAddFrame";
-        frameButton.IsEnabled=projectDirectory is not null;
-        ToolTip.SetTip(frameButton,T("HudAddFrameHint"));
-        listButtons.Children.Add(frameButton);
         AddInventoryCounterTools(listButtons);
         foreach (var command in listButtons.Children.OfType<Button>())
         {
@@ -202,7 +222,8 @@ internal sealed partial class HudEditorWindow : Window
             command.Padding = new Thickness(6, 3);
             command.Margin = new Thickness(0, 0, 3, 3);
         }
-        var commands=new ScrollViewer {Content=listButtons,MaxHeight=160,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        var more=new ScrollViewer {Content=listButtons,MaxHeight=58,VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled};
+        var commands=new StackPanel {Spacing=4,Children={quick,libraryHeader,ready,more}};
         Grid.SetRow(commands,2);listPanel.Children.Add(commands);
         var elementsPane=StudioDialog.Section(T("HudStudioElements"),listPanel);
         Grid.SetRow(elementsPane,1);grid.Children.Add(elementsPane);
@@ -352,6 +373,7 @@ internal sealed partial class HudEditorWindow : Window
         RefreshGroupLayoutTools();
         RefreshInventoryCounterTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
+        _duplicate.IsEnabled=selected&&CanDuplicate(Items[index]);
         foreach (var field in _numbers) field.IsEnabled = selected;
         _initialHidden.IsEnabled=selected;_initialDisabled.IsVisible=selected&&Items[index] is HudButton;
         _background.IsEnabled = selected && (Items[index] is HudButton or HudMeter);
@@ -593,6 +615,42 @@ internal sealed partial class HudEditorWindow : Window
     {
         var list = items.ToArray();
         return _draft with { Texts = list.Where(x => x is not HudButton and not HudMeter and not HudImage).ToArray(), Buttons = list.OfType<HudButton>().ToArray(), Meters = list.OfType<HudMeter>().ToArray(), Images = list.OfType<HudImage>().ToArray() };
+    }
+
+    /// <summary>Check the actual authored type quota before constructing an independent duplicate.</summary>
+    private bool CanDuplicate(HudText item)=>item switch
+    {
+        HudButton=>_draft.Buttons.Length<HudLayout.MaxButtons,
+        HudImage=>_draft.Images.Length<HudLayout.MaxImages,
+        HudMeter=>_draft.Meters.Length<HudLayout.MaxMeters,
+        _=>_draft.Texts.Length<HudLayout.MaxTexts
+    };
+
+    /// <summary>Clone the selected draft element with a fresh UUID and a visible in-bounds offset, retaining styling and bindings.</summary>
+    private void DuplicateSelected()
+    {
+        int index=_list.SelectedIndex;
+        if(index<0||index>=Items.Length)return;
+        if(!CanDuplicate(Items[index])){_status.Text=T("HudLimit");return;}
+        if(!Apply())return;
+        var item=Items[index];
+        // Derive the new offsets from the real reference placement so edge-anchored and centered elements move correctly.
+        var position=HudLayout.Arrange(_draft,HudLayout.ReferenceWidth,HudLayout.ReferenceHeight).Single(p=>p.Element.Id==item.Id);
+        double maxX=HudLayout.ReferenceWidth-position.Width,maxY=HudLayout.ReferenceHeight-position.Height;
+        static double Shift(double value,double maximum)=>value+16<=maximum?value+16:
+            value>=16?value-16:value<maximum/2?maximum:0;
+        double x=Shift(position.X,maxX),y=Shift(position.Y,maxY);
+        double offsetX=item.Anchor switch
+        {HudAnchor.TopRight or HudAnchor.BottomRight=>maxX-x,HudAnchor.Center=>x-maxX/2,_=>x};
+        double offsetY=item.Anchor switch
+        {HudAnchor.BottomLeft or HudAnchor.BottomRight=>maxY-y,HudAnchor.Center=>y-maxY/2,_=>y};
+        var copy=item with {Id=Guid.NewGuid(),OffsetX=offsetX,OffsetY=offsetY};
+        var candidate=WithItems(Items.Append(copy));
+        HudLayout.Validate(candidate);
+        _draft=candidate;
+        Refresh(Array.FindIndex(Items,element=>element.Id==copy.Id));
+        // Button events belong to the exact original button UUID and are deliberately not cloned.
+        _status.Text=item is HudButton?T("HudStudioDuplicateButtonNote"):T("HudStudioDuplicateDone");
     }
 
     /// <summary>Removes the selected item from the draft only; closing without save keeps the original document.</summary>

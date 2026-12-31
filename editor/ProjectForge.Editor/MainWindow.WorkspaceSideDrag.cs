@@ -60,8 +60,8 @@ public partial class MainWindow
             var cue = new Border
             {
                 Name = "WorkspaceSideDropCue", IsHitTestVisible = false, ZIndex = 100,
-                Background = new SolidColorBrush(Color.Parse("#102AD6C0")),
-                BorderBrush = Brushes.MediumAquamarine, BorderThickness = new Thickness(2),
+                Background = new SolidColorBrush(Color.Parse("#20FFC070")),
+                BorderBrush = new SolidColorBrush(Color.Parse("#FFC070")), BorderThickness = new Thickness(2),
                 Child = new Border { Background = new SolidColorBrush(Color.Parse("#E0293A45")),
                     Padding = new Thickness(6,4), HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(5),

@@ -62,8 +62,94 @@ public partial class MainWindow
             SceneSelectionSetsButton.IsEffectivelyVisible||ChangeHierarchyParentButton.IsEffectivelyVisible||
             !SceneObjectCountText.IsEffectivelyVisible)
             throw new Exception("Clean Studio hierarchy did not keep tree and count while folding secondary commands.");
+        // The four real tools have distinct gesture semantics. Changing tool and cancelling an actual preview
+        // must never modify the scene, selection or history; the automatic mode remains the default.
+        var toolBaseline=_currentScene!;
+        var target=toolBaseline.Entities.Single(entity=>entity.Id==items[0].Id);
+        var pose=ForgeSceneTransform2D.Read(target);
+        var center=ScreenCenter(pose);
+        var handles=Handles(target);
+        var selectionBeforeTools=SelectedIds();
+        foreach(var modeButton in new[]{StudioSelectTool,StudioMoveTool,StudioRotateTool,StudioScaleTool})
+            if(!modeButton.IsEffectivelyVisible||modeButton.Bounds.Width<20)
+                throw new Exception("A Studio transform tool is inaccessible.");
+        void Activate(Button button)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!button.Classes.Contains("primary")||
+                new[]{StudioSelectTool,StudioMoveTool,StudioRotateTool,StudioScaleTool}.Count(b=>b.Classes.Contains("primary"))!=1)
+                throw new Exception("Studio transform mode is not visibly exclusive.");
+        }
+        Activate(StudioSelectTool);
+        if(ResolveStudioDrag(target,target,center)!=(target,(DragTool?)null)||
+            ResolveStudioDrag(target,null,handles.Turn).Tool is not null)
+            throw new Exception("Select tool starts a gesture.");
+        Activate(StudioRotateTool);
+        if(ResolveStudioDrag(target,null,handles.Turn)!=(target,(DragTool?)DragTool.Rotate)||
+            ResolveStudioDrag(target,target,center).Tool is not null)
+            throw new Exception("Rotate tool did not pick the actual rotation handle or allowed its pivot.");
+        var arm=handles.Turn-center;
+        BeginTransform(target,handles.Turn,DragTool.Rotate);
+        PreviewTransform(center+new Vector(-arm.Y,arm.X),false);
+        if(Math.Abs(ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e=>e.Id==target.Id)).RotationDegrees-pose.RotationDegrees-90)>1e-8)
+            throw new Exception("Rotate tool did not reach actual transform preview.");
+        FinishTransform(true);
+        Activate(StudioScaleTool);
+        if(ResolveStudioDrag(target,null,handles.Scale)!=(target,(DragTool?)DragTool.Scale))
+            throw new Exception("Scale tool did not pick the actual scaling handle.");
+        BeginTransform(target,handles.Scale,DragTool.Scale);
+        PreviewTransform(center+(handles.Scale-center)*2,false);
+        var scaled=ForgeSceneTransform2D.Read(_currentScene!.Entities.Single(e=>e.Id==target.Id));
+        if(Math.Abs(scaled.ScaleX-pose.ScaleX*2)>1e-8||Math.Abs(scaled.ScaleY-pose.ScaleY*2)>1e-8)
+            throw new Exception("Scale tool did not reach actual transform preview.");
+        FinishTransform(true);
+        Activate(StudioMoveTool);
+        if(ResolveStudioDrag(target,target,center)!=(target,(DragTool?)DragTool.Move)||
+            ResolveStudioDrag(target,null,handles.Turn).Tool!=DragTool.Rotate||
+            !ReferenceEquals(toolBaseline,_currentScene)||!SelectedIds().SequenceEqual(selectionBeforeTools)||UndoMenu.IsEnabled||HasChanges)
+            throw new Exception("Tool changes and cancelled previews did not restore the normal Studio state.");
         CaptureTestWindow(this,"studio-reference-layout");
 
+        // Panel settings now show a live diagram of the requested layout, not a second editable scene.
+        var workspaceBaseline=CapturePanels();
+        var collapsedBeforeSettings=_bottomPanelCollapsed;
+        var settings=BuildWorkspaceSettingsDialog();
+        var shown=settings.ShowDialog(this);
+        try
+        {
+            await Until(()=>settings.IsVisible&&settings.GetVisualDescendants().OfType<Grid>()
+                .Any(grid=>grid.Name=="WorkspaceDraftPreview"&&grid.Bounds.Height>100),"Workspace layout diagram did not settle.");
+            T ByName<T>(string name) where T:Control => settings.GetVisualDescendants().OfType<T>().Single(control=>control.Name==name);
+            var diagram=ByName<Grid>("WorkspaceDraftPreview");
+            Border Cell(string name)=>diagram.Children.OfType<Border>().Single(cell=>cell.Name==name);
+            var swapped=ByName<CheckBox>("WorkspaceSwapSides");
+            var across=ByName<CheckBox>("WorkspaceOutputAcrossWidth");
+            var hierarchy=ByName<CheckBox>("WorkspaceHierarchy");
+            var inspector=ByName<CheckBox>("WorkspaceInspector");
+            var resources=ByName<CheckBox>("WorkspaceResourceTab");
+            swapped.IsChecked=true;across.IsChecked=true;resources.IsChecked=true;
+            hierarchy.IsChecked=true;inspector.IsChecked=true;
+            if(Grid.GetColumn(Cell("WorkspacePreviewHierarchy"))!=2||Grid.GetColumn(Cell("WorkspacePreviewInspector"))!=0||
+                Grid.GetColumnSpan(Cell("WorkspacePreviewBottom"))!=3||Grid.GetRowSpan(Cell("WorkspacePreviewHierarchy"))!=1)
+                throw new Exception("Workspace diagram does not reflect swapped/full-width layout.");
+            hierarchy.IsChecked=false;
+            if(diagram.Children.OfType<Border>().Any(cell=>cell.Name=="WorkspacePreviewHierarchy")||
+                diagram.ColumnDefinitions[2].Width.Value!=0)
+                throw new Exception("Workspace diagram still reserves a hidden pane.");
+            ByName<Button>("WorkspaceResetDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(Grid.GetColumn(Cell("WorkspacePreviewHierarchy"))!=0||Grid.GetColumn(Cell("WorkspacePreviewInspector"))!=2||
+                Grid.GetColumnSpan(Cell("WorkspacePreviewBottom"))!=2||resources.IsChecked==true)
+                throw new Exception("Workspace reset did not restore the default draft.");
+            if(CapturePanels()!=workspaceBaseline||_bottomPanelCollapsed!=collapsedBeforeSettings||
+                !ReferenceEquals(toolBaseline,_currentScene)||!SelectedIds().SequenceEqual(selectionBeforeTools)||HasChanges)
+                throw new Exception("Workspace diagram changed the real workspace before confirmation.");
+            CaptureTestWindow(settings,"studio-workspace-layout");
+            ByName<Button>("WorkspaceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await shown;
+        }
+        finally {if(settings.IsVisible)settings.Close(); await shown;}
+        if(CapturePanels()!=workspaceBaseline||_bottomPanelCollapsed!=collapsedBeforeSettings||HasChanges)
+            throw new Exception("Cancelling workspace settings changed the original layout.");
         // Direct footer tabs use the same real dock; no synthetic lists, scene or selection changes.
         var initialScene = _currentScene;
         foreach (var (tab, kind) in new (Button, ProjectResourceKind?)[] {

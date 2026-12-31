@@ -627,6 +627,11 @@
                         Padding="3" Margin="7,5" ToolTip.Tip="{DynamicResource TransformHelp}">
                   <WrapPanel>
                 
+                <Button x:Name="StudioSelectTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioSelectToolHint}" AutomationProperties.Name="{DynamicResource StudioSelectToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioSelectTool}" StrokeThickness="1.6" Data="M4,2 L4,19 L9,14 13,21 16,19 12,12 19,12 Z"/></Button>
+                <Button x:Name="StudioMoveTool" Classes="primary" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioMoveToolHint}" AutomationProperties.Name="{DynamicResource StudioMoveToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioMoveTool}" StrokeThickness="1.6" Data="M12,2 V22 M2,12 H22 M8,6 L12,2 16,6 M8,18 L12,22 16,18 M6,8 L2,12 6,16 M18,8 L22,12 18,16"/></Button>
+                <Button x:Name="StudioRotateTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioRotateToolHint}" AutomationProperties.Name="{DynamicResource StudioRotateToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioRotateTool}" StrokeThickness="1.6" Data="M20,10 A8,8 0 1 0 20,15 M20,4 V10 H14"/></Button>
+                <Button x:Name="StudioScaleTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioScaleToolHint}" AutomationProperties.Name="{DynamicResource StudioScaleToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioScaleTool}" StrokeThickness="1.6" Data="M3,21 L21,3 M13,3 H21 V11 M3,13 V21 H11"/></Button>
+                <Border Width="1" Background="#485668" Margin="3,3,5,3"/>
                 <Button x:Name="StudioGrid" Padding="6,3" Click="OnStudioGrid" Margin="0,0,3,0">
                   <StackPanel Orientation="Horizontal" Spacing="4">
                     <Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioGrid}" StrokeThickness="1.5" Data="M3,3 H21 V21 H3 Z M9,3 V21 M15,3 V21 M3,9 H21 M3,15 H21"/>
