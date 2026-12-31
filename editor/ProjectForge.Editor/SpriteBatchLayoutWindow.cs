@@ -1,170 +1,245 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
-using System.Globalization;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Multi-resource basket, explicit world grid and exact read-only review before creation.</summary>
-internal sealed class SpriteBatchLayoutWindow : Window
+/// <summary>Studio resource basket with exact ordered placement, static collider option and bounded real-image review.</summary>
+internal sealed class SpriteBatchLayoutWindow:Window
 {
     private readonly ProjectResourceEntry[] _all;
-    private readonly List<ProjectResourceEntry> _chosen = [];
-    private readonly Func<SpriteBatchRequest, CancellationToken, Task<SpriteBatchReview>> _inspect;
-    private readonly CancellationTokenSource _stop = new();
-    private readonly ListBox _available = new() { Name = "BatchSpriteAvailable", SelectionMode = SelectionMode.Multiple };
-    private readonly ListBox _basket = new() { Name = "BatchSpriteBasket", SelectionMode = SelectionMode.Multiple };
-    private readonly TextBox _search = new() { Name = "BatchSpriteSearch", MaxLength = 200 };
-    private readonly TextBox _columns = new() { Name = "BatchSpriteColumns", Text = "4", MaxLength = 2 };
-    private readonly TextBox _gap = new() { Name = "BatchSpriteGap", Text = "16", MaxLength = 3 };
-    private readonly TextBox _x = new() { Name = "BatchSpriteX", MaxLength = 20 };
-    private readonly TextBox _y = new() { Name = "BatchSpriteY", MaxLength = 20 };
-    private readonly Button _add = new() { Name = "BatchSpriteAdd" }, _remove = new() { Name = "BatchSpriteRemove" };
-    private readonly Button _reviewButton = new() { Name = "BatchSpriteReview" }, _apply = new() { Name = "BatchSpriteApply", IsEnabled = false };
-    private readonly SelectableTextBlock _report = new() { Name = "BatchSpriteReport", TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _count = new() { Name = "BatchSpriteCount", TextWrapping = TextWrapping.Wrap };
-    private readonly Canvas _scheme = new() { Name = "BatchSpriteScheme", Width = 270, Height = 126, Background = new SolidColorBrush(Color.Parse("#252A35")), IsVisible = false };
+    private readonly List<ProjectResourceEntry> _chosen=[];
+    private readonly Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> _inspect;
+    private readonly CancellationTokenSource _stop=new();
+    private readonly ListBox _available=new(){Name="BatchSpriteAvailable",SelectionMode=SelectionMode.Multiple};
+    private readonly ListBox _basket=new(){Name="BatchSpriteBasket",SelectionMode=SelectionMode.Multiple};
+    private readonly ListBox _rows=new(){Name="BatchSpriteRows"};
+    private readonly TextBox _search=new(){Name="BatchSpriteSearch",MaxLength=200};
+    private readonly TextBox _columns=new(){Name="BatchSpriteColumns",Text="4",MaxLength=2};
+    private readonly TextBox _gap=new(){Name="BatchSpriteGap",Text="16",MaxLength=3};
+    private readonly TextBox _x=new(){Name="BatchSpriteX",MaxLength=24},_y=new(){Name="BatchSpriteY",MaxLength=24};
+    private readonly CheckBox _collider=new(){Name="BatchSpriteCollider"};
+    private readonly Button _add=new(){Name="BatchSpriteAdd"},_addAll=new(){Name="BatchSpriteAddAll"},_remove=new(){Name="BatchSpriteRemove"},
+        _clear=new(){Name="BatchSpriteClear"},_up=new(){Name="BatchSpriteUp"},_down=new(){Name="BatchSpriteDown"};
+    private readonly Button _reviewButton=new(){Name="BatchSpriteReview"},_apply=new(){Name="BatchSpriteApply",IsEnabled=false};
+    private readonly SelectableTextBlock _report=new(){Name="BatchSpriteReport",TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _count=new(){Name="BatchSpriteCount",TextWrapping=TextWrapping.Wrap},_found=new(){Name="BatchSpriteFound",FontSize=11};
+    private readonly Canvas _scheme=new(){Name="BatchSpriteScheme",Width=540,Height=245,Background=Brush.Parse("#171C25"),IsVisible=false};
+    private readonly TextBlock _placeholder=new(){TextWrapping=TextWrapping.Wrap,HorizontalAlignment=HorizontalAlignment.Center,
+        VerticalAlignment=VerticalAlignment.Center,TextAlignment=TextAlignment.Center,MaxWidth=280,Opacity=.8};
+    private readonly List<Border> _markers=[];
+    private SpriteBatchVisualReview? _visual;
     private SpriteBatchReview? _review;
-    private bool _busy, _closed;
-    private static string T(string key) => EditorLocalization.Get(key);
+    private bool _busy,_closed,_refreshing;
+    private static string T(string key)=>EditorLocalization.Get(key);
 
-    internal SpriteBatchLayoutWindow(ProjectResourceEntry source, ProjectResourceEntry[] entries, double x, double y,
-        Func<SpriteBatchRequest, CancellationToken, Task<SpriteBatchReview>> inspect)
+    internal SpriteBatchLayoutWindow(ProjectResourceEntry source,ProjectResourceEntry[] entries,double x,double y,
+        Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> inspect)
     {
-        _all = entries; _inspect = inspect;
-        if (entries.FirstOrDefault(e => e.RelativePath == source.RelativePath) is { } initial) _chosen.Add(initial);
-        _x.Text = x.ToString("0.##", CultureInfo.InvariantCulture); _y.Text = y.ToString("0.##", CultureInfo.InvariantCulture);
-        Title = T("BatchSpriteTitle"); Width = 860; Height = 650; MinWidth = 680; MinHeight = 500;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        var root = new Grid { Margin = new Thickness(14), RowDefinitions = new("Auto,1.1*,Auto,*,Auto"), RowSpacing = 8 };
-        root.Children.Add(new TextBlock { Text = T("BatchSpriteHelp"), TextWrapping = TextWrapping.Wrap });
-        var baskets = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 10 };
-        var left = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 4 };
-        var right = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 4 };
-        _search.PlaceholderText = T("ResourceSearch");
-        foreach (var list in new[] { _available, _basket })
-            list.ItemTemplate = new FuncDataTemplate<ProjectResourceEntry>((entry, _) => new TextBlock
-                { Text = entry?.RelativePath ?? "", TextTrimming = TextTrimming.CharacterEllipsis });
-        _add.Content = T("BatchSpriteAdd"); _remove.Content = T("BatchSpriteRemove");
-        left.Children.Add(_search); Grid.SetRow(_available, 1); left.Children.Add(_available); Grid.SetRow(_add, 2); left.Children.Add(_add);
-        right.Children.Add(_count); Grid.SetRow(_basket, 1); right.Children.Add(_basket); Grid.SetRow(_remove, 2); right.Children.Add(_remove);
-        baskets.Children.Add(left); Grid.SetColumn(right, 1); baskets.Children.Add(right); Grid.SetRow(baskets, 1); root.Children.Add(baskets);
-        var fields = new Grid { ColumnDefinitions = new("*,*,*,*"), ColumnSpacing = 8 };
-        var boxes = new[] { _columns, _gap, _x, _y };
-        string[] labels = ["BatchSpriteColumns", "BatchSpriteGap", "BatchSpriteX", "BatchSpriteY"];
-        for (int i = 0; i < boxes.Length; i++)
+        _all=entries;_inspect=inspect;
+        if(entries.FirstOrDefault(e=>e.RelativePath==source.RelativePath) is {} initial)_chosen.Add(initial);
+        _x.Text=x.ToString("0.########",CultureInfo.InvariantCulture);_y.Text=y.ToString("0.########",CultureInfo.InvariantCulture);
+        Title=T("BatchSpriteTitle");Width=1100;Height=740;MinWidth=760;MinHeight=530;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var root=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("342,6,*"),RowSpacing=8,ColumnSpacing=6};
+        root.ColumnDefinitions[0].MinWidth=240;root.ColumnDefinitions[2].MinWidth=330;
+        var header=StudioAssetCatalog.Surface(new TextBlock{Text=T("BatchSpriteStudioHelp"),TextWrapping=TextWrapping.Wrap});
+        Grid.SetColumnSpan(header,3);root.Children.Add(header);
+        _search.PlaceholderText=T("ResourceSearch");
+        foreach(var list in new[]{_available,_basket})
+            list.ItemTemplate=new FuncDataTemplate<ProjectResourceEntry>((entry,_)=>
+            {
+                if(entry is null)return null;
+                string prefix=ReferenceEquals(list,_basket)?(_chosen.FindIndex(e=>e.RelativePath==entry.RelativePath)+1)+". ":"";
+                return new StackPanel{Spacing=2,Margin=new Thickness(3),Children={
+                    new TextBlock{Text=prefix+Path.GetFileName(entry.RelativePath),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                    new TextBlock{Text=entry.RelativePath,FontSize=11,TextWrapping=TextWrapping.Wrap,Opacity=.8}}};
+            });
+        _add.Content=T("BatchSpriteAdd");_addAll.Content=T("BatchSpriteAddAll");_remove.Content=T("BatchSpriteRemove");
+        _clear.Content=T("BatchSpriteClear");_up.Content=T("BatchSpriteUp");_down.Content=T("BatchSpriteDown");
+        Grid Buttons(params Button[] buttons)
         {
-            var field = new StackPanel { Spacing = 3, Children = { new TextBlock { Text = T(labels[i]), TextWrapping = TextWrapping.Wrap }, boxes[i] } };
-            Grid.SetColumn(field, i); fields.Children.Add(field);
-            boxes[i].TextChanged += (_, _) => Invalidate();
+            var grid=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto"),ColumnSpacing=5,RowSpacing=4};
+            for(int i=0;i<buttons.Length;i++)
+            {buttons[i].HorizontalAlignment=HorizontalAlignment.Stretch;Grid.SetRow(buttons[i],i/2);Grid.SetColumn(buttons[i],i%2);grid.Children.Add(buttons[i]);}
+            return grid;
         }
-        Grid.SetRow(fields, 2); root.Children.Add(fields);
-        var details = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 8 };
-        details.Children.Add(_scheme);
-        var scroll = new ScrollViewer { Content = _report, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        Grid.SetColumn(scroll, 1); details.Children.Add(scroll); Grid.SetRow(details, 3); root.Children.Add(details);
-        _reviewButton.Content = T("BatchSpriteReview"); _apply.Content = T("BatchSpriteCreate");
-        var cancel = new Button { Name = "BatchSpriteCancel", Content = T("Cancel"), IsCancel = true };
-        var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
-            Spacing = 8, Children = { cancel, _reviewButton, _apply } };
-        Grid.SetRow(footer, 4); root.Children.Add(footer); Content = root;
-        _search.TextChanged += (_, _) => Filter();
-        _add.Click += (_, _) =>
+        var left=new Grid{RowDefinitions=new("Auto,*,Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
+        void Left(Control control,int row){Grid.SetRow(control,row);left.Children.Add(control);}
+        Left(_available,1);Left(_found,2);Left(Buttons(_add,_addAll),3);Left(_count,4);Left(_basket,5);Left(Buttons(_up,_down,_remove,_clear),6);
+        var leftSection=StudioDialog.Section(T("BatchSpriteStudioCatalog"),left);Grid.SetRow(leftSection,1);root.Children.Add(leftSection);
+        StudioDialog.Divider(root,1,1,"BatchSpriteDivider");
+        var fields=new Grid{ColumnDefinitions=new("*,*,*,*"),ColumnSpacing=6};
+        var boxes=new[]{_columns,_gap,_x,_y};string[] labels=["BatchSpriteColumns","BatchSpriteGap","BatchSpriteX","BatchSpriteY"];
+        for(int i=0;i<boxes.Length;i++)
         {
-            var requested = _available.SelectedItems!.OfType<ProjectResourceEntry>().Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
-            var adding = _available.Items.OfType<ProjectResourceEntry>().Where(e => requested.Contains(e.RelativePath) &&
-                !_chosen.Any(c => c.RelativePath == e.RelativePath)).ToArray();
-            if (_chosen.Count + adding.Length > SpriteBatchLayout.Limit)
-            { _report.Text = EditorLocalization.Format("BatchSpriteLimit", SpriteBatchLayout.Limit); return; }
-            _chosen.AddRange(adding); RefreshBasket();
-        };
-        _remove.Click += (_, _) =>
+            var field=new StackPanel{Spacing=3,Children={new TextBlock{Text=T(labels[i]),TextWrapping=TextWrapping.Wrap,FontSize=12},boxes[i]}};
+            Grid.SetColumn(field,i);fields.Children.Add(field);boxes[i].TextChanged+=(_,_)=>Invalidate();
+        }
+        _collider.Content=T("BatchSpriteCollider");ToolTip.SetTip(_collider,T("BatchSpriteColliderHelp"));_collider.IsCheckedChanged+=(_,_)=>Invalidate();
+        _placeholder.Text=T("BatchSpritePreviewFirst");
+        var planPanel=new Grid{Children={new Viewbox{Stretch=Stretch.Uniform,Child=_scheme},_placeholder}};
+        _rows.ItemTemplate=new FuncDataTemplate<SpriteBatchRow>((row,_)=>
         {
-            var remove = _basket.SelectedItems!.OfType<ProjectResourceEntry>().Select(e => e.RelativePath).ToHashSet(StringComparer.Ordinal);
-            _chosen.RemoveAll(e => remove.Contains(e.RelativePath)); RefreshBasket();
-        };
-        _reviewButton.Click += async (_, _) => await ReviewAsync();
-        _apply.Click += (_, _) =>
-        {
-            if (!_busy && _review is { } reviewed && Request() is { } current && reviewed.Request.Same(current)) Close(reviewed);
-        };
-        cancel.Click += (_, _) => Close();
-        Closed += (_, _) => { _closed = true; _stop.Cancel(); };
-        Filter(); RefreshBasket();
+            if(row is null)return null;
+            int index=Array.IndexOf(_review?.Rows??[],row);
+            var image=new Image{Width=42,Height=42,Stretch=Stretch.Uniform,
+                Source=index>=0&&_visual is {} visual&&index<visual.Thumbnails.Length?visual.Thumbnails[index]:null};
+            var text=new StackPanel{Spacing=2,Children={
+                new TextBlock{Text=(index+1)+". "+row.Name+" · "+row.Asset.Entry.RelativePath,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold},
+                new TextBlock{Text=EditorLocalization.Format("BatchSpriteRowDetails",row.Asset.Size.Width,row.Asset.Size.Height,row.Transform.PositionX,row.Transform.PositionY),FontSize=11,TextWrapping=TextWrapping.Wrap}}};
+            var grid=new Grid{Margin=new Thickness(3),ColumnDefinitions=new("46,*"),ColumnSpacing=6,Children={image}};
+            Grid.SetColumn(text,1);grid.Children.Add(text);return grid;
+        });
+        var right=new Grid{RowDefinitions=new("Auto,Auto,1.1*,*,Auto"),RowSpacing=6,Children={fields}};
+        Grid.SetRow(_collider,1);right.Children.Add(_collider);Grid.SetRow(planPanel,2);right.Children.Add(planPanel);
+        Grid.SetRow(_rows,3);right.Children.Add(_rows);Grid.SetRow(_report,4);right.Children.Add(_report);
+        var rightSection=StudioDialog.Section(T("BatchSpriteStudioPlan"),right);Grid.SetColumn(rightSection,2);Grid.SetRow(rightSection,1);root.Children.Add(rightSection);
+        _reviewButton.Content=T("BatchSpriteReview");_apply.Content=T("BatchSpriteCreate");_apply.Classes.Add("primary");
+        var cancel=new Button{Name="BatchSpriteCancel",Content=T("Cancel"),IsCancel=true};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_reviewButton,_apply}};
+        Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
+        _search.TextChanged+=(_,_)=>Filter();_available.SelectionChanged+=(_,_)=>UpdateActions();
+        _basket.SelectionChanged+=(_,_)=>UpdateActions();_rows.SelectionChanged+=(_,_)=>Highlight();
+        _add.Click+=(_,_)=>Add(false);_addAll.Click+=(_,_)=>Add(true);
+        _remove.Click+=(_,_)=>{var selected=SelectedBasket();_chosen.RemoveAll(e=>selected.Contains(e.RelativePath));RefreshBasket();};
+        _clear.Click+=(_,_)=>{_chosen.Clear();RefreshBasket();};
+        _up.Click+=(_,_)=>Move(true);_down.Click+=(_,_)=>Move(false);
+        _reviewButton.Click+=async(_,_)=>await ReviewAsync();
+        _apply.Click+=(_,_)=>{if(!_busy&&_review is {} reviewed&&Request() is {} current&&reviewed.Request.Same(current))Close(reviewed);};
+        cancel.Click+=(_,_)=>Close(null);
+        Closed+=(_,_)=>{_closed=true;_stop.Cancel();ClearVisual();};
+        RefreshBasket();
     }
 
-    /// <summary>Basket preserves exact paths even when the resource search changes.</summary>
-    private void Filter() => _available.ItemsSource = ProjectResourceCatalog.Filter(_all, ProjectResourceKind.Sprite, _search.Text);
-    private void RefreshBasket()
+    /// <summary>Filtering never alters the chosen ordered paths or a valid reviewed placement.</summary>
+    private void Filter()
     {
-        _basket.ItemsSource = _chosen.ToArray();
-        _count.Text = EditorLocalization.Format("BatchSpriteCount", _chosen.Count, SpriteBatchLayout.Limit);
-        Invalidate();
+        var chosen=_chosen.Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal);
+        var available=ProjectResourceCatalog.Filter(_all,ProjectResourceKind.Sprite,_search.Text).Where(e=>!chosen.Contains(e.RelativePath)).ToArray();
+        _available.ItemsSource=available;_found.Text=EditorLocalization.Format("BatchSpriteFound",available.Length);UpdateActions();
     }
-
-    /// <summary>Read raw current controls before review or confirmation, not a stale value-change event.</summary>
-    private SpriteBatchRequest? Request()
+    private HashSet<string> SelectedBasket()=>_basket.SelectedItems!.OfType<ProjectResourceEntry>().Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal);
+    private void UpdateActions()
     {
-        static bool Number(string? text, out double value) => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ||
-            double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
-        if (!int.TryParse(_columns.Text, out int columns) || !int.TryParse(_gap.Text, out int gap) ||
-            !Number(_x.Text, out double x) || !Number(_y.Text, out double y)) return null;
-        var request = new SpriteBatchRequest(_chosen.ToArray(), columns, gap, x, y);
-        return SpriteBatchLayout.Valid(request) ? request : null;
+        if(_refreshing)return;
+        var selected=SelectedBasket();
+        _add.IsEnabled=!_busy&&_available.SelectedItems!.Count>0;
+        _addAll.IsEnabled=!_busy&&_available.Items.Count>0;
+        _remove.IsEnabled=!_busy&&selected.Count>0;_clear.IsEnabled=!_busy&&_chosen.Count>0;
+        _up.IsEnabled=!_busy&&Enumerable.Range(1,Math.Max(0,_chosen.Count-1)).Any(i=>selected.Contains(_chosen[i].RelativePath)&&!selected.Contains(_chosen[i-1].RelativePath));
+        _down.IsEnabled=!_busy&&Enumerable.Range(0,Math.Max(0,_chosen.Count-1)).Any(i=>selected.Contains(_chosen[i].RelativePath)&&!selected.Contains(_chosen[i+1].RelativePath));
     }
-
-    private void Invalidate()
+    private void RefreshBasket(IReadOnlySet<string>? retain=null)
     {
-        _review = null; _apply.IsEnabled = false; _scheme.IsVisible = false; _scheme.Children.Clear();
-        _reviewButton.IsEnabled = !_busy && Request() is not null;
-        _report.Text = Request() is null ? T("BatchSpriteInvalid") : T("BatchSpriteReviewFirst");
-    }
-
-    /// <summary>Decode only chosen assets and render a size-proportional schematic plus every exact row.</summary>
-    private async Task ReviewAsync()
-    {
-        if (_busy || Request() is not { } request) return;
-        _busy = true; Invalidate();
-        _add.IsEnabled = _remove.IsEnabled = _search.IsEnabled = _available.IsEnabled = _basket.IsEnabled =
-            _columns.IsEnabled = _gap.IsEnabled = _x.IsEnabled = _y.IsEnabled = false;
-        _report.Text = T("ResourceLoading");
+        _refreshing=true;
         try
         {
-            var review = await _inspect(request, _stop.Token);
-            if (_closed || Request() is not { } current || !review.Request.Same(current)) return;
-            _review = review;
-            double left = review.Rows.Min(r => r.Transform.PositionX - r.Marker.Width / 2);
-            double top = review.Rows.Min(r => r.Transform.PositionY - r.Marker.Height / 2);
-            double width = review.Rows.Max(r => r.Transform.PositionX + r.Marker.Width / 2) - left;
-            double height = review.Rows.Max(r => r.Transform.PositionY + r.Marker.Height / 2) - top;
-            double scale = Math.Min((_scheme.Width - 12) / width, (_scheme.Height - 12) / height);
-            for (int i = 0; i < review.Rows.Length; i++)
-            {
-                var row = review.Rows[i];
-                var marker = new Border { Width = Math.Max(1, row.Marker.Width * scale), Height = Math.Max(1, row.Marker.Height * scale),
-                    Background = new SolidColorBrush(Color.Parse("#586C91")), BorderBrush = Brushes.LightSkyBlue, BorderThickness = new Thickness(1),
-                    Child = new TextBlock { Text = (i + 1).ToString(), FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center } };
-                Canvas.SetLeft(marker, 6 + (row.Transform.PositionX - row.Marker.Width / 2 - left) * scale);
-                Canvas.SetTop(marker, 6 + (row.Transform.PositionY - row.Marker.Height / 2 - top) * scale);
-                _scheme.Children.Add(marker);
-            }
-            _scheme.IsVisible = true;
-            _report.Text = string.Join("\n\n", review.Rows.Select((r, i) => $"{i + 1}. {r.Name} · {r.Asset.Entry.RelativePath}\n" +
-                $"{r.Asset.Size.Width}×{r.Asset.Size.Height} · X={r.Transform.PositionX:0.##}, Y={r.Transform.PositionY:0.##}"));
+            _basket.ItemsSource=_chosen.ToArray();
+            _basket.SelectedItems!.Clear();
+            if(retain is not null)
+                foreach(var entry in _chosen.Where(e=>retain.Contains(e.RelativePath)))_basket.SelectedItems!.Add(entry);
+            _count.Text=EditorLocalization.Format("BatchSpriteCount",_chosen.Count,SpriteBatchLayout.Limit);
+            Filter();
         }
-        catch (Exception error) { if (!_closed) _report.Text = error.Message; }
+        finally{_refreshing=false;}
+        UpdateActions();Invalidate();
+    }
+    private void Add(bool all)
+    {
+        if(_busy)return;
+        var requested=_available.SelectedItems!.OfType<ProjectResourceEntry>().Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal);
+        var adding=_available.Items.OfType<ProjectResourceEntry>().Where(e=>all||requested.Contains(e.RelativePath)).ToArray();
+        if(_chosen.Count+adding.Length>SpriteBatchLayout.Limit)
+        {_report.Text=EditorLocalization.Format("BatchSpriteLimit",SpriteBatchLayout.Limit);return;}
+        if(adding.Length==0)return;
+        _chosen.AddRange(adding);RefreshBasket(adding.Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal));
+    }
+    private void Move(bool up)
+    {
+        if(_busy)return;
+        var selected=SelectedBasket();bool changed=false;
+        for(int i=up?1:_chosen.Count-2;up?i<_chosen.Count:i>=0;i+=up?1:-1)
+        {
+            int neighbor=up?i-1:i+1;
+            if(selected.Contains(_chosen[i].RelativePath)&&!selected.Contains(_chosen[neighbor].RelativePath))
+            {(_chosen[i],_chosen[neighbor])=(_chosen[neighbor],_chosen[i]);changed=true;}
+        }
+        if(changed)RefreshBasket(selected);
+    }
+    private SpriteBatchRequest? Request()
+    {
+        static bool Number(string? text,out double value)=>double.TryParse(text?.Trim().Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out value);
+        if(!int.TryParse(_columns.Text,out int columns)||!int.TryParse(_gap.Text,out int gap)||!Number(_x.Text,out double x)||!Number(_y.Text,out double y))return null;
+        var request=new SpriteBatchRequest(_chosen.ToArray(),columns,gap,x,y,_collider.IsChecked==true);
+        return SpriteBatchLayout.Valid(request)?request:null;
+    }
+    private void ClearVisual()
+    {
+        _review=null;_rows.ItemsSource=Array.Empty<SpriteBatchRow>();_scheme.Children.Clear();_markers.Clear();
+        _scheme.IsVisible=false;_placeholder.IsVisible=true;_visual?.Dispose();_visual=null;
+    }
+    private void Invalidate()
+    {
+        ClearVisual();_apply.IsEnabled=false;
+        _reviewButton.IsEnabled=!_busy&&Request() is not null;
+        _report.Text=Request() is null?T("BatchSpriteInvalid"):T("BatchSpriteReviewFirst");
+    }
+    private void Highlight()
+    {
+        int selected=_rows.SelectedIndex;
+        for(int i=0;i<_markers.Count;i++)
+        {
+            _markers[i].BorderBrush=i==selected?Brush.Parse("#FFC879"):_review?.Request.Collider==true?Brush.Parse("#D2A35D"):Brush.Parse("#66798C");
+            _markers[i].BorderThickness=new Thickness(i==selected?2:1);
+        }
+    }
+    /// <summary>Place thumbnails at their exact reviewed world bounds; selected list row lights up the corresponding rectangle.</summary>
+    private void BuildPreview(SpriteBatchVisualReview visual)
+    {
+        var review=visual.Plan;
+        if(review.Rows.Length!=visual.Thumbnails.Length)throw new InvalidDataException(T("BatchSpritePreviewInvalid"));
+        double left=review.Rows.Min(r=>r.Transform.PositionX-r.Marker.Width/2),top=review.Rows.Min(r=>r.Transform.PositionY-r.Marker.Height/2);
+        double width=review.Rows.Max(r=>r.Transform.PositionX+r.Marker.Width/2)-left,height=review.Rows.Max(r=>r.Transform.PositionY+r.Marker.Height/2)-top;
+        double scale=Math.Min((_scheme.Width-24)/width,(_scheme.Height-24)/height);
+        double ox=(_scheme.Width-width*scale)/2,oy=(_scheme.Height-height*scale)/2;
+        for(int i=0;i<review.Rows.Length;i++)
+        {
+            var row=review.Rows[i];var image=new Image{Source=visual.Thumbnails[i],Stretch=Stretch.Fill};
+            var number=new Border{Background=Brush.Parse("#D0171C25"),Padding=new Thickness(2),HorizontalAlignment=HorizontalAlignment.Left,
+                VerticalAlignment=VerticalAlignment.Top,Child=new TextBlock{Text=(i+1).ToString(),FontSize=10,Foreground=Brushes.White}};
+            var marker=new Border{Width=Math.Max(2,row.Marker.Width*scale),Height=Math.Max(2,row.Marker.Height*scale),
+                Background=Brush.Parse("#27313F"),Child=new Grid{Children={image,number}}};
+            Canvas.SetLeft(marker,ox+(row.Transform.PositionX-row.Marker.Width/2-left)*scale);
+            Canvas.SetTop(marker,oy+(row.Transform.PositionY-row.Marker.Height/2-top)*scale);
+            _scheme.Children.Add(marker);_markers.Add(marker);
+        }
+        _scheme.IsVisible=true;_placeholder.IsVisible=false;_rows.ItemsSource=review.Rows;_rows.SelectedIndex=0;Highlight();
+    }
+    private async Task ReviewAsync()
+    {
+        if(_busy||Request() is not {} request)return;
+        _busy=true;Invalidate();UpdateActions();
+        _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_collider.IsEnabled=false;
+        _report.Text=T("ResourceLoading");
+        SpriteBatchVisualReview? pending=null;
+        try
+        {
+            pending=await _inspect(request,_stop.Token);
+            if(_closed||Request() is not {} current||!pending.Plan.Request.Same(current))return;
+            _visual=pending;pending=null;_review=_visual.Plan;BuildPreview(_visual);
+            _report.Text=EditorLocalization.Format(_review.Request.Collider?"BatchSpriteReviewedCollider":"BatchSpriteReviewed",_review.Rows.Length);
+        }
+        catch(Exception error){if(!_closed){ClearVisual();_report.Text=error.Message;}}
         finally
         {
-            _busy = false;
-            if (!_closed)
+            pending?.Dispose();_busy=false;
+            if(!_closed)
             {
-                _add.IsEnabled = _remove.IsEnabled = _search.IsEnabled = _available.IsEnabled = _basket.IsEnabled =
-                    _columns.IsEnabled = _gap.IsEnabled = _x.IsEnabled = _y.IsEnabled = true;
-                _reviewButton.IsEnabled = Request() is not null;
-                _apply.IsEnabled = _review is not null;
+                _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_collider.IsEnabled=true;
+                UpdateActions();_reviewButton.IsEnabled=Request() is not null;_apply.IsEnabled=_review is not null;
             }
         }
     }
