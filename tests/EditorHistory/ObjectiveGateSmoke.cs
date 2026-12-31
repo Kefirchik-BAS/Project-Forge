@@ -466,6 +466,46 @@ public partial class MainWindow
     /// <summary>Portable source attachment: two independently executing variables and exact Self targets in F5 and exported Data.</summary>
     private async Task VerifyObjectScriptAssetAsync(DirectoryInfo root)
     {
+        // One portable package combines an animation slot and a symmetric contact; each target reviews its own identities.
+        var scriptOwner=Guid.NewGuid();var scriptPeer=Guid.NewGuid();var copyA=Guid.NewGuid();var copyB=Guid.NewGuid();
+        var clipSource=Guid.NewGuid();var clipA=Guid.NewGuid();var clipB=Guid.NewGuid();
+        var bound=SceneGraphDraft.Create("Bound group",[],sceneEntities:[scriptOwner,scriptPeer,copyA,copyB],
+            sceneAnimations:[scriptOwner,copyA,copyB],animationClips:new Dictionary<Guid,IReadOnlySet<Guid>>
+            {{scriptOwner,new HashSet<Guid>{clipSource}},{copyA,new HashSet<Guid>{clipA}},{copyB,new HashSet<Guid>{clipB}}},
+            dynamicBodies:[scriptOwner,scriptPeer,copyA,copyB],solidBodies:[scriptOwner,scriptPeer,copyA,copyB]);
+        Guid animation=bound.CreateObjectRule(scriptOwner,"Finished",GraphNodeTypes.AnimationCompleted,"",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0,animationEventId:clipSource);
+        Guid contact=bound.CreateObjectRule(scriptOwner,"Touched",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetVisible)],[],null,"",0,pairOther:scriptPeer);
+        var boundPackage=bound.ExportObjectScript(animation,scriptOwner,"Bound copies",[contact]);
+        var animationSlot=GraphObjectScriptAnimationBindings.Read(boundPackage).Single().Key;
+        var partnerSlot=GraphObjectScriptPairBindings.Read(boundPackage).Single().Source;
+        SceneGraphDraft.ObjectScriptGroupTarget Target(Guid owner,Guid clip,Guid peer)=>new(owner,
+            new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>{{animationSlot,clip}},
+            new Dictionary<Guid,Guid>{{partnerSlot,peer}});
+        var beforeGroup=bound.Document;
+        try{bound.AttachObjectScriptGroup(boundPackage,[copyA,copyB]);throw new Exception("Unreviewed group accepted bindings");}
+        catch(InvalidDataException){}
+        try{bound.AttachReviewedObjectScriptGroup(boundPackage,[Target(copyA,clipA,copyB),Target(copyB,clipB,copyA)]);
+            throw new Exception("Symmetric contact was claimed twice");}
+        catch(SceneGraphDraft.ObjectScriptGroupTargetException error) when(error.Target==copyB){}
+        try{bound.AttachReviewedObjectScriptGroup(boundPackage,[Target(copyA,clipA,scriptPeer),Target(copyB,clipA,scriptPeer)]);
+            throw new Exception("Foreign clip accepted");}
+        catch(SceneGraphDraft.ObjectScriptGroupTargetException error) when(error.Target==copyB){}
+        if(!ReferenceEquals(bound.Document,beforeGroup))throw new Exception("Rejected group published a partial copy");
+        var reviewed=new[]{Target(copyA,clipA,scriptPeer),Target(copyB,clipB,scriptPeer)};
+        bound.ValidateReviewedObjectScriptGroup(boundPackage,reviewed);
+        if(!ReferenceEquals(bound.Document,beforeGroup))throw new Exception("Group preview published a copy");
+        var entries=bound.AttachReviewedObjectScriptGroup(boundPackage,reviewed);
+        var afterGroup=bound.Document;
+        if(entries.Length!=2||entries[0]==entries[1]||
+            SceneGraphDraft.ReadId(afterGroup.Nodes.Single(n=>n.Id==entries[0]),"clip_id")!=clipA||
+            SceneGraphDraft.ReadId(afterGroup.Nodes.Single(n=>n.Id==entries[1]),"clip_id")!=clipB||
+            afterGroup.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ContactEnter&&SceneGraphDraft.ReadId(n,"other_entity_id")==scriptPeer)!=3)
+            throw new Exception("Group copy lost exact resource/partner bindings");
+        bound.Undo(false);if(!ReferenceEquals(bound.Document,beforeGroup))throw new Exception("Bound group not one Undo");
+        bound.Undo(true);if(!ReferenceEquals(bound.Document,afterGroup))throw new Exception("Bound group redo changed identities");
+
         var project=await _projectService.CreateAsync(root.FullName,"Portable object script");
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Object(string name,double x,bool trigger=false)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(

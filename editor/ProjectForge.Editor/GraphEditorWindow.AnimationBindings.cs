@@ -21,7 +21,7 @@ internal sealed partial class GraphEditorWindow
 
     /// <summary>Each symbolic slot has an explicit, typed target chooser; no name or ID is preselected.</summary>
     private Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> AnimationBindingRows(StackPanel panel,
-        GraphObjectScriptAnimationBindings.Slot[] slots,ForgeSceneEntity target,Action changed)
+        GraphObjectScriptAnimationBindings.Slot[] slots,ForgeSceneEntity target,Action changed,string namePrefix="ObjectScript")
     {
         var result=new Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox>();
         if(slots.Length==0)return result;
@@ -37,7 +37,7 @@ internal sealed partial class GraphEditorWindow
                 .Select(id=>new Choice(id,captions[new(slot.Key.Field,id)]+" ["+id.ToString("N")[..8]+"]")).ToArray();
             panel.Children.Add(Label(T(slot.Key.Field=="clip_id"?"GraphAnimationClip":"GraphAnimationMarker")+
                 " · "+slot.Caption+" ["+slot.Key.Source.ToString("N")[..8]+"]"));
-            var picker=new ComboBox{Name="ObjectScriptAnimationBinding"+result.Count,ItemsSource=choices,SelectedIndex=-1,
+            var picker=new ComboBox{Name=namePrefix+"AnimationBinding"+result.Count,ItemsSource=choices,SelectedIndex=-1,
                 HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("ObjAnimationBindingSelect")};
             panel.Children.Add(picker);
             picker.SelectionChanged+=(_,_)=>changed();

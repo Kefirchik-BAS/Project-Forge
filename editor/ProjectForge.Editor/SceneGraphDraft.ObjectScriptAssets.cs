@@ -119,34 +119,59 @@ internal sealed partial class SceneGraphDraft
         internal Guid Target { get; }=target;
     }
 
-    /// <summary>Validate independent copies as a single cumulative edit, including all graph limits.</summary>
+    /// <summary>One exact object and its separately reviewed symbolic resource and contact bindings.</summary>
+    internal sealed record ObjectScriptGroupTarget(Guid Target,
+        IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,Guid>? Animations=null,
+        IReadOnlyDictionary<Guid,Guid>? Partners=null);
+
+    /// <summary>Validate independent copies of a self-contained package without implicit bindings.</summary>
     internal void ValidateObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets)
+        =>_ = PrepareObjectScriptGroup(package,UnboundGroup(package,targets),false,null);
+
+    /// <summary>Attach a self-contained package with one Undo; bound packages must use the reviewed API.</summary>
+    internal Guid[] AttachObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets,bool track=false,GraphDocument? sourceFile=null)
+        =>AttachReviewedObjectScriptGroup(package,UnboundGroup(package,targets),track,sourceFile);
+
+    /// <summary>Preserve the strict original API: never infer a missing animation or contact assignment.</summary>
+    private static ObjectScriptGroupTarget[] UnboundGroup(GraphDocument package,IReadOnlyList<Guid> targets)
+    {
+        GraphObjectScriptPackageFile.Validate(package);
+        if(GraphObjectScriptPairBindings.Read(package).Length!=0||GraphObjectScriptAnimationBindings.Read(package).Length!=0||
+            targets.Count is < 2 or > MaxObjectScriptGroup)
+            throw GraphObjectScriptPackageFile.Invalid();
+        return targets.Select(id=>new ObjectScriptGroupTarget(id)).ToArray();
+    }
+
+    /// <summary>Validate all explicit target bindings cumulatively, including shared contact subscriptions and graph limits.</summary>
+    internal void ValidateReviewedObjectScriptGroup(GraphDocument package,IReadOnlyList<ObjectScriptGroupTarget> targets)
         =>_ = PrepareObjectScriptGroup(package,targets,false,null);
 
-    /// <summary>Attach one reviewed portable package to exact distinct objects with one Undo and independent state.</summary>
-    internal Guid[] AttachObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets,bool track=false,GraphDocument? sourceFile=null)
+    /// <summary>Publish all independent reviewed copies in one history entry, or none if any assignment fails.</summary>
+    internal Guid[] AttachReviewedObjectScriptGroup(GraphDocument package,IReadOnlyList<ObjectScriptGroupTarget> targets,
+        bool track=false,GraphDocument? sourceFile=null)
     {
         var (next,entries)=PrepareObjectScriptGroup(package,targets,track,sourceFile);
         Change(next);
         return entries;
     }
 
-    private (GraphDocument Document,Guid[] Entries) PrepareObjectScriptGroup(GraphDocument package,IReadOnlyList<Guid> targets,
+    /// <summary>Use an isolated graph so later targets see subscriptions already claimed by earlier targets.</summary>
+    private (GraphDocument Document,Guid[] Entries) PrepareObjectScriptGroup(GraphDocument package,IReadOnlyList<ObjectScriptGroupTarget> targets,
         bool track,GraphDocument? sourceFile)
     {
         GraphObjectScriptPackageFile.Validate(package);
-        // Resource and contact bindings require a separate exact review for each target.
-        if(targets.Count is < 2 or > MaxObjectScriptGroup||targets.Distinct().Count()!=targets.Count||
-            targets.Any(target=>!_sceneEntities.Contains(target))||
-            GraphObjectScriptPairBindings.Read(package).Length!=0||GraphObjectScriptAnimationBindings.Read(package).Length!=0)
+        if(targets.Count is < 2 or > MaxObjectScriptGroup||targets.Select(target=>target.Target).Distinct().Count()!=targets.Count||
+            targets.Any(target=>!_sceneEntities.Contains(target.Target)))
             throw GraphObjectScriptPackageFile.Invalid();
         var staged=CreateIsolatedDraft();
         var entries=new Guid[targets.Count];
         for(int i=0;i<targets.Count;i++)
         {
-            try{entries[i]=staged.AttachObjectScript(package,targets[i],track:track,sourceFile:sourceFile);}
+            var target=targets[i];
+            try{entries[i]=staged.AttachObjectScript(package,target.Target,track:track,sourceFile:sourceFile,
+                animationBindings:target.Animations,pairBindings:target.Partners);}
             catch(Exception error) when(error is GraphDiagnosticException||error is InvalidDataException||error is InvalidOperationException)
-            {throw new ObjectScriptGroupTargetException(targets[i],error);}
+            {throw new ObjectScriptGroupTargetException(target.Target,error);}
         }
         return(staged.Document,entries);
     }

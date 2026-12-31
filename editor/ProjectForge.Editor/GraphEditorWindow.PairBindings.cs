@@ -11,7 +11,7 @@ internal sealed partial class GraphEditorWindow
         e=>GraphNodeNotes.Preview(e.Name,120) is {Length:>0} name&&!name.Any(char.IsControl)?name:e.Id.ToString("D"));
 
     /// <summary>Each symbolic participant is assigned once and reviewed visually before attachment.</summary>
-    private Dictionary<Guid,ComboBox> PairBindingRows(StackPanel panel,GraphObjectScriptPairBindings.Slot[] slots,ForgeSceneEntity owner,Action changed)
+    private Dictionary<Guid,ComboBox> PairBindingRows(StackPanel panel,GraphObjectScriptPairBindings.Slot[] slots,ForgeSceneEntity owner,Action changed,string namePrefix="ObjectScript")
     {
         var fields=new Dictionary<Guid,ComboBox>();
         if(slots.Length==0)return fields;
@@ -24,9 +24,9 @@ internal sealed partial class GraphEditorWindow
             var choices=_draft.ObjectPairBindingChoices(owner.Id,slot).Select(id=>_scene.Entities.Single(e=>e.Id==id))
                 .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
                 .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")[..8]+"]")).ToArray();
-            var pick=new ComboBox{Name="ObjectScriptPair"+fields.Count,HorizontalAlignment=HorizontalAlignment.Stretch,
+            var pick=new ComboBox{Name=namePrefix+"Pair"+fields.Count,HorizontalAlignment=HorizontalAlignment.Stretch,
                 PlaceholderText=T("RulePairChoose"),ItemsSource=choices,SelectedIndex=-1};
-            var search=new TextBox{Name="ObjectScriptPairSearch"+fields.Count,PlaceholderText=T("RulePairSearch"),MaxLength=100};
+            var search=new TextBox{Name=namePrefix+"PairSearch"+fields.Count,PlaceholderText=T("RulePairSearch"),MaxLength=100};
             panel.Children.Add(search);panel.Children.Add(pick);
             var preview=new StackPanel{Spacing=3};panel.Children.Add(preview);
             pick.SelectionChanged+=(_,_)=>{

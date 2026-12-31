@@ -259,48 +259,64 @@ internal sealed partial class GraphEditorWindow
             }));
         }
         var animationSlots=GraphObjectScriptAnimationBindings.Read(package);
-        // Self-contained packages can be applied to multiple objects without hidden binding choices.
-        // Animation/contact packages keep the existing per-object review.
-        ListBox? group=null;
-        if(pairSlots.Length==0&&animationSlots.Length==0)
-        {
-            var required=GraphObjectScriptPackageFile.RequiredComponents(package);
-            var triggerEvents=package.Events.Where(e=>SceneGraphDraft.IsTrigger(e.EventTypeId)).Select(e=>e.EventTypeId).Distinct().ToArray();
-            var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&
-                    _draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None&&
-                    triggerEvents.All(type=>_draft.ObjectEventAvailable(other.Id,type)))
-                .OrderBy(other=>other.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(other=>other.Id)
-                .Select(other=>new Choice(other.Id,other.Name+" ["+other.Id.ToString("D")+"]")).ToArray();
-            if(candidates.Length>0)
-            {
-                var groupPicker=new ListBox{Name="ObjectScriptAttachGroup",Height=168,ItemsSource=candidates,SelectionMode=SelectionMode.Multiple};
-                group=groupPicker;
-                var groupBody=new StackPanel{Spacing=5};
-                groupBody.Children.Add(Label(T("ObjScriptGroupHelp")));
-                groupBody.Children.Add(groupPicker);
-                var previews=new WrapPanel{ItemWidth=168};
-                groupBody.Children.Add(previews);
-                groupPicker.SelectionChanged+=(_,_)=>
-                {
-                    previews.Children.Clear();
-                    var selected=groupPicker.SelectedItems?.OfType<Choice>().Take(SceneGraphDraft.MaxObjectScriptGroup).ToArray()??[];
-                    if(selected.Length>=SceneGraphDraft.MaxObjectScriptGroup)return;
-                    foreach(var choice in selected)
-                        previews.Children.Add(ObjectCard(_scene.Entities.Single(other=>other.Id==choice.Id)));
-                };
-                body.Children.Add(new Expander{Header=T("ObjScriptGroup"),Content=groupBody,
-                    HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
-            }
-        }
-        Guid[] SelectedTargets()=>new[]{entity.Id}.Concat(group?.SelectedItems?.OfType<Choice>()
-            .Select(choice=>choice.Id).OrderBy(id=>id)??Enumerable.Empty<Guid>()).ToArray();
         var animationCaptions=animationSlots.ToDictionary(s=>s.Key,s=>s.Caption);
         // The form's complete validation callback is assigned after all controls exist.
         Action? animationChanged=null;
         var animationFields=AnimationBindingRows(body,animationSlots,entity,()=>animationChanged?.Invoke());
-        var reviewedAnimation=new Dictionary<GraphObjectScriptAnimationBindings.Key,Guid>();
         var pairFields=PairBindingRows(body,pairSlots,entity,()=>animationChanged?.Invoke());
-        var reviewedPairs=new Dictionary<Guid,Guid>();
+        // Additional objects each have their own explicit resource and participant selectors.
+        ListBox? group=null;
+        var groupFields=new Dictionary<Guid,(StackPanel Panel,
+            Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> Animations,Dictionary<Guid,ComboBox> Partners)>();
+        var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+        var eventTypes=package.Events.Select(e=>e.EventTypeId).Distinct().ToArray();
+        // Precompute package-wide requirements once, rather than reparsing its slots for every scene object.
+        var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&
+                _draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None&&
+                eventTypes.All(type=>_draft.ObjectEventAvailable(other.Id,type))&&
+                animationSlots.All(slot=>_draft.ObjectAnimationBindingChoices(other.Id,slot).Length>0)&&
+                pairSlots.All(slot=>_draft.ObjectPairBindingChoices(other.Id,slot).Length>0))
+            .OrderBy(other=>other.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(other=>other.Id)
+            .Select(other=>new Choice(other.Id,other.Name+" ["+other.Id.ToString("D")+"]")).ToArray();
+        if(candidates.Length>0)
+        {
+            var groupPicker=new ListBox{Name="ObjectScriptAttachGroup",Height=168,ItemsSource=candidates,SelectionMode=SelectionMode.Multiple};
+            group=groupPicker;
+            var groupBody=new StackPanel{Spacing=5};
+            groupBody.Children.Add(Label(T("ObjScriptGroupHelp")));
+            if(animationSlots.Length>0||pairSlots.Length>0)groupBody.Children.Add(Label(T("ObjScriptGroupBindings")));
+            groupBody.Children.Add(groupPicker);
+            var previews=new StackPanel{Spacing=8};
+            groupBody.Children.Add(previews);
+            groupPicker.SelectionChanged+=(_,_)=>
+            {
+                previews.Children.Clear();
+                var selected=groupPicker.SelectedItems?.OfType<Choice>().Select(c=>c.Id).Order().ToArray()??[];
+                foreach(var removed in groupFields.Keys.Except(selected).ToArray())groupFields.Remove(removed);
+                if(selected.Length>=SceneGraphDraft.MaxObjectScriptGroup){animationChanged?.Invoke();return;}
+                foreach(var id in selected)
+                {
+                    if(!groupFields.TryGetValue(id,out var review))
+                    {
+                        var target=_scene.Entities.Single(other=>other.Id==id);
+                        var panel=new StackPanel{Spacing=5};
+                        panel.Children.Add(Label(target.Name+" · "+id.ToString("D"),true));
+                        panel.Children.Add(ObjectCard(target));
+                        string prefix="ObjectScriptGroup"+id.ToString("N");
+                        var animations=AnimationBindingRows(panel,animationSlots,target,()=>animationChanged?.Invoke(),prefix);
+                        var partners=PairBindingRows(panel,pairSlots,target,()=>animationChanged?.Invoke(),prefix);
+                        review=(panel,animations,partners);
+                        groupFields.Add(id,review);
+                    }
+                    previews.Children.Add(review.Panel);
+                }
+                animationChanged?.Invoke();
+            };
+            body.Children.Add(new Expander{Header=T("ObjScriptGroup"),Content=groupBody,
+                HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
+        }
+        Guid[] SelectedTargets()=>new[]{entity.Id}.Concat(group?.SelectedItems?.OfType<Choice>()
+            .Select(choice=>choice.Id).OrderBy(id=>id)??Enumerable.Empty<Guid>()).ToArray();
         body.Children.Add(new Expander { Header = T("ObjScriptContents"), Content = summary,
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         // Allocate available keys per event type, keeping press/release pairs together when possible.
@@ -335,7 +351,7 @@ internal sealed partial class GraphEditorWindow
         var confirm=MakeButton("ObjScriptAttach",()=>{});confirm.Name="ObjectScriptAttachConfirm";actions.Children.Add(confirm);
         actions.Children.Add(MakeButton("Cancel",()=>dialog.Close(null)));
         GraphDocument reviewed = package;
-        Guid[] reviewedTargets=[entity.Id];
+        SceneGraphDraft.ObjectScriptGroupTarget[] reviewedTargets=[];
         string ReviewError(Exception error)=>error is SceneGraphDraft.ObjectScriptGroupTargetException targetError?
             _scene.Entities.Single(other=>other.Id==targetError.Target).Name+" · "+
             (targetError.InnerException is GraphDiagnosticException inner?DiagnosticText(inner):targetError.Message):
@@ -366,15 +382,25 @@ internal sealed partial class GraphEditorWindow
                 reviewed = package with { Variables = values, Nodes = nodes };
                 if(!ReferenceEquals(source,_draft.Document)||!owner.IsVisible)
                     throw new InvalidOperationException(T("ObjUnavailable"));
-                reviewedAnimation=ReadAnimationBindingRows(animationFields);
-                reviewedPairs=ReadPairBindingRows(pairFields);
-                reviewedTargets=SelectedTargets();
-                if(reviewedTargets.Length>SceneGraphDraft.MaxObjectScriptGroup)
+                var selected=SelectedTargets();
+                if(selected.Length>SceneGraphDraft.MaxObjectScriptGroup)
                     throw new InvalidOperationException(T("ObjScriptGroupLimit"));
+                // Reread every selected target. Missing slots are never inferred from names or the first object.
+                reviewedTargets=selected.Select(id=>
+                {
+                    try
+                    {
+                        if(id==entity.Id)return new SceneGraphDraft.ObjectScriptGroupTarget(id,
+                            ReadAnimationBindingRows(animationFields),ReadPairBindingRows(pairFields));
+                        var review=groupFields[id];
+                        return new SceneGraphDraft.ObjectScriptGroupTarget(id,ReadAnimationBindingRows(review.Animations),ReadPairBindingRows(review.Partners));
+                    }
+                    catch(InvalidOperationException error){throw new SceneGraphDraft.ObjectScriptGroupTargetException(id,error);}
+                }).ToArray();
                 if(reviewedTargets.Length==1)
-                    _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedAnimation,pairBindings:reviewedPairs);
+                    _draft.ValidateObjectScriptAttachment(reviewed,entity.Id,animationBindings:reviewedTargets[0].Animations,pairBindings:reviewedTargets[0].Partners);
                 else
-                    _draft.ValidateObjectScriptGroup(reviewed,reviewedTargets);
+                    _draft.ValidateReviewedObjectScriptGroup(reviewed,reviewedTargets);
                 status.Text=reviewedTargets.Length==1?T("ObjScriptAttachReview"):
                     EditorLocalization.Format("ObjScriptGroupReview",reviewedTargets.Length);
                 return true;
@@ -384,15 +410,14 @@ internal sealed partial class GraphEditorWindow
         animationChanged=()=>confirm.IsEnabled=Validate();
         foreach (var field in fields) field.Subscribe(()=>confirm.IsEnabled=Validate());
         foreach (var keys in bindings.Values) keys.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
-        if(group is not null)group.SelectionChanged+=(_,_)=>confirm.IsEnabled=Validate();
         confirm.Click+=(_,_)=>
         {
             if(!confirm.IsEnabled||!Validate())return;
             try
             {
                 Guid entry=reviewedTargets.Length==1?
-                    _draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedAnimation,pairBindings:reviewedPairs):
-                    _draft.AttachObjectScriptGroup(reviewed,reviewedTargets,track:track.IsChecked==true,sourceFile:package)[0];
+                    _draft.AttachObjectScript(reviewed,entity.Id,track:track.IsChecked==true,sourceFile:package,animationBindings:reviewedTargets[0].Animations,pairBindings:reviewedTargets[0].Partners):
+                    _draft.AttachReviewedObjectScriptGroup(reviewed,reviewedTargets,track:track.IsChecked==true,sourceFile:package)[0];
                 dialog.Close(entry);
             }
             catch(Exception error){status.Text=ReviewError(error);}
