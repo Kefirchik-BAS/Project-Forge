@@ -27,7 +27,8 @@ public partial class MainWindow
         if (e.Pointer != _overlayPointer) return;
         e.Handled = true;
         var point = e.GetPosition(SceneCanvas);
-        if (!_overlayMoved && (point - _overlayStart).Length < 5) return;
+        var delta = point - _overlayStart;
+        if (!_overlayMoved && delta.X * delta.X + delta.Y * delta.Y < 25) return;
         _overlayMoved = true;
         SetOverlayCorner(point.X >= SceneCanvas.Bounds.Width / 2, point.Y >= SceneCanvas.Bounds.Height / 2);
     }
