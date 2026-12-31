@@ -130,8 +130,10 @@ public partial class MainWindow
             {
                 MaterialField<TextBox>("GroupMaterialsSearch").Text=mat.Id.ToString("D");
                 var list=MaterialField<ListBox>("GroupMaterialsList");
-                if(list.Items.Count!=1)throw new Exception("Material search did not preserve the exact UUID.");
+                for(int i=0;i<60&&list.Items.Count!=1;i++)await Task.Delay(25);
+                if(list.Items.Count!=1)throw new Exception($"Material search did not preserve the exact UUID: {list.Items.Count}, {MaterialField<TextBox>("GroupMaterialsSearch").Text}, {string.Join(" | ",list.Items)}");
                 list.SelectedIndex=0;
+                await Task.Delay(100);
                 if(MaterialField<TextBlock>("GroupMaterialsReviewSummary").Text!=EditorLocalization.Format("GroupMaterialsReviewCount",3,0,0,3,3)||
                     MaterialField<ListBox>("GroupMaterialsReview").Items.Count!=3||
                     !MaterialField<Button>("GroupMaterialsAssign").IsEnabled||MaterialField<Button>("GroupMaterialsPhysics").IsEnabled)
