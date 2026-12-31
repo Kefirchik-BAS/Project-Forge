@@ -136,6 +136,11 @@ public partial class MainWindow
             if (!dock.IsEffectivelyVisible || !tree.IsEffectivelyVisible || !tree.GetVisualAncestors().Contains(dock) ||
                 !canvas.IsEffectivelyVisible || !Find<ToggleButton>(window,"GraphSidebarPropertiesTab").IsEffectivelyVisible)
                 throw new Exception("Structure dock did not show the actual declaration tree next to the graph and inspector.");
+            var rightTab=Find<ToggleButton>(window,"GraphSidebarDataTab");
+            bool EntireInspectorVisible()=>rightTab.TranslatePoint(new Point(rightTab.Bounds.Width,rightTab.Bounds.Height),window) is Point edge &&
+                edge.X<=Math.Min(window.ClientSize.Width,window.Bounds.Width)+1 && edge.Y<=window.ClientSize.Height+1;
+            for(int i=0;i<100&&!EntireInspectorVisible();i++)await Task.Delay(20);
+            if(!EntireInspectorVisible())throw new Exception("Opening structure clipped the right scope's tabs beyond the client window.");
             var events = tree.Items.OfType<TreeViewItem>().Single(x=>x.Name=="GraphStructureEvents");
             if (!events.IsExpanded || events.Items.Count != 2) throw new Exception("Dock did not show the authored events.");
             filter.Text="Ключи";
@@ -212,6 +217,86 @@ public partial class MainWindow
             finally { objects.Close(); }
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Object workspace navigation changed the authored graph.");
+
+            // Creation is on the same declaration surface: only the selected declaration type is offered.
+            if (dockToggle.IsChecked!=true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&!TreeReady();i++) await Task.Delay(20);
+            if(!TreeReady())throw new Exception("Structure creation panel is not arranged.");
+            var create=Find<Button>(window,"GraphStructureCreate");
+            async Task ChooseCreation(string item)
+            {
+                Click(create);
+                var menu=create.ContextMenu??throw new Exception("Missing declaration creation menu.");
+                for(int i=0;i<100&&!menu.IsOpen;i++) await Task.Delay(20);
+                if(!menu.IsOpen)throw new Exception("Declaration creation menu did not open.");
+                var selected=menu.Items.OfType<MenuItem>().Single(m=>m.Name==item);
+                selected.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if(menu.IsOpen)menu.Close();
+            }
+            async Task<Window> EventPicker()
+            {
+                await ChooseCreation("GraphStructureNewEvent");
+                for(int i=0;i<100;i++)
+                {
+                    if(window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow") is {} picker &&
+                       picker.GetVisualDescendants().OfType<ListBox>().Any(x=>x.Name=="GraphQuickAddResults"))return picker;
+                    await Task.Delay(20);
+                }
+                throw new Exception("Structure event picker did not open.");
+            }
+            var eventPicker=await EventPicker();
+            var eventCategory=Find<ComboBox>(eventPicker,"GraphQuickAddCategory");
+            var eventSearch=Find<TextBox>(eventPicker,"GraphQuickAddSearch");
+            var eventList=Find<ListBox>(eventPicker,"GraphQuickAddResults");
+            if(eventCategory.IsEnabled||eventCategory.Items.Count!=1||eventList.ItemCount<2)
+                throw new Exception("Independent event creation did not restrict the palette to events.");
+            eventSearch.Text=GraphNodeTypes.Message;
+            if(eventList.ItemCount!=0)throw new Exception("Event picker offered a non-event action.");
+            eventSearch.Text=GraphNodeTypes.Timer;
+            if(eventList.ItemCount!=1)throw new Exception("Event picker did not find the exact timer type.");
+            CaptureTestWindow(eventPicker,"studio-structure-event");
+            Click(Find<Button>(eventPicker,"GraphQuickAddCancel"));
+            await Task.Delay(100);
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Cancelling independent event creation changed authored logic.");
+            eventPicker=await EventPicker();
+            Find<TextBox>(eventPicker,"GraphQuickAddSearch").Text=GraphNodeTypes.Timer;
+            Click(Find<Button>(eventPicker,"GraphQuickAddConfirm"));
+            await Task.Delay(100);
+            var withEvent=window.ObjectScriptDocumentForSmoke;
+            if(withEvent.Events.Length!=ownedGraph.Events.Length+1||
+                withEvent.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)!=ownedGraph.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)+1||
+                withEvent.Connections.Length!=ownedGraph.Connections.Length)
+                throw new Exception("Independent event creation changed existing routes or did not add the timer.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Event creation did not undo as one transaction.");
+            await ChooseCreation("GraphStructureNewFunction");
+            await Task.Delay(80);
+            var withFunction=window.ObjectScriptDocumentForSmoke;
+            if(withFunction.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.FunctionEntry)!=ownedGraph.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.FunctionEntry)+1||
+               withFunction.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction)!=ownedGraph.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.ReturnFunction)+1)
+                throw new Exception("Structure function creation did not add the common complete skeleton.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Function skeleton did not undo as one transaction.");
+            await ChooseCreation("GraphStructureNewVariable");
+            await Task.Delay(100);
+            var variableName=Find<TextBox>(window,"GraphVariableNameField");
+            var variableInitial=Find<TextBox>(window,"GraphVariableInitialField");
+            if(Find<ToggleButton>(window,"GraphSidebarDataTab").IsChecked!=true ||
+                !variableName.IsEffectivelyVisible || !string.IsNullOrEmpty(variableName.Text) || variableInitial.Text!="0" ||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("New variable did not open a clean form without mutating the graph.");
+            variableName.Text="Новая переменная";variableInitial.Text="7";
+            Click(Find<Button>(window,"GraphAddVariableButton"));
+            var withVariable=window.ObjectScriptDocumentForSmoke;
+            if(withVariable.Variables.Length!=ownedGraph.Variables.Length+1||
+                !withVariable.Variables.Any(v=>v.Name=="Новая переменная"&&v.DefaultValue?.ToString()=="7"))
+                throw new Exception("Common variable editor did not add the requested variable.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Variable creation did not undo as one transaction.");
 
 
         }
