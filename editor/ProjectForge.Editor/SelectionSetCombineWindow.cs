@@ -45,6 +45,7 @@ internal sealed class SelectionSetCombineWindow:Window
         Grid.SetRow(scroll,4);left.Children.Add(scroll);
         columns.Children.Add(StudioDialog.Section(T("SelectionCombineSets"),left));
         var search=new TextBox{Name="SelectionCombineSearch",PlaceholderText=T("GroupGeometrySearch")};
+        var currentIds=current.ToHashSet();var byId=scene.Entities.ToDictionary(e=>e.Id);
         var rows=new ListBox{Name="SelectionCombineRows",ItemTemplate=new FuncDataTemplate<ForgeSceneEntity>((entity,_)=>entity is null?null:
             new StackPanel{Spacing=3,Margin=new Thickness(3),Children={
                 new TextBlock{Text=entity.Name,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
@@ -60,7 +61,6 @@ internal sealed class SelectionSetCombineWindow:Window
         var footer=new StackPanel{Spacing=5,Children={status,new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={apply,cancel}}}};
         Grid.SetRow(footer,2);body.Children.Add(footer);Content=body;
         SelectionSetCombineReview? review=null;
-        var currentIds=current.ToHashSet();var byId=scene.Entities.ToDictionary(e=>e.Id);
         string Flags(ForgeSceneEntity entity)=>(currentIds.Contains(entity.Id)?T("SelectionCombineKept"):T("SelectionCombineAdded"))+
             (hidden.Contains(entity.Id)?" · "+T("SceneObjectFindHidden"):"")+(locked.Contains(entity.Id)?" · "+T("SceneObjectFindLocked"):"")+
             (!entity.Enabled?" · "+T("SceneObjectFindDisabled"):"");
