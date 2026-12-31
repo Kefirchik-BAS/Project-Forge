@@ -12,7 +12,7 @@ namespace ProjectForge.Editor;
 internal sealed class RoomLayoutWindow:Window
 {
     private static string T(string key)=>EditorLocalization.Get(key);
-    internal RoomLayoutWindow(double centerX,double centerY,ForgeSceneEntity[] existing)
+    internal RoomLayoutWindow(double centerX,double centerY,ForgeSceneEntity[] existing,RoomLayoutTemplateStore? templateStore=null)
     {
         Title=T("RoomLayoutTitle");Width=1040;Height=730;MinWidth=780;MinHeight=510;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         TextBox Input(string name,double value)=>new(){Name=name,Text=value.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
@@ -39,6 +39,27 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetColumn(usePreset,1);presetPanel.Children.Add(usePreset);
         form.Children.Add(new TextBlock{Text=T("RoomLayoutPresetLabel"),FontWeight=FontWeight.SemiBold});
         form.Children.Add(presetPanel);
+        var savedPlans=new ComboBox{Name="RoomLayoutSavedPlans",HorizontalAlignment=HorizontalAlignment.Stretch};
+        var savedName=new TextBox{Name="RoomLayoutSavedName",PlaceholderText=T("RoomLayoutTemplateName"),MaxLength=RoomLayoutTemplateStore.MaxName};
+        var savedUse=new Button{Name="RoomLayoutSavedUse",Content=T("RoomLayoutTemplateUse")};
+        var savedSave=new Button{Name="RoomLayoutSavedSave",Content=T("RoomLayoutTemplateSave")};
+        var savedRemove=new Button{Name="RoomLayoutSavedRemove",Content=T("RoomLayoutTemplateRemove")};
+        var savedStatus=new TextBlock{Name="RoomLayoutSavedStatus",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        RoomLayoutTemplateSnapshot? templates=null;
+        if(templateStore is not null)
+        {
+            try{templates=templateStore.Read();if(templates.Items.Count==0)savedStatus.Text=T("RoomLayoutTemplateEmpty");}
+            catch(Exception error) when(TemplateInputError(error)){savedStatus.Text=T("RoomLayoutTemplateInvalid");}
+        }
+        else savedStatus.Text=T("RoomLayoutTemplateUnavailable");
+        var savedListRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={savedPlans}};
+        Grid.SetColumn(savedUse,1);savedListRow.Children.Add(savedUse);
+        var savedNameRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={savedName}};
+        Grid.SetColumn(savedSave,1);savedNameRow.Children.Add(savedSave);
+        var savedForm=new StackPanel{Spacing=5,Children={new TextBlock{Text=T("RoomLayoutTemplateList"),FontWeight=FontWeight.SemiBold},savedListRow,savedNameRow,savedRemove,
+            new TextBlock{Text=T("RoomLayoutTemplateHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85},savedStatus}};
+        form.Children.Add(new Expander{Name="RoomLayoutSavedExpander",Header=T("RoomLayoutTemplateTitle"),Content=savedForm,
+            IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch});
         Control Row(string key,Control input)
         {
             var panel=new Grid{ColumnDefinitions=new("145,*"),ColumnSpacing=7};
@@ -135,6 +156,23 @@ internal sealed class RoomLayoutWindow:Window
         var apply=new Button{Name="RoomLayoutApply",Content=T("RoomLayoutApply"),IsEnabled=false};apply.Classes.Add("primary");
         var cancel=new Button{Name="RoomLayoutCancel",Content=T("Cancel"),IsCancel=true};
         RoomLayoutReview? current=null;
+        void TemplateButtons()
+        {
+            var name=RoomLayoutTemplateStore.ValidName(savedName.Text);
+            savedUse.IsEnabled=savedRemove.IsEnabled=templates is not null&&savedPlans.SelectedItem is RoomLayoutTemplate;
+            savedSave.IsEnabled=templates is not null&&current is {CanApply:true}&&name is not null&&
+                templates.Items.Count<RoomLayoutTemplateStore.TotalLimit&&!templates.Items.Any(item=>string.Equals(item.Name,name,StringComparison.OrdinalIgnoreCase));
+            savedName.IsEnabled=templates is not null;
+        }
+        void RefreshTemplates(Guid? selected=null)
+        {
+            savedPlans.ItemsSource=templates?.Items.ToArray()??[];
+            savedPlans.SelectedItem=templates?.Items.FirstOrDefault(item=>item.Id==selected);
+            TemplateButtons();
+        }
+        void TemplateFailure(Exception error){savedStatus.Text=error.Message;templates=null;RefreshTemplates();}
+        savedName.TextChanged+=(_,_)=>TemplateButtons();savedPlans.SelectionChanged+=(_,_)=>TemplateButtons();
+        RefreshTemplates();
         list.ItemTemplate=new FuncDataTemplate<object>((part,_)=>
         {
             (string Label,Rect Bounds)? item=part switch
@@ -152,7 +190,7 @@ internal sealed class RoomLayoutWindow:Window
         void Review()
         {
             if(filling)return;
-            current=null;apply.IsEnabled=false;report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;list.ItemsSource=Array.Empty<object>();
+            current=null;apply.IsEnabled=false;TemplateButtons();report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;list.ItemsSource=Array.Empty<object>();
             foreach(var door in doors)door.Width.IsEnabled=door.Offset.IsEnabled=door.Enabled.IsChecked==true;
             int gridColumns=columns.SelectedIndex+1,gridRows=rows.SelectedIndex+1;
             innerDoor.IsEnabled=gridColumns>1||gridRows>1;
@@ -188,25 +226,24 @@ internal sealed class RoomLayoutWindow:Window
                 EditorLocalization.Format("RoomLayoutExisting",visible,overlap);
             if(gridColumns>1||gridRows>1)report.Text+=" · "+EditorLocalization.Format("RoomLayoutGridSummary",gridColumns,gridRows,innerGap)+
                 " · "+EditorLocalization.Format("RoomLayoutRoomCount",current.Request.RoomCount);
-            apply.IsEnabled=true;
+            apply.IsEnabled=true;TemplateButtons();
         }
         foreach(var input in new[]{cx,cy,width,height,thickness,innerDoor}.Concat(doors.SelectMany(door=>new[]{door.Width,door.Offset})))input.TextChanged+=(_,_)=>Review();
         foreach(var door in doors)door.Enabled.IsCheckedChanged+=(_,_)=>Review();
         columns.SelectionChanged+=(_,_)=>Review();rows.SelectionChanged+=(_,_)=>Review();
         allRooms.Click+=(_,_)=>{BuildRoomCells();Review();};
         material.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};floor.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};list.SelectionChanged+=(_,_)=>preview.Selected=list.SelectedItem;
-        usePreset.Click+=(_,_) =>
+        void FillDesign(RoomLayoutPreset ready,PrototypeShape? wallMaterial=null,PrototypeShape? floorMaterial=null,bool fillMaterials=false)
         {
-            if(preset.SelectedIndex<0)return;
-            var ready=RoomLayoutPlan.Preset(presets[preset.SelectedIndex]);
             filling=true;
             try
             {
-                static string Number(double value)=>value.ToString("0.########",CultureInfo.InvariantCulture);
+                static string Number(double value)=>value.ToString("R",CultureInfo.InvariantCulture);
                 width.Text=Number(ready.Width);height.Text=Number(ready.Height);thickness.Text=Number(ready.Thickness);
                 columns.SelectedIndex=ready.Columns-1;rows.SelectedIndex=ready.Rows-1;innerDoor.Text=Number(ready.InnerDoorWidth);
                 gridExpander.IsExpanded=ready.Columns>1||ready.Rows>1;
                 BuildRoomCells(ready.RoomMask);
+                if(fillMaterials){material.SelectedIndex=Array.IndexOf(materials,wallMaterial!.Value);floor.SelectedIndex=floorMaterial is {} fm?Array.IndexOf(floorMaterials,fm)+1:0;}
                 foreach(var door in doors)
                 {
                     var opening=ready.Openings.FirstOrDefault(x=>x.Side==door.Side);
@@ -216,6 +253,40 @@ internal sealed class RoomLayoutWindow:Window
             }
             finally{filling=false;}
             Review();
+        }
+        usePreset.Click+=(_,_)=>{if(preset.SelectedIndex>=0)FillDesign(RoomLayoutPlan.Preset(presets[preset.SelectedIndex]));};
+        savedUse.Click+=(_,_)=>{
+            if(templateStore is null||templates is null||savedPlans.SelectedItem is not RoomLayoutTemplate chosen)return;
+            try
+            {
+                var latest=templateStore.Read();
+                if(latest.Digest!=templates.Digest||latest.Items.FirstOrDefault(item=>item.Id==chosen.Id) is not {} actual)
+                    throw new InvalidDataException(T("RoomLayoutTemplateChanged"));
+                var request=actual.Request;
+                var openings=(request.Opening==RoomOpening.None?Array.Empty<RoomOpeningSpec>():new[]{new RoomOpeningSpec(request.Opening,request.DoorWidth,request.DoorOffset)})
+                    .Concat(request.AdditionalOpenings??[]).ToArray();
+                FillDesign(new RoomLayoutPreset(request.Width,request.Height,request.Thickness,openings,request.Columns,request.Rows,
+                    request.InnerDoorWidth,request.RoomMask),request.Material,request.FloorMaterial,true);
+                savedStatus.Text=EditorLocalization.Format("RoomLayoutTemplateLoaded",actual.Name);
+            }
+            catch(Exception error) when(TemplateInputError(error)){TemplateFailure(error);}
+        };
+        savedSave.Click+=(_,_)=>{
+            Review();
+            if(templateStore is null||templates is null||current is not {CanApply:true} approved||
+                RoomLayoutTemplateStore.ValidName(savedName.Text) is not {} name||!savedSave.IsEnabled)return;
+            try
+            {
+                var template=new RoomLayoutTemplate(Guid.NewGuid(),name,approved.Request with{X=0,Y=0});
+                templates=templateStore.Add(templates,template);savedName.Text="";RefreshTemplates(template.Id);
+                savedStatus.Text=EditorLocalization.Format("RoomLayoutTemplateSaved",name);
+            }
+            catch(Exception error) when(TemplateInputError(error)){TemplateFailure(error);}
+        };
+        savedRemove.Click+=(_,_)=>{
+            if(templateStore is null||templates is null||savedPlans.SelectedItem is not RoomLayoutTemplate chosen)return;
+            try{templates=templateStore.Remove(templates,chosen);RefreshTemplates();savedStatus.Text=EditorLocalization.Format("RoomLayoutTemplateRemoved",chosen.Name);}
+            catch(Exception error) when(TemplateInputError(error)){TemplateFailure(error);}
         };
         reset.Click+=(_,_)=>{cx.Text=centerX.ToString("0.########",CultureInfo.InvariantCulture);cy.Text=centerY.ToString("0.########",CultureInfo.InvariantCulture);};
         cancel.Click+=(_,_)=>Close(null);apply.Click+=(_,_)=>{Review();if(current is {CanApply:true} approved)Close(approved);};
@@ -231,6 +302,9 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;BuildRoomCells();RefreshMaterials();Review();
         Closed+=(_,_)=>{wallImage.Source=floorImage.Source=null;wallBitmap?.Dispose();floorBitmap?.Dispose();};
     }
+    /// <summary>Keep invalid local preference data separate from room geometry authoring.</summary>
+    private static bool TemplateInputError(Exception error)=>error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
     /// <summary>Render the exact room interior and independent wall rectangles, including the actual open doorway.</summary>
     private sealed class RoomSample:Control
     {

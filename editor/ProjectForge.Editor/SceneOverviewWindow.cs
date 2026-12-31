@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -10,7 +11,7 @@ namespace ProjectForge.Editor;
 /// <summary>One authored object origin and its exact selection identity; not a collision or visual outline.</summary>
 internal sealed record SceneOverviewPoint(Guid Id,string Name,Point Origin,bool Hidden,bool Locked,bool Enabled,bool Collider,bool Player,bool Camera);
 internal sealed record SceneOverviewTileRegion(Rect Bounds,int Count,int Solid);
-internal sealed record SceneOverviewChoice(Point Center,Guid? SelectId,Guid[]? SelectIds=null);
+internal sealed record SceneOverviewChoice(Point Center,Guid? SelectId,Guid[]? SelectIds=null,Rect? FitBounds=null,ViewportBookmark? Bookmark=null);
 internal sealed record SceneOverviewSnapshot(SceneOverviewPoint[] Points,SceneOverviewTileRegion[] Tiles,Rect World,Rect Viewport);
 
 /// <summary>Project the current scene without decoding sprites or changing its entity or tile history.</summary>
@@ -203,6 +204,7 @@ internal sealed class SceneOverviewWindow:Window
     private readonly TextBlock _destination=new(){Name="SceneOverviewDestination",TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox _regionMode=new(){Name="SceneOverviewRegionMode",IsChecked=false};
     private const int RegionSelectionLimit=256;
+    private readonly Button _fit=new(){Name="SceneOverviewFit",IsEnabled=false};
     private readonly Button _move=new(){Name="SceneOverviewMove",IsEnabled=false};
     private readonly Button _select=new(){Name="SceneOverviewSelect",IsEnabled=false};
     private SceneOverviewPoint[] _visible=[];
@@ -214,7 +216,7 @@ internal sealed class SceneOverviewWindow:Window
     private int _shownFilter;
     private bool _refreshing;
     private static string T(string key)=>EditorLocalization.Get(key);
-    internal SceneOverviewWindow(SceneOverviewSnapshot snapshot,Guid? selected)
+    internal SceneOverviewWindow(SceneOverviewSnapshot snapshot,Guid? selected,ViewportBookmark[]? bookmarks=null,bool bookmarksUnavailable=false)
     {
         _snapshot=snapshot;_map=new(snapshot){Name="SceneOverviewMap"};Title=T("SceneOverviewTitle");
         Width=1000;Height=690;MinWidth=720;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -229,9 +231,52 @@ internal sealed class SceneOverviewWindow:Window
                 new TextBlock{Text=EditorLocalization.Format("SceneOverviewPosition",p.Origin.X,p.Origin.Y)+" · "+State(p),FontSize=11,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=p.Id.ToString("D"),FontSize=10,Opacity=.7,TextWrapping=TextWrapping.Wrap}}};
         });
-        var objects=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
-        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(_list,2);objects.Children.Add(_list);
-        Grid.SetRow(_count,3);objects.Children.Add(_count);
+        // Coordinates are independent from object filters and remain drafts until their explicit navigation command.
+        var cx=new TextBox{Name="SceneOverviewExactX",Text=snapshot.Viewport.Center.X.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
+        var cy=new TextBox{Name="SceneOverviewExactY",Text=snapshot.Viewport.Center.Y.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
+        var exact=new Button{Name="SceneOverviewExactGo",Content=T("SceneOverviewExactGo")};
+        var exactStatus=new TextBlock{Name="SceneOverviewExactStatus",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        bool TryExact(out Point point)
+        {
+            point=default;
+            bool Parse(string? input,out double number)=>double.TryParse(input?.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out number)&&
+                double.IsFinite(number)&&Math.Abs(number)<=ViewportBookmarkStore.MaxCenter;
+            if(!Parse(cx.Text,out var x)||!Parse(cy.Text,out var y))return false;
+            point=new Point(x,y);return true;
+        }
+        void ReviewExact()
+        {
+            exact.IsEnabled=TryExact(out var point);
+            exactStatus.Text=exact.IsEnabled?(snapshot.World.Contains(point)?T("SceneOverviewExactHint"):T("SceneOverviewExactOutside")):T("SceneOverviewExactInvalid");
+        }
+        cx.TextChanged+=(_,_)=>ReviewExact();cy.TextChanged+=(_,_)=>ReviewExact();
+        exact.Click+=(_,_)=>{if(TryExact(out var point))Close(new SceneOverviewChoice(point,null));};
+        var coordinateRow=new Grid{ColumnDefinitions=new("Auto,*,Auto,*"),ColumnSpacing=5};
+        coordinateRow.Children.Add(new TextBlock{Text="X",VerticalAlignment=VerticalAlignment.Center});
+        Grid.SetColumn(cx,1);coordinateRow.Children.Add(cx);
+        var ylabel=new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center};Grid.SetColumn(ylabel,2);coordinateRow.Children.Add(ylabel);
+        Grid.SetColumn(cy,3);coordinateRow.Children.Add(cy);
+        var bookmarkRows=bookmarks??[];
+        var bookmarkList=new ComboBox{Name="SceneOverviewBookmarks",ItemsSource=bookmarkRows,HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=bookmarkRows.Length>0?0:-1};
+        var bookmarkGo=new Button{Name="SceneOverviewBookmarkGo",Content=T("ViewportBookmarkGo")};
+        var bookmarkInfo=new TextBlock{Name="SceneOverviewBookmarkInfo",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        void ReviewBookmark()
+        {
+            bookmarkGo.IsEnabled=bookmarkList.SelectedItem is ViewportBookmark b&&bookmarkRows.Contains(b);
+            bookmarkInfo.Text=bookmarkList.SelectedItem is ViewportBookmark view?EditorLocalization.Format("ViewportBookmarkPosition",view.CenterX,view.CenterY,view.Zoom*100):
+                T(bookmarksUnavailable?"ViewportBookmarkInvalid":"ViewportBookmarkEmpty");
+        }
+        bookmarkList.SelectionChanged+=(_,_)=>ReviewBookmark();
+        bookmarkGo.Click+=(_,_)=>{if(bookmarkList.SelectedItem is ViewportBookmark b&&bookmarkRows.Contains(b))
+            Close(new SceneOverviewChoice(new Point(b.CenterX,b.CenterY),null,Bookmark:b));};
+        var navigation=new Expander{Name="SceneOverviewExactNavigation",Header=T("SceneOverviewExactNavigation"),
+            IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            Content=new StackPanel{Spacing=5,Children={coordinateRow,exactStatus,exact,
+                new TextBlock{Text=T("SceneOverviewSavedViews"),FontWeight=FontWeight.SemiBold},bookmarkList,bookmarkInfo,bookmarkGo}}};
+        ReviewExact();ReviewBookmark();
+        var objects=new Grid{RowDefinitions=new("Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
+        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(navigation,2);objects.Children.Add(navigation);
+        Grid.SetRow(_list,3);objects.Children.Add(_list);Grid.SetRow(_count,4);objects.Children.Add(_count);
         var mapBody=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=6};
         _regionMode.Content=T("SceneOverviewRegionMode");
         ToolTip.SetTip(_regionMode,T("SceneOverviewRegionHelp"));
@@ -244,9 +289,10 @@ internal sealed class SceneOverviewWindow:Window
         var left=StudioDialog.Section(T("SceneOverviewObjectsTitle"),objects);Grid.SetRow(left,1);root.Children.Add(left);
         StudioDialog.Divider(root,1,1,"SceneOverviewDivider");
         var right=StudioDialog.Section(T("SceneOverviewMapTitle"),mapBody);Grid.SetRow(right,1);Grid.SetColumn(right,2);root.Children.Add(right);
+        _fit.Content=T("SceneOverviewFitScene");ToolTip.SetTip(_fit,T("SceneOverviewFitHelp"));
         _move.Content=T("SceneOverviewMove");_move.Classes.Add("primary");_select.Content=T("SceneOverviewSelect");
         var cancel=new Button{Name="SceneOverviewCancel",Content=T("Cancel"),IsCancel=true};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_select,_move}};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_fit,_select,_move}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
         _search.TextChanged+=(_,_)=>Filter();_filter.SelectionChanged+=(_,_)=>Filter();
         _list.SelectionChanged+=(_,_)=>{
@@ -271,6 +317,11 @@ internal sealed class SceneOverviewWindow:Window
         };
         bool CurrentFilter()=>_shownQuery==(_search.Text?.Trim()??"")&&_shownFilter==_filter.SelectedIndex;
         cancel.Click+=(_,_)=>Close(null);
+        _fit.Click+=(_,_)=>{
+            if(!CurrentFilter()){Filter();return;}
+            var bounds=_region??_snapshot.World;
+            Close(new SceneOverviewChoice(bounds.Center,null,FitBounds:bounds));
+        };
         _move.Click+=(_,_)=>{if(!CurrentFilter()){Filter();return;}if(_target is {} point)Close(new SceneOverviewChoice(point,null));};
         _select.Click+=(_,_)=>{
             if(!CurrentFilter()){Filter();return;}
@@ -314,6 +365,7 @@ internal sealed class SceneOverviewWindow:Window
     {
         var item=_id is {} id?_visible.FirstOrDefault(p=>p.Id==id):null;
         _move.IsEnabled=_target.HasValue;
+        _fit.IsEnabled=true;_fit.Content=T(_region.HasValue?"SceneOverviewFitRegion":"SceneOverviewFitScene");
         _select.IsEnabled=_target.HasValue&&(_region.HasValue?_regionIds.Length is >=1 and <=RegionSelectionLimit:item is not null);
         _select.Content=_region.HasValue?EditorLocalization.Format("SceneOverviewSelectRegion",_regionIds.Length):T("SceneOverviewSelect");
         if(_region is {} region)

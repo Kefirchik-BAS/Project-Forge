@@ -6,6 +6,17 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+#if FORGE_EDITOR_TEST
+    private string? _roomLayoutTemplatesTestRoot;
+#endif
+    /// <summary>Use local project-scoped editor preferences rather than authored scene resources.</summary>
+    private RoomLayoutTemplateStore CurrentRoomLayoutTemplates(Guid projectId)
+    {
+#if FORGE_EDITOR_TEST
+        if(_roomLayoutTemplatesTestRoot is not null)return new(_roomLayoutTemplatesTestRoot,projectId);
+#endif
+        return RoomLayoutTemplateStore.ForProject(projectId);
+    }
     /// <summary>Open a room builder at the same snapped viewport centre as normal object placement.</summary>
     private async void OnRoomLayoutClick(object? sender,RoutedEventArgs args)
     {
@@ -19,8 +30,11 @@ public partial class MainWindow
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
         RoomLayoutReview? approved;
+        RoomLayoutTemplateStore? templateStore=null;
+        try{templateStore=CurrentRoomLayoutTemplates(project.ProjectId);}
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException){}
         _confirming=true;
-        try{approved=await new RoomLayoutWindow(centre.PositionX,centre.PositionY,scene.Entities).ShowDialog<RoomLayoutReview?>(this);}
+        try{approved=await new RoomLayoutWindow(centre.PositionX,centre.PositionY,scene.Entities,templateStore).ShowDialog<RoomLayoutReview?>(this);}
         catch(Exception error){ReportError(EditorLocalization.Get("RoomLayoutTitle"),error);return;}
         finally{_confirming=false;}
         if(approved is null||!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
