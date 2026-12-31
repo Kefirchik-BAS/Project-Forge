@@ -400,7 +400,7 @@ internal sealed class TileMapEditorWindow : Window
     private int _stampCellSize;
     private ReviewedTileStamp? _loadedStamp;
     private TileMapMoveSource? _moveSource;
-    private readonly Button _moveRegion;
+    private readonly Button _moveRegion,_transformStamp;
     private bool _movingRegion;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
@@ -572,6 +572,9 @@ internal sealed class TileMapEditorWindow : Window
         var stampLibrary = new Button { Name = "TileStampLibrary", Content = T("TileStampLibrary") };
         stampLibrary.Click += async (_, _) => await OpenStampLibraryAsync();
         Preset(stampLibrary);
+        _transformStamp=new Button{Name="TileStampTransform",Content=T("TileStampTransformTitle"),IsEnabled=false};
+        ToolTip.SetTip(_transformStamp,T("TileStampTransformHelp"));_transformStamp.Click+=async(_,_)=>await OpenStampTransformAsync();
+        Preset(_transformStamp);
         _moveRegion=new Button{Name="TileMoveRegion",Content=T("TileMoveRegion"),IsEnabled=false};
         ToolTip.SetTip(_moveRegion,T("TileMoveHelp"));
         _moveRegion.Click+=async(_,_)=>await OpenMoveRegionAsync();
@@ -882,6 +885,47 @@ internal sealed class TileMapEditorWindow : Window
         {RefreshStatus(error.Message);}
     }
 
+    /// <summary>Transform the armed pattern without changing map cells or the original saved preset.</summary>
+    private bool CanTransformStamp()=>!_movingRegion&&!_surface.HasActiveGesture&&_stamp is not null&&
+        _mode.SelectedIndex==(int)TileMapPaintMode.Stamp&&int.TryParse(_size.Text,out int size)&&size==_stampCellSize;
+    private async Task OpenStampTransformAsync()
+    {
+        if(!CanTransformStamp()||_stamp is not {} original)return;
+        _surface.Cancel();
+        try
+        {
+            int size=ReadSize(),layer=_layer.SelectedIndex;bool holes=_stampHoles.IsChecked==true;
+            long revision=_draft.Revision;
+            ConfirmLoadedStamp(original,size);
+            var preset=new TileStampPreset("Transform",size,original.AllLayers?0:layer,holes,
+                original.Width,original.Height,original.Tiles.ToArray(),original.AllLayers);
+            var assets=TileStampStore.ReviewAssets(_directory,preset);
+            if(_loadedStamp is {} prior&&!prior.Assets.OrderBy(a=>a.Path,StringComparer.Ordinal)
+                .SequenceEqual(assets.OrderBy(a=>a.Path,StringComparer.Ordinal)))
+                throw new InvalidDataException(T("TileStampSourceInvalid"));
+            _cache.Dispose();
+            foreach(var asset in assets)
+                if(_cache.Get(asset.Path) is not {} image||image.PixelSize!=asset.Size)
+                    throw new InvalidDataException(T("TileStampSourceInvalid")+": "+asset.Path);
+            TileStampStore.ConfirmAssets(_directory,assets);
+            var transformed=await new TileStampTransformWindow(original,size,_cache.Get).ShowDialog<TileMapStamp?>(this);
+            if(transformed is null)return;
+            if(!CanTransformStamp()||!ReferenceEquals(_stamp,original)||revision!=_draft.Revision||ReadSize()!=size||
+                _layer.SelectedIndex!=layer||(_stampHoles.IsChecked==true)!=holes||!transformed.Fits((0,0),size))
+                throw new InvalidDataException(T("TileMoveStale"));
+            if(transformed.SamePattern(original))return;
+            TileStampStore.ConfirmAssets(_directory,assets);
+            // No transform changes source paths or crops; the reviewed bytes remain authoritative.
+            var result=preset with{Width=transformed.Width,Height=transformed.Height,Tiles=transformed.Tiles.ToArray()};
+            _stamp=transformed;_loadedStamp=new(result,assets);
+            // A transformed footprint is not the original cut source and must never be treated as a move.
+            _moveSource=null;
+            RefreshStatus(EditorLocalization.Format("TileStampTransformDone",transformed.Width,transformed.Height));
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
     /// <summary>Only a local copy of the exact current draft and cell size can be moved; library stamps cannot be removed.</summary>
     private bool CanMoveRegion()=>!_movingRegion&&_moveSource is {} source&&ReferenceEquals(_stamp,source.Stamp)&&
         source.Revision==_draft.Revision&&int.TryParse(_size.Text,out int size)&&size==source.CellSize;
@@ -1060,6 +1104,7 @@ internal sealed class TileMapEditorWindow : Window
                 ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count)+
                     (stamp.AllLayers?" · "+CompositeLayerCounts(stamp.Tiles):""):""
                 :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
+        if(_transformStamp is not null)_transformStamp.IsEnabled=CanTransformStamp();
         if(_moveRegion is not null)
         {
             _moveRegion.IsEnabled=CanMoveRegion();
