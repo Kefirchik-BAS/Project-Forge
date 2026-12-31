@@ -3065,6 +3065,8 @@ internal static class EditorLocalization
             ["DockUnstar"] = ("Убрать из избранного", "Remove from favorites"),
             ["DockPlace"] = ("Поставить", "Place"),
             ["DockUses"] = ("На сцене", "Select users"),
+            ["DockMoreActions"] = ("Ещё…", "More…"),
+            ["DockMoreActionsHelp"] = ("Другие действия выбранного ресурса: использование, копирование и изменение.", "Other actions for the selected asset: usage, copying and editing."),
             ["DockOpen"] = ("Открыть", "Open"),
             ["DockReveal"] = ("В список", "Reveal"),
             ["DockPlaceHelp"] = ("Поставить спрайт щелчком по сцене. Ctrl для серии, Shift для привязки, Esc для отмены.", "Click the scene to place. Ctrl repeats, Shift snaps, Esc cancels."),
