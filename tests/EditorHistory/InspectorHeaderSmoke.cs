@@ -323,6 +323,62 @@ public partial class MainWindow
             RefreshHierarchy(a.Id);
         }
         await VerifyStudioGroupBindingRemovalAsync(root);
+        await VerifyStudioRoomLayoutAsync(root);
+    }
+
+    /// <summary>Create an adjustable room from the actual scene menu and keep the exact walls through Undo/Redo and reopen.</summary>
+    private async Task VerifyStudioRoomLayoutAsync(DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task Until(Func<bool> done,string error){for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}throw new Exception(error);}
+        var request=new RoomLayoutRequest(0,0,320,240,24,RoomOpening.Bottom,64,30,PrototypeShape.TerrainBrick);
+        var plan=RoomLayoutPlan.Review(request,0);
+        if(!plan.CanApply||plan.Walls.Length!=5||!plan.Walls.Where(w=>w.Side=="RoomLayoutBottom").Select(w=>w.Bounds).SequenceEqual(
+            new[]{new Rect(-184,120,182,24),new Rect(62,120,122,24)}))
+            throw new Exception("Room perimeter lost precise doorway width or offset.");
+        for(int i=0;i<plan.Walls.Length;i++)for(int j=i+1;j<plan.Walls.Length;j++)
+        {
+            var a=plan.Walls[i].Bounds;var b=plan.Walls[j].Bounds;
+            if(Math.Min(a.Right,b.Right)>Math.Max(a.Left,b.Left)&&Math.Min(a.Bottom,b.Bottom)>Math.Max(a.Top,b.Top))
+                throw new Exception("Room wall interiors overlap.");
+        }
+        var large=RoomLayoutPlan.Review(request with{Width=4096,Height=4096},0);
+        if(!large.CanApply||large.Walls.Any(w=>w.Bounds.Width>640||w.Bounds.Height>640)||
+            RoomLayoutPlan.Review(request with{DoorWidth=300},0).CanApply||RoomLayoutPlan.Review(request,2047).CanApply)
+            throw new Exception("Room segmentation, opening or scene limit was not enforced.");
+        var project=await _projectService.CreateAsync(root.FullName,"Комната");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var existing=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,0,0,1,1));
+        await _projectService.SaveSceneAsync(project,scene with{Entities=[existing]});await ShowProjectAsync(project);
+        var before=_currentScene!;byte[] saved=File.ReadAllBytes(before.SceneFilePath);
+        var menu=CreateViewportCreationMenu()??throw new Exception("Room creation menu unavailable.");
+        var item=menu.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"RoomLayoutTitle"));
+        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<RoomLayoutWindow>().Any(w=>w.IsVisible),"Room creation window unavailable.");
+        var dialog=OwnedWindows.OfType<RoomLayoutWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            Field<TextBox>(dialog,"RoomLayoutX").Text="0";Field<TextBox>(dialog,"RoomLayoutY").Text="0";
+            Field<TextBox>(dialog,"RoomLayoutDoorOffset").Text="30";await Task.Delay(60);
+            var apply=Field<Button>(dialog,"RoomLayoutApply");
+            if(!apply.IsEnabled||!Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(plan.Walls)||
+                !(Field<TextBlock>(dialog,"RoomLayoutReport").Text??"").Contains(EditorLocalization.Format("RoomLayoutExisting",1,0)))
+                throw new Exception("Room creation preview differs from exact geometry.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-room-layout");
+            Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(before,_currentScene),"Room creation did not apply.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        var after=_currentScene!;
+        if(after.Entities.Length!=6||!ReferenceEquals(after.Entities[0],before.Entities[0])||!after.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(plan.Walls.Select(w=>w.Pose))||
+            after.Entities.Skip(1).Any(e=>SceneBox2D.Read(e)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(e) is null)||
+            !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!UndoMenu.IsEnabled||!HasChanges)
+            throw new Exception("Room creation changed existing objects, exact transforms, colliders or history.");
+        MoveHistory(false);if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Room creation was not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Room redo/save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(plan.Walls.Select(w=>w.Pose)))
+            throw new Exception("Room geometry changed after reopening.");
     }
 
     /// <summary>Exact C# group detachment through the real inspector, including graph safeguards and source preservation.</summary>

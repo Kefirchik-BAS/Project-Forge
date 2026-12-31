@@ -73,6 +73,8 @@ public partial class MainWindow
         var gallery=new MenuItem{Name="PrototypeGalleryQuick",Header=EditorLocalization.Get("PrototypeGalleryTitle")};
         gallery.Click+=async (_,_)=>{menu.Close();await BrowsePrototypeSpritesAsync(project,scene);};
         menu.Items.Add(gallery);
+        var room=new MenuItem{Name="RoomLayoutQuick",Header=EditorLocalization.Get("RoomLayoutTitle")};
+        room.Click+=(_,args)=>{menu.Close();OnRoomLayoutClick(room,args);};menu.Items.Add(room);
         PrototypeShapeButton.ContextMenu=menu;menu.Open(PrototypeShapeButton);
     }
 
@@ -105,6 +107,9 @@ public partial class MainWindow
         var gallery=new MenuItem{Name="PrototypeGalleryHere",Header=EditorLocalization.Get("PrototypeGalleryTitle")};
         gallery.Click+=async (_,_)=>{if(!menu.IsOpen)return;menu.Close();await BrowsePrototypeSpritesAsync(project,scene,pose);};
         heading.Items.Add(gallery);
+        var room=new MenuItem{Name="RoomLayoutHere",Header=EditorLocalization.Get("RoomLayoutTitle")};
+        room.Click+=async (_,_)=>{if(!menu.IsOpen)return;menu.Close();await CreateRoomLayoutAsync(project,scene,pose);};
+        heading.Items.Add(room);
         return heading;
     }
 
