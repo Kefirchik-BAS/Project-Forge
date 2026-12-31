@@ -11,6 +11,9 @@ internal sealed partial class GraphEditorWindow
 {
     private Grid? _studioGraphWithRule;
     private ScrollViewer? _studioRulePhraseScroll;
+    private double _studioRuleCaptionWidth=205;
+    private readonly Button _studioRulePrevious = new(){Name="StudioGraphRulePrevious",Content="‹",IsEnabled=false};
+    private readonly Button _studioRuleNext = new(){Name="StudioGraphRuleNext",Content="›",IsEnabled=false};
     private readonly ComboBox _studioRuleRoot = new() { Name = "StudioGraphRuleRoot", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly WrapPanel _studioRulePhrase = new() { Name = "StudioGraphRulePhrase", Orientation = Orientation.Horizontal };
     private readonly Button _studioRuleEdit = new() { Name = "StudioGraphRuleEdit" };
@@ -73,7 +76,21 @@ internal sealed partial class GraphEditorWindow
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
         _studioRulePhraseScroll=phrase;
-        phrase.SizeChanged+=(_,_)=>RefreshStudioRulePhraseSelection();
+        phrase.SizeChanged+=(_,_)=>{UpdateStudioRuleCaptionWidth();RefreshStudioRulePhraseSelection();RefreshStudioRulePhraseNavigation();};
+        phrase.ScrollChanged+=(_,_)=>{UpdateStudioRuleCaptionWidth();RefreshStudioRulePhraseNavigation();};
+        // Keep the affordance visible even when the OS scroll bar is hidden. Scrolling does not select or edit nodes.
+        foreach(var (button,key) in new[]{(_studioRulePrevious,"CodeFindPrevious"),(_studioRuleNext,"CodeFindNext")})
+        {
+            button.Width=28;button.MinWidth=28;button.Height=23;button.MinHeight=20;
+            button.Padding=new Thickness(2);button.FontSize=16;
+            string label=T("StudioGraphRule")+" · "+T(key);
+            ToolTip.SetTip(button,label);Avalonia.Automation.AutomationProperties.SetName(button,label);
+        }
+        _studioRulePrevious.Click+=(_,_)=>ScrollStudioRulePhrase(false);
+        _studioRuleNext.Click+=(_,_)=>ScrollStudioRulePhrase(true);
+        var phraseNav=new StackPanel{Spacing=2,VerticalAlignment=VerticalAlignment.Center,Children={_studioRulePrevious,_studioRuleNext}};
+        var phraseRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=3,Children={phrase}};
+        Grid.SetColumn(phraseNav,1);phraseRow.Children.Add(phraseNav);
         var ownerRow = new Grid { Children = { _studioRuleOwnerLabel, _studioRuleOwnerImage } };
         _studioRuleOwnerButton.Content = ownerRow;
         _studioRuleOwnerButton.Width = 36;
@@ -86,7 +103,7 @@ internal sealed partial class GraphEditorWindow
                 _scene.Entities.Any(e=>e.Id==owner))
                 try { await ObjectScriptsAsync(owner); } catch(Exception error) { _status.Text=error.Message; }
         };
-        var strip = StudioSurface(new StackPanel { Spacing = 2, Children = { header, phrase } });
+        var strip = StudioSurface(new StackPanel { Spacing = 2, Children = { header, phraseRow } });
         _studioGraphWithRule = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 4 };
         _studioGraphWithRule.Children.Add(strip);
         Grid.SetRow(_scroll, 1); _studioGraphWithRule.Children.Add(_scroll);
@@ -235,7 +252,7 @@ internal sealed partial class GraphEditorWindow
                 string key = _studioRuleChoices.Length == 0 ? "RuleNone" :
                     candidates.Length > 1 ? "StudioGraphRuleChoose" : "StudioGraphRuleUnlinked";
                 _studioRulePhrase.Children.Add(new TextBlock { Text = T(key), Opacity = .8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3) });
-                return;
+                RefreshStudioRulePhraseNavigation();return;
             }
             var steps = GraphRuleProjection.Read(document, entry);
             var animationReads = new Dictionary<ForgeSceneEntity, SceneAnimationLibrary?>();
@@ -255,7 +272,7 @@ internal sealed partial class GraphEditorWindow
                 string route = step.Port switch { "true" => T("RuleThen") + " · ", "false" => T("RuleElse") + " · ",
                     "" or "out" => "", _ => PortLabel(step.Port) + " · " };
                 string caption = route + T(kind) + (node is null ? "" : " " + RuleCaption(node, animationReads));
-                var text = new TextBlock { Text = caption, MaxWidth = 205, MaxLines=2, TextWrapping=TextWrapping.Wrap,
+                var text = new TextBlock { Text = caption, MaxWidth = _studioRuleCaptionWidth, MaxLines=2, TextWrapping=TextWrapping.Wrap,
                     TextTrimming = TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center };
                 var button = new Button { Content = text, Tag = step.Node, IsEnabled = node is not null, MinHeight=42, Padding = new Thickness(7, 4), Margin = new Thickness(0, 0, 4, 0),
                     BorderBrush = StudioRuleStepBrush(step.Kind), BorderThickness = new Thickness(1) };
@@ -273,9 +290,49 @@ internal sealed partial class GraphEditorWindow
                 more.Click+=(_,_)=>{ if(_studioRuleEntry is Guid ruleRoot&&_draft.Find(ruleRoot) is not null){ FocusNode(ruleRoot); ShowRules(true); } };
                 _studioRulePhrase.Children.Add(more);
             }
-            RefreshStudioRulePhraseSelection();
+            UpdateStudioRuleCaptionWidth();RefreshStudioRulePhraseSelection();RefreshStudioRulePhraseNavigation();
         }
         finally { _refreshingStudioRule = false; }
+    }
+
+    /// <summary>At ordinary desktop widths budget room for the first three rule roles;
+    /// retain two full text lines and the exact tooltip even when the display caption needs an ellipsis.</summary>
+    private void UpdateStudioRuleCaptionWidth()
+    {
+        if(_studioRulePhraseScroll is not {} scroll||scroll.Viewport.Width<=0)return;
+        // Three cards with padding, border, trailing margin and a small layout-rounding allowance.
+        double width=Math.Clamp((scroll.Viewport.Width-72)/3,110,205);
+        if(Math.Abs(width-_studioRuleCaptionWidth)<.5)return;
+        _studioRuleCaptionWidth=width;
+        foreach(var label in _studioRulePhrase.Children.OfType<Button>().Select(button=>button.Content).OfType<TextBlock>())
+            label.MaxWidth=width;
+    }
+
+    /// <summary>Expose only available directions; a view offset is never part of graph history.</summary>
+    private void RefreshStudioRulePhraseNavigation()
+    {
+        if(_studioRulePhraseScroll is not {} scroll||!_studioRuleEntry.HasValue||scroll.Viewport.Width<=0)
+        { _studioRulePrevious.IsEnabled=_studioRuleNext.IsEnabled=false;return; }
+        double maximum=Math.Max(0,scroll.Extent.Width-scroll.Viewport.Width);
+        _studioRulePrevious.IsEnabled=scroll.Offset.X>1;
+        _studioRuleNext.IsEnabled=scroll.Offset.X<maximum-1;
+    }
+
+    /// <summary>Reveal the first partially or fully hidden card in the chosen direction, without focusing its graph node.</summary>
+    private void ScrollStudioRulePhrase(bool next)
+    {
+        if(_studioRulePhraseScroll is not {} scroll)return;
+        double view=scroll.Viewport.Width,x=scroll.Offset.X,maximum=Math.Max(0,scroll.Extent.Width-view);
+        if(view<=0)return;
+        var cards=_studioRulePhrase.Children.OfType<Button>().Where(card=>card.Bounds.Width>0);
+        Button? target=next?cards.FirstOrDefault(card=>card.Bounds.Right>x+view+1):
+            cards.LastOrDefault(card=>card.Bounds.X<x-1);
+        double offset=target is null?(next?maximum:0):target.Bounds.X;
+        if(next&&target is {} card)
+            offset=card.Bounds.Width<=view?card.Bounds.Right-view:
+                card.Bounds.X>x?card.Bounds.X:Math.Min(card.Bounds.Right-view,x+view*.8);
+        scroll.Offset=new Vector(Math.Clamp(offset,0,maximum),0);
+        RefreshStudioRulePhraseNavigation();
     }
 
     /// <summary>Role outline and selected-node outline are independent of the graph model.</summary>
