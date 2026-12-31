@@ -271,6 +271,7 @@ public sealed partial class ProjectService
     private static void ValidateManifest(ForgeProjectManifest project)
     {
         SceneMaterials.Validate(project.Materials);
+        project.GameWindow?.Validate();
         if (project.Format != "forge-project" ||
             project.SchemaVersion != 1 ||
             project.ProjectId == Guid.Empty ||
@@ -448,6 +449,9 @@ public sealed record ForgeProjectManifest
     public ForgeScriptingSettings Scripting { get; init; } = new();
     /// <summary>Gets the configured build profiles.</summary>
     public string[] BuildProfiles { get; init; } = ["Windows-Desktop"];
+    /// <summary>Optional authored desktop window defaults; older projects retain their original format and dimensions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForgeGameWindowSettings? GameWindow { get; init; }
     /// <summary>Shared, editable 2D appearance materials, embedded in the project manifest.</summary>
     public ForgeMaterial[] Materials { get; init; } = [];
     /// <summary>Gets the absolute path of this manifest; this editor-only field is not serialized.</summary>
@@ -456,6 +460,19 @@ public sealed record ForgeProjectManifest
     /// <summary>SHA-256 of the loaded on-disk manifest; editor-only and never written to the project.</summary>
     [JsonIgnore]
     internal string? SourceRevision { get; init; }
+}
+
+/// <summary>Initial standalone desktop client size and player-independent display default.</summary>
+public sealed record ForgeGameWindowSettings
+{
+    public int Width { get; init; } = 960;
+    public int Height { get; init; } = 640;
+    public bool FullScreen { get; init; }
+    internal void Validate()
+    {
+        if(Width is <480 or >7680||Height is <320 or >4320)
+            throw new InvalidDataException(EditorLocalization.Get("StudioSettingsWindowInvalid"));
+    }
 }
 
 /// <summary>

@@ -40,6 +40,8 @@ public partial class MainWindow
         items[3]=items[3] with{ParentId=items[0].Id};
         await _projectService.SaveSceneAsync(project,scene with{Entities=items});
         await ShowProjectAsync(project);
+        HierarchyTreeToggle.IsChecked=true;
+        RefreshHierarchy(items[0].Id);
         if (_leftRailMode != LeftRailMode.Hierarchy || StudioToolsToggle.IsChecked == true || WorkspaceTools.IsEffectivelyVisible)
             throw new Exception("Studio did not open with a clean hierarchy and secondary tools hidden.");
         await Until(() => MenuBarBorder.Bounds.Height > 0 && Math.Abs(MenuBarBorder.Bounds.Height - ToolbarBorder.Bounds.Height) < 1 &&
@@ -52,6 +54,10 @@ public partial class MainWindow
         await Until(() => InspectorHeaderName.Text == items[0].Name && SceneHierarchyList.SelectedItem is ForgeSceneEntity selected &&
             selected.Id == items[0].Id, "A selected object did not reach the Studio inspector.");
         await Task.Delay(150);
+        if(!HierarchyTreeToggle.IsEffectivelyVisible||HierarchyTreeToggle.IsChecked!=true||
+            SceneSelectionSetsButton.IsEffectivelyVisible||ChangeHierarchyParentButton.IsEffectivelyVisible||
+            !SceneObjectCountText.IsEffectivelyVisible)
+            throw new Exception("Clean Studio hierarchy did not keep tree and count while folding secondary commands.");
         CaptureTestWindow(this,"studio-reference-layout");
 
         // Direct footer tabs use the same real dock; no synthetic lists, scene or selection changes.
@@ -77,7 +83,8 @@ public partial class MainWindow
         await Until(() => WorkspaceTools.IsEffectivelyVisible, "Studio secondary tools could not be revealed.");
         StudioToolsToggle.IsChecked = false;
         HierarchyFocusToolsToggle.IsChecked = true;
-        await Until(() => LeftRailSectionCommands.IsEffectivelyVisible, "Broad hierarchy commands were not accessible.");
+        await Until(() => LeftRailSectionCommands.IsEffectivelyVisible&&SceneSelectionSetsButton.IsEffectivelyVisible&&
+            ChangeHierarchyParentButton.IsEffectivelyVisible, "Broad hierarchy commands were not accessible.");
         HierarchyFocusToolsToggle.IsChecked = false;
         LeftRailModeCombo.SelectedIndex=0;
         await Until(() => _leftRailMode == LeftRailMode.All && LeftProjectSection.IsEffectivelyVisible, "Full rail unavailable.");

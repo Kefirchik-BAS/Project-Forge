@@ -12,6 +12,7 @@ public partial class MainWindow
     {
         var oldTestRoot=_selectionSetTestRoot;
         var initialTree=HierarchyTreeToggle.IsChecked;
+        var initialTools=HierarchyFocusToolsToggle.IsChecked;
         _selectionSetTestRoot=Path.Combine(root.FullName,"isolated-selection-preferences");
         try
         {
@@ -55,7 +56,8 @@ public partial class MainWindow
                 for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}
                 throw new Exception(error);
             }
-            await Until(()=>SceneSelectionSetsButton.Bounds.Width>20&&SceneHierarchyList.Bounds.Width>50,"Named selection header not laid out");
+            HierarchyFocusToolsToggle.IsChecked=true;
+            await Until(()=>SceneSelectionSetsButton.IsEffectivelyVisible&&SceneSelectionSetsButton.Bounds.Width>20&&SceneHierarchyList.Bounds.Width>50,"Named selection header not laid out");
             ContextMenu Menu()
             {
                 Click(SceneSelectionSetsButton,Button.ClickEvent);
@@ -194,6 +196,7 @@ public partial class MainWindow
             SceneSelectionSetsButton.ContextMenu?.Close();
             _selectionSetTestRoot=oldTestRoot;
             HierarchyTreeToggle.IsChecked=initialTree;
+            HierarchyFocusToolsToggle.IsChecked=initialTools;
         }
     }
 }

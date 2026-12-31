@@ -58,12 +58,12 @@ internal sealed class GamePlayerPreferencesStore(string appData,Guid project)
     }
 
     /// <summary>Unknown, malformed or unavailable settings use safe defaults; opening never writes a file.</summary>
-    internal GamePlayerPreferences Load(out bool unavailable)
+    internal GamePlayerPreferences Load(out bool unavailable,GamePlayerPreferences? defaults=null)
     {
         unavailable=false;
         try
         {
-            if(ReadBytes() is not {} bytes)return new();
+            if(ReadBytes() is not {} bytes)return defaults??new();
             using var json=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=2});
             var value=json.RootElement;
             if(value.ValueKind!=JsonValueKind.Object||value.EnumerateObject().Count()!=4||
@@ -74,7 +74,7 @@ internal sealed class GamePlayerPreferencesStore(string appData,Guid project)
                 throw new InvalidDataException("Invalid player preferences.");
             return new(level,muted.GetBoolean(),full.GetBoolean());
         }
-        catch(Exception error)when(IsFileError(error)){unavailable=true;return new();}
+        catch(Exception error)when(IsFileError(error)){unavailable=true;return defaults??new();}
     }
 
     /// <summary>Publish only an explicit player change, after staging and a bounded exact recheck of current file bytes.</summary>
