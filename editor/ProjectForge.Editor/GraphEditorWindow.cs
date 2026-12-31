@@ -1284,19 +1284,23 @@ internal sealed partial class GraphEditorWindow : Window
         card.Child = content;
         // Use the actual port contract for branches, including newly registered conditions.
         var cardPorts=GraphNodeTypes.Ports(node.NodeTypeId);
-        var colors=node.NodeTypeId switch
+        // OD-011 Studio palette: node roles use distinct colors and visible glyphs; amber remains the selection accent.
+        var kind=StudioCardRole(node.NodeTypeId,cardPorts.Any(p=>p.Id=="false"));
+        var colors=kind switch
         {
-            GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction => ("#403557","#E1CCFF"),
-            _ when SceneGraphDraft.IsEvent(node.NodeTypeId) => ("#503A23","#FFD599"),
-            _ when cardPorts.Any(p=>p.Id=="false") => ("#1E4444","#A6F1DF"),
-            _ => ("#283D54","#C6E2FF")
+            StudioGraphCardRole.Event => ("#54313F","#FFB3C1"),
+            StudioGraphCardRole.Condition => ("#45375F","#E2D1FF"),
+            StudioGraphCardRole.Action => ("#25473F","#B1F5E0"),
+            StudioGraphCardRole.Function => ("#283D54","#C6E2FF"),
+            _ => ("#343D49","#D7DEE8")
         };
         var header = new Border
         {
             Background = Brush.Parse(colors.Item1),
-            Child = new TextBlock { Text = CardTitle(node), Foreground=Brush.Parse(colors.Item2), Margin = new Thickness(4),
+            Child = new TextBlock { Text = CardTitle(node,kind), Foreground=Brush.Parse(colors.Item2), Margin = new Thickness(4),
                 FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
         };
+        Avalonia.Automation.AutomationProperties.SetName(header,T("StudioGraphCard"+kind)+" · "+CardTitle(node,kind));
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
         var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
@@ -1549,10 +1553,27 @@ internal sealed partial class GraphEditorWindow : Window
         "scale_x_percent"=>"GraphPose3DScaleX","scale_y_percent"=>"GraphPose3DScaleY","scale_z_percent"=>"GraphPose3DScaleZ",_=>"GraphMissing"
     });
 
-    /// <summary>Show a custom call by its actual declaration, rather than a generic call label.</summary>
-    private string CardTitle(GraphNode node)=>node.NodeTypeId==GraphNodeTypes.CallFunction&&
-        _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } function
-        ? function.Name : NodeLabel(node.NodeTypeId);
+    private enum StudioGraphCardRole { Event, Condition, Action, Function, End }
+
+    /// <summary>Classify existing node contracts; neither the colors nor glyphs alter the actual port or runtime semantics.</summary>
+    private static StudioGraphCardRole StudioCardRole(string type,bool branch)=>type switch
+    {
+        GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction => StudioGraphCardRole.Function,
+        GraphNodeTypes.End=>StudioGraphCardRole.End,
+        _ when SceneGraphDraft.IsEvent(type)=>StudioGraphCardRole.Event,
+        _ when branch=>StudioGraphCardRole.Condition,
+        _=>StudioGraphCardRole.Action
+    };
+
+    /// <summary>Measured and rendered titles share the same readable role marker and exact declaration label.</summary>
+    private string CardTitle(GraphNode node,StudioGraphCardRole kind)
+    {
+        string label=node.NodeTypeId==GraphNodeTypes.CallFunction&&
+            _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } function
+            ? function.Name : NodeLabel(node.NodeTypeId);
+        return (kind switch {StudioGraphCardRole.Event=>"⚡ ",StudioGraphCardRole.Condition=>"◇ ",
+            StudioGraphCardRole.Action=>"▶ ",StudioGraphCardRole.Function=>"ƒ ",_=>"■ "})+label;
+    }
 
     /// <summary>Give named calls a concise signature; the inspector keeps exact editable bindings.</summary>
     private string CardDetails(GraphNode node)

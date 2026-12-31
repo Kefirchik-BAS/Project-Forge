@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Layout;
 
@@ -9,6 +10,8 @@ internal sealed partial class HudEditorWindow
 {
     private readonly ComboBox _hudAspect = new() { Name = "HudPreviewAspect", Width = 94 };
     private readonly ComboBox _hudSnapStep = new() { Name = "HudStudioSnapStep", Width = 66 };
+    private ToggleButton[] _hudAspectButtons = [];
+    private readonly StackPanel _hudAspectQuick = new() { Name="HudStudioAspectQuick", Orientation=Orientation.Horizontal, Spacing=3, IsVisible=false };
     private static readonly int[] HudSnapSteps = [1, 4, 8, 10, 16, 32];
     private bool _changingHudSnapStep;
     private int _hudSnapIndex = 3;
@@ -48,8 +51,34 @@ internal sealed partial class HudEditorWindow
             _hudSnapIndex = _hudSnapStep.SelectedIndex;
             _manipulation.SnapStep = HudSnapSteps[_hudSnapIndex];
         };
-        var tools = new Grid { ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4, Children = { snap, _hudSnapStep, _hudAspect } };
-        Grid.SetColumn(_hudSnapStep, 1); Grid.SetColumn(_hudAspect, 2);
+        // All formats are one click away on a roomy canvas; narrow panels retain the native selector.
+        // Both surfaces change the same view-only index, including navigation from the geometry audit.
+        var labels = new[] { T("HudAspectAuto"), "16:9", "4:3", "21:9", "9:16" };
+        _hudAspectButtons=labels.Select((label,index)=>
+        {
+            var button=new ToggleButton {Name="HudStudioAspect"+index,Tag=index,Content=label,
+                FontSize=11,MinWidth=37,Padding=new Thickness(5,3),HorizontalContentAlignment=HorizontalAlignment.Center};
+            button.Classes.Add("studio-mode");
+            ToolTip.SetTip(button,T("HudAspectName")+" · "+label+"\n"+T("HudAspectHelp"));
+            Avalonia.Automation.AutomationProperties.SetName(button,T("HudAspectName")+" · "+label);
+            button.Click+=(_,_)=>{
+                if(!_manipulation.GestureActive)_hudAspect.SelectedIndex=index;
+                SyncHudAspectButtons();
+            };
+            _hudAspectQuick.Children.Add(button);
+            return button;
+        }).ToArray();
+        SyncHudAspectButtons();
+        var aspectHost=new Grid {Children={_hudAspect,_hudAspectQuick}};
+        var tools = new Grid { Name="HudStudioAspectToolbar", ColumnDefinitions = new("*,Auto,Auto"), ColumnSpacing = 4,
+            Children = { snap, _hudSnapStep, aspectHost } };
+        Grid.SetColumn(_hudSnapStep, 1); Grid.SetColumn(aspectHost, 2);
+        // The whole toolbar is arranged by the canvas width, independent of which aspect controls are visible.
+        tools.SizeChanged+=(_,_)=>{
+            bool quick=tools.Bounds.Width>=382;
+            _hudAspectQuick.IsVisible=quick;
+            _hudAspect.IsVisible=!quick;
+        };
         _hudAspect.SelectionChanged += (_, _) =>
         {
             if (_changingHudAspect) return;
@@ -58,9 +87,11 @@ internal sealed partial class HudEditorWindow
                 _changingHudAspect = true;
                 try { _hudAspect.SelectedIndex = _hudAspectIndex; }
                 finally { _changingHudAspect = false; }
+                SyncHudAspectButtons();
                 return;
             }
             _hudAspectIndex = _hudAspect.SelectedIndex;
+            SyncHudAspectButtons();
             FitHudAspect();
         };
         return tools;
@@ -77,9 +108,20 @@ internal sealed partial class HudEditorWindow
         FitHudAspect();
     }
 
+    /// <summary>Synchronize direct choices with the native selector, including gesture rejection and audit navigation.</summary>
+    private void SyncHudAspectButtons()
+    {
+        for(int i=0;i<_hudAspectButtons.Length;i++)
+        {
+            _hudAspectButtons[i].IsChecked=i==_hudAspectIndex;
+            _hudAspectButtons[i].IsEnabled=!_manipulation.GestureActive;
+        }
+    }
+
     private void RefreshHudAspectAvailability()
     {
         _hudAspect.IsEnabled = _hudSnapStep.IsEnabled = !_manipulation.GestureActive;
+        SyncHudAspectButtons();
         if (_hudAspect.IsEnabled) FitHudAspect();
     }
 
