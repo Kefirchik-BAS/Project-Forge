@@ -3561,6 +3561,7 @@ internal static class EditorLocalization
             ["GraphQuickAddEmpty"] = ("Ничего не найдено. Измените запрос или категорию.", "No matches. Change the search or category."),
             ["GraphQuickAddStale"] = ("Граф изменился. Откройте быстрый поиск заново.", "The graph changed. Open quick add again."),
             ["GraphPaletteCount"] = ("Типов: {0}", "Types: {0}"),
+            ["StudioFunctionCatalogCount"] = ("Функций: {0} из {1}", "Functions: {0} of {1}"),
             ["StudioQuickAddCount"] = ("Подходит: {0}", "Matches: {0}"),
             ["GraphAddNode"] = ("Добавить узел", "Add node"),
             ["GraphInsertConnection"] = ("Вставить в связь", "Insert into connection"),

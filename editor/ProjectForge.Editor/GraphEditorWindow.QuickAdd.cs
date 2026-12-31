@@ -130,8 +130,8 @@ internal sealed partial class GraphEditorWindow
             });
             var count=Label("");count.Name="StudioQuickAddCount";
             var selectedTitle=new TextBlock{Name="StudioQuickAddTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
-            var selectedRole=new TextBlock{Name="StudioQuickAddRole",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
-            var details = new TextBlock { Name = "GraphQuickAddDetails", TextWrapping = TextWrapping.Wrap };
+            var selectedRole=new TextBlock{Name="StudioQuickAddRole",MinHeight=18,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+            var details = new TextBlock { Name = "GraphQuickAddDetails", MinHeight=65, TextWrapping = TextWrapping.Wrap };
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };add.Classes.Add("primary");
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
             // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
@@ -149,16 +149,18 @@ internal sealed partial class GraphEditorWindow
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
                 selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
-                selectedRole.IsVisible=selected is not null;
+                selectedRole.Text="—";
                 if(selected is not null)
                 {
                     var kind=StudioCardRole(selected.Type,GraphNodeTypes.Ports(selected.Type).Any(port=>port.Id=="false"));
                     selectedRole.Text=StudioCardGlyph(kind)+" "+T("StudioGraphCard"+kind);
                     selectedRole.Foreground=Brush.Parse(StudioRoleColors(kind).Item2);
                 }
-                details.Text = selected is null ? "" : selected.Function is { } function
+                // Keep detail surfaces measured during empty-result searches; the next selection must not inherit a collapsed height.
+                details.Text = selected is null ? "—" : selected.Function is { } function
                     ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
                     : GraphNodePurposeCatalog.Describe(selected.Type)+"\n"+FlowPurpose(selected.Type)+"\n"+selected.Label + " · " + selected.Type;
+                selectedRole.InvalidateMeasure();details.InvalidateMeasure();
             }
             void Rebuild()
             {

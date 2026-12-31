@@ -194,7 +194,7 @@ internal sealed partial class GraphEditorWindow
                 total=declarations.Length;
                 items=declarations.Where(f=>terms.All(term=>FunctionMatchesTerm(f,term))).Select(f=>new Choice(f.Id,f.Name)).ToArray();
             }
-            resultCount.Text=EditorLocalization.Format("PrototypeGalleryCount",items.Length,total);
+            resultCount.Text=EditorLocalization.Format("StudioFunctionCatalogCount",items.Length,total);
             filtering=true;
             try
             {
@@ -309,7 +309,7 @@ internal sealed partial class GraphEditorWindow
         var sourcesActions=new WrapPanel{Margin=new Thickness(0,2)};
         sourcesActions.Children.Add(load);sourcesActions.Children.Add(openFile);
         var leftHeader=new StackPanel{Spacing=5,Children={Label(T("GraphFunctionLibrarySource")),sourcePicker,sourcesActions,
-            fileStatus,Label(T("GraphFunctionLibraryChoose")),search,resultCount}};
+            fileStatus,search,resultCount}};
         var left=new Grid{RowDefinitions=new RowDefinitions("Auto,*"),RowSpacing=8};
         left.Children.Add(leftHeader);Grid.SetRow(functions,1);left.Children.Add(functions);
         var catalog=StudioDialog.Section(T("GraphFunctionLibraryChoose"),left);catalog.Name="StudioFunctionCatalog";

@@ -406,6 +406,7 @@ public partial class MainWindow
                 if(functionList.ItemCount<60||!Find<GridSplitter>(functionCatalog,"StudioFunctionDivider").IsEffectivelyVisible||
                     !functionImport.Classes.Contains("primary")||!functionImport.IsEnabled)
                     throw new Exception("Studio function catalog lost the ready library, divider or direct insertion.");
+                int readyFunctionCount=functionList.ItemCount;
                 functionSearch.Text="не существующая функция";
                 await Task.Delay(50);
                 if(functionList.ItemCount!=0||functionImport.IsEnabled)throw new Exception("Empty function search retained a stale insertion.");
@@ -413,6 +414,7 @@ public partial class MainWindow
                 await Task.Delay(80);
                 if(functionList.ItemCount<1||!functionImport.IsEnabled||!functionTitle.Text!.Contains(EditorLocalization.Get("GraphRecipeWrap"))||
                     !functionInfo.Text!.Contains(EditorLocalization.Get("GraphFunctionLibraryInputs"))||
+                    Find<TextBlock>(functionCatalog,"GraphFunctionLibraryCount").Text!=EditorLocalization.Format("StudioFunctionCatalogCount",functionList.ItemCount,readyFunctionCount)||
                     !Find<StackPanel>(functionCatalog,"GraphFunctionLibraryFlow").IsEffectivelyVisible)
                     throw new Exception("Studio function catalog did not show the selected ready package and exact preview.");
                 CaptureTestWindow(functionCatalog,"studio-functions-catalog");
@@ -488,12 +490,15 @@ public partial class MainWindow
             if(eventList.ItemCount!=1)throw new Exception("Event picker did not find the exact timer type.");
             bool TimerRowVisible()=>eventList.GetVisualDescendants().OfType<Grid>()
                 .Any(row=>row.Name=="StudioQuickAddRow"&&Equals(row.Tag,GraphNodeTypes.Timer)&&row.IsEffectivelyVisible&&row.Bounds.Height>16);
-            for(int i=0;i<100&&!TimerRowVisible();i++)await Task.Delay(20);
-            if(!TimerRowVisible()||!Find<GridSplitter>(eventPicker,"StudioQuickAddDivider").IsEffectivelyVisible||
+            bool TimerDetailsVisible()=>Find<TextBlock>(eventPicker,"StudioQuickAddRole").Bounds.Height>=18&&
+                Find<TextBlock>(eventPicker,"GraphQuickAddDetails").Bounds.Height>=65;
+            for(int i=0;i<100&&(!TimerRowVisible()||!TimerDetailsVisible());i++)await Task.Delay(20);
+            if(!TimerRowVisible()||!TimerDetailsVisible()||!Find<GridSplitter>(eventPicker,"StudioQuickAddDivider").IsEffectivelyVisible||
                 Find<TextBlock>(eventPicker,"StudioQuickAddTitle").Text!=GraphEditorWindow.NodeLabel(GraphNodeTypes.Timer)||
                 Find<TextBlock>(eventPicker,"StudioQuickAddRole").Text!="⚡ "+EditorLocalization.Get("StudioGraphCardEvent")||
                 !Find<Button>(eventPicker,"GraphQuickAddConfirm").Classes.Contains("primary"))
                 throw new Exception("Studio event palette did not show the actual timer, role or primary action.");
+            await Task.Delay(80); // Capture the settled selected role and complete compiler-port description.
             CaptureTestWindow(eventPicker,"studio-structure-event");
             Click(Find<Button>(eventPicker,"GraphQuickAddCancel"));
             await Task.Delay(100);
