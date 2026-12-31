@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -56,6 +57,57 @@ public partial class MainWindow
         body.Children.Add(grid); body.Children.Add(snap);
         body.Children.Add(new TextBlock { Text = T("WorkspaceStep") }); body.Children.Add(step);
         // The small diagram reflects the exact draft docking rules used by ArrangePanels; it has no live side effects.
+        IPointer? draftPointer=null;
+        Border? draftFrom=null,draftTo=null;
+        Point pressAt=default;
+        var draftCursor=new Cursor(StandardCursorType.SizeWestEast);
+        var normalOutline=Brush.Parse("#485668");var normalFill=Brush.Parse("#273141");
+        var dropOutline=Brush.Parse("#FFC070");var dropFill=Brush.Parse("#493A29");
+        void EndDraftDrag(bool release=true)
+        {
+            var pointer=draftPointer;var from=draftFrom;var to=draftTo;
+            draftPointer=null;draftFrom=draftTo=null;
+            if(to is not null){to.BorderBrush=normalOutline;to.Background=normalFill;}
+            if(release&&pointer is not null&&ReferenceEquals(pointer.Captured,from))pointer.Capture(null);
+        }
+        bool OverDraftTarget(Point p) => draftTo is {} target && target.IsEffectivelyVisible &&
+            target.Bounds.Contains(p) && (p.X-pressAt.X)*(p.X-pressAt.X)+(p.Y-pressAt.Y)*(p.Y-pressAt.Y)>=64;
+        void MakeDraftDraggable(Border cell)
+        {
+            cell.Cursor=draftCursor;
+            ToolTip.SetTip(cell,T("WorkspaceDraftDragHelp"));
+            cell.PointerPressed+=(_,e)=>
+            {
+                if(draftPointer is not null||e.KeyModifiers!=KeyModifiers.None||
+                    e.GetCurrentPoint(cell).Properties.PointerUpdateKind!=PointerUpdateKind.LeftButtonPressed)return;
+                string other=cell.Name=="WorkspacePreviewHierarchy"?"WorkspacePreviewInspector":"WorkspacePreviewHierarchy";
+                if(preview.Children.OfType<Border>().FirstOrDefault(candidate=>candidate.Name==other) is not {} target)return;
+                draftPointer=e.Pointer;draftFrom=cell;draftTo=target;pressAt=e.GetPosition(preview);
+                e.Pointer.Capture(cell);e.Handled=true;
+            };
+            cell.PointerMoved+=(_,e)=>
+            {
+                if(draftPointer!=e.Pointer||draftTo is not {} target)return;
+                bool over=OverDraftTarget(e.GetPosition(preview));
+                target.BorderBrush=over?dropOutline:normalOutline;
+                target.Background=over?dropFill:normalFill;
+                e.Handled=true;
+            };
+            cell.PointerReleased+=(_,e)=>
+            {
+                if(draftPointer!=e.Pointer||e.InitialPressMouseButton!=MouseButton.Left)return;
+                bool apply=OverDraftTarget(e.GetPosition(preview));
+                EndDraftDrag();
+                if(apply)swapped.IsChecked=swapped.IsChecked!=true;
+                e.Handled=true;
+            };
+            cell.PointerCaptureLost+=(_,e)=>{if(draftPointer==e.Pointer)EndDraftDrag(false);};
+        }
+        dialog.AddHandler(InputElement.KeyDownEvent,(_,e)=>
+        {
+            if(e.Key==Key.Escape&&draftPointer is not null){EndDraftDrag();e.Handled=true;}
+        },RoutingStrategies.Tunnel);
+        dialog.Closed+=(_,_)=>{EndDraftDrag();draftCursor.Dispose();};
         PanelSizes ReadDraft() => draftSizes with { Hierarchy = hierarchy.IsChecked == true,
             Inspector = inspector.IsChecked == true, Output = output.IsChecked == true, ResourceTab = resources.IsChecked == true,
             SwapSides = swapped.IsChecked == true, OutputAcrossWidth = fullOutput.IsChecked == true,
@@ -63,6 +115,7 @@ public partial class MainWindow
         void RefreshPreview()
         {
             var layout = ReadDraft().Normalized();
+            EndDraftDrag();
             preview.Children.Clear();
             int h = layout.SwapSides ? 2 : 0, i = layout.SwapSides ? 0 : 2;
             bool bottom = layout.Output || layout.ResourceTab;
@@ -80,6 +133,7 @@ public partial class MainWindow
                         HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(3)}};
                 Grid.SetColumn(cell,col);Grid.SetRow(cell,row);Grid.SetColumnSpan(cell,span);Grid.SetRowSpan(cell,rows);
                 preview.Children.Add(cell);
+                if(layout.Hierarchy&&layout.Inspector&&name is ("WorkspacePreviewHierarchy" or "WorkspacePreviewInspector"))MakeDraftDraggable(cell);
             }
             if(layout.Hierarchy)Pane("WorkspacePreviewHierarchy",T("WorkspacePreviewTree"),h,0,rows:layout.OutputAcrossWidth?1:2);
             Pane("WorkspacePreviewScene",T("WorkspacePreviewScene"),1,0,main:true);
@@ -103,6 +157,7 @@ public partial class MainWindow
         previewPanel.Children.Add(reset);
         RefreshPreview();
         var save = new Button { Content = T("ButtonSave"), Name = "WorkspaceSave", IsDefault = true };
+        save.Classes.Add("primary");
         var cancel = new Button { Content = T("WorkspaceProfileClose"), Name = "WorkspaceCancel", IsCancel = true };
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         actions.Children.Add(save); actions.Children.Add(cancel); Grid.SetRow(actions,1);shell.Children.Add(actions);

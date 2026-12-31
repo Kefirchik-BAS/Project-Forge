@@ -30,12 +30,23 @@ internal sealed partial class GraphEditorWindow
     private Control BuildStructureNavigator()
     {
         _structureFilter.PlaceholderText=T("GraphStructureFilter");
+        ToolTip.SetTip(_structureFilter,T("GraphStructureSearchHelp"));
         ScrollViewer.SetHorizontalScrollBarVisibility(_structureTree,ScrollBarVisibility.Disabled);
         _structureGo=MakeButton("GraphStructureGo",async()=>await NavigateStructureAsync());
         _structureGo.Name="GraphStructureGo";_structureGo.IsEnabled=false;
-        var panel=new StackPanel{Spacing=4,Children={BuildStructureCreateButton(),_structureFilter,_structureTree,_structureGo}};
+        var create=BuildStructureCreateButton();
+        var panel=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=4,Children={create,_structureFilter,_structureTree,_structureGo}};
+        Grid.SetRow(_structureFilter,1);Grid.SetRow(_structureTree,2);Grid.SetRow(_structureGo,3);
+        _structureTree.MinHeight=64;
         _structureSection=new Expander{Name="GraphStructureSection",Header=T("GraphStructureTitle"),IsExpanded=false,
-            HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,Content=panel};
+            HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,
+            VerticalAlignment=VerticalAlignment.Top,VerticalContentAlignment=VerticalAlignment.Stretch,Content=panel};
+        // Give the real title, search and count room even at compact desktop widths. The native
+        // Fluent chevron still expands the same declaration tree and retains keyboard behavior.
+        _structureSection.Resources["ExpanderChevronMargin"]=new Thickness(4,0,3,0);
+        _structureSection.Resources["ExpanderChevronButtonSize"]=24d;
+        _structureSection.Resources["ExpanderHeaderPadding"]=new Thickness(7,3,0,3);
+        _structureSection.Padding=new Thickness(5,5);
         ToolTip.SetTip(_structureSection,T("GraphStructureHelp"));
         _structureFilter.TextChanged+=(_,_)=>RefreshStructureNavigator();
         _structureTree.SelectionChanged+=(_,_)=>UpdateStructureAction();

@@ -225,6 +225,12 @@ public partial class MainWindow
             for(int i=0;i<100&&!TreeReady();i++) await Task.Delay(20);
             if(!TreeReady())throw new Exception("Structure tree did not realize after reparent: "+
                 string.Join(", ",dock.GetVisualDescendants().OfType<Control>().Select(c=>$"{c.GetType().Name}/{c.Name}/{c.IsEffectivelyVisible}/{c.Bounds}").Take(30)));
+            var go=Find<Button>(window,"GraphStructureGo");
+            bool EntireGoVisible()=>go.IsEffectivelyVisible && go.Bounds.Height>16 &&
+                go.TranslatePoint(new Point(go.Bounds.Width,go.Bounds.Height),dock) is Point bottom &&
+                bottom.X<=dock.Bounds.Width+1&&bottom.Y<=dock.Bounds.Height+1;
+            for(int i=0;i<100&&!EntireGoVisible();i++)await Task.Delay(20);
+            if(!EntireGoVisible())throw new Exception("Structure Go button was clipped by the fixed tree height.");
             var tree = Find<TreeView>(window, "GraphStructureTree");
             var filter = Find<TextBox>(window,"GraphStructureFilter");
             if (!dock.IsEffectivelyVisible || !tree.IsEffectivelyVisible || !tree.GetVisualAncestors().Contains(dock) ||

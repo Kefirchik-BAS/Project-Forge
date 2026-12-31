@@ -17268,6 +17268,12 @@ public partial class MainWindow
             await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectWindow"),"General settings did not open.");
             return OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectWindow");
         }
+        async Task<Window> CloseReview(Window editor)
+        {
+            editor.Close();
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft"),"Closing a changed settings draft did not ask for confirmation.");
+            return editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft");
+        }
         var editor=await Open();
         try
         {
@@ -17343,8 +17349,14 @@ public partial class MainWindow
                 throw new Exception("General settings changed scene, identity, path or history.");
             CaptureTestWindow(editor,"studio-project-general");
             byte[] updated=File.ReadAllBytes(project.ProjectFilePath);
-            name.Text="Unapplied name";editor.Close();
-            await Until(()=>!editor.IsVisible&&IsEnabled,"General settings did not close.");
+            name.Text="Unapplied name";
+            var closeReview=await CloseReview(editor);
+            Find<Button>(closeReview,"StudioProjectKeepDraft").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!closeReview.IsVisible&&editor.IsVisible&&name.Text=="Unapplied name"&&apply.IsEnabled,
+                "Returning from close confirmation did not preserve the unsaved draft.");
+            closeReview=await CloseReview(editor);
+            Find<Button>(closeReview,"StudioProjectDiscardAndClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>!editor.IsVisible&&IsEnabled,"General settings did not close after explicit discard.");
             if(!updated.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))
                 throw new Exception("Cancelling general settings saved an unapplied draft.");
             string optionsRoot=Path.Combine(root.FullName,"studio-player-options");
@@ -17377,7 +17389,21 @@ public partial class MainWindow
             if(!changed.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath))||!ReferenceEquals(working,_currentScene))
                 throw new Exception("Stale settings overwrote newer data or the active scene.");
         }
-        finally {if(editor.IsVisible)editor.Close();}
+        finally
+        {
+            if(editor.IsVisible)
+            {
+                foreach(var pending in editor.OwnedWindows.Where(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft").ToArray())pending.Close(false);
+                editor.Close();
+                await Until(()=>!editor.IsVisible||editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft"),"General settings cleanup did not close or show its draft review.");
+                if(editor.IsVisible)
+                {
+                    var review=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="StudioProjectDiscardDraft");
+                    Find<Button>(review,"StudioProjectDiscardAndClose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(()=>!editor.IsVisible,"General settings cleanup did not discard the draft.");
+                }
+            }
+        }
     }
 
 

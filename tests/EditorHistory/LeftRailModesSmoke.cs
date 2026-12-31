@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using SkiaSharp;
 
@@ -187,6 +190,34 @@ public partial class MainWindow
                     cell.TranslatePoint(new Point(0,0),diagram) is Point top&&top.X>=0&&top.Y>=0&&
                     top.X+cell.Bounds.Width<=diagram.Bounds.Width+1&&top.Y+cell.Bounds.Height<=diagram.Bounds.Height+1),
                 "Workspace reset produced an unmeasured or clipped layout diagram.");
+            async Task DragDraft(bool toOpposite,int pointerId)
+            {
+                var from=Cell("WorkspacePreviewHierarchy");
+                var target=Cell(toOpposite?"WorkspacePreviewInspector":"WorkspacePreviewScene");
+                Point Center(Border cell)=>cell.TranslatePoint(new Point(cell.Bounds.Width/2,cell.Bounds.Height/2),settings)
+                    ??throw new Exception("Workspace diagram pointer coordinates unavailable.");
+                var pointer=new Pointer(pointerId,PointerType.Mouse,true);
+                from.RaiseEvent(new PointerPressedEventArgs(from,pointer,settings,Center(from),1,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+                from.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent,from,pointer,settings,Center(target),2,
+                    new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.None));
+                if(toOpposite&&(target.BorderBrush is not ISolidColorBrush brush||brush.Color!=Color.Parse("#FFC070")))
+                    throw new Exception("Workspace preview did not highlight the exact opposite panel.");
+                from.RaiseEvent(new PointerReleasedEventArgs(from,pointer,settings,Center(target),3,
+                    new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+                await Task.Delay(45);
+            }
+            await DragDraft(false,191);
+            if(swapped.IsChecked==true)throw new Exception("A drop on the scene changed the draft docking.");
+            await DragDraft(true,192);
+            if(swapped.IsChecked!=true||Grid.GetColumn(Cell("WorkspacePreviewHierarchy"))!=2||
+                CapturePanels()!=workspaceBaseline||_bottomPanelCollapsed!=collapsedBeforeSettings||HasChanges)
+                throw new Exception("Preview drag did not update only the pending side layout.");
+            swapped.IsChecked=false;
+            await Until(()=>Cell("WorkspacePreviewHierarchy").Bounds.Width>15&&Grid.GetColumn(Cell("WorkspacePreviewHierarchy"))==0,
+                "The draft diagram did not restore its left panel.");
+            if(!ByName<Button>("WorkspaceSave").Classes.Contains("primary"))
+                throw new Exception("Workspace settings lack the primary apply action.");
             await Task.Delay(50);
             CaptureTestWindow(settings,"studio-workspace-layout");
             ByName<Button>("WorkspaceCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
