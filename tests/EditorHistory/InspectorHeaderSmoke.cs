@@ -121,6 +121,7 @@ public partial class MainWindow
             Click(GroupCoverageMissing);
             if(!SelectedIds().SequenceEqual(new[]{c.Id}))throw new Exception("Read-only filter could not narrow a protected group.");
             Unchanged();
+            await VerifyStudioTileToolDockAsync(Path.GetDirectoryName(project.ProjectFilePath)!);
         }
         finally
         {
@@ -128,6 +129,81 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+    /// <summary>Exercise the actual TileMap dock and two new stamp dialogs without starting a game or the full mechanics suite.</summary>
+    private async Task VerifyStudioTileToolDockAsync(string directory)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        string texture=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle);
+        var map=new SceneTileMap(32,[new TileCell(0,0,texture,true),new TileCell(1,0,texture)]);
+        var dialog=new TileMapEditorWindow(map,directory,[texture],texture){Width=960,Height=690};
+        var opened=dialog.ShowDialog<SceneTileMap?>(this);
+        T Field<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        try
+        {
+            await Task.Delay(150);
+            var main=Field<Control>("TileMapPrimaryTools");var stampPanel=Field<Control>("TileMapStampTools");
+            var scroll=Field<ScrollViewer>("StudioTileInspectorScroll");
+            var mode=Field<ComboBox>("TileMapPaintMode");
+            bool Reachable(Control control)=>control.IsEffectivelyVisible&&control.IsEnabled&&control.Bounds.Width>20&&control.Bounds.Height>10&&
+                control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),dialog) is Point point&&
+                dialog.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(control);
+            if(!main.IsEffectivelyVisible||mode.Bounds.Width<110||!Reachable(mode)||
+                !Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset"))||
+                !Field<Control>("TileMapBulkTools").IsVisible||Field<Button>("TileStampArray").IsEnabled)
+                throw new Exception("TileMap primary mode/layer/asset or contextual tools not reachable.");
+            CaptureTestWindow(dialog,"studio-tile-tool-dock");
+            scroll.Offset=new Vector(0,Math.Max(0,stampPanel.Bounds.Y-5));await Task.Delay(100);
+            if(!Reachable(Field<Button>("TileStampCopyArea"))||!Reachable(Field<Button>("TileStampLibrary")))
+                throw new Exception("TileMap quick copy or stamp library is not reachable.");
+            Click(Field<Button>("TileStampCopyArea"));
+            var surface=Field<Control>("TileMapSurface");var pointer=new Pointer(101,PointerType.Mouse,true);
+            Point Position(int x,int y)=>surface.TranslatePoint(new Point((x+.5)*TileMapEditorWindow.PixelCell,
+                (y+.5)*TileMapEditorWindow.PixelCell),dialog)??throw new Exception("TileMap surface position.");
+            surface.RaiseEvent(new PointerPressedEventArgs(surface,pointer,dialog,Position(12,9),1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+            surface.RaiseEvent(new PointerReleasedEventArgs(surface,pointer,dialog,Position(13,9),2,
+                new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            await Task.Delay(80);
+            if(mode.SelectedIndex!=(int)TileMapPaintMode.Stamp||!Field<Button>("TileStampTransform").IsEnabled||
+                !Field<Button>("TileStampArray").IsEnabled||!Field<Button>("TileMoveRegion").IsEnabled||
+                Field<TextBlock>("TileMapStampInfo").Text?.Contains(EditorLocalization.Format("TileStampSize",2,1,2))!=true)
+                throw new Exception("The quick copy did not arm the exact two-cell stamp.");
+            if(!Reachable(Field<Button>("TileStampTransform"))||!Reachable(Field<Button>("TileStampArray")))
+                throw new Exception("Armed stamp transforms or array are not reachable at narrow width.");
+            CaptureTestWindow(dialog,"studio-tile-stamp-dock");
+            Click(Field<Button>("TileStampTransform"));
+            for(int i=0;i<100&&!dialog.OwnedWindows.OfType<TileStampTransformWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var transform=dialog.OwnedWindows.OfType<TileStampTransformWindow>().Single(w=>w.IsVisible);
+            T TransformField<T>(string name) where T:Control=>transform.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            Click(TransformField<Button>("TileStampTransformClockwise"));
+            if(!TransformField<Button>("TileStampTransformApply").IsEnabled||
+                TransformField<TextBlock>("TileStampTransformInfo").Text?.Contains(EditorLocalization.Format("TileStampSize",1,2,2))!=true)
+                throw new Exception("Stamp turn preview did not rotate the exact pattern.");
+            await Task.Delay(80);CaptureTestWindow(transform,"studio-tile-stamp-transform");
+            Click(TransformField<Button>("TileStampTransformApply"));
+            for(int i=0;i<100&&(transform.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
+            if(transform.IsVisible||!dialog.IsEnabled||Field<Button>("TileMoveRegion").IsEnabled||
+                Field<TextBlock>("TileMapStampInfo").Text?.Contains(EditorLocalization.Format("TileStampSize",1,2,2))!=true)
+                throw new Exception("The rotated stamp was not armed or retained its old move source.");
+            Click(Field<Button>("TileStampArray"));
+            for(int i=0;i<100&&!dialog.OwnedWindows.OfType<TileStampArrayWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
+            var array=dialog.OwnedWindows.OfType<TileStampArrayWindow>().Single(w=>w.IsVisible);
+            T ArrayField<T>(string name) where T:Control=>array.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            if(!ArrayField<Button>("TileStampArrayApply").IsEnabled||
+                ArrayField<ListBox>("TileStampArrayChanges").Items.OfType<TileStampArrayChange>().Count()!=8)
+                throw new Exception("Stamp array did not review exactly four disjoint copies.");
+            await Task.Delay(100);CaptureTestWindow(array,"studio-tile-stamp-array");
+            array.Close(null);
+            for(int i=0;i<100&&(array.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
+            if(array.IsVisible||!dialog.IsEnabled||Field<Button>("TileMapUndo").IsEnabled)
+                throw new Exception("Stamp review changed the authored local history.");
+            Click(Field<Button>("TileMapSave"));
+            if(await Task.WhenAny(opened,Task.Delay(5000))!=opened||await opened is not {} saved||!saved.Cells.SequenceEqual(map.Cells))
+                throw new Exception("Navigation or stamp review changed original cells.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);await opened;}
     }
 
     /// <summary>Exercise the real sticky inspector controls at minimum dock width; runtime, lock and editor visibility are distinct.</summary>

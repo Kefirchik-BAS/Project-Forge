@@ -475,7 +475,8 @@ internal sealed class TileMapEditorWindow : Window
     private int _stampCellSize;
     private ReviewedTileStamp? _loadedStamp;
     private TileMapMoveSource? _moveSource;
-    private readonly Button _moveRegion,_transformStamp,_arrayStamp;
+    private readonly Button _moveRegion,_transformStamp,_arrayStamp,_useStamp;
+    private readonly TextBlock _stampInfo;
     private bool _movingRegion;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
@@ -552,9 +553,6 @@ internal sealed class TileMapEditorWindow : Window
             else if(_moveSource is not null){_surface.Cancel();RefreshStatus(null);}
         };
         _stampHoles.IsCheckedChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
-        var toolbar=new WrapPanel { Orientation=Orientation.Horizontal };
-        void Add(Control control){ control.Margin=new Thickness(4);toolbar.Children.Add(control); }
-        Add(new TextBlock{Text=T("TileMapAssetLabel"),VerticalAlignment=VerticalAlignment.Center});
         _preview=new TileSwatch(PreviewBrush)
             {Width=28,Height=28};
         _clearRegion=Button("TileMapWholeSprite",()=>{_surface.Cancel();_region=null;RefreshBrush();RefreshStatus(null);});
@@ -575,9 +573,6 @@ internal sealed class TileMapEditorWindow : Window
         _readyTerrain.Click+=async(_,_)=>await OpenReadyTerrainAsync();
         _asset.SelectionChanged+=(_,_)=>{_surface.Cancel();_region=null;RefreshBrush();};
         RefreshBrush();
-        Add(_preview);Add(_asset);
-        Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center});Add(_size);Add(_solid);
-        Add(_mode);Add(_terrainExample);Add(_stampHoles);Add(_clearRegion);Add(_rotate);Add(_flipX);Add(_flipY);
         _undo=Button("GraphUndo",()=>{_surface.Cancel();_draft.Undo(false);RefreshStatus(null);});_undo.Name="TileMapUndo";
         _redo=Button("GraphRedo",()=>{_surface.Cancel();_draft.Undo(true);RefreshStatus(null);});_redo.Name="TileMapRedo";
         var nav=new WrapPanel { Orientation=Orientation.Horizontal };
@@ -615,15 +610,8 @@ internal sealed class TileMapEditorWindow : Window
         Filter(Button("TileMapNoLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=false;}));
         var collisionEdit=new Button{Name="TileCollisionEdit",Content=T("TileCollisionEditTitle")};
         ToolTip.SetTip(collisionEdit,T("TileCollisionEditHelp"));collisionEdit.Click+=async(_,_)=>await OpenCollisionEditAsync();
-        Filter(collisionEdit);
         var orientationEdit=new Button{Name="TileOrientationEdit",Content=T("TileOrientationTitle")};
         ToolTip.SetTip(orientationEdit,T("TileOrientationHelp"));orientationEdit.Click+=async(_,_)=>await OpenOrientationEditAsync();
-        Filter(orientationEdit);
-        var layers=new WrapPanel{Orientation=Orientation.Horizontal};
-        layers.Children.Add(new TextBlock{Text=T("TileMapVisualLayer"),Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center});
-        _layer.Margin=new Thickness(3);layers.Children.Add(_layer);
-        _otherLayers.Margin=new Thickness(3);layers.Children.Add(_otherLayers);
-        _fullPreview.Margin=new Thickness(3);layers.Children.Add(_fullPreview);
         var palette=new Button{Name="TileMapPalette",Content=T("TileMapPalette"),Margin=new Thickness(3)};
         palette.Click+=async(_,_)=>await OpenPaletteAsync();
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
@@ -632,10 +620,8 @@ internal sealed class TileMapEditorWindow : Window
         ToolTip.SetTip(layerTransfer,T("TileLayerHelp"));layerTransfer.Click+=async(_,_)=>await OpenLayerTransferAsync();
         var replaceTexture=new Button{Name="TileReplaceTexture",Content=T("TileReplaceTitle"),Margin=new Thickness(3)};
         ToolTip.SetTip(replaceTexture,T("TileReplaceHelp"));replaceTexture.Click+=async(_,_)=>await OpenAssetReplacementAsync();
-        layers.Children.Add(layerTransfer);layers.Children.Add(replaceTexture);layers.Children.Add(palette);layers.Children.Add(_readyTerrain);layers.Children.Add(atlas);layers.Children.Add(_previousRegion);layers.Children.Add(_nextRegion);
         var presets=new WrapPanel{Orientation=Orientation.Horizontal};
         void Preset(Control c){c.Margin=new Thickness(3);presets.Children.Add(c);}
-        Preset(new TextBlock{Text=T("TileBrushPresets"),VerticalAlignment=VerticalAlignment.Center});
         _brushPresets=new ComboBox{Name="TileBrushPresets",MinWidth=180,MaxWidth=260};
         _brushName=new TextBox{Name="TileBrushName",PlaceholderText=T("TileBrushName"),MaxLength=TileBrushStore.MaxName,Width=160};
         _applyBrush=Button("TileBrushApply",ApplyBrush);_applyBrush.Name="TileBrushApply";
@@ -646,16 +632,41 @@ internal sealed class TileMapEditorWindow : Window
         Preset(_brushPresets);Preset(_applyBrush);Preset(_brushName);Preset(_saveBrush);Preset(_removeBrush);
         var stampLibrary = new Button { Name = "TileStampLibrary", Content = T("TileStampLibrary") };
         stampLibrary.Click += async (_, _) => await OpenStampLibraryAsync();
-        Preset(stampLibrary);
         _transformStamp=new Button{Name="TileStampTransform",Content=T("TileStampTransformTitle"),IsEnabled=false};
         ToolTip.SetTip(_transformStamp,T("TileStampTransformHelp"));_transformStamp.Click+=async(_,_)=>await OpenStampTransformAsync();
-        Preset(_transformStamp);
         _arrayStamp=new Button{Name="TileStampArray",Content=T("TileStampArrayTitle"),IsEnabled=false};
-        ToolTip.SetTip(_arrayStamp,T("TileStampArrayHelp"));_arrayStamp.Click+=async(_,_)=>await OpenStampArrayAsync();Preset(_arrayStamp);
+        ToolTip.SetTip(_arrayStamp,T("TileStampArrayHelp"));_arrayStamp.Click+=async(_,_)=>await OpenStampArrayAsync();
         _moveRegion=new Button{Name="TileMoveRegion",Content=T("TileMoveRegion"),IsEnabled=false};
         ToolTip.SetTip(_moveRegion,T("TileMoveHelp"));
         _moveRegion.Click+=async(_,_)=>await OpenMoveRegionAsync();
-        Preset(_moveRegion);
+        // Keep mode, layer and asset in the primary panel. Separate authoring commands by what they modify,
+        // rather than mixing painting, stamp operations and global collision settings in one long toolbar.
+        _mode.MinWidth=0;_mode.HorizontalAlignment=HorizontalAlignment.Stretch;
+        _layer.MinWidth=0;_layer.HorizontalAlignment=HorizontalAlignment.Stretch;
+        _asset.MinWidth=0;_asset.MaxWidth=double.PositiveInfinity;_asset.HorizontalAlignment=HorizontalAlignment.Stretch;
+        var imageRow=new Grid{ColumnDefinitions=new("28,*"),ColumnSpacing=6,Children={_preview}};
+        Grid.SetColumn(_asset,1);imageRow.Children.Add(_asset);
+        var sizeRow=new Grid{ColumnDefinitions=new("*,64"),ColumnSpacing=6};
+        sizeRow.Children.Add(new TextBlock{Text=T("TileMapCellSize"),VerticalAlignment=VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap});
+        Grid.SetColumn(_size,1);sizeRow.Children.Add(_size);
+        StackPanel Field(string label,Control input)=>new(){Spacing=3,Children={new TextBlock{Text=T(label),FontSize=11,Opacity=.9},input}};
+        WrapPanel Commands(params Control[] controls)
+        {
+            var panel=new WrapPanel{Orientation=Orientation.Horizontal};
+            foreach(var item in controls){item.Margin=new Thickness(3);panel.Children.Add(item);}
+            return panel;
+        }
+        var primary=new StackPanel{Spacing=5,Children={Field("TileMapModeLabel",_mode),Field("TileMapVisualLayer",_layer),
+            Field("TileMapAssetLabel",imageRow),sizeRow,Commands(_solid,_otherLayers,_fullPreview)}};
+        _stampInfo=new TextBlock{Name="TileMapStampInfo",TextWrapping=TextWrapping.Wrap,FontSize=11};
+        var copyArea=Button("TileStampCopyArea",()=>_mode.SelectedIndex=(int)TileMapPaintMode.Copy);copyArea.Name="TileStampCopyArea";
+        var copyAll=Button("TileStampCopyAllArea",()=>_mode.SelectedIndex=(int)TileMapPaintMode.CopyAll);copyAll.Name="TileStampCopyAllArea";
+        _useStamp=Button("TileStampUseArmed",()=>_mode.SelectedIndex=(int)TileMapPaintMode.Stamp);_useStamp.Name="TileStampUseArmed";
+        _transformStamp.Content=T("TileStampTransformAction");
+        var stampTools=new StackPanel{Spacing=4,Children={_stampInfo,Commands(stampLibrary,copyArea,copyAll),
+            Commands(_useStamp,_transformStamp,_arrayStamp,_moveRegion),_stampHoles}};
+        var brushTools=Commands(palette,_readyTerrain,atlas,_previousRegion,_nextRegion,_clearRegion,_rotate,_flipX,_flipY,_terrainExample);
+        var bulkTools=Commands(layerTransfer,replaceTexture,orientationEdit,collisionEdit);
         RefreshPresets(null);
         // Keep navigation over the painting canvas; all brush and project settings share a separately scrolling inspector.
         var grid=new Grid{Margin=new Thickness(12),ColumnDefinitions=new("*,6,320"),RowDefinitions=new("Auto,*,Auto,Auto"),
@@ -666,11 +677,17 @@ internal sealed class TileMapEditorWindow : Window
             VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         var canvas=StudioDialog.Section(T("TileMapEditor"),view);canvas.Name="StudioTileCanvas";Grid.SetRow(canvas,1);grid.Children.Add(canvas);
         var divider=StudioDialog.Divider(grid,1,1,"StudioTileDivider");
+        Control ToolSection(string name,string title,Control content)
+        {
+            var section=StudioDialog.Section(T(title),content);section.Name=name;return section;
+        }
         var inspector=new StackPanel{Spacing=7,Children={
-            StudioDialog.Section(T("TileMapAssetLabel"),toolbar),
-            StudioDialog.Section(T("TileMapVisualLayer"),layers),
-            StudioDialog.Section(T("TileMapCollisionLayer"),filters),
-            StudioDialog.Section(T("TileBrushPresets"),presets)}};
+            ToolSection("TileMapPrimaryTools","TileMapPrimaryTools",primary),
+            ToolSection("TileMapStampTools","TileMapStampTools",stampTools),
+            ToolSection("TileMapBrushTools","TileMapBrushTools",brushTools),
+            ToolSection("TileMapBulkTools","TileMapBulkTools",bulkTools),
+            ToolSection("TileMapPhysicsTools","TileMapPhysicsTools",filters),
+            ToolSection("TileMapPresetTools","TileBrushPresets",presets)}};
         var settings=new ScrollViewer{Name="StudioTileInspectorScroll",Content=inspector,
             HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
@@ -1214,6 +1231,14 @@ internal sealed class TileMapEditorWindow : Window
                 ?_stamp is {} stamp?" · "+EditorLocalization.Format("TileStampSize",stamp.Width,stamp.Height,stamp.Tiles.Count)+
                     (stamp.AllLayers?" · "+CompositeLayerCounts(stamp.Tiles):""):""
                 :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
+        if(_stampInfo is not null)
+        {
+            _stampInfo.Text=_stamp is {} armed?EditorLocalization.Format("TileStampSize",armed.Width,armed.Height,armed.Tiles.Count)+
+                " · "+T(armed.AllLayers?"TileStampAllScope":"TileStampSingleScope")+
+                (mode==TileMapPaintMode.Stamp?" · "+T("TileStampArmed"):""):T("TileStampNotArmed");
+            _useStamp.IsEnabled=_stamp is not null&&mode!=TileMapPaintMode.Stamp&&
+                int.TryParse(_size.Text,out int stampSize)&&stampSize==_stampCellSize;
+        }
         if(_transformStamp is not null)_transformStamp.IsEnabled=CanTransformStamp();
         if(_arrayStamp is not null)_arrayStamp.IsEnabled=CanTransformStamp();
         if(_moveRegion is not null)
