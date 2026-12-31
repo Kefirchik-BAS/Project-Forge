@@ -10,8 +10,8 @@ public partial class MainWindow
     {
         bool group = _currentProject is not null && _groupSelection.Length > 1;
         bool editable = group && !_groupSelection.Any(_fixedObjects.Contains);
-        GroupRenameButton.IsVisible = group;
-        GroupRenameButton.IsEnabled = GroupRenameMenu.IsEnabled = editable;
+        GroupRenameButton.IsVisible = GroupVariationButton.IsVisible = group;
+        GroupRenameButton.IsEnabled = GroupRenameMenu.IsEnabled = GroupVariationButton.IsEnabled = GroupVariationMenu.IsEnabled = editable;
         GroupTransformButton.IsVisible = GroupPivotButton.IsVisible = GroupAppearanceButton.IsVisible = GroupMaterialsButton.IsVisible = group;
         GroupTransformButton.IsEnabled = GroupTransformMenu.IsEnabled = GroupPivotButton.IsEnabled = GroupPivotMenu.IsEnabled = GroupAppearanceButton.IsEnabled = GroupAppearanceMenu.IsEnabled = GroupMaterialsButton.IsEnabled = GroupMaterialsMenu.IsEnabled =
             editable;
@@ -52,6 +52,35 @@ public partial class MainWindow
     /// <summary>Open the shared-center geometric operation for the current group.</summary>
     private async void OnGroupPivotClick(object? sender, RoutedEventArgs args) =>
         await EditGroupTransformAsync(targets => new GroupPivotWindow(targets), "GroupPivotTitle");
+
+    /// <summary>Vary independent object poses, preserving aspect ratios and rejecting stale scene or protection state.</summary>
+    private async void OnGroupVariationClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var project,out var scene,out var selected))return;
+        if(selected.Length>GroupVariationPlan.Limit)
+        {SetStatus(EditorLocalization.Get("GroupVariationInvalid"),warning:true);return;}
+        var ids=selected.Select(e=>e.Id).ToHashSet();var hidden=_hiddenObjects.ToHashSet();var locked=_fixedObjects.ToHashSet();
+        Dictionary<Guid,ForgeTransform2D>? changes;
+        _confirming=true;
+        try{changes=await new GroupVariationWindow(GroupVariationPlan.Prepare(scene,selected,hidden)).ShowDialog<Dictionary<Guid,ForgeTransform2D>?>(this);}
+        catch(Exception error){ReportError(EditorLocalization.Get("GroupVariationTitle"),error);return;}
+        finally{_confirming=false;}
+        if(changes is null||changes.Count==0)return;
+        if(!CanUseSceneSelectionSets()||_bindingBusy||_importingSprites||
+            !TryGroupEditTargets(out var currentProject,out var currentScene,out var currentSelected)||
+            !ReferenceEquals(project,currentProject)||!ReferenceEquals(scene,currentScene)||!ids.SetEquals(currentSelected.Select(e=>e.Id))||
+            !hidden.SetEquals(_hiddenObjects)||!locked.SetEquals(_fixedObjects)||changes.Any(pair=>!ids.Contains(pair.Key)||
+                hidden.Contains(pair.Key)||!InspectorTransformRules.IsValid(pair.Value)))
+        {SetStatus(EditorLocalization.Get("GroupTransformStale"),warning:true);return;}
+        var allowed=GroupVariationPlan.Prepare(scene,selected,hidden).Where(row=>row.Blocked is null).Select(row=>row.Id).ToHashSet();
+        if(changes.Keys.Any(id=>!allowed.Contains(id))){SetStatus(EditorLocalization.Get("GroupTransformStale"),warning:true);return;}
+        var next=scene.Entities.Select(entity=>changes.TryGetValue(entity.Id,out var pose)?ForgeSceneTransform2D.Write(entity,pose):entity).ToArray();
+        ProjectService.ValidateLinkedPrefabScene(next);
+        RememberScene();_currentScene=scene with{Entities=next};
+        RefreshHierarchy(selectionIds:selected.Select(e=>e.Id).ToArray());
+        SetStatus(EditorLocalization.Format("GroupVariationDone",changes.Count));
+    }
 
     /// <summary>Open a group dialog, then commit a complete validated plan as one undoable edit.</summary>
     private async Task EditGroupTransformAsync(Func<GroupTransformTarget[], Window> buildDialog, string titleKey)
