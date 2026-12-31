@@ -81,6 +81,63 @@ internal sealed class TileMapDraft
         return Commit(changes.ToArray(),cellSize);
     }
 
+    /// <summary>Build a placement overlay for disjoint complete footprints; no tile is written until the whole batch is reviewed.</summary>
+    private CellChange[] StampArrayRaw(TileMapStamp stamp,TileStampArrayRequest request,(int X,int Y)[] anchors)
+    {
+        var relative=stamp.Tiles.ToDictionary(tile=>(tile.Layer,tile.X,tile.Y));
+        var changes=new List<CellChange>();
+        foreach(var anchor in anchors)
+        foreach(int targetLayer in stamp.AllLayers?Enumerable.Range(0,SceneTileMap.LayerCount):new[]{request.Layer})
+        for(int dy=0;dy<stamp.Height;dy++)for(int dx=0;dx<stamp.Width;dx++)
+        {
+            var position=(anchor.X+dx,anchor.Y+dy);
+            var before=ValueAt(position,targetLayer);
+            var after=relative.TryGetValue((stamp.AllLayers?targetLayer:0,dx,dy),out var tile)?
+                tile with{X=position.Item1,Y=position.Item2,Layer=targetLayer}:null;
+            if(after is null&&!request.Holes||before==after)continue;
+            changes.Add(new((targetLayer,position.Item1,position.Item2),before,after));
+        }
+        return changes.ToArray();
+    }
+
+    /// <summary>Review the exact final changes, including terrain borders, the resulting capacity and collision rectangle budget.</summary>
+    internal TileStampArrayReview ReviewStampArray(TileMapStamp stamp,TileStampArrayRequest request)
+    {
+        if(request.Revision!=Revision)return new(request,[],[],0,0,0,Count,"TileMoveStale");
+        var anchors=TileStampArrayPlan.Anchors(stamp,request);
+        var raw=StampArrayRaw(stamp,request,anchors);
+        var direct=raw.Select(c=>c.Cell).ToHashSet();
+        var normalized=NormalizeChanges(raw);
+        var changes=normalized.OrderBy(c=>c.Cell.Layer).ThenBy(c=>c.Cell.Y).ThenBy(c=>c.Cell.X)
+            .Select(c=>new TileStampArrayChange(c.Before,c.After,direct.Contains(c.Cell))).ToArray();
+        int replaced=changes.Count(c=>c.Direct&&c.Before is not null&&c.After is not null),
+            erased=changes.Count(c=>c.Direct&&c.Before is not null&&c.After is null),
+            neighbors=changes.Count(c=>!c.Direct);
+        int count=Count+changes.Count(c=>c.Before is null&&c.After is not null)-changes.Count(c=>c.Before is not null&&c.After is null);
+        string? error=changes.Length==0?"TileLayerNoChange":!request.Overwrite&&(replaced>0||erased>0)?"TileStampArrayConflict":null;
+        if(error is null)
+        {
+            try{_ = PreflightCapacity(normalized);}
+            catch(InvalidDataException){error="TileMapLimit";}
+            if(error is null)
+            {
+                try{PreflightCollision(normalized,request.Size);}
+                catch(InvalidDataException){error="TileMapCollisionLimit";}
+            }
+        }
+        return new(request,anchors,changes,replaced,erased,neighbors,count,error);
+    }
+
+    /// <summary>Recompute the exact reviewed overlay and commit every copy as one local undo record.</summary>
+    internal bool ApplyStampArray(TileMapStamp stamp,TileStampArrayReview reviewed)
+    {
+        var current=ReviewStampArray(stamp,reviewed.Request);
+        if(!reviewed.CanApply||!current.CanApply||current.ResultCells!=reviewed.ResultCells||
+            !current.Anchors.SequenceEqual(reviewed.Anchors)||!current.Changes.SequenceEqual(reviewed.Changes))
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        return Commit(StampArrayRaw(stamp,reviewed.Request,current.Anchors),reviewed.Request.Size);
+    }
+
     /// <summary>Construct a move from the immutable copied rectangle, clearing only occupied original cells.</summary>
     private CellChange[] MoveChanges(TileMapMoveSource source,(int X,int Y) target,out TileCell[] conflicts)
     {
@@ -307,21 +364,30 @@ internal sealed class TileMapDraft
         return Commit(current.Changes.Select(row=>new CellChange((row.Before.Layer,row.Before.X,row.Before.Y),row.Before,row.After)).ToArray(),reviewed.Request.Size);
     }
 
-    /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
-    private bool Commit(CellChange[] changes,int cellSize)
+    /// <summary>Resolve the exact auto-terrain neighborhood once for review or commit, without touching live cells.</summary>
+    private CellChange[] NormalizeChanges(CellChange[] changes)
     {
-        // Include changed cells and cardinal neighbors across pages/chunks in the same undo entry.
         var overlay=changes.ToDictionary(c=>c.Cell,c=>c.After);
         TileCell? Next((int Layer,int X,int Y) key)=>overlay.TryGetValue(key,out var value)?value:_cells.GetValueOrDefault(key);
         var affected=changes.SelectMany(c=>TileAutoTerrain.Neighbors.Select(n=>(Layer:c.Cell.Layer,X:c.Cell.X+n.X,Y:c.Cell.Y+n.Y)).Append(c.Cell)).Distinct().ToArray();
         foreach(var key in affected)
             if(Next(key) is {AutoTerrain:true} terrain)
                 overlay[key]=TileAutoTerrain.Resolve(terrain,(x,y)=>Next((key.Layer,x,y)));
-        changes=overlay.Select(p=>new CellChange(p.Key,_cells.GetValueOrDefault(p.Key),p.Value)).Where(c=>c.Before!=c.After).ToArray();
+        return overlay.Select(p=>new CellChange(p.Key,_cells.GetValueOrDefault(p.Key),p.Value)).Where(c=>c.Before!=c.After).ToArray();
+    }
+
+    /// <summary>Preflight the exact resulting sparse cell and asset-character capacities.</summary>
+    private int PreflightCapacity(CellChange[] changes)
+    {
         int count=_cells.Count+changes.Count(c=>c.Before is null && c.After is not null)-changes.Count(c=>c.Before is not null && c.After is null);
         if (count>SceneTileMap.MaxCells || _cells.Values.Sum(p=>(long)p.AssetPath.Length) +
             changes.Sum(c=>(long)(c.After?.AssetPath.Length??0)-(c.Before?.AssetPath.Length??0)) > SceneTileMap.MaxAssetChars) throw new InvalidDataException(EditorLocalization.Get("TileMapLimit"));
-        if (changes.Length==0) return false;
+        return count;
+    }
+
+    /// <summary>Preflight complete resulting collision rectangles, only if a solid cell changes.</summary>
+    private void PreflightCollision(CellChange[] changes,int cellSize)
+    {
         // Preflight the complete resulting collision geometry before committing any cell.
         if (changes.Any(c=>c.Before?.Solid==true||c.After?.Solid==true))
         {
@@ -330,6 +396,15 @@ internal sealed class TileMapDraft
                 if(change.After is null) next.Remove(change.Cell);else next[change.Cell]=change.After;
             _ = SceneTileMap.BuildCollisionRects(cellSize,next.Values);
         }
+    }
+
+    /// <summary>Preflight shared limits and collision geometry before committing any heterogeneous or uniform operation.</summary>
+    private bool Commit(CellChange[] changes,int cellSize)
+    {
+        changes=NormalizeChanges(changes);
+        _=PreflightCapacity(changes);
+        if(changes.Length==0)return false;
+        PreflightCollision(changes,cellSize);
         foreach(var change in changes) Set(change.Cell,change.After);
         _undo.Add(changes);
         if (_undo.Count>64) _undo.RemoveAt(0);
@@ -400,7 +475,7 @@ internal sealed class TileMapEditorWindow : Window
     private int _stampCellSize;
     private ReviewedTileStamp? _loadedStamp;
     private TileMapMoveSource? _moveSource;
-    private readonly Button _moveRegion,_transformStamp;
+    private readonly Button _moveRegion,_transformStamp,_arrayStamp;
     private bool _movingRegion;
     private readonly CheckBox _solid;
     private readonly ComboBox _collisionLayer;
@@ -575,6 +650,8 @@ internal sealed class TileMapEditorWindow : Window
         _transformStamp=new Button{Name="TileStampTransform",Content=T("TileStampTransformTitle"),IsEnabled=false};
         ToolTip.SetTip(_transformStamp,T("TileStampTransformHelp"));_transformStamp.Click+=async(_,_)=>await OpenStampTransformAsync();
         Preset(_transformStamp);
+        _arrayStamp=new Button{Name="TileStampArray",Content=T("TileStampArrayTitle"),IsEnabled=false};
+        ToolTip.SetTip(_arrayStamp,T("TileStampArrayHelp"));_arrayStamp.Click+=async(_,_)=>await OpenStampArrayAsync();Preset(_arrayStamp);
         _moveRegion=new Button{Name="TileMoveRegion",Content=T("TileMoveRegion"),IsEnabled=false};
         ToolTip.SetTip(_moveRegion,T("TileMoveHelp"));
         _moveRegion.Click+=async(_,_)=>await OpenMoveRegionAsync();
@@ -926,6 +1003,39 @@ internal sealed class TileMapEditorWindow : Window
         {RefreshStatus(error.Message);}
     }
 
+    /// <summary>Review every repeated stamp destination and publish the exact batch only after confirming image bytes and draft revision.</summary>
+    private async Task OpenStampArrayAsync()
+    {
+        if(!CanTransformStamp()||_stamp is not {} stamp)return;
+        _surface.Cancel();
+        try
+        {
+            int size=ReadSize(),layer=_layer.SelectedIndex;bool holes=_stampHoles.IsChecked==true;
+            long revision=_draft.Revision;
+            ConfirmLoadedStamp(stamp,size);
+            var preset=new TileStampPreset("Array",size,stamp.AllLayers?0:layer,holes,stamp.Width,stamp.Height,stamp.Tiles.ToArray(),stamp.AllLayers);
+            var assets=TileStampStore.ReviewAssets(_directory,preset);
+            if(_loadedStamp is {} prior&&!prior.Assets.OrderBy(a=>a.Path,StringComparer.Ordinal)
+                .SequenceEqual(assets.OrderBy(a=>a.Path,StringComparer.Ordinal)))
+                throw new InvalidDataException(T("TileStampSourceInvalid"));
+            var review=await new TileStampArrayWindow(_draft,stamp,size,layer,holes,_x,_y).ShowDialog<TileStampArrayReview?>(this);
+            if(review is null)return;
+            if(!CanTransformStamp()||!ReferenceEquals(stamp,_stamp)||revision!=_draft.Revision||ReadSize()!=size||
+                _layer.SelectedIndex!=layer||(_stampHoles.IsChecked==true)!=holes)
+                throw new InvalidDataException(T("TileMoveStale"));
+            TileStampStore.ConfirmAssets(_directory,assets);
+            if(_draft.ApplyStampArray(stamp,review))
+            {
+                _moveSource=null;
+                var first=review.Anchors[0];
+                if(!stamp.FitsPage(first,(_x,_y)))Navigate(first.X-(Columns-stamp.Width)/2,first.Y-(Rows-stamp.Height)/2);
+                RefreshStatus(EditorLocalization.Format("TileStampArrayDone",review.Anchors.Length,review.Changes.Length));
+            }
+        }
+        catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {RefreshStatus(error.Message);}
+    }
+
     /// <summary>Only a local copy of the exact current draft and cell size can be moved; library stamps cannot be removed.</summary>
     private bool CanMoveRegion()=>!_movingRegion&&_moveSource is {} source&&ReferenceEquals(_stamp,source.Stamp)&&
         source.Revision==_draft.Revision&&int.TryParse(_size.Text,out int size)&&size==source.CellSize;
@@ -1105,6 +1215,7 @@ internal sealed class TileMapEditorWindow : Window
                     (stamp.AllLayers?" · "+CompositeLayerCounts(stamp.Tiles):""):""
                 :mode!=TileMapPaintMode.AutoTerrain&&_region is {} r?" · "+EditorLocalization.Format("TileRegionInfo",r.X,r.Y,r.Width,r.Height):"")+" · "+hint;
         if(_transformStamp is not null)_transformStamp.IsEnabled=CanTransformStamp();
+        if(_arrayStamp is not null)_arrayStamp.IsEnabled=CanTransformStamp();
         if(_moveRegion is not null)
         {
             _moveRegion.IsEnabled=CanMoveRegion();

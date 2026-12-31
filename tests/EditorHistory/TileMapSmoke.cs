@@ -982,6 +982,39 @@ public partial class MainWindow
         if(compositeTurnDraft.Count!=1||compositeTurnDraft.ValueAt((10,10),1)?.AssetPath!=tile||compositeTurnDraft.CanUndo||
             stamps.CanUndo||!stamps.Finish(32).Cells.SequenceEqual(stampSource.Cells))
             throw new Exception("Stamp transform or placement changed the source/Undo.");
+        // Repeat four disjoint copies using signed spacing; review replacement and erased holes before one commit.
+        var stampArrayInitial=new SceneTileMap(32,[new TileCell(20,20,tile,false,3),new TileCell(21,20,alternate,false,3),
+            new TileCell(21,20,tile,false,2)]);
+        var stampArrayDraft=new TileMapDraft(stampArrayInitial);
+        var stampArrayRequest=new TileStampArrayRequest(3,32,20,20,2,2,-4,3,true,false,stampArrayDraft.Revision);
+        var stampArrayBlocked=stampArrayDraft.ReviewStampArray(pattern,stampArrayRequest);
+        if(stampArrayBlocked.CanApply||stampArrayBlocked.Error!="TileStampArrayConflict"||stampArrayBlocked.Replaced!=1||
+            stampArrayBlocked.Erased!=1||stampArrayBlocked.Anchors.Length!=4||stampArrayDraft.CanUndo)
+            throw new Exception("Stamp array overwrite/erase preflight.");
+        Reject(()=>stampArrayDraft.ReviewStampArray(pattern,stampArrayRequest with{StepX=2}));
+        Reject(()=>stampArrayDraft.ReviewStampArray(pattern,stampArrayRequest with{X=int.MaxValue}));
+        Reject(()=>stampArrayDraft.ApplyStampArray(pattern,stampArrayBlocked));
+        var stampArrayApproved=stampArrayDraft.ReviewStampArray(pattern,stampArrayRequest with{Overwrite=true});
+        if(!stampArrayApproved.CanApply||stampArrayApproved.ResultCells!=9||stampArrayApproved.Changes.Length!=9||
+            !stampArrayApproved.Anchors.SequenceEqual(new[]{(20,20),(16,20),(20,23),(16,23)})||
+            !stampArrayDraft.ApplyStampArray(pattern,stampArrayApproved)||stampArrayDraft.ValueAt((21,20),3) is not null||
+            stampArrayDraft.ValueAt((21,20),2)?.AssetPath!=tile||stampArrayDraft.ValueAt((18,24),3)?.AssetPath!=alternate)
+            throw new Exception("Stamp array exact copies, signed anchors, holes or independent layers.");
+        Reject(()=>stampArrayDraft.ApplyStampArray(pattern,stampArrayApproved));
+        stampArrayDraft.Undo(false);
+        if(stampArrayDraft.CanUndo||!stampArrayDraft.Finish(32).Cells.SequenceEqual(stampArrayInitial.Cells))
+            throw new Exception("Stamp array exact single undo.");
+        var stampArrayTerrain=new TileMapStamp(1,1,[new TileCell(0,0,tile,Region:new TileSourceRect(0,0,16,16),AutoTerrain:true)]);
+        var stampArrayTerrainInitial=new SceneTileMap(32,[new TileCell(-1,0,tile,Region:new TileSourceRect(0,0,16,16),AutoTerrain:true)]);
+        var stampArrayTerrainDraft=new TileMapDraft(stampArrayTerrainInitial);
+        var stampArrayTerrainReview=stampArrayTerrainDraft.ReviewStampArray(stampArrayTerrain,new(0,32,0,0,2,1,1,1,false,false,0));
+        if(!stampArrayTerrainReview.CanApply||stampArrayTerrainReview.NeighborUpdates!=1||stampArrayTerrainReview.Changes.Length!=3||
+            !stampArrayTerrainDraft.ApplyStampArray(stampArrayTerrain,stampArrayTerrainReview)||
+            stampArrayTerrainDraft.ValueAt((-1,0))?.Region==stampArrayTerrainInitial.Cells[0].Region)
+            throw new Exception("Stamp array did not review/resolve neighboring terrain in the same commit.");
+        stampArrayTerrainDraft.Undo(false);
+        if(!stampArrayTerrainDraft.Finish(32).Cells.SequenceEqual(stampArrayTerrainInitial.Cells)||stampArrayTerrainDraft.CanUndo)
+            throw new Exception("Stamp array neighbor undo.");
         Reject(()=>stamps.Copy((0,0),(1,1),32,1));
         Reject(()=>stamps.Copy((-30,0),(0,0),32,1));
         Reject(()=>stamps.Stamp(pattern,(311,0),32,3,false));
