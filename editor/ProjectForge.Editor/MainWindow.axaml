@@ -77,6 +77,7 @@
           <MenuItem x:Name="PasteObjectsMenu" Header="{DynamicResource PasteObjectsMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="PasteOriginalMenu" Header="{DynamicResource PasteOriginalMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="SceneObjectFindMenu" Header="{DynamicResource SceneObjectFindMenu}" Click="OnSceneObjectFinderClick"/>
+          <MenuItem Header="{DynamicResource SceneOverviewTitle}" Click="OnSceneOverviewClick"/>
           <MenuItem Header="{DynamicResource ComponentQueryTitle}" Click="OnComponentQueryClick"/>
           <MenuItem x:Name="SceneSimilarSelectionMenu" IsEnabled="False" Header="{DynamicResource SimilarSceneTitle}" Click="OnSceneSimilarSelectionClick"/>
           <MenuItem x:Name="FocusObjectsMenu" Header="{DynamicResource FocusObjectsMenu}" Click="OnObjectClipboardClick"/>
@@ -651,6 +652,10 @@
                             Data="M1,1 H23 V17 H1 Z M4,5 H15 V9 H4 Z M8,5 V9 M12,5 V9"/>
                     </ToggleButton>
                     <Button x:Name="FitSceneButton" Classes="studio" Content="⤢" AutomationProperties.Name="{DynamicResource ButtonFitView}" ToolTip.Tip="{DynamicResource ButtonFitView}" Click="OnFitViewClick" Padding="5,2"/>
+                    <Button x:Name="SceneOverviewButton" Classes="studio" AutomationProperties.Name="{DynamicResource SceneOverviewTitle}"
+                        IsEnabled="{Binding !IsVisible, ElementName=SpritePlacementHint}" ToolTip.Tip="{DynamicResource SceneOverviewTooltip}" Click="OnSceneOverviewClick" Padding="5,2">
+                      <Path Width="13" Height="13" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.5" Data="M2,3 H22 V21 H2 Z M8,3 V21 M8,13 H22 M12,6 H19 V10 H12 Z"/>
+                    </Button>
                     <Button x:Name="ViewportBookmarksButton" Classes="studio" Content="☆" AutomationProperties.Name="{DynamicResource ViewportBookmarks}" ToolTip.Tip="{DynamicResource ViewportBookmarkTooltip}" Click="OnViewportBookmarksClick" Padding="5,2"/>
                     <Button x:Name="FirstLevelChecklistButton" Classes="studio" Content="☑" AutomationProperties.Name="{DynamicResource FirstLevelChecklist}" ToolTip.Tip="{DynamicResource FirstLevelChecklistHelp}" Click="OnFirstLevelChecklistClick" Padding="5,2"/>
                   </StackPanel>

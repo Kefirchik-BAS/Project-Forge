@@ -325,6 +325,85 @@ public partial class MainWindow
         await VerifyStudioGroupBindingRemovalAsync(root);
         await VerifyStudioRoomLayoutAsync(root);
         await VerifyStudioSpriteBatchLayoutAsync(root);
+        await VerifyStudioSceneOverviewAsync(root);
+    }
+
+    /// <summary>Navigate to a free world point or exact object from the actual scene map without touching scene history.</summary>
+    private async Task VerifyStudioSceneOverviewAsync(DirectoryInfo root)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task Until(Func<bool> done,string error){for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}throw new Exception(error);}
+        var project=await _projectService.CreateAsync(root.FullName,"Карта сцены");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var a=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Стена"},new ForgeTransform2D(200,-100,0,1,1)),new SceneBox2D(32,32));
+        var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Стена",Enabled=false},new ForgeTransform2D(-220,120,0,1,1));
+        var c=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,200,0,1,1));
+        var asset=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,PrototypeShape.TerrainBrick);
+        var tileMap=new SceneTileMap(32,[new TileCell(-4,2,asset,true),new TileCell(17,0,asset,false,1)]);
+        await _projectService.SaveSceneAsync(project,tileMap.Write(scene with{Entities=[a,b,c]}));await ShowProjectAsync(project);
+        _hiddenObjects.Add(b.Id);_fixedObjects.Add(b.Id);
+        _cameraZoom=1.25;_cameraOffset=new Point(50,-30);RefreshHierarchy(a.Id);
+        var before=_currentScene!;byte[] saved=File.ReadAllBytes(before.SceneFilePath);
+        var review=SceneOverviewPlan.Build(before,_hiddenObjects,_fixedObjects,new Rect(-200,-150,400,300));
+        if(review.Points.Length!=3||review.Tiles.Length!=2||review.Tiles.Sum(r=>r.Count)!=2||review.Tiles.Sum(r=>r.Solid)!=1||
+            !review.Points.Any(p=>p.Id==b.Id&&p.Hidden&&p.Locked&&!p.Enabled)||
+            !review.Tiles.Any(r=>r.Bounds==new Rect(-144,48,32,32)))throw new Exception("Scene map lost object identity, state or negative tile region.");
+        var projection=SceneOverviewProjection.Fit(review.World,new Size(600,400));var requested=new Point(125,40);
+        var roundTrip=projection.ToWorld(projection.ToMap(requested));
+        if(roundTrip is not {} projectedPoint||Math.Abs(projectedPoint.X-requested.X)>1e-8||Math.Abs(projectedPoint.Y-requested.Y)>1e-8)
+            throw new Exception("Scene map coordinate projection did not round-trip.");
+        async Task<SceneOverviewWindow> Open()
+        {
+            Click(SceneOverviewButton);
+            await Until(()=>OwnedWindows.OfType<SceneOverviewWindow>().Any(w=>w.IsVisible),"Scene map window missing.");
+            return OwnedWindows.OfType<SceneOverviewWindow>().Single(w=>w.IsVisible);
+        }
+        var dialog=await Open();
+        try
+        {
+            var map=Field<SceneOverviewMap>(dialog,"SceneOverviewMap");
+            await Until(()=>map.Bounds.Width>100&&map.Bounds.Height>100,"Scene map not laid out.");
+            map.Choose(map.Projection.ToMap(requested));await Task.Delay(30);
+            if(!Field<Button>(dialog,"SceneOverviewMove").IsEnabled||Field<Button>(dialog,"SceneOverviewSelect").IsEnabled||
+                _cameraOffset!=new Point(50,-30)||!ReferenceEquals(before,_currentScene))
+                throw new Exception("Free map destination mutated the viewport before approval.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-scene-overview");
+            Click(Field<Button>(dialog,"SceneOverviewMove"));
+            await Until(()=>!_confirming&&!dialog.IsVisible,"Map camera action did not finish.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        if(Math.Abs(_cameraOffset.X+requested.X*_cameraZoom)>1e-8||Math.Abs(_cameraOffset.Y+requested.Y*_cameraZoom)>1e-8||
+            _cameraZoom!=1.25||_selectedEntityId!=a.Id||!ReferenceEquals(before,_currentScene)||HasChanges)
+            throw new Exception("Map free navigation changed selection, zoom or history.");
+        dialog=await Open();
+        try
+        {
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=2;
+            Field<TextBox>(dialog,"SceneOverviewSearch").Text=b.Id.ToString("D");
+            var list=Field<ListBox>(dialog,"SceneOverviewObjects");
+            await Until(()=>list.Items.OfType<SceneOverviewPoint>().Select(p=>p.Id).SequenceEqual(new[]{b.Id}),"Map exact UUID search or hidden filter failed.");
+            list.SelectedIndex=0;await Task.Delay(30);
+            if(!Field<Button>(dialog,"SceneOverviewSelect").IsEnabled)throw new Exception("Map exact object selection not available.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-scene-overview-hidden");
+            Click(Field<Button>(dialog,"SceneOverviewSelect"));
+            await Until(()=>!_confirming&&!dialog.IsVisible,"Map exact selection did not finish.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        if(_selectedEntityId!=b.Id||_cameraOffset!=new Point(275,-150)||_cameraZoom!=1.25||!_hiddenObjects.Contains(b.Id)||!_fixedObjects.Contains(b.Id)||
+            !ReferenceEquals(before,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||HasChanges||UndoMenu.IsEnabled)
+            throw new Exception("Map navigation changed object protection, zoom, source or scene history.");
+        dialog=await Open();
+        try
+        {
+            Field<TextBox>(dialog,"SceneOverviewSearch").Text="Нет такого объекта";Click(Field<Button>(dialog,"SceneOverviewMove"));
+            if(!dialog.IsVisible)throw new Exception("Stale filtered map destination closed the window.");
+            await Until(()=>!Field<Button>(dialog,"SceneOverviewMove").IsEnabled&&!Field<Button>(dialog,"SceneOverviewSelect").IsEnabled,"Map retained a filtered-out target.");
+            Click(Field<Button>(dialog,"SceneOverviewCancel"));
+            await Until(()=>!_confirming&&!dialog.IsVisible,"Map cancel did not finish.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
+        if(_cameraOffset!=new Point(275,-150)||_selectedEntityId!=b.Id||HasChanges)throw new Exception("Map cancel changed navigation.");
     }
 
     /// <summary>Review real sprite thumbnails, ordered basket and exact colliders in the actual resource creation workflow.</summary>
@@ -388,6 +467,33 @@ public partial class MainWindow
                     image.PixelSize.Width>128||image.PixelSize.Height>128))
                 throw new Exception("Sprite batch preview lost real image, exact order or selection.");
             CaptureTestWindow(dialog,"studio-group-dashboard-sprite-batch-layout");
+            var resourceAssets=reviewed.Select(r=>r.Asset).ToArray();
+            var orderedEntries=resourceAssets.Select(r=>r.Entry).ToArray();
+            var rowPlan=SpriteBatchLayout.Build(before,new SpriteBatchRequest(orderedEntries,2,12,0,0,true,SpriteBatchMode.Row),resourceAssets);
+            var columnPlan=SpriteBatchLayout.Build(before,new SpriteBatchRequest(orderedEntries,2,12,0,0,true,SpriteBatchMode.Column),resourceAssets);
+            var arcPlan=SpriteBatchLayout.Build(before,new SpriteBatchRequest(orderedEntries,2,12,0,0,true,SpriteBatchMode.Arc),resourceAssets);
+            if(rowPlan.Rows.Any(r=>r.Transform.PositionY!=0)||columnPlan.Rows.Any(r=>r.Transform.PositionX!=0)||
+                rowPlan.Rows[0].Transform.PositionX>=0||columnPlan.Rows[0].Transform.PositionY>=0||
+                arcPlan.EffectiveRadius is not double arcRadius||arcRadius<=0||Math.Abs(arcPlan.Rows[0].Transform.PositionY+arcRadius)>1e-8||
+                Math.Abs(arcPlan.Rows[1].Transform.PositionX-arcRadius)>1e-8||Math.Abs(arcPlan.Rows[2].Transform.PositionY-arcRadius)>1e-8)
+                throw new Exception("Batch row, column or arc formation did not preserve order and centre.");
+            var mode=Field<ComboBox>(dialog,"BatchSpriteMode");mode.SelectedIndex=(int)SpriteBatchMode.Ring;
+            await Until(()=>!apply.IsEnabled,"Changing formation retained a stale reviewed plan.");
+            Field<TextBox>(dialog,"BatchSpriteRadius").Text="1";await Task.Delay(40);Click(Field<Button>(dialog,"BatchSpriteReview"));
+            await Until(()=>Field<SelectableTextBlock>(dialog,"BatchSpriteReport").Text==EditorLocalization.Get("BatchSpriteRadiusOverlap"),
+                "Overlapping batch radius did not report its exact blocker.");
+            if(apply.IsEnabled)throw new Exception("Overlapping batch ring could be applied.");
+            Field<TextBox>(dialog,"BatchSpriteRadius").Text="0";
+            Field<TextBox>(dialog,"BatchSpriteStartDegrees").Text="-90";await Task.Delay(40);
+            Click(Field<Button>(dialog,"BatchSpriteReview"));
+            await Until(()=>apply.IsEnabled,"Automatic batch ring did not review.");
+            reviewed=rows.Items.OfType<SpriteBatchRow>().ToArray();rows.SelectedIndex=1;
+            double ringRadius=-reviewed[0].Transform.PositionY;
+            if(ringRadius<=0||reviewed.Any(r=>Math.Abs(Math.Sqrt(r.Transform.PositionX*r.Transform.PositionX+r.Transform.PositionY*r.Transform.PositionY)-ringRadius)>1e-8)||
+                !reviewed.Select(r=>r.Asset.Entry.RelativePath).SequenceEqual(assets))
+                throw new Exception("Ring formation lost automatic radius, order or centre.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-sprite-batch-ring");
+
             Click(apply);await operation;
         }
         finally

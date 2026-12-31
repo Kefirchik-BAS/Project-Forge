@@ -18,7 +18,11 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private readonly ListBox _basket=new(){Name="BatchSpriteBasket",SelectionMode=SelectionMode.Multiple};
     private readonly ListBox _rows=new(){Name="BatchSpriteRows"};
     private readonly TextBox _search=new(){Name="BatchSpriteSearch",MaxLength=200};
+    private readonly ComboBox _mode=new(){Name="BatchSpriteMode",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly TextBox _columns=new(){Name="BatchSpriteColumns",Text="4",MaxLength=2};
+    private readonly TextBox _radius=new(){Name="BatchSpriteRadius",Text="0",MaxLength=16};
+    private readonly TextBox _start=new(){Name="BatchSpriteStartDegrees",Text="-90",MaxLength=9};
+    private readonly TextBox _span=new(){Name="BatchSpriteArcDegrees",Text="180",MaxLength=9};
     private readonly TextBox _gap=new(){Name="BatchSpriteGap",Text="16",MaxLength=3};
     private readonly TextBox _x=new(){Name="BatchSpriteX",MaxLength=24},_y=new(){Name="BatchSpriteY",MaxLength=24};
     private readonly CheckBox _collider=new(){Name="BatchSpriteCollider"};
@@ -71,13 +75,35 @@ internal sealed class SpriteBatchLayoutWindow:Window
         Left(_available,1);Left(_found,2);Left(Buttons(_add,_addAll),3);Left(_count,4);Left(_basket,5);Left(Buttons(_up,_down,_remove,_clear),6);
         var leftSection=StudioDialog.Section(T("BatchSpriteStudioCatalog"),left);Grid.SetRow(leftSection,1);root.Children.Add(leftSection);
         StudioDialog.Divider(root,1,1,"BatchSpriteDivider");
-        var fields=new Grid{ColumnDefinitions=new("*,*,*,*"),ColumnSpacing=6};
-        var boxes=new[]{_columns,_gap,_x,_y};string[] labels=["BatchSpriteColumns","BatchSpriteGap","BatchSpriteX","BatchSpriteY"];
+        _mode.ItemsSource=Enum.GetValues<SpriteBatchMode>().Select(mode=>T("BatchSpriteMode"+mode)).ToArray();_mode.SelectedIndex=0;
+        var fields=new Grid{ColumnDefinitions=new("1.35*,Auto,*,*,*"),ColumnSpacing=6};
+        StackPanel Field(string key,Control input)
+        {
+            Avalonia.Automation.AutomationProperties.SetName(input,T(key));
+            return new StackPanel{Spacing=3,Children={new TextBlock{Text=T(key),TextWrapping=TextWrapping.Wrap,FontSize=12},input}};
+        }
+        var modeField=Field("BatchSpriteModeLabel",_mode);fields.Children.Add(modeField);
+        var columnsField=Field("BatchSpriteColumns",_columns);columnsField.Width=94;Grid.SetColumn(columnsField,1);fields.Children.Add(columnsField);
+        var boxes=new[]{_gap,_x,_y};string[] labels=["BatchSpriteGap","BatchSpriteX","BatchSpriteY"];
         for(int i=0;i<boxes.Length;i++)
         {
-            var field=new StackPanel{Spacing=3,Children={new TextBlock{Text=T(labels[i]),TextWrapping=TextWrapping.Wrap,FontSize=12},boxes[i]}};
-            Grid.SetColumn(field,i);fields.Children.Add(field);boxes[i].TextChanged+=(_,_)=>Invalidate();
+            var field=Field(labels[i],boxes[i]);Grid.SetColumn(field,i+2);fields.Children.Add(field);
         }
+        var radial=new Grid{ColumnDefinitions=new("*,*,*"),ColumnSpacing=6,IsVisible=false};
+        radial.Children.Add(Field("BatchSpriteRadius",_radius));
+        var startField=Field("BatchSpriteStartDegrees",_start);Grid.SetColumn(startField,1);radial.Children.Add(startField);
+        var spanField=Field("BatchSpriteArcDegrees",_span);Grid.SetColumn(spanField,2);radial.Children.Add(spanField);
+        var settings=new StackPanel{Spacing=5,Children={fields,radial}};
+        void FormationChanged()
+        {
+            var mode=(SpriteBatchMode)_mode.SelectedIndex;
+            columnsField.IsVisible=mode==SpriteBatchMode.Grid;
+            radial.IsVisible=mode is SpriteBatchMode.Ring or SpriteBatchMode.Arc;
+            spanField.IsVisible=mode==SpriteBatchMode.Arc;
+            Invalidate();
+        }
+        _mode.SelectionChanged+=(_,_)=>FormationChanged();
+        foreach(var box in new[]{_columns,_gap,_x,_y,_radius,_start,_span})box.TextChanged+=(_,_)=>Invalidate();
         _collider.Content=T("BatchSpriteCollider");ToolTip.SetTip(_collider,T("BatchSpriteColliderHelp"));_collider.IsCheckedChanged+=(_,_)=>Invalidate();
         _placeholder.Text=T("BatchSpritePreviewFirst");
         var planPanel=new Grid{Children={new Viewbox{Stretch=Stretch.Uniform,Child=_scheme},_placeholder}};
@@ -93,7 +119,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
             var grid=new Grid{Margin=new Thickness(3),ColumnDefinitions=new("46,*"),ColumnSpacing=6,Children={image}};
             Grid.SetColumn(text,1);grid.Children.Add(text);return grid;
         });
-        var right=new Grid{RowDefinitions=new("Auto,Auto,1.1*,*,Auto"),RowSpacing=6,Children={fields}};
+        var right=new Grid{RowDefinitions=new("Auto,Auto,1.1*,*,Auto"),RowSpacing=6,Children={settings}};
         Grid.SetRow(_collider,1);right.Children.Add(_collider);Grid.SetRow(planPanel,2);right.Children.Add(planPanel);
         Grid.SetRow(_rows,3);right.Children.Add(_rows);Grid.SetRow(_report,4);right.Children.Add(_report);
         var rightSection=StudioDialog.Section(T("BatchSpriteStudioPlan"),right);Grid.SetColumn(rightSection,2);Grid.SetRow(rightSection,1);root.Children.Add(rightSection);
@@ -172,8 +198,15 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private SpriteBatchRequest? Request()
     {
         static bool Number(string? text,out double value)=>double.TryParse(text?.Trim().Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out value);
-        if(!int.TryParse(_columns.Text,out int columns)||!int.TryParse(_gap.Text,out int gap)||!Number(_x.Text,out double x)||!Number(_y.Text,out double y))return null;
-        var request=new SpriteBatchRequest(_chosen.ToArray(),columns,gap,x,y,_collider.IsChecked==true);
+        var mode=(SpriteBatchMode)_mode.SelectedIndex;
+        int columns=1;double radius=0,start=-90,span=180;
+        if(!Enum.IsDefined(mode)||mode==SpriteBatchMode.Grid&&!int.TryParse(_columns.Text,out columns)||
+            !int.TryParse(_gap.Text,out int gap)||!Number(_x.Text,out double x)||!Number(_y.Text,out double y))return null;
+        if(mode is SpriteBatchMode.Ring or SpriteBatchMode.Arc)
+        {
+            if(!Number(_radius.Text,out radius)||!Number(_start.Text,out start)||mode==SpriteBatchMode.Arc&&!Number(_span.Text,out span))return null;
+        }
+        var request=new SpriteBatchRequest(_chosen.ToArray(),columns,gap,x,y,_collider.IsChecked==true,mode,radius,start,span);
         return SpriteBatchLayout.Valid(request)?request:null;
     }
     private void ClearVisual()
@@ -222,7 +255,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
     {
         if(_busy||Request() is not {} request)return;
         _busy=true;Invalidate();UpdateActions();
-        _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_collider.IsEnabled=false;
+        _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_mode.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_radius.IsEnabled=_start.IsEnabled=_span.IsEnabled=_collider.IsEnabled=false;
         _report.Text=T("ResourceLoading");
         SpriteBatchVisualReview? pending=null;
         try
@@ -231,6 +264,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
             if(_closed||Request() is not {} current||!pending.Plan.Request.Same(current))return;
             _visual=pending;pending=null;_review=_visual.Plan;BuildPreview(_visual);
             _report.Text=EditorLocalization.Format(_review.Request.Collider?"BatchSpriteReviewedCollider":"BatchSpriteReviewed",_review.Rows.Length);
+            if(_review.EffectiveRadius is {} radius)_report.Text+=" · "+EditorLocalization.Format("BatchSpriteEffectiveRadius",radius);
         }
         catch(Exception error){if(!_closed){ClearVisual();_report.Text=error.Message;}}
         finally
@@ -238,7 +272,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
             pending?.Dispose();_busy=false;
             if(!_closed)
             {
-                _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_collider.IsEnabled=true;
+                _search.IsEnabled=_available.IsEnabled=_basket.IsEnabled=_mode.IsEnabled=_columns.IsEnabled=_gap.IsEnabled=_x.IsEnabled=_y.IsEnabled=_radius.IsEnabled=_start.IsEnabled=_span.IsEnabled=_collider.IsEnabled=true;
                 UpdateActions();_reviewButton.IsEnabled=Request() is not null;_apply.IsEnabled=_review is not null;
             }
         }
