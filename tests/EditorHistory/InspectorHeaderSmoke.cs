@@ -150,7 +150,7 @@ public partial class MainWindow
                 control.TranslatePoint(new Point(control.Bounds.Width/2,control.Bounds.Height/2),dialog) is Point point&&
                 dialog.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(control);
             for(int i=0;i<60&&(!Reachable(mode)||!Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset")));i++)await Task.Delay(25);
-            CaptureTestWindow(dialog,"studio-tile-tool-dock");
+            CaptureTestWindow(dialog,"studio-group-tile-tool-dock");
             if(!main.IsEffectivelyVisible||mode.Bounds.Width<110||!Reachable(mode)||
                 !Reachable(Field<ComboBox>("TileMapVisualLayer"))||!Reachable(Field<ComboBox>("TileMapAsset"))||
                 !Field<Control>("TileMapBulkTools").IsVisible||Field<Button>("TileStampArray").IsEnabled)
@@ -176,7 +176,7 @@ public partial class MainWindow
                 throw new Exception("The quick copy did not arm the exact two-cell stamp.");
             if(!Reachable(Field<Button>("TileStampTransform"))||!Reachable(Field<Button>("TileStampArray")))
                 throw new Exception("Armed stamp transforms or array are not reachable at narrow width.");
-            CaptureTestWindow(dialog,"studio-tile-stamp-dock");
+            CaptureTestWindow(dialog,"studio-group-tile-stamp-dock");
             Click(Field<Button>("TileStampTransform"));
             for(int i=0;i<100&&!dialog.OwnedWindows.OfType<TileStampTransformWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
             var transform=dialog.OwnedWindows.OfType<TileStampTransformWindow>().Single(w=>w.IsVisible);
@@ -185,7 +185,7 @@ public partial class MainWindow
             if(!TransformField<Button>("TileStampTransformApply").IsEnabled||
                 TransformField<TextBlock>("TileStampTransformInfo").Text?.Contains(EditorLocalization.Format("TileStampSize",1,2,2))!=true)
                 throw new Exception("Stamp turn preview did not rotate the exact pattern.");
-            await Task.Delay(80);CaptureTestWindow(transform,"studio-tile-stamp-transform");
+            await Task.Delay(80);CaptureTestWindow(transform,"studio-group-tile-stamp-transform");
             Click(TransformField<Button>("TileStampTransformApply"));
             for(int i=0;i<100&&(transform.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
             if(transform.IsVisible||!dialog.IsEnabled||Field<Button>("TileMoveRegion").IsEnabled||
@@ -198,7 +198,7 @@ public partial class MainWindow
             if(!ArrayField<Button>("TileStampArrayApply").IsEnabled||
                 ArrayField<ListBox>("TileStampArrayChanges").Items.OfType<TileStampArrayChange>().Count()!=8)
                 throw new Exception("Stamp array did not review exactly four disjoint copies.");
-            await Task.Delay(100);CaptureTestWindow(array,"studio-tile-stamp-array");
+            await Task.Delay(100);CaptureTestWindow(array,"studio-group-tile-stamp-array");
             array.Close(null);
             for(int i=0;i<100&&(array.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
             if(array.IsVisible||!dialog.IsEnabled||Field<Button>("TileMapUndo").IsEnabled)
