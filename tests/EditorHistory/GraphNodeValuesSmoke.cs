@@ -990,6 +990,19 @@ public partial class MainWindow
         {
             await Task.Delay(100);
             var baseline=editor.ObjectScriptDocumentForSmoke;
+            // Keep the numeric group reachable in the normal PR smoke, not only the full release suite.
+            Click(Find<Button>(editor,"GraphFunctionLibrary"));
+            await Until(()=>editor.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GraphFunctionLibraryDialog"),"Function library unavailable.");
+            var library=editor.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphFunctionLibraryDialog");
+            var sourcePicker=Find<ComboBox>(library,"GraphFunctionLibrarySource");
+            sourcePicker.SelectedItem=sourcePicker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphFunctionLibraryNumbers"));
+            await Until(()=>Find<ListBox>(library,"GraphFunctionLibraryPicker").Items.Count==6,"Numeric library unavailable.");
+            Click(Find<Button>(library,"GraphFunctionLibraryLoad"));
+            await Until(()=>Find<ListBox>(library,"GraphFunctionLibraryPicker").Items.Count==6&&
+                Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled,"Numeric library reload unavailable.");
+            library.Close();
+            await Until(()=>!library.IsVisible,"Numeric library did not close.");
+            if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Numeric library browsing changed graph.");
             var objects=await OpenObjects(wall.Id);
             var events=Find<ComboBox>(objects,"RuleEvent");
             events.SelectedItem=events.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("GraphContactEnter"));

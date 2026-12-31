@@ -190,6 +190,49 @@ public partial class MainWindow
             if(!ReferenceEquals(beforeFocus,layer.Document!())||layer.Selected?.Invoke()!=c.Id||filter.Text!="Здоровье")
                 throw new Exception("HUD search from focus changed the selected object or draft.");
             filter.Text="";
+            // Configure a real four-control toolbar, inspect actual rendered buttons, and cancel without inserting it.
+            var beforeReady=Elements(layer.Document!());
+            Find<Button>(editor,"HudAddReadyControls").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Window? ready=null;
+            try
+            {
+                await Until(()=>(ready=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="HudReadyControlsWindow")) is not null,
+                    "HUD ready controls did not open.");
+                var readyWindow=ready!;
+                var templatePicker=Find<ComboBox>(readyWindow,"HudReadyControlsTemplate");
+                templatePicker.SelectedIndex=25;
+                var rowPicker=Find<ComboBox>(readyWindow,"HudReadyArrangement");
+                rowPicker.SelectedIndex=(int)ReadyHudControlsCatalog.Arrangement.Row;
+                var widthField=Find<NumericUpDown>(readyWindow,"HudReadyWidth");
+                var confirmReady=Find<Button>(readyWindow,"HudReadyControlsConfirm");
+                widthField.Value=480;
+                if(confirmReady.IsEnabled)throw new Exception("HUD ready controls enabled an oversized row.");
+                widthField.Value=180;
+                Find<NumericUpDown>(readyWindow,"HudReadyGap").Value=12;
+                var preview=Find<HudPreviewCanvas>(readyWindow,"HudReadyControlsPreview");
+                await Until(()=>confirmReady.IsEnabled&&preview.Bounds.Width>200&&
+                    preview.Children.OfType<Button>().Count()==5&&preview.Children.OfType<Button>().All(v=>v.Bounds.Width>20),
+                    "HUD ready toolbar was not rendered at its reviewed layout.");
+                var buttons=preview.Children.OfType<Button>().Where(v=>!Equals(v.Tag,b.Id)).ToArray();
+                if(buttons.Length!=4||!buttons.Select(v=>v.Content?.ToString()).SequenceEqual(
+                    new[]{"HudReadyInventory","HudReadyMap","HudReadyQuests","HudReadyPause"}.Select(EditorLocalization.Get))||
+                    buttons.Zip(buttons.Skip(1)).Any(pair=>Canvas.GetLeft(pair.Second)<=Canvas.GetLeft(pair.First)||
+                        Math.Abs(Canvas.GetTop(pair.Second)-Canvas.GetTop(pair.First))>1e-6))
+                    throw new Exception("HUD ready toolbar preview lost its configured horizontal order.");
+                var format=Find<ComboBox>(readyWindow,"HudReadyPreviewAspect");
+                format.SelectedIndex=4;
+                await Until(()=>preview.Bounds.Height>150&&Math.Abs(preview.Bounds.Width/preview.Bounds.Height-9d/16)<.03,
+                    "HUD ready controls did not fit the real portrait preview.");
+                format.SelectedIndex=1;
+                await Until(()=>Math.Abs(preview.Bounds.Width/preview.Bounds.Height-16d/9)<.03,
+                    "HUD ready controls did not return to the real 16:9 preview.");
+                CaptureTestWindow(readyWindow,"hud-ready-configurable-toolbar");
+                Find<Button>(readyWindow,"HudReadyControlsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!readyWindow.IsVisible,"HUD ready toolbar did not close on cancel.");
+                if(!beforeReady.SequenceEqual(Elements(layer.Document!()))||!source.SequenceEqual(File.ReadAllBytes(baseline.SceneFilePath)))
+                    throw new Exception("HUD ready toolbar cancellation changed the authored scene.");
+            }
+            finally{if(ready?.IsVisible==true)ready.Close(null);}
             // The chosen 6B workspace opens a bounded geometry review and jumps to an exact element and screen aspect.
             var sizeCheck = Find<Button>(editor, "HudStudioCheckSizes");
             var beforeReview = layer.Document!();
@@ -345,6 +388,29 @@ public partial class MainWindow
             !movedMenu.Candidate.Buttons.Take(4).SequenceEqual(menu.Candidate.Buttons)||
             movedMenu.Added.Intersect(menu.Added).Any())
             throw new Exception("Ready HUD menu altered existing buttons.");
+        var allTemplates=ReadyHudControlsCatalog.Templates();
+        if(allTemplates.Length!=26||allTemplates.Select(t=>t.NameKey).Distinct().Count()!=26||
+            allTemplates.Any(t=>t.Buttons.Length is <1 or >4))
+            throw new Exception("HUD ready sets lost unique names or valid button counts.");
+        var horizontal=new ReadyHudControlsCatalog.Layout(ReadyHudControlsCatalog.Arrangement.Row,180,48,12,24,18);
+        var grid=new ReadyHudControlsCatalog.Layout(ReadyHudControlsCatalog.Arrangement.Grid2,200,50,16,24,19);
+        foreach(var hudAnchor in Enum.GetValues<HudAnchor>())
+        {
+            var row=ReadyHudControlsCatalog.Create(HudDocument.Empty,menuTemplate,amberTheme,hudAnchor,horizontal);
+            var matrix=ReadyHudControlsCatalog.Create(HudDocument.Empty,menuTemplate,amberTheme,hudAnchor,grid);
+            var rowBoxes=HudLayout.Arrange(row.Candidate,960,540);
+            var boxes=HudLayout.Arrange(matrix.Candidate,960,540);
+            if(row.Overlap||matrix.Overlap||rowBoxes.Zip(rowBoxes.Skip(1)).Any(pair=>pair.Second.X-pair.First.X!=192||pair.Second.Y!=pair.First.Y)||
+                boxes[1].X-boxes[0].X!=216||boxes[2].Y-boxes[0].Y!=66||boxes[2].X!=boxes[0].X||
+                matrix.Candidate.Buttons.Any(v=>v.Width!=200||v.Height!=50||v.FontSize!=19))
+                throw new Exception("Ready HUD row/grid did not preserve reading order, configured dimensions or exact gaps.");
+        }
+        foreach(var template in allTemplates)
+            if(ReadyHudControlsCatalog.Create(HudDocument.Empty,template,amberTheme,HudAnchor.Center,grid).Overlap)
+                throw new Exception("Ready HUD template failed the valid grid: "+template.NameKey);
+        try{ReadyHudControlsCatalog.Create(HudDocument.Empty,menuTemplate,amberTheme,HudAnchor.Center,horizontal with{Width=480});
+            throw new Exception("Ready HUD accepted a row wider than the reference canvas.");}
+        catch(InvalidDataException){}
         var full=HudDocument.Empty with {Buttons=Enumerable.Range(0,HudLayout.MaxButtons).Select(i=>b with{Id=Guid.NewGuid()}).ToArray()};
         try{ReadyHudControlsCatalog.Create(full,menuTemplate,amberTheme,HudAnchor.Center);throw new Exception("Ready HUD accepted a full button catalog.");}
         catch(InvalidDataException){}

@@ -10,22 +10,26 @@ namespace ProjectForge.Editor;
 
 internal sealed partial class GraphEditorWindow
 {
-    /// <summary>One catalog definition for both the standalone library and connected function palettes.</summary>
-    private static IEnumerable<(GraphDocument Document,string LabelKey)> BuiltInFunctionGroups()
+    /// <summary>One lazy catalog registry for standalone libraries and connected function palettes.</summary>
+    private static IEnumerable<(Func<GraphDocument> Create,string LabelKey)> BuiltInFunctionSources()
     {
-        yield return (GraphFunctionRecipeCatalog.Create(),"GraphFunctionLibraryBuiltIn");
-        yield return (GraphFunctionRecipeCatalog.CreateGameplay(),"GraphFunctionLibraryGameplay");
-        yield return (GraphFunctionRecipeCatalog.CreateStates(),"GraphFunctionLibraryStates");
-        yield return (GraphFunctionRecipeCatalog.CreateMotion(),"GraphFunctionLibraryMotion");
-        yield return (GraphFunctionRecipeCatalog.CreateProgression(),"GraphFunctionLibraryProgression");
-        yield return (GraphFunctionRecipeCatalog.CreateInterface(),"GraphFunctionLibraryInterface");
-        yield return (GraphFunctionRecipeCatalog.CreateCharacter(),"GraphFunctionLibraryCharacter");
-        yield return (GraphFunctionRecipeCatalog.CreateCommerce(),"GraphFunctionLibraryCommerce");
-        yield return (GraphFunctionRecipeCatalog.CreateDecisions(),"GraphFunctionLibraryDecisions");
-        yield return (GraphFunctionRecipeCatalog.CreateSpatial(),"GraphFunctionLibrarySpatial");
-        yield return (GraphFunctionRecipeCatalog.CreateTiming(),"GraphFunctionLibraryTiming");
-        yield return (GraphFunctionRecipeCatalog.CreateNumbers(),"GraphFunctionLibraryNumbers");
+        yield return (GraphFunctionRecipeCatalog.Create,"GraphFunctionLibraryBuiltIn");
+        yield return (GraphFunctionRecipeCatalog.CreateGameplay,"GraphFunctionLibraryGameplay");
+        yield return (GraphFunctionRecipeCatalog.CreateStates,"GraphFunctionLibraryStates");
+        yield return (GraphFunctionRecipeCatalog.CreateMotion,"GraphFunctionLibraryMotion");
+        yield return (GraphFunctionRecipeCatalog.CreateProgression,"GraphFunctionLibraryProgression");
+        yield return (GraphFunctionRecipeCatalog.CreateInterface,"GraphFunctionLibraryInterface");
+        yield return (GraphFunctionRecipeCatalog.CreateCharacter,"GraphFunctionLibraryCharacter");
+        yield return (GraphFunctionRecipeCatalog.CreateCommerce,"GraphFunctionLibraryCommerce");
+        yield return (GraphFunctionRecipeCatalog.CreateDecisions,"GraphFunctionLibraryDecisions");
+        yield return (GraphFunctionRecipeCatalog.CreateSpatial,"GraphFunctionLibrarySpatial");
+        yield return (GraphFunctionRecipeCatalog.CreateTiming,"GraphFunctionLibraryTiming");
+        yield return (GraphFunctionRecipeCatalog.CreateNumbers,"GraphFunctionLibraryNumbers");
     }
+
+    /// <summary>Materialize ready function definitions only when the chosen library needs them.</summary>
+    private static IEnumerable<(GraphDocument Document,string LabelKey)> BuiltInFunctionGroups()=>
+        BuiltInFunctionSources().Select(group=>(group.Create(),group.LabelKey));
 
     /// <summary>Capture one library snapshot for each authoring palette; reuse the same package identity across rule cards.</summary>
     private PaletteChoice[] BuiltInFunctionChoices()
