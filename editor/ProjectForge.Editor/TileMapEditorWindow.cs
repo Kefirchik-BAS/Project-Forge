@@ -237,6 +237,47 @@ internal sealed class TileMapDraft
         return Commit(changes,r.Size);
     }
 
+    /// <summary>Compute exact solidity changes on occupied cells without creating or replacing tiles.</summary>
+    private CellChange[] CollisionChanges(TileCollisionRequest request,out int matched)
+    {
+        var source=AssetScope(request.Layer,request.Whole,request.X,request.Y)
+            .Where(c=>request.Asset is null||c.AssetPath==request.Asset).ToArray();
+        matched=source.Length;
+        return source.Select(c=>new CellChange((c.Layer,c.X,c.Y),c,c with{Solid=request.Mode switch
+            {0=>true,1=>false,_=>!c.Solid}})).Where(c=>c.Before!=c.After).ToArray();
+    }
+
+    /// <summary>Review authored solid tiles, unique world cells and the actual merged collision rectangle budget.</summary>
+    internal TileCollisionReview ReviewCollisionEdit(TileCollisionRequest request)
+    {
+        if(request.Revision!=Revision)return new(request,0,0,0,0,-1,"TileMoveStale");
+        if(request.Layer is <-1 or >=SceneTileMap.LayerCount||request.Mode is <0 or >2||
+            request.Size is <SceneTileMap.MinCellSize or >SceneTileMap.MaxCellSize)
+            return new(request,0,0,0,0,-1,"TileMapInvalidStroke");
+        var changes=CollisionChanges(request,out int matched);
+        if(changes.Any(c=>!SceneTileMap.ValidCell(request.Size,c.Cell.X,c.Cell.Y)))
+            return new(request,matched,changes.Length,0,0,-1,"TileMapInvalidStroke");
+        var next=new Dictionary<(int Layer,int X,int Y),TileCell>(_cells);
+        foreach(var change in changes)next[change.Cell]=change.After!;
+        var solid=next.Values.Where(c=>c.Solid).ToArray();
+        int cells=solid.Select(c=>(c.X,c.Y)).Distinct().Count();
+        try
+        {
+            int rectangles=SceneTileMap.BuildCollisionRects(request.Size,solid).Length;
+            return new(request,matched,changes.Length,solid.Length,cells,rectangles,changes.Length==0?"TileLayerNoChange":null);
+        }
+        catch(InvalidDataException){return new(request,matched,changes.Length,solid.Length,cells,-1,"TileMapCollisionLimit");}
+    }
+
+    /// <summary>Apply exactly the reviewed collision flags in one undoable operation.</summary>
+    internal bool EditCollision(TileCollisionReview reviewed)
+    {
+        var current=ReviewCollisionEdit(reviewed.Request);
+        if(!reviewed.CanApply||!current.CanApply||current!=reviewed)
+            throw new InvalidDataException(EditorLocalization.Get("TileMoveStale"));
+        return Commit(CollisionChanges(reviewed.Request,out _),reviewed.Request.Size);
+    }
+
     /// <summary>Preflight shared limits and collision geometry for any heterogeneous or uniform operation.</summary>
     private bool Commit(CellChange[] changes,int cellSize)
     {
@@ -291,6 +332,15 @@ internal sealed class TileMapDraft
 internal sealed class TileMapEditorWindow : Window
 {
     internal const int Columns=24,Rows=18,PixelCell=26;
+    internal static readonly int[] ZoomLevels=[50,75,100,125,150,200];
+
+    /// <summary>Convert the displayed pixel grid to signed authored coordinates at any supported zoom.</summary>
+    internal static (int X,int Y)? CellAt(Point point,(int X,int Y) origin,double pixels)
+    {
+        if(!double.IsFinite(point.X)||!double.IsFinite(point.Y)||!double.IsFinite(pixels)||pixels<=0||
+            point.X<0||point.Y<0||point.X>=Columns*pixels||point.Y>=Rows*pixels)return null;
+        return(origin.X+(int)(point.X/pixels),origin.Y+(int)(point.Y/pixels));
+    }
     /// <summary>Index a bounded unique stamp into caller-local layer slots; malformed previews retain the old lookup path.</summary>
     internal static bool TryIndexStampPreview(TileMapStamp stamp, Span<int> slots)
     {
@@ -316,7 +366,7 @@ internal sealed class TileMapEditorWindow : Window
     private readonly ProjectBitmapCache _cache;
     private readonly ComboBox _asset;
     private readonly ComboBox _layer,_mode;
-    private readonly CheckBox _otherLayers,_stampHoles;
+    private readonly CheckBox _otherLayers,_stampHoles,_fullPreview;
     private TileMapStamp? _stamp;
     private int _stampCellSize;
     private ReviewedTileStamp? _loadedStamp;
@@ -327,7 +377,7 @@ internal sealed class TileMapEditorWindow : Window
     private readonly ComboBox _collisionLayer;
     private readonly CheckBox[] _collisionMask;
     private readonly TextBox _size,_originX,_originY;
-    private readonly TextBlock _status;
+    private readonly TextBlock _status,_cellInfo;
     private readonly Button _undo,_redo;
     private readonly TilePaintSurface _surface;
     private readonly TileSwatch _preview;
@@ -364,6 +414,8 @@ internal sealed class TileMapEditorWindow : Window
             .Select(mode=>T("TileMapMode"+mode)).ToArray(),SelectedIndex=0,MinWidth=150};
         _otherLayers=new CheckBox {Name="TileMapOtherLayers",Content=T("TileMapOtherLayers"),IsChecked=true,
             VerticalAlignment=VerticalAlignment.Center};
+        _fullPreview=new CheckBox{Name="TileMapFullPreview",Content=T("TileViewFull"),VerticalAlignment=VerticalAlignment.Center};
+        ToolTip.SetTip(_fullPreview,T("TileViewFullHint"));
         _stampHoles=new CheckBox{Name="TileStampHoles",Content=T("TileStampHoles"),VerticalAlignment=VerticalAlignment.Center};
         _solid=new CheckBox {Name="TileMapSolid",Content=T("TileMapSolid"),IsChecked=false,VerticalAlignment=VerticalAlignment.Center};
         _collisionLayer=new ComboBox {Name="TileMapCollisionLayer",ItemsSource=Enumerable.Range(1,8).ToArray(),
@@ -374,13 +426,15 @@ internal sealed class TileMapEditorWindow : Window
         _originX=new TextBox { Name="TileMapOriginX",Text=_x.ToString(),Width=66,MaxLength=6 };
         _originY=new TextBox { Name="TileMapOriginY",Text=_y.ToString(),Width=66,MaxLength=6 };
         _status=new TextBlock { Name="TileMapStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold };
+        _cellInfo=new TextBlock {Name="TileMapCellInfo",TextWrapping=TextWrapping.Wrap,Text=T("TileViewCellHint")};
         _surface=new TilePaintSurface(_draft,_cache.Get,()=>((_asset.SelectedItem as AssetChoice)?.Path,ReadSize(),_solid.IsChecked==true,_layer.SelectedIndex,(TileMapPaintMode)_mode.SelectedIndex,_region,CurrentOrientation),
-            ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true),SampleTile,RefreshStatus,
+            ()=> (_x,_y),()=> (_layer.SelectedIndex,_otherLayers.IsChecked==true,_fullPreview.IsChecked==true),SampleTile,RefreshStatus,RefreshCellInfo,
             ()=> (_stamp,_stampHoles.IsChecked==true,(TileMapPaintMode)_mode.SelectedIndex),CopyStamp,ConfirmLoadedStamp)
             { Name="TileMapSurface",Width=Columns*PixelCell,Height=Rows*PixelCell };
         _layer.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshStatus(null);};
         _mode.SelectionChanged+=(_,_)=>{_surface.Cancel();RefreshBrush();RefreshPresetActions();RefreshStatus(null);};
         _otherLayers.IsCheckedChanged+=(_,_)=>_surface.InvalidateVisual();
+        _fullPreview.IsCheckedChanged+=(_,_)=>RefreshStatus(null);
         _size.PropertyChanged+=(_,change)=>
         {
             if(change.Property!=TextBox.TextProperty)return;
@@ -435,6 +489,16 @@ internal sealed class TileMapEditorWindow : Window
         Nav(new TextBlock{Text="Y",VerticalAlignment=VerticalAlignment.Center});Nav(_originY);
         Nav(Button("TileMapGo",()=>{if(int.TryParse(_originX.Text,out int x)&&int.TryParse(_originY.Text,out int y)) Navigate(x,y);else RefreshStatus(T("TileMapInvalidOrigin"));}));
         Nav(_undo);Nav(_redo);
+        Nav(new TextBlock{Text=T("TileViewZoom"),VerticalAlignment=VerticalAlignment.Center});
+        var zoom=new ComboBox{Name="TileMapZoom",ItemsSource=ZoomLevels.Select(p=>p+"%").ToArray(),SelectedIndex=2,MinWidth=86};
+        Avalonia.Automation.AutomationProperties.SetName(zoom,T("TileViewZoom"));
+        int zoomIndex=2;
+        zoom.SelectionChanged+=(_,_)=>{
+            if(zoom.SelectedIndex<0||zoom.SelectedIndex==zoomIndex)return;
+            if(_surface.HasActiveGesture||_movingRegion){zoom.SelectedIndex=zoomIndex;return;}
+            zoomIndex=zoom.SelectedIndex;_surface.SetZoom(ZoomLevels[zoomIndex]);
+        };
+        Nav(zoom);
         var filters=new WrapPanel{Orientation=Orientation.Horizontal};
         void Filter(Control c){c.Margin=new Thickness(3);filters.Children.Add(c);}
         Filter(new TextBlock{Text=T("TileMapCollisionLayer"),VerticalAlignment=VerticalAlignment.Center});
@@ -443,10 +507,14 @@ internal sealed class TileMapEditorWindow : Window
         foreach(var toggle in _collisionMask) Filter(toggle);
         Filter(Button("TileMapAllLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=true;}));
         Filter(Button("TileMapNoLayers",()=>{foreach(var toggle in _collisionMask)toggle.IsChecked=false;}));
+        var collisionEdit=new Button{Name="TileCollisionEdit",Content=T("TileCollisionEditTitle")};
+        ToolTip.SetTip(collisionEdit,T("TileCollisionEditHelp"));collisionEdit.Click+=async(_,_)=>await OpenCollisionEditAsync();
+        Filter(collisionEdit);
         var layers=new WrapPanel{Orientation=Orientation.Horizontal};
         layers.Children.Add(new TextBlock{Text=T("TileMapVisualLayer"),Margin=new Thickness(3),VerticalAlignment=VerticalAlignment.Center});
         _layer.Margin=new Thickness(3);layers.Children.Add(_layer);
         _otherLayers.Margin=new Thickness(3);layers.Children.Add(_otherLayers);
+        _fullPreview.Margin=new Thickness(3);layers.Children.Add(_fullPreview);
         var palette=new Button{Name="TileMapPalette",Content=T("TileMapPalette"),Margin=new Thickness(3)};
         palette.Click+=async(_,_)=>await OpenPaletteAsync();
         var atlas=new Button{Name="TileMapAtlas",Content=T("TileAtlasTitle"),Margin=new Thickness(3)};
@@ -494,7 +562,8 @@ internal sealed class TileMapEditorWindow : Window
             VerticalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
         Grid.SetRow(settings,1);Grid.SetColumn(settings,2);grid.Children.Add(settings);
         Nav(StudioPaneFocus.Create(this,grid,divider,settings,"StudioTileFocus",()=>!_surface.HasActiveGesture));
-        var status=StudioAssetCatalog.Surface(_status);Grid.SetRow(status,2);Grid.SetColumnSpan(status,3);grid.Children.Add(status);
+        var status=StudioAssetCatalog.Surface(new StackPanel{Spacing=3,Children={_cellInfo,_status}});
+        Grid.SetRow(status,2);Grid.SetColumnSpan(status,3);grid.Children.Add(status);
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8};
         var save=Button("SaveNow",()=>{
             try
@@ -830,6 +899,22 @@ internal sealed class TileMapEditorWindow : Window
     private int ReadSize()=>int.TryParse(_size.Text,out int size)&&size is >=SceneTileMap.MinCellSize and <=SceneTileMap.MaxCellSize
         ? size : throw new InvalidDataException(T("TileMapInvalidSize"));
 
+    /// <summary>Review mass solidity authoring independently of the visual brush before applying it.</summary>
+    private async Task OpenCollisionEditAsync()
+    {
+        if(_surface.HasActiveGesture||_movingRegion)return;
+        try
+        {
+            int size=ReadSize();
+            string? brush=(_asset.SelectedItem as AssetChoice)?.Path;
+            var review=await new TileMapCollisionEditWindow(_draft,_x,_y,size,_layer.SelectedIndex,brush).ShowDialog<TileCollisionReview?>(this);
+            if(review is null||_surface.HasActiveGesture||_movingRegion)return;
+            if(ReadSize()!=size)throw new InvalidDataException(T("TileMoveStale"));
+            if(_draft.EditCollision(review)){_moveSource=null;RefreshStatus(EditorLocalization.Format("TileCollisionEditDone",review.Changed));}
+        }
+        catch(InvalidDataException error){RefreshStatus(error.Message);}
+    }
+
     /// <summary>Use the current brush's exact image as a replacement; retain every existing tile's other properties.</summary>
     private async Task OpenAssetReplacementAsync()
     {
@@ -891,7 +976,8 @@ internal sealed class TileMapEditorWindow : Window
     {
         var mode=(TileMapPaintMode)_mode.SelectedIndex;
         bool composite=mode==TileMapPaintMode.CopyAll||mode==TileMapPaintMode.Stamp&&_stamp?.AllLayers==true;
-        _layer.IsEnabled=!composite;_otherLayers.IsEnabled=!composite;
+        _layer.IsEnabled=!composite;_otherLayers.IsEnabled=!composite&&_fullPreview.IsChecked!=true;
+        _fullPreview.IsEnabled=!composite;
         _stampHoles.IsEnabled=mode==TileMapPaintMode.Stamp;
         _stampHoles.Content=T(composite?"TileStampAllHoles":"TileStampHoles");
         ToolTip.SetTip(_stampHoles,composite?T("TileStampAllHolesHint"):null);
@@ -907,7 +993,25 @@ internal sealed class TileMapEditorWindow : Window
             _moveRegion.IsEnabled=CanMoveRegion();
             if(error is null&&_moveRegion.IsEnabled)_status.Text+=" · "+T("TileMoveReady");
         }
-        _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;_surface.InvalidateVisual();
+        _undo.IsEnabled=_draft.CanUndo;_redo.IsEnabled=_draft.CanRedo;RefreshCellInfo(_surface.PointerCell);_surface.InvalidateVisual();
+    }
+
+    /// <summary>Show the addressed cell and selected visual layer without affecting the brush or history.</summary>
+    private void RefreshCellInfo((int X,int Y)? cell)
+    {
+        if(cell is not {} position||_layer.SelectedIndex<0)
+        {_cellInfo.Text=T("TileViewCellHint");ToolTip.SetTip(_cellInfo,null);return;}
+        int layer=_layer.SelectedIndex,occupied=0;
+        var paths=new List<string>();
+        for(int i=0;i<SceneTileMap.LayerCount;i++)
+            if(_draft.ValueAt(position,i) is {} member)
+            {occupied++;paths.Add(T("TileMapVisualLayer"+i)+": "+member.AssetPath);}
+        var tile=_draft.ValueAt(position,layer);
+        var caption=tile is null?T("TileViewEmpty"):EditorLocalization.Format("TileViewTile",
+            System.IO.Path.GetFileName(tile.AssetPath),T(tile.Solid?"TileViewSolid":"TileViewNonSolid"));
+        _cellInfo.Text=EditorLocalization.Format("TileViewCell",position.X,position.Y,T("TileMapVisualLayer"+layer),
+            caption,occupied,SceneTileMap.LayerCount);
+        ToolTip.SetTip(_cellInfo,paths.Count==0?null:string.Join(Environment.NewLine,paths));
     }
 
     internal static string CompositeLayerCounts(IEnumerable<TileCell> tiles)
@@ -937,7 +1041,8 @@ internal sealed class TileMapEditorWindow : Window
     /// <summary>Paints one fixed view of a sparse map and accumulates captured freehand strokes.</summary>
     private sealed class TilePaintSurface(TileMapDraft draft,Func<string,Bitmap?> bitmap,
         Func<(string? Asset,int Size,bool Solid,int Layer,TileMapPaintMode Mode,TileSourceRect? Region,TileOrientation Orientation)> selection,Func<(int X,int Y)> origin,
-        Func<(int Layer,bool Other)> display,Action<(int X,int Y)> pick,Action<string?> refresh,
+        Func<(int Layer,bool Other,bool Full)> display,Action<(int X,int Y)> pick,Action<string?> refresh,
+        Action<(int X,int Y)?> hoverInfo,
         Func<(TileMapStamp? Stamp,bool Holes,TileMapPaintMode Mode)> stampSelection, Action<(int X,int Y),(int X,int Y),int,int,bool> copyStamp, Action<TileMapStamp,int> confirmStamp):Control
     {
         private TileMapPaintStroke? _stroke;
@@ -951,6 +1056,23 @@ internal sealed class TileMapEditorWindow : Window
         internal bool HasActiveGesture => _pointer is not null;
         private TileMapPaintMode _gestureMode;
         private (int X,int Y)? _copyStart,_hover;
+        internal (int X,int Y)? PointerCell {get;private set;}
+        private double _pixels=PixelCell;
+
+        /// <summary>Change presentation scale only; never alter page coordinates, cell size or map history.</summary>
+        internal void SetZoom(int percent)
+        {
+            if(HasActiveGesture||!ZoomLevels.Contains(percent))return;
+            _hover=null;SetPointerCell(null);_pixels=PixelCell*percent/100.0;
+            Width=Columns*_pixels;Height=Rows*_pixels;InvalidateVisual();
+        }
+
+        /// <summary>Refresh the hover readout only when its addressed cell actually changes.</summary>
+        private void SetPointerCell((int X,int Y)? cell)
+        {
+            if(PointerCell==cell)return;
+            PointerCell=cell;hoverInfo(cell);
+        }
         private TileMapStamp? _placingStamp;
         private bool _placeHoles;
         private NavigationCell? _routeStart,_routeGoal;
@@ -997,7 +1119,7 @@ internal sealed class TileMapEditorWindow : Window
         {
             base.Render(context);
             var (ox,oy)=origin();
-            var (layer,other)=display();
+            var (layer,other,full)=display();
             var stampChoice=stampSelection();
             bool route=stampChoice.Mode==TileMapPaintMode.Route;
             bool composite=stampChoice.Mode==TileMapPaintMode.CopyAll||stampChoice.Mode==TileMapPaintMode.Stamp&&stampChoice.Stamp?.AllLayers==true;
@@ -1008,8 +1130,8 @@ internal sealed class TileMapEditorWindow : Window
             for(int y=0;y<Rows;y++)
             for(int x=0;x<Columns;x++)
             {
-                var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
-                if(composite)
+                var rect=new Rect(x*_pixels,y*_pixels,_pixels,_pixels);
+                if(composite||full)
                 {
                     // Show the actual complete authored layer composition even if normal layer ghosting was off.
                     bool anySolid=false;
@@ -1042,7 +1164,7 @@ internal sealed class TileMapEditorWindow : Window
             if (_stroke is not null)
                 foreach(var cell in _stroke.Cells)
                 {
-                    var rect=new Rect((cell.X-ox)*PixelCell,(cell.Y-oy)*PixelCell,PixelCell,PixelCell);
+                    var rect=new Rect((cell.X-ox)*_pixels,(cell.Y-oy)*_pixels,_pixels,_pixels);
                     if (_gestureMode is not (TileMapPaintMode.Copy or TileMapPaintMode.CopyAll)&&_paint is not null)
                     {
                         TileMapCanvas.DrawTile(context,bitmap(_paint),rect,_strokeRegion,_strokeOrientation);
@@ -1066,7 +1188,7 @@ internal sealed class TileMapEditorWindow : Window
                 {
                     int x=anchor.X-ox+dx,y=anchor.Y-oy+dy;
                     if(x<0||x>=Columns||y<0||y>=Rows) continue;
-                    var rect=new Rect(x*PixelCell,y*PixelCell,PixelCell,PixelCell);
+                    var rect=new Rect(x*_pixels,y*_pixels,_pixels,_pixels);
                     bool occupied=false,solid=false;int count=0;
                     if(indexed)
                     {
@@ -1096,7 +1218,7 @@ internal sealed class TileMapEditorWindow : Window
             }
             if(route)
             {
-                Point Center(NavigationCell cell)=>new((cell.X-ox+.5)*PixelCell,(cell.Y-oy+.5)*PixelCell);
+                Point Center(NavigationCell cell)=>new((cell.X-ox+.5)*_pixels,(cell.Y-oy+.5)*_pixels);
                 if(_routeResult is {Status:GridPathStatus.Found} result)
                 {
                     var routePen=new Pen(Brushes.MediumAquamarine,3);
@@ -1108,17 +1230,14 @@ internal sealed class TileMapEditorWindow : Window
         }
 
         /// <summary>Resolve pointer in the displayed page to a signed world cell.</summary>
-        private (int X,int Y)? Cell(Point p)
-        {
-            if(p.X<0||p.Y<0||p.X>=Columns*PixelCell||p.Y>=Rows*PixelCell) return null;
-            var (x,y)=origin();return(x+(int)(p.X/PixelCell),y+(int)(p.Y/PixelCell));
-        }
+        private (int X,int Y)? Cell(Point p)=>CellAt(p,origin(),_pixels);
 
         /// <summary>Capture either paint or erase gesture with a fixed asset and cell size.</summary>
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             base.OnPointerPressed(e);
             if(_pointer is not null || Cell(e.GetPosition(this)) is not {} cell) return;
+            SetPointerCell(cell);
             var props=e.GetCurrentPoint(this).Properties;
             if(stampSelection().Mode==TileMapPaintMode.Route)
             {
@@ -1173,7 +1292,7 @@ internal sealed class TileMapEditorWindow : Window
         protected override void OnPointerMoved(PointerEventArgs e)
         {
             base.OnPointerMoved(e);
-            var cell=Cell(e.GetPosition(this));
+            var cell=Cell(e.GetPosition(this));SetPointerCell(cell);
             if(stampSelection().Mode==TileMapPaintMode.Stamp){_hover=cell;InvalidateVisual();}
             if(_pointer==e.Pointer&&_stroke is {} stroke&&cell is {} next)
             {stroke.Extend(next);InvalidateVisual();e.Handled=true;}
@@ -1181,7 +1300,7 @@ internal sealed class TileMapEditorWindow : Window
 
         /// <summary>Remove the transient placement preview when the pointer leaves the grid.</summary>
         protected override void OnPointerExited(PointerEventArgs e)
-        {base.OnPointerExited(e);_hover=null;InvalidateVisual();}
+        {base.OnPointerExited(e);_hover=null;SetPointerCell(null);InvalidateVisual();}
 
         /// <summary>Commit a complete stroke once, or leave all cells untouched on a rejected stroke.</summary>
         protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -1207,7 +1326,7 @@ internal sealed class TileMapEditorWindow : Window
                             if(group.Any(t=>t.Region.HasValue&&!TileAutoTerrain.Fits(t,image.PixelSize))) throw new InvalidDataException(T("TileRegionInvalid"));
                         }
                         draft.Stamp(stamp,target,chosenSize,chosenLayer,holes);
-                        _hover=target;refresh(null);
+                        _hover=target;SetPointerCell(target);refresh(null);
                     }
                 }
                 catch(InvalidDataException error){refresh(error.Message);}
@@ -1219,7 +1338,7 @@ internal sealed class TileMapEditorWindow : Window
             try
             {
                 if(stroke.Exceeded) throw new InvalidDataException(T("TileMapInvalidStroke"));
-                draft.Apply(stroke.Cells,asset,size,solid,layer,region,orientation,autoTerrain);refresh(null);
+                draft.Apply(stroke.Cells,asset,size,solid,layer,region,orientation,autoTerrain);SetPointerCell(end);refresh(null);
             }
             catch(InvalidDataException error){refresh(error.Message);}
             e.Handled=true;
@@ -1230,7 +1349,7 @@ internal sealed class TileMapEditorWindow : Window
         internal void Cancel()
         {
             var pointer=_pointer;_pointer=null;_stroke=null;_copyStart=null;_placingStamp=null;_hover=null;
-            _routeStart=null;_routeGoal=null;_routeResult=null;
+            _routeStart=null;_routeGoal=null;_routeResult=null;SetPointerCell(null);
             if(pointer?.Captured==this) pointer.Capture(null);
             InvalidateVisual();
         }

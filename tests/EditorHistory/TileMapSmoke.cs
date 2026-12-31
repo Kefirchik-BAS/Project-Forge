@@ -760,6 +760,33 @@ public partial class MainWindow
         replacementDraft.Undo(false);
         if(!replacementDraft.Finish(32).Cells.SequenceEqual(replacementMap.Cells)||replacementDraft.CanUndo)
             throw new Exception("Texture replacement exact Undo");
+        foreach(int percent in TileMapEditorWindow.ZoomLevels)
+        {
+            double px=TileMapEditorWindow.PixelCell*percent/100.0;
+            if(TileMapEditorWindow.CellAt(new Point(0,0),(-18,-17),px)!=(-18,-17)||
+                TileMapEditorWindow.CellAt(new Point(px*3+.1,px*4+.1),(-18,-17),px)!=(-15,-13)||
+                TileMapEditorWindow.CellAt(new Point(TileMapEditorWindow.Columns*px,0),(-18,-17),px) is not null||
+                TileMapEditorWindow.CellAt(new Point(-.1,0),(-18,-17),px) is not null)
+                throw new Exception("Zoom changed the addressed signed tile or boundary");
+        }
+        var collisionEditMap=new SceneTileMap(32,[new(-17,-16,tile,true,Layer:0),
+            new(-17,-16,tile,true,Layer:2),new(-16,-16,alternate,false),new(30,30,tile,true)]);
+        var collisionEditDraft=new TileMapDraft(collisionEditMap);
+        var collisionRequest=new TileCollisionRequest(0,false,tile,1,-18,-17,32,0);
+        var cleared=collisionEditDraft.ReviewCollisionEdit(collisionRequest);
+        if(!cleared.CanApply||cleared.Matched!=1||cleared.Changed!=1||cleared.SolidTiles!=2||cleared.SolidCells!=2||
+            !collisionEditDraft.EditCollision(cleared)||!collisionEditDraft.Finish(32).IsSolidCell(-17,-16)||
+            collisionEditDraft.ValueAt((-17,-16),0)?.Solid!=false||collisionEditDraft.ValueAt((30,30),0)?.Solid!=true)
+            throw new Exception("Collision edit scope or layer union");
+        Reject(()=>collisionEditDraft.EditCollision(cleared));
+        collisionEditDraft.Undo(false);
+        if(!collisionEditDraft.Finish(32).Cells.SequenceEqual(collisionEditMap.Cells)||collisionEditDraft.CanUndo)
+            throw new Exception("Collision flags exact Undo");
+        var setCollision=collisionEditDraft.ReviewCollisionEdit(collisionRequest with
+            {Asset=null,Mode=0,Layer=-1,Whole=true,Revision=collisionEditDraft.Revision});
+        if(!setCollision.CanApply||setCollision.Changed!=1||setCollision.SolidCells!=3||setCollision.Rectangles!=2||
+            !collisionEditDraft.EditCollision(setCollision)||collisionEditDraft.ValueAt((-16,-16))?.Solid!=true)
+            throw new Exception("Collision rectangle preview or whole scene edit");
         Reject(()=>new SceneTileMap(32,[new(0,0,tile),new(0,0,alternate)]));
         Reject(()=>new SceneTileMap(32,[new(313,0,tile)]));
         Reject(()=>new SceneTileMap(2,[]));
