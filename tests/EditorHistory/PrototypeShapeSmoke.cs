@@ -178,6 +178,20 @@ public partial class MainWindow
         search.Text="PropWell";
         await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNamePropWell"),
             "Environment prop exact search missing.");
+        var rolePicker=Find<ComboBox>(gallery,"PrototypeGalleryPlacement");
+        var suggestion=Find<Button>(gallery,"PrototypeGallerySuggestedPlacement");
+        await Until(()=>suggestion.IsEffectivelyVisible&&suggestion.IsEnabled&&
+            suggestion.Content?.ToString()==EditorLocalization.Format("PrototypePlacementSuggestion",EditorLocalization.Get("PrototypePlacementSolid")),
+            "Well role suggestion missing.");
+        if(rolePicker.SelectedItem?.ToString()!=EditorLocalization.Get("PrototypePlacementDecoration"))
+            throw new Exception("Recommendation overrode the selected role.");
+        Click(suggestion);
+        await Until(()=>rolePicker.SelectedItem?.ToString()==EditorLocalization.Get("PrototypePlacementSolid")&&!suggestion.IsEnabled,
+            "Recommended role was not explicitly selected.");
+        if(!ReferenceEquals(scene,_currentScene)||!Images().SequenceEqual(original)||UndoMenu.IsEnabled)
+            throw new Exception("Role recommendation mutated the scene or imported a resource.");
+        if(Environment.GetEnvironmentVariable("FORGE_CAPTURE_WINDOWS")=="1")
+        {await Task.Delay(150);CaptureTestWindow(gallery,"studio-prop-placement-recommendation");}
         search.Text="";
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWorld"));
         await Until(()=>list.Items.Count==8,"World category incorrect.");
@@ -187,6 +201,14 @@ public partial class MainWindow
         await Until(()=>list.Items.Count==12,"Interactive category incorrect.");
         search.Text="pressureplate";
         await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==EditorLocalization.Get("PrototypeNamePressurePlate"),"Interactive asset exact search missing.");
+        await Until(()=>suggestion.IsEffectivelyVisible&&suggestion.IsEnabled&&
+            suggestion.Content?.ToString()==EditorLocalization.Format("PrototypePlacementSuggestion",EditorLocalization.Get("PrototypePlacementTrigger")),
+            "Trigger role suggestion missing.");
+        if(rolePicker.SelectedItem?.ToString()!=EditorLocalization.Get("PrototypePlacementSolid"))
+            throw new Exception("Browsing a new sprite overwrote an explicitly selected role.");
+        Click(suggestion);
+        await Until(()=>rolePicker.SelectedItem?.ToString()==EditorLocalization.Get("PrototypePlacementTrigger"),"Trigger recommendation was not applied.");
+        rolePicker.SelectedItem=rolePicker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypePlacementDecoration"));
         search.Text="";
         group.SelectedItem=group.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get("PrototypeGalleryCategoryWidgets"));
         await Until(()=>list.Items.Count==8,"Widget category incorrect.");
