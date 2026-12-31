@@ -306,6 +306,7 @@ public partial class MainWindow
             await VerifyStudioGraphReviewWindowsAsync(_currentProject!,baseline);
             await VerifyStudioCodeNavigationAsync();
             await VerifyStudioMechanicPreviewsAsync(baseline);
+            await VerifyStudioMechanicExamplesAsync(baseline);
         }
         finally
         {
@@ -378,6 +379,85 @@ public partial class MainWindow
         }finally{if(drafts.IsVisible)drafts.Close(null);await rc;}
     }
 
+
+    /// <summary>Exercise live read-only examples of recognized collectible, HUD, dialogue and proximity mechanics.</summary>
+    private async Task VerifyStudioMechanicExamplesAsync(ForgeSceneManifest scene)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(16,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));
+        var sample=ForgeSceneSprite2D.Write(Zone("Кристалл",60),"Assets/Sprites/crystal.png");
+        var loose=ForgeSceneSprite2D.Write(Zone("Кристалл",100),"Assets/Sprites/crystal.png");
+        var portal=Zone("Выход",160);var progress=Zone("Зарядка",220);var dialogueZone=Zone("Диалог",280);
+        var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,sample,loose,portal,progress,dialogueZone]});
+        var hud=new ProjectForge.GameUI.HudText{Id=Guid.NewGuid(),Text="Цель",Width=260,Height=30,FontSize=18,Color="#E1D291"};
+        var layout=SceneHud.Read(fixture);fixture=SceneHud.Write(fixture,layout with{Texts=[hud]});
+        var next=Guid.NewGuid();
+        var draft=SceneGraphDraft.Create("Примеры механик",ProjectService.GraphTriggers(fixture),[next],ProjectService.GraphEntities(fixture),
+            hudElements:ProjectService.GraphHudElements(fixture),hudTexts:ProjectService.GraphHudTexts(fixture));
+        draft.AttachPersistentCollectible(sample,new("Items.Stock",2,"Кристаллы",5));
+        draft.AttachPersistentCollectible(loose,new("Items.Stock",2,"Кристаллы"));
+        draft.InsertMissionHudRecipe(fixture,new("Quest.Done",1,hud.Id,"Соберите кристаллы","Отнесите кристаллы","Готово","Items.Stock",3));
+        draft.AttachLockedPortal(fixture,portal,new("Items.Stock",3,"Нужны кристаллы","E",null,next));
+        draft.AttachProgressZone(fixture,progress,new("Charge.Value",5,2,60,"Заряжается","Заряжено"));
+        var before=draft.Document;
+        var pickup=new CollectibleEditWindow(fixture,draft.CollectibleEdits(fixture));var pc=pickup.ShowDialog<CollectibleEditValues?>(this);
+        try{
+            Field<TextBox>(pickup,"CollectibleEditSearch").Text=sample.Id.ToString("D");await Task.Delay(60);
+            Click(Field<Button>(pickup,"CollectibleEditAll"));Field<TextBox>(pickup,"CollectibleEditPreviewStock").Text="4";await Task.Delay(60);
+            var outcome=Field<TextBlock>(pickup,"CollectibleEditSimulation");var apply=Field<Button>(pickup,"CollectibleEditApply");
+            if(outcome.Text?.Contains(EditorLocalization.Format("RecipeStockDenied",4),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Collectible simulation admitted overcapacity reward or changed authored values.");
+            Field<TextBox>(pickup,"CollectibleEditSearch").Text=loose.Id.ToString("D");await Task.Delay(60);
+            Click(Field<Button>(pickup,"CollectibleEditAll"));Field<TextBox>(pickup,"CollectibleEditPreviewStock").Text=int.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);await Task.Delay(60);
+            if(outcome.Text?.Contains(EditorLocalization.Format("RecipeStockOverflow",int.MaxValue),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Collectible simulation misrepresented atomic overflow.");
+            Field<TextBox>(pickup,"CollectibleEditPreviewStock").Text="1";await Task.Delay(60);
+            CaptureTestWindow(pickup,"studio-group-dashboard-collectible-preview");
+        }finally{if(pickup.IsVisible)pickup.Close(null);await pc;}
+        var mission=new MissionHudEditWindow(draft.MissionHudEdits(fixture).Single(),hud);var mc=mission.ShowDialog<MissionHudEditValues?>(this);
+        try{
+            Field<TextBox>(mission,"MissionEditPreviewProgress").Text="3";await Task.Delay(60);
+            var state=Field<TextBlock>(mission,"MissionEditSimulated");var apply=Field<Button>(mission,"MissionEditApply");
+            if(state.Text!="Отнесите кристаллы"||apply.IsEnabled)throw new Exception("Mission preview missed progress state.");
+            Field<TextBox>(mission,"MissionEditPreviewReady").Text="1";await Task.Delay(60);
+            if(state.Text!="Готово"||apply.IsEnabled)throw new Exception("Mission preview missed ready precedence.");
+            CaptureTestWindow(mission,"studio-group-dashboard-mission-preview");
+        }finally{if(mission.IsVisible)mission.Close(null);await mc;}
+        var dialogue=new DialogueProximityWindow(fixture,before,new("Куда идти?","В сад","К башне","Сад","Башня","Пока","До встречи"));
+        var dc=dialogue.ShowDialog<DialogueProximitySettings?>(this);
+        try{
+            Field<TextBox>(dialogue,"DialogueProximitySearch").Text=dialogueZone.Id.ToString("D");
+            await Task.Delay(60);Click(Field<Button>(dialogue,"DialoguePreviewEnter"));
+            var state=Field<TextBlock>(dialogue,"DialoguePreviewState");
+            if(state.Text?.Contains("Куда идти?",StringComparison.Ordinal)!=true)throw new Exception("Dialogue preview did not display authored opening.");
+            CaptureTestWindow(dialogue,"studio-group-dashboard-dialogue-proximity-preview");
+            Click(Field<Button>(dialogue,"DialoguePreviewLeave"));
+            if(state.Text!=Field<TextBox>(dialogue,"DialogueProximityPrompt").Text)throw new Exception("Dialogue outside preview lost exact caption.");
+        }finally{if(dialogue.IsVisible)dialogue.Close(null);await dc;}
+        var target=new PortalRepairWindow.Destination(next,"Сад","Garden.forgeScene",100,DateTime.UtcNow);
+        var locked=new LockedPortalEditWindow(draft.LockedPortalEdits(fixture).Single(),portal,[target]);var lc=locked.ShowDialog<LockedPortalSettings?>(this);
+        try{
+            Field<TextBox>(locked,"LockedPortalPreviewStock").Text="3";await Task.Delay(60);
+            var state=Field<TextBlock>(locked,"LockedPortalPreviewResult");var apply=Field<Button>(locked,"LockedPortalEditApply");
+            if(state.Text?.Contains(next.ToString("D"),StringComparison.Ordinal)!=true||apply.IsEnabled)throw new Exception("Portal preview missed exact destination.");
+            CaptureTestWindow(locked,"studio-group-dashboard-locked-portal-preview");
+            Field<CheckBox>(locked,"LockedPortalPreviewNear").IsChecked=false;await Task.Delay(60);
+            if(state.Text!=EditorLocalization.Get("RecipePortalOutside")||apply.IsEnabled)throw new Exception("Portal preview ignored proximity.");
+        }finally{if(locked.IsVisible)locked.Close(null);await lc;}
+        var accumulation=new ProgressZoneEditWindow(draft.ProgressZoneEdits(fixture).Single(),progress);var ac=accumulation.ShowDialog<ProgressZoneEditValues?>(this);
+        try{
+            var input=Field<TextBox>(accumulation,"ProgressEditPreviewStock");input.Text="4";await Task.Delay(60);
+            var state=Field<TextBlock>(accumulation,"ProgressEditSimulation");var step=Field<Button>(accumulation,"ProgressEditPreviewStep");var apply=Field<Button>(accumulation,"ProgressEditApply");
+            if(state.Text?.Contains(EditorLocalization.Format("RecipeProgressValue",4,5),StringComparison.Ordinal)!=true||apply.IsEnabled)throw new Exception("Progress preview overshot cap.");
+            CaptureTestWindow(accumulation,"studio-group-dashboard-progress-zone-preview");
+            Click(step);await Task.Delay(60);
+            if(input.Text!="5"||step.IsEnabled||apply.IsEnabled)throw new Exception("Preview tick changed settings or did not stop at cap.");
+        }finally{if(accumulation.IsVisible)accumulation.Close(null);await ac;}
+        if(!ReferenceEquals(before,draft.Document))throw new Exception("Mechanic examples changed the authored document.");
+    }
 
     /// <summary>Exercise preview-only recipe controls and exact targets without changing authored values.</summary>
     private async Task VerifyStudioMechanicPreviewsAsync(ForgeSceneManifest scene)

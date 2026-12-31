@@ -12,7 +12,7 @@ internal sealed class ProgressZoneEditWindow:Window
     internal ProgressZoneEditWindow(ProgressZoneEditShape shape,ForgeSceneEntity entity)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("ScriptProgressEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
+        Title=L("ScriptProgressEditTitle");Width=980;Height=690;MinWidth=650;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,string value,int limit,bool wrap)
@@ -29,13 +29,19 @@ internal sealed class ProgressZoneEditWindow:Window
         var complete=Input("ProgressEditComplete",L("ScriptProgressComplete"),original.CompleteText,160,true);
         var preview=new TextBlock{Name="ProgressEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="ProgressEditChanges",TextWrapping=TextWrapping.Wrap};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
-        body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=10,Children={
-            new TextBlock{Text=L("ScriptProgressEditPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
-            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}};
-        Grid.SetColumn(right,1);body.Children.Add(right);
+        var stock=new TextBox{Name="ProgressEditPreviewStock",Text="0",MaxLength=11};
+        var inside=new CheckBox{Name="ProgressEditPreviewInside",Content=L("RecipeProgressInside"),IsChecked=true};
+        var step=new Button{Name="ProgressEditPreviewStep",Content=L("RecipeProgressStep")};
+        var simulated=new TextBlock{Name="ProgressEditSimulation",TextWrapping=TextWrapping.Wrap};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},inside,
+            new TextBlock{Text=shape.CounterKey},stock,step,simulated}});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"ProgressEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
         var header=new TextBlock{Name="ProgressEditIdentity",Text=EditorLocalization.Format("ScriptProgressEditIdentity",PortalRepairWindow.Destination.Safe(entity.Name),
             entity.Id.ToString("D"),shape.CounterKey),TextWrapping=TextWrapping.Wrap};
         var help=new TextBlock{Text=L("ScriptProgressEditHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9};
@@ -45,17 +51,27 @@ internal sealed class ProgressZoneEditWindow:Window
         var reset=new Button{Name="ProgressEditReset",Content=L("ScriptTimedEditResetLabel")};
         var cancel=new Button{Name="ProgressEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="ProgressEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        apply.Classes.Add("primary");
+        var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new StackPanel{Spacing=4,Children={header,help,other}});
+        grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={header,help,other}}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int value)?value:0;
         ProgressZoneEditValues Draft()=>new(Read(target),Read(gain),Read(interval),enter.Text??"",already.Text??"",complete.Text??"");
+        // Model one due global tick only; entering or leaving the zone does not change the stored value.
+        int NextValue(ProgressZoneEditValues draft,int value)=>inside.IsChecked!=true||value>=draft.Target?value:
+            value<=draft.Target-draft.Gain?value+draft.Gain:draft.Target;
         void Update()
         {
             var draft=Draft();int count=shape.ChangedCount(draft);
             preview.Text=draft.IsValid?EditorLocalization.Format("ScriptProgressEditPreview",draft.Target,draft.Gain,draft.IntervalTicks,
                 (draft.IntervalTicks/60d).ToString("0.##",CultureInfo.CurrentCulture),draft.Target-draft.Gain,draft.EnterText,draft.AlreadyText,draft.CompleteText):L("ScriptProgressEditInvalid");
+            bool currentValid=int.TryParse(stock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int current);
+            step.IsEnabled=draft.IsValid&&currentValid&&inside.IsChecked==true&&current<draft.Target;
+            int next=draft.IsValid&&currentValid?NextValue(draft,current):current;
+            simulated.Text=!draft.IsValid?L("ScriptProgressEditInvalid"):!currentValid?L("RecipePreviewValueInvalid"):
+                EditorLocalization.Format("RecipeProgressValue",current,next)+"\n"+
+                (inside.IsChecked!=true?L("RecipePortalOutside"):current>=draft.Target?draft.AlreadyText:next>=draft.Target?draft.CompleteText:draft.EnterText);
             var diff=new List<string>();
             void Change(string label,int before,int after){if(before!=after)diff.Add(L(label)+": "+before+" → "+after);}
             void TextChange(string label,string before,string after){if(before!=after)diff.Add(L(label)+"\n− "+before+"\n+ "+after);}
@@ -67,6 +83,9 @@ internal sealed class ProgressZoneEditWindow:Window
             apply.IsEnabled=draft.IsValid&&count>0;
             status.Text=!draft.IsValid?L("ScriptProgressEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
+        stock.TextChanged+=(_,_)=>Update();inside.IsCheckedChanged+=(_,_)=>Update();
+        step.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&int.TryParse(stock.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int current))
+            stock.Text=Number(NextValue(draft,current));Update();};
         foreach(var box in new[]{target,gain,interval,enter,already,complete})box.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{target.Text=Number(original.Target);gain.Text=Number(original.Gain);interval.Text=Number(original.IntervalTicks);
             enter.Text=original.EnterText;already.Text=original.AlreadyText;complete.Text=original.CompleteText;Update();};
