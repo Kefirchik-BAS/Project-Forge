@@ -41,7 +41,7 @@ public partial class MainWindow
         var baseline = _currentScene!;
         byte[] source = File.ReadAllBytes(baseline.SceneFilePath);
         ResetHistory();
-        var action = ShowHudEditorAsync(a.Id);
+        var action = ShowHudEditorAsync();
         HudEditorWindow? dialog = null;
         try
         {
