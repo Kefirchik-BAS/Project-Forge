@@ -284,7 +284,7 @@ public partial class MainWindow
             Click(Field<Button>(collider,"GroupColliderReview"));await Task.Delay(100);
             var list=Field<ListBox>(collider,"GroupColliderRows");var filter=Field<ComboBox>(collider,"GroupColliderFilter");
             filter.SelectedIndex=1;await Task.Delay(100);
-            if(list.Items.OfType<GroupColliderRow>().Single().Id!=newId||Field<Button>(collider,"GroupColliderApply").IsEnabled)
+            if(list.Items.OfType<GroupColliderRow>().Single().Id!=newId||list.Bounds.Height<55||!list.IsEffectivelyVisible||Field<Button>(collider,"GroupColliderApply").IsEnabled)
                 throw new Exception("New collider filter bypassed a protected target.");
             CaptureTestWindow(collider,"studio-group-dashboard-collider-new");
             filter.SelectedIndex=3;await Task.Delay(100);

@@ -22,7 +22,7 @@ internal sealed class GroupColliderWindow : Window
     private readonly ComboBox _filter=new(){Name="GroupColliderFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly ListBox _rows=new(){Name="GroupColliderRows"};
     private readonly TextBlock _count=new(){Name="GroupColliderShown",Opacity=.8,FontSize=11};
-    private readonly ColliderSample _sample=new(){Name="GroupColliderSample",Height=170};
+    private readonly ColliderSample _sample=new(){Name="GroupColliderSample"};
     private readonly SelectableTextBlock _report = new() { Name = "GroupColliderReport", TextWrapping = TextWrapping.Wrap };
     private GroupColliderReview? _review;
     private bool _busy, _closed;
@@ -48,10 +48,15 @@ internal sealed class GroupColliderWindow : Window
         StudioDialog.Divider(root,1,1,"StudioGroupColliderDivider");
         _search.PlaceholderText=T("GroupColliderSearch");
         _filter.ItemsSource=new[]{T("GroupColliderAll"),T("GroupColliderNew"),T("GroupColliderExistingFilter"),T("GroupColliderBlocked")};_filter.SelectedIndex=0;
-        var preview=new Grid{RowDefinitions=new("Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
-        Grid.SetRow(_filter,1);preview.Children.Add(_filter);Grid.SetRow(_sample,2);preview.Children.Add(_sample);
-        Grid.SetRow(_rows,3);preview.Children.Add(_rows);Grid.SetRow(_count,4);preview.Children.Add(_count);
-        var right=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=6,Children={StudioDialog.Section(T("GroupColliderPreview"),preview)}};
+        var preview=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
+        Grid.SetRow(_filter,1);preview.Children.Add(_filter);
+        // Keep the reviewed row and its geometry visible side by side even at compact window height.
+        var details=new Grid{ColumnDefinitions=new("1.3*,*"),ColumnSpacing=7,Children={_rows}};
+        var drawing=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=4,Children={new TextBlock{
+            Text=T("GroupColliderPreview"),TextWrapping=TextWrapping.Wrap,FontSize=11}}};
+        Grid.SetRow(_sample,1);drawing.Children.Add(_sample);Grid.SetColumn(drawing,1);details.Children.Add(drawing);
+        Grid.SetRow(details,2);preview.Children.Add(details);Grid.SetRow(_count,3);preview.Children.Add(_count);
+        var right=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=6,Children={StudioDialog.Section(T("GroupColliderResults"),preview)}};
         var summary=StudioAssetCatalog.Surface(new ScrollViewer{Content=_report,MaxHeight=120});Grid.SetRow(summary,1);right.Children.Add(summary);
         Grid.SetColumn(right,2);Grid.SetRow(right,1);root.Children.Add(right);
         _reviewButton.Content=T("GroupColliderReview");_apply.Content=T("GroupColliderApply");_apply.Classes.Add("primary");

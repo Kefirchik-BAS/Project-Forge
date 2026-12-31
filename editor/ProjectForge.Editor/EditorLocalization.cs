@@ -564,6 +564,7 @@ internal static class EditorLocalization
             ["HierarchyGroupCenter"] = ("Центр новой группы: X {0:G}, Y {1:G}. Положение объектов не меняется.", "New group center: X {0:G}, Y {1:G}. Object positions stay unchanged."),
             ["HierarchyGroupPathChange"] = ("До: {0}\nПосле: {1}", "Before: {0}\nAfter: {1}"),
             ["HierarchyGroupShown"] = ("Показано: {0} из {1}", "Showing {0} of {1}"),
+            ["GroupColliderResults"] = ("Проверенные объекты", "Reviewed objects"),
             ["GroupColliderTitle"] = ("Добавить коллайдеры…", "Add colliders…"),
             ["GroupColliderCount"] = ("Выбрано объектов: {0}", "Selected objects: {0}"),
             ["GroupColliderHelp"] = ("Добавляются только отсутствующие статические прямоугольные коллайдеры с центром 0,0 и маской всех восьми слоёв. Уже существующие формы, триггеры и динамические тела не меняются. Локальные размеры учитывают спрайт или задаются вручную; масштаб объекта остаётся прежним.", "Add only missing static rectangular colliders, centered at 0,0 with all eight collision layers enabled in the mask. Existing shapes, triggers and dynamic bodies are unchanged. Fit local dimensions to the sprite or enter them manually; object scale is retained."),
