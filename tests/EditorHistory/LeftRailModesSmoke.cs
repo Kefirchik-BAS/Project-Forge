@@ -62,6 +62,16 @@ public partial class MainWindow
             SceneSelectionSetsButton.IsEffectivelyVisible||ChangeHierarchyParentButton.IsEffectivelyVisible||
             !SceneObjectCountText.IsEffectivelyVisible)
             throw new Exception("Clean Studio hierarchy did not keep tree and count while folding secondary commands.");
+        // The real row carries its exact authored role, not a guessed object name or a decoded image.
+        var roleGlyph=SceneHierarchyList.GetVisualDescendants().OfType<TextBlock>()
+            .SingleOrDefault(glyph=>glyph.Name=="HierarchyObjectRole"&&Equals(glyph.Tag,items[0].Id)&&glyph.IsEffectivelyVisible);
+        if(roleGlyph is null||roleGlyph.Text!="◫"||roleGlyph.Bounds.Width<=0||
+            Avalonia.Automation.AutomationProperties.GetName(roleGlyph)!=EditorLocalization.Get("SimilarSceneSprite")||
+            HierarchyStudioRole(items[0],items[0].Id,true).Glyph!="◉"||
+            HierarchyStudioRole(items[1],null,true).Glyph!="▤"||
+            HierarchyStudioRole(items[1],null,false).Glyph!="▫"||
+            HierarchyStudioRole(SceneBox2D.Write(items[0],new SceneBox2D(32,16)),null,false).Glyph!="▣")
+            throw new Exception("Hierarchy role icons did not reflect the exact authored component/player/branch.");
         // The compact hierarchy keeps primary controls and both branch actions in their respective rows.
         // Measure the actual visible arrangement, not just the XAML parent declarations.
         static bool FitsRow(Grid row, params Control[] children)
@@ -371,6 +381,19 @@ public partial class MainWindow
                 "Offscreen selected UUID did not scroll into the actual hierarchy viewport.");
             if(!ReferenceEquals(baseline,_currentScene)||HasChanges||UndoMenu.IsEnabled)
                 throw new Exception("Hierarchy reveal changed authored data.");
+            // A real player assignment changes the visible role immediately, and ordinary Undo restores it.
+            TextBlock? FarRole()=>SceneHierarchyList.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(glyph=>glyph.Name=="HierarchyObjectRole"&&Equals(glyph.Tag,far.Id)&&glyph.IsEffectivelyVisible);
+            string originalGlyph=HierarchyStudioRole(far,ScenePlayer.Read(baseline).Id,_hierarchyParentIds.Contains(far.Id)).Glyph;
+            PlayerSpeed.Text="180";
+            OnPlayerClick(AssignPlayer,new RoutedEventArgs());
+            await Until(()=>ScenePlayer.Read(_currentScene).Id==far.Id&&FarRole()?.Text=="◉",
+                "Assigned player role was not refreshed in the actual hierarchy.");
+            OnEditClick(UndoMenu,new RoutedEventArgs());
+            await Until(()=>ScenePlayer.Read(_currentScene).Id==ScenePlayer.Read(baseline).Id&&FarRole()?.Text==originalGlyph,
+                "Undo did not restore the authored hierarchy role.");
+            if(!ReferenceEquals(baseline,_currentScene)||HasChanges||UndoMenu.IsEnabled)
+                throw new Exception("Player role Undo did not restore the original scene.");
             RefreshHierarchy(preserveFilter:true,selectionIds:selection);
         }
         finally

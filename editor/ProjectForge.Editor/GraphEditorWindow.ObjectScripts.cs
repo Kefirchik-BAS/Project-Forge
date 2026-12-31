@@ -11,11 +11,17 @@ internal sealed partial class GraphEditorWindow
 {
     private ProjectBitmapCache? _objectImages;
 
-    /// <summary>Show the authored sprite or atlas frame using the project asset policy.</summary>
-    private Control ObjectCard(ForgeSceneEntity entity)
+    /// <summary>Show an exact authored object and sprite/atlas frame. The graph inspector uses a compact side-by-side preview;
+    /// full-size object-script dialogs retain their larger preview. UUIDs disambiguate duplicate names and remain in the tooltip.</summary>
+    private Control ObjectCard(ForgeSceneEntity entity, bool compact = false)
     {
-        var row = new StackPanel { Spacing = 3 };
-        row.Children.Add(Label(entity.Name + " · " + entity.Id.ToString("N")[..8], true));
+        string caption=compact?StudioRuleOwnerCaption(entity.Id,entity):entity.Name+" · "+entity.Id.ToString("N")[..8];
+        string identity=caption+"\n"+entity.Id.ToString("D");
+        var row = new StackPanel { Spacing = 3, Tag=entity.Id };
+        var title=Label(caption,true);
+        ToolTip.SetTip(title,identity);
+        row.Children.Add(title);
+        Image? preview=null;
         if (ForgeSceneSprite2D.ReadAssetPath(entity) is string path)
         {
             try
@@ -26,16 +32,29 @@ internal sealed partial class GraphEditorWindow
                 {
                     var region = SceneSpriteRegion.Displayed(entity);
                     if (SceneSpriteRegion.Pixels(bitmap, region) is not null)
-                        row.Children.Add(new Image { Source = SceneSpriteRegion.Image(bitmap, region),
-                            Height = 84, Stretch = Stretch.Uniform });
+                    {
+                        preview=new Image { Source = SceneSpriteRegion.Image(bitmap, region), Tag=entity.Id,
+                            Height=compact?54:84, Width=compact?54:double.NaN, Stretch = Stretch.Uniform };
+                        if(compact)preview.Name="GraphInspectorObjectImage";
+                    }
                 }
             }
-            catch (Exception error) { ToolTip.SetTip(row, error.Message); }
-            row.Children.Add(Label(System.IO.Path.GetFileName(path)));
+            catch (Exception error) { identity+="\n"+error.Message; }
+            var asset=Label(System.IO.Path.GetFileName(path));
+            if(compact){asset.TextWrapping=TextWrapping.NoWrap;asset.TextTrimming=TextTrimming.CharacterEllipsis;}
+            ToolTip.SetTip(asset,path);
+            if(!compact&&preview is not null)row.Children.Add(preview);
+            row.Children.Add(asset);
         }
         var pose = ForgeSceneTransform2D.Read(entity);
         row.Children.Add(Label($"X {pose.PositionX:0.##}   Y {pose.PositionY:0.##}   {pose.RotationDegrees:0.#}°"));
-        return row;
+        if(!compact){ToolTip.SetTip(row,identity);return row;}
+        var card=new Grid { Name="GraphInspectorObjectCard", Tag=entity.Id, ColumnDefinitions=new(preview is null?"*":"Auto,*"),
+            ColumnSpacing=6 };
+        if(preview is not null){preview.VerticalAlignment=VerticalAlignment.Top;card.Children.Add(preview);Grid.SetColumn(row,1);}
+        card.Children.Add(row);
+        ToolTip.SetTip(card,identity);
+        return card;
     }
 
     /// <summary>Resolve explicit object references without treating names in comments as links.</summary>

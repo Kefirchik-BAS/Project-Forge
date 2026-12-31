@@ -103,12 +103,14 @@ public partial class MainWindow
             }
             next = new(id, speed);
         }
-        if (next == ScenePlayer.Read(_currentScene)) return;
+        var previous=ScenePlayer.Read(_currentScene);
+        if (next == previous) return;
         RememberScene();
         _currentScene = next.Write(_currentScene);
         RefreshParameterMenu(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
         RefreshPlayer();
         RefreshDecorBehaviour(_currentScene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId));
+        if(previous.Id!=next.Id)RefreshHierarchy(preserveFilter:true,selectionIds:SelectedIds());
         SetStatus(EditorLocalization.Get("PlayerUpdated"));
     }
 }

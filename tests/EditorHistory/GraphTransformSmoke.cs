@@ -101,6 +101,7 @@ public partial class MainWindow
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);
         var dialog=new GraphEditorWindow(project,scene,source);
         var opened=dialog.ShowDialog<bool>(this);
+        Dictionary<Guid,GraphPosition> expectedUiPositions = new();
         try
         {
             await Task.Delay(130);
@@ -171,6 +172,25 @@ public partial class MainWindow
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-object-transform");
             var arrangeButton=dialog.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphArrangeButton");
+            // Compare against deterministic layout with the actual measured Studio card sizes,
+            // not the legacy default-size layout exercised separately above.
+            var cardSizes=dialog.GetVisualDescendants().OfType<Border>()
+                .Where(card=>card.Child is Canvas&&card.Tag is Guid id&&authored.Nodes.Any(n=>n.Id==id))
+                .ToDictionary(card=>(Guid)card.Tag!,card=>(card.Width,card.Height));
+            if(cardSizes.Count!=authored.Nodes.Length) throw new Exception("Missing measured graph cards");
+            var expectedUiDraft=new SceneGraphDraft(authored,[],sceneEntities:ProjectService.GraphEntities(scene),transformTargets:ids);
+            if(!expectedUiDraft.Arrange(cardSizes)) throw new Exception("Measured graph layout made no changes");
+            expectedUiPositions=expectedUiDraft.Document.Nodes.ToDictionary(n=>n.Id,n=>n.Position);
+            var expectedCards=expectedUiDraft.Document.Nodes.ToArray();
+            for(int i=0;i<expectedCards.Length;i++)
+                for(int j=i+1;j<expectedCards.Length;j++)
+                {
+                    var a=expectedCards[i];var b=expectedCards[j];
+                    var sa=cardSizes[a.Id];var sb=cardSizes[b.Id];
+                    if(a.Position.X<b.Position.X+sb.Width&&a.Position.X+sa.Width>b.Position.X&&
+                       a.Position.Y<b.Position.Y+sb.Height&&a.Position.Y+sa.Height>b.Position.Y)
+                        throw new Exception("Measured auto-arrangement left overlapping cards");
+                }
             arrangeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(60);
             CaptureTestWindow(dialog,"graph-auto-arrange");
@@ -220,7 +240,7 @@ public partial class MainWindow
         var savedScale=saved.Document.Nodes.Single(n=>n.Id==scale);
         var savedTurn=saved.Document.Nodes.Single(n=>n.Id==turn);
         var savedRead=saved.Document.Nodes.Single(n=>n.Id==readPosition);
-        if(saved.Document.Nodes.Any(n=>n.Position!=positions[n.Id]))
+        if(saved.Document.Nodes.Any(n=>!expectedUiPositions.TryGetValue(n.Id,out var positionExpected)||n.Position!=positionExpected))
             throw new Exception("Actual arrange/undo/redo did not save deterministic layout");
 
         if(SceneGraphDraft.ReadId(savedRead,"entity_id")!=actor.Id || SceneGraphDraft.ReadId(savedRead,"variable_id")!=readVariable ||

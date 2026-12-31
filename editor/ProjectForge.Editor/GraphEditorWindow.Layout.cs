@@ -44,8 +44,9 @@ internal sealed partial class GraphEditorWindow
             return height + gap;
         }
         y += Horizontal("top", y);
-        var kind=StudioCardRole(node.NodeTypeId,ports.Any(p=>p[0]=="false"));
-        double titleHeight = TextHeight(CardTitle(node,kind), width - 2 * pad, 14, true) + 8;
+        // The title grid reserves a separate 20px glyph column and 4px margins.
+        double titleHeight = Math.Max(TextHeight(CardTitle(node), width - 2 * pad - 28, 14, true),
+            TextHeight("■", 20, 14, true)) + 8;
         var title = new Rect(pad, y, width - 2 * pad, titleHeight);
         y += titleHeight + gap;
         double summaryHeight = TextHeight(CardSummary(node), width - 2 * pad, 11) + 4;

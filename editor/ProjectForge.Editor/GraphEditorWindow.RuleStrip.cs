@@ -16,13 +16,16 @@ internal sealed partial class GraphEditorWindow
     private readonly Button _studioRuleFit = new() { Name = "StudioGraphRuleFit" };
     private readonly Button _studioRuleOwnerButton = new() { Name = "StudioGraphRuleOwner", IsVisible = false };
     private readonly Image _studioRuleOwnerImage = new() { Name = "StudioGraphRuleOwnerImage", Width = 24, Height = 24, Stretch = Stretch.Uniform, IsVisible = false };
-    private readonly TextBlock _studioRuleOwnerLabel = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _studioRuleOwnerLabel = new() { Text = "◫", VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _studioRuleHeaderLabel = Label("", true);
     private Dictionary<Guid,Guid> _studioRuleOwners = new();
     private Guid? _studioRuleShownOwner;
     private GraphDocument? _studioRuleDocument;
     private ILookup<Guid, Guid>? _studioRuleIncoming, _studioRuleOutgoing;
     private Choice[] _studioRuleChoices = [];
     private Guid? _studioRuleEntry, _studioRuleSelection;
+    private readonly Dictionary<Button,IBrush> _studioRuleStepBrushes = new();
+    private static readonly IBrush StudioRuleSelectedBrush = Brush.Parse("#FFC678");
     private bool _refreshingStudioRule;
 
     /// <summary>Show a compact, navigable rule above the same graph canvas; there is no second editable model.</summary>
@@ -50,24 +53,25 @@ internal sealed partial class GraphEditorWindow
                 FitStudioRule();
             }
         };
-        var label = Label(T("StudioGraphRule"), true);
-        label.VerticalAlignment = VerticalAlignment.Center;
-        var header = new Grid { ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
-        header.Children.Add(label);
+        // The root picker already carries the exact owner's caption, so its thumbnail is the compact entry to scripts.
+        // Leave the rule label in the same slot for unowned events/functions; no separate owner row is needed.
+        _studioRuleHeaderLabel.Text = T("StudioGraphRule");
+        _studioRuleHeaderLabel.VerticalAlignment = VerticalAlignment.Center;
+        var header = new Grid { Name = "StudioGraphRuleHeader", ColumnDefinitions = new("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
+        header.Children.Add(new Grid { Children = { _studioRuleHeaderLabel, _studioRuleOwnerButton } });
         Grid.SetColumn(_studioRuleRoot, 1); header.Children.Add(_studioRuleRoot);
         Grid.SetColumn(_studioRuleFit, 2); header.Children.Add(_studioRuleFit);
         Grid.SetColumn(_studioRuleEdit, 3); header.Children.Add(_studioRuleEdit);
         var phrase = new ScrollViewer
         {
-            Content = _studioRulePhrase, MaxHeight = 75, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            Name = "StudioGraphRulePhraseScroll", Content = _studioRulePhrase, MaxHeight = 52,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
-        var ownerRow = new Grid { ColumnDefinitions = new("Auto,*"), ColumnSpacing = 6 };
-        ownerRow.Children.Add(_studioRuleOwnerImage); Grid.SetColumn(_studioRuleOwnerLabel,1); ownerRow.Children.Add(_studioRuleOwnerLabel);
+        var ownerRow = new Grid { Children = { _studioRuleOwnerLabel, _studioRuleOwnerImage } };
         _studioRuleOwnerButton.Content = ownerRow;
-        _studioRuleOwnerButton.Padding = new Thickness(6,2);
-        _studioRuleOwnerButton.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _studioRuleOwnerButton.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        _studioRuleOwnerButton.Width = 36;
+        _studioRuleOwnerButton.Padding = new Thickness(4,2);
+        _studioRuleOwnerButton.HorizontalContentAlignment = HorizontalAlignment.Center;
         _studioRuleOwnerButton.Click += async (_,_) =>
         {
             if (_studioRuleEntry is Guid root && ReferenceEquals(_studioRuleDocument,_draft.Document) &&
@@ -75,7 +79,7 @@ internal sealed partial class GraphEditorWindow
                 _scene.Entities.Any(e=>e.Id==owner))
                 try { await ObjectScriptsAsync(owner); } catch(Exception error) { _status.Text=error.Message; }
         };
-        var strip = StudioSurface(new StackPanel { Spacing = 4, Children = { _studioRuleOwnerButton, header, phrase } });
+        var strip = StudioSurface(new StackPanel { Spacing = 2, Children = { header, phrase } });
         _studioGraphWithRule = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 4 };
         _studioGraphWithRule.Children.Add(strip);
         Grid.SetRow(_scroll, 1); _studioGraphWithRule.Children.Add(_scroll);
@@ -142,13 +146,15 @@ internal sealed partial class GraphEditorWindow
         _studioRuleShownOwner=owner;
         _studioRuleOwnerImage.Source=null; _studioRuleOwnerImage.IsVisible=false;
         _studioRuleOwnerButton.IsVisible=owner.HasValue;
+        _studioRuleHeaderLabel.IsVisible=!owner.HasValue;
+        _studioRuleOwnerLabel.IsVisible=true;
         var entity=_scene.Entities.FirstOrDefault(e=>e.Id==owner);
         _studioRuleOwnerButton.IsEnabled=entity is not null;
         _studioRuleOwnerButton.Tag=owner;
         if(owner is not Guid actual)return;
-        _studioRuleOwnerLabel.Text=T("GraphDependencyKindOwner")+" · "+StudioRuleOwnerCaption(actual,entity);
-        ToolTip.SetTip(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+"\n"+actual.ToString("D")+"\n"+T("ObjScripts"));
-        Avalonia.Automation.AutomationProperties.SetName(_studioRuleOwnerButton,_studioRuleOwnerLabel.Text+" · "+T("ObjScripts"));
+        string caption=T("GraphDependencyKindOwner")+" · "+StudioRuleOwnerCaption(actual,entity);
+        ToolTip.SetTip(_studioRuleOwnerButton,caption+"\n"+actual.ToString("D")+"\n"+T("ObjScripts"));
+        Avalonia.Automation.AutomationProperties.SetName(_studioRuleOwnerButton,caption+" · "+T("ObjScripts"));
         if(entity is null||ForgeSceneSprite2D.ReadAssetPath(entity) is not string path)return;
         try
         {
@@ -158,6 +164,7 @@ internal sealed partial class GraphEditorWindow
             if(SceneSpriteRegion.Pixels(image,region) is null)return;
             _studioRuleOwnerImage.Source=SceneSpriteRegion.Image(image,region);
             _studioRuleOwnerImage.IsVisible=true;
+            _studioRuleOwnerLabel.IsVisible=false;
         }
         catch(Exception error){ToolTip.SetTip(_studioRuleOwnerImage,error.Message);}
     }
@@ -212,8 +219,9 @@ internal sealed partial class GraphEditorWindow
             _studioRuleEntry = next;
             _studioRuleSelection = _selected;
             RefreshStudioRuleOwner(next);
-            if (!rebuild) return;
+            if (!rebuild) { RefreshStudioRulePhraseSelection(); return; }
             _studioRulePhrase.Children.Clear();
+            _studioRuleStepBrushes.Clear();
             if (next is not Guid entry)
             {
                 string key = _studioRuleChoices.Length == 0 ? "RuleNone" :
@@ -223,7 +231,9 @@ internal sealed partial class GraphEditorWindow
             }
             var steps = GraphRuleProjection.Read(document, entry);
             var animationReads = new Dictionary<ForgeSceneEntity, SceneAnimationLibrary?>();
-            foreach (var step in steps.Take(5))
+            // Keep the overview bounded, even for large or cyclic graphs; longer rules remain one click away.
+            const int previewSteps = 12;
+            foreach (var step in steps.Take(previewSteps))
             {
                 var node = _draft.Find(step.Node);
                 string kind = step.Kind switch
@@ -238,19 +248,51 @@ internal sealed partial class GraphEditorWindow
                     "" or "out" => "", _ => PortLabel(step.Port) + " · " };
                 string caption = route + T(kind) + (node is null ? "" : " " + RuleCaption(node, animationReads));
                 var text = new TextBlock { Text = caption, MaxWidth = 210, TextTrimming = TextTrimming.CharacterEllipsis };
-                var button = new Button { Content = text, Tag = step.Node, IsEnabled = node is not null, Padding = new Thickness(7, 4), Margin = new Thickness(0, 0, 4, 4),
-                    BorderBrush = Brush.Parse(step.Kind switch
-                    {
-                        GraphRuleProjection.StepKind.Entry => "#7197C8", GraphRuleProjection.StepKind.Condition => "#D6A450",
-                        GraphRuleProjection.StepKind.Action => "#799C80", _ => "#646E80"
-                    }), BorderThickness = new Thickness(1) };
-                ToolTip.SetTip(button, caption);
+                var button = new Button { Content = text, Tag = step.Node, IsEnabled = node is not null, Padding = new Thickness(7, 4), Margin = new Thickness(0, 0, 4, 0),
+                    BorderBrush = StudioRuleStepBrush(step.Kind), BorderThickness = new Thickness(1) };
+                // Store the role independently of the visible selection; repeated branch references retain exact IDs.
+                _studioRuleStepBrushes[button] = button.BorderBrush!;
+                ToolTip.SetTip(button, caption+"\n"+step.Node.ToString("D"));
                 button.Click += (_, _) => { if (_draft.Find(step.Node) is not null) FocusNode(step.Node); };
                 _studioRulePhrase.Children.Add(button);
             }
-            if (steps.Length > 5)
-                _studioRulePhrase.Children.Add(new TextBlock { Text = "+" + (steps.Length - 5), VerticalAlignment = VerticalAlignment.Center });
+            if (steps.Length > previewSteps)
+            {
+                var more = new Button { Name="StudioGraphRuleMore", Content="+"+(steps.Length-previewSteps), Padding=new Thickness(7,4) };
+                ToolTip.SetTip(more,T("StudioGraphRuleEdit"));
+                Avalonia.Automation.AutomationProperties.SetName(more,T("StudioGraphRuleEdit")+" · "+more.Content);
+                more.Click+=(_,_)=>{ if(_studioRuleEntry is Guid ruleRoot&&_draft.Find(ruleRoot) is not null){ FocusNode(ruleRoot); ShowRules(true); } };
+                _studioRulePhrase.Children.Add(more);
+            }
+            RefreshStudioRulePhraseSelection();
         }
         finally { _refreshingStudioRule = false; }
+    }
+
+    /// <summary>Role outline and selected-node outline are independent of the graph model.</summary>
+    private static IBrush StudioRuleStepBrush(GraphRuleProjection.StepKind kind) => Brush.Parse(kind switch
+    {
+        GraphRuleProjection.StepKind.Entry => "#A76C7B", GraphRuleProjection.StepKind.Condition => "#9882C4",
+        GraphRuleProjection.StepKind.Action => "#65A997", _ => "#646E80"
+    });
+
+    /// <summary>Reflect exact graph selection in the one-line overview and reveal its first occurrence.</summary>
+    private void RefreshStudioRulePhraseSelection()
+    {
+        Button? reveal=null;
+        foreach(var button in _studioRulePhrase.Children.OfType<Button>())
+        {
+            if(button.Tag is not Guid id||!_studioRuleStepBrushes.TryGetValue(button,out var roleBrush))continue;
+            bool selected=id==_studioRuleSelection;
+            button.BorderBrush=selected?StudioRuleSelectedBrush:roleBrush;
+            if(button.Content is TextBlock label)label.FontWeight=selected?FontWeight.SemiBold:FontWeight.Normal;
+            if(selected)reveal??=button;
+        }
+        if(reveal is {} target)
+            Avalonia.Threading.Dispatcher.UIThread.Post(()=>
+            {
+                if(target.IsEffectivelyVisible&&Equals(target.Tag,_studioRuleSelection)&&_studioRulePhrase.Children.Contains(target))
+                    target.BringIntoView();
+            },Avalonia.Threading.DispatcherPriority.Background);
     }
 }

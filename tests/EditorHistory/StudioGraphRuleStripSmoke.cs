@@ -68,11 +68,17 @@ public partial class MainWindow
             string Short(Guid id) => id.ToString("N")[..8];
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Border Card(Guid id) => canvas.GetVisualDescendants().OfType<Border>().Single(c => Equals(c.Tag, id));
+            var studioDefault=new GraphWorkspacePreferences().Style(GraphNodeTypes.Start);
+            var activeStyle=GraphWorkspacePreferences.Load().Style(GraphNodeTypes.Start,start);
+            if(studioDefault.Width!=230||studioDefault.Height!=142||Card(start).Width!=activeStyle.Width||
+                Card(start).Height<activeStyle.Height)
+                throw new Exception("Studio compact default card size or authored appearance was not respected.");
             bool HasRole(Guid id,string glyph,string color)
             {
                 if(Card(id).Child is not Canvas content||content.Children.FirstOrDefault() is not Border header||
-                    header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not TextBlock label)return false;
-                return brush.Color==Avalonia.Media.Color.Parse(color)&&label.Text?.StartsWith(glyph,StringComparison.Ordinal)==true;
+                    header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not Grid title||
+                    title.Children.Count!=2||title.Children[0] is not TextBlock icon||title.Children[1] is not TextBlock label)return false;
+                return brush.Color==Avalonia.Media.Color.Parse(color)&&icon.Text==glyph.TrimEnd()&&!string.IsNullOrWhiteSpace(label.Text);
             }
             if(!HasRole(start,"⚡ ","#54313F")||!HasRole(branch,"◇ ","#45375F")||
                 !HasRole(yes,"▶ ","#25473F")||!HasRole(end,"■ ","#343D49"))
@@ -102,6 +108,20 @@ public partial class MainWindow
             rootPicker.SelectedItem = rootPicker.Items.Cast<object>().Single(item => item.ToString()!.Contains(door.Name,StringComparison.Ordinal));
             await Task.Delay(50);
             var ownerImage = Find<Image>(window,"StudioGraphRuleOwnerImage");
+            var header = Find<Grid>(window,"StudioGraphRuleHeader");
+            var phraseScroll=Find<ScrollViewer>(window,"StudioGraphRulePhraseScroll");
+            var inspectorCard=Find<Grid>(window,"GraphInspectorObjectCard");
+            var inspectorImage=Find<Image>(inspectorCard,"GraphInspectorObjectImage");
+            window.UpdateLayout();
+            if(!header.GetVisualDescendants().Contains(ownerButton)||!header.GetVisualDescendants().Contains(rootPicker)||
+                phraseScroll.HorizontalScrollBarVisibility!=ScrollBarVisibility.Auto||phraseScroll.VerticalScrollBarVisibility!=ScrollBarVisibility.Disabled||
+                Steps().Max(button=>button.Bounds.Y)-Steps().Min(button=>button.Bounds.Y)>2||
+                !Equals(inspectorCard.Tag,door.Id)||!Equals(inspectorImage.Tag,door.Id)||inspectorImage.Source is null||
+                inspectorImage.Bounds.Width>56||inspectorImage.Bounds.Height>56||
+                ToolTip.GetTip(inspectorCard)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                !inspectorCard.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.Text==door.Name))
+                throw new Exception("Studio rule header, one-line overview or exact compact object preview was not realized.");
+
             if (!Equals(Steps()[0].Tag, timer) || !Equals(ownerButton.Tag,door.Id) ||
                 !ownerButton.IsEffectivelyVisible || !ownerImage.IsEffectivelyVisible || ownerImage.Source is null ||
                 !rootPicker.SelectedItem!.ToString()!.Contains("Доступ по таймеру",StringComparison.Ordinal)||
@@ -110,8 +130,14 @@ public partial class MainWindow
                 ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("Changing the rule did not show the exact authored event, object and asset.");
             await FitChecked(timer, branch, yes, end);
-            Click(Steps().Single(button => Equals(button.Tag, yes)));
+            var yesStep=Steps().Single(button => Equals(button.Tag, yes));
+            Click(yesStep);
             await Task.Delay(50);
+            if(yesStep.BorderBrush is not Avalonia.Media.ISolidColorBrush selectedBrush||
+                selectedBrush.Color!=Avalonia.Media.Color.Parse("#FFC678")||
+                yesStep.Content is not TextBlock selectedLabel||selectedLabel.FontWeight!=Avalonia.Media.FontWeight.SemiBold||
+                ToolTip.GetTip(yesStep)?.ToString()?.Contains(yes.ToString("D"),StringComparison.Ordinal)!=true)
+                throw new Exception("Selected rule step lost its exact link or visible selection.");
             if (ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true || !Equals(Steps()[0].Tag, timer))
                 throw new Exception("Shared downstream node switched away from the explicitly chosen event.");
             Click(edit);

@@ -15,6 +15,8 @@ internal sealed partial class HudEditorWindow : Window
 {
     private HudDocument _draft;
     private readonly ListBox _list = new() { Name = "HudElementList" };
+    private sealed record StudioHudRow(Guid Id,string Glyph,string Color,string Label,string Tip,string Type);
+    private Dictionary<string,StudioHudRow> _studioHudRows = new(StringComparer.Ordinal);
     private readonly TextBox _text = new() { MaxLength = 300, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
     private readonly ComboBox _anchor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox[] _numbers = Enumerable.Range(0, 5).Select(_ => new TextBox()).ToArray();
@@ -125,18 +127,24 @@ internal sealed partial class HudEditorWindow : Window
         var findRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=3};
         findRow.Children.Add(find);Grid.SetColumn(next,1);findRow.Children.Add(next);
         listPanel.Children.Add(findRow);
-        // Keep string items and indices stable. Only ambiguous captions need an identity line.
+        // Keep string items and indices stable for selecting, searching and manipulating exact authored elements.
+        // The visual row gets its role and full identity from the same immutable draft projection, never from text.
         _list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((caption,_)=>{
             if(caption is null)return new Border();
+            if(!_studioHudRows.TryGetValue(caption,out var entry))return new TextBlock{Text=caption,TextTrimming=TextTrimming.CharacterEllipsis};
             var parts=caption.Split('\n');
-            var row=new StackPanel {Spacing=2};
-            row.Children.Add(new TextBlock {Text=parts[0],TextTrimming=TextTrimming.CharacterEllipsis});
+            var row=new Grid { Name="HudStudioElementRow",Tag=entry.Id,ColumnDefinitions=new("19,*"),ColumnSpacing=3 };
+            var glyph=new TextBlock {Name="HudStudioRoleGlyph",Tag=entry.Id,Text=entry.Glyph,FontSize=12,
+                Foreground=Brush.Parse(entry.Color),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
+                IsHitTestVisible=false};
+            Avalonia.Automation.AutomationProperties.SetName(glyph,entry.Type);
+            row.Children.Add(glyph);
+            var label=new StackPanel {Spacing=2};
+            label.Children.Add(new TextBlock {Text=entry.Label,TextTrimming=TextTrimming.CharacterEllipsis});
             if(parts.Length==2)
-            {
-                row.Children.Add(new TextBlock {Text="#"+parts[1][..8],FontSize=11,Foreground=Brush.Parse("#FFC070")});
-                ToolTip.SetTip(row,parts[0]+" · "+parts[1]);
-            }
-            else ToolTip.SetTip(row,parts[0]);
+                label.Children.Add(new TextBlock {Text="#"+parts[1][..8],FontSize=11,Foreground=Brush.Parse("#FFC070")});
+            Grid.SetColumn(label,1);row.Children.Add(label);
+            ToolTip.SetTip(row,entry.Tip);
             return row;
         });
         Grid.SetRow(_list,1);listPanel.Children.Add(_list);
@@ -354,8 +362,18 @@ internal sealed partial class HudEditorWindow : Window
             (t is HudButton{DisabledAtStart:true}?" · "+T("HudStartDisabledShort"):"")).ToArray();
         var duplicates=captions.GroupBy(x=>x,StringComparer.OrdinalIgnoreCase).Where(g=>g.Count()>1)
             .Select(g=>g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _list.ItemsSource=captions.Select((caption,i)=>duplicates.Contains(caption)
+        var keys=captions.Select((caption,i)=>duplicates.Contains(caption)
             ?caption+"\n"+elements[i].Id.ToString("D"):caption).ToArray();
+        _studioHudRows=new Dictionary<string,StudioHudRow>(StringComparer.Ordinal);
+        for(int i=0;i<keys.Length;i++)
+        {
+            var element=elements[i];var role=HudStudioRole(element);
+            string type=T(role.TypeKey);
+            string title=element is HudButton or HudImage or HudMeter?captions[i][2..]:captions[i];
+            _studioHudRows.Add(keys[i],new(element.Id,role.Glyph,role.Color,title,
+                type+" · "+element.Text+"\n"+element.Id.ToString("D"),type));
+        }
+        _list.ItemsSource=keys;
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
         _refreshing = false;
         LoadSelection();

@@ -117,6 +117,15 @@ internal sealed partial class HudEditorWindow
         return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, checkSizes, _studioHudFields, _initialPreview } };
     }
 
+    /// <summary>Stable roles used by both the layer list and selected-item inspector.</summary>
+    private static (string Glyph,string Color,string TypeKey) HudStudioRole(HudText item) => item switch
+    {
+        HudButton=>("▣","#B5C9FE","HudStudioTypeButton"),
+        HudMeter=>("▰","#B1DECF","HudStudioTypeMeter"),
+        HudImage=>("▧","#FFC678","HudStudioTypeImage"),
+        _=>("T","#AEBED2","HudStudioTypeText")
+    };
+
     /// <summary>Present only the selected subtype; all fields retain their existing instance and draft semantics.</summary>
     private void RefreshHudStudioProperties(HudText? item)
     {
@@ -128,8 +137,7 @@ internal sealed partial class HudEditorWindow
         }
         else
         {
-            string type=T(item switch {HudButton=>"HudStudioTypeButton",HudMeter=>"HudStudioTypeMeter",
-                HudImage=>"HudStudioTypeImage",_=>"HudStudioTypeText"});
+            string type=T(HudStudioRole(item).TypeKey);
             string caption=item.Text.Replace('\n',' ').Replace('\r',' ').Trim();
             _studioHudSelection.Text=caption.Length==0?type:type+" · "+caption;
             ToolTip.SetTip(_studioHudSelection,_studioHudSelection.Text+"\n"+item.Id.ToString("D"));

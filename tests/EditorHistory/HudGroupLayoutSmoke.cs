@@ -122,6 +122,14 @@ public partial class MainWindow
             if(!selectedType.Text!.StartsWith(EditorLocalization.Get("HudStudioTypeMeter"),StringComparison.Ordinal)||
                 ToolTip.GetTip(selectedType)?.ToString()?.Contains(c.Id.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("HUD inspector did not show the actual selected element type and exact identity.");
+            var meterRow=list.GetVisualDescendants().OfType<Grid>()
+                .FirstOrDefault(row=>row.Name=="HudStudioElementRow"&&Equals(row.Tag,c.Id)&&row.IsEffectivelyVisible);
+            var meterGlyph=meterRow?.GetVisualDescendants().OfType<TextBlock>()
+                .FirstOrDefault(glyph=>glyph.Name=="HudStudioRoleGlyph"&&Equals(glyph.Tag,c.Id));
+            if(meterRow is null||meterGlyph?.Text!="▰"||
+                ToolTip.GetTip(meterRow)?.ToString()?.Contains(c.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                !list.GetVisualDescendants().OfType<TextBlock>().Any(glyph=>glyph.Name=="HudStudioRoleGlyph"&&glyph.Text=="T"))
+                throw new Exception("HUD layers did not retain exact element identity or actual type icons.");
             await Until(()=>directAspects.IsEffectivelyVisible&&direct.All(b=>b.IsEffectivelyVisible&&b.Bounds.Width>=30),
                 "HUD direct aspect buttons did not fit after restoring the window.");
             direct[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
