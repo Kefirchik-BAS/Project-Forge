@@ -58,8 +58,32 @@ internal sealed class RoomLayoutWindow:Window
         var innerLabel=new TextBlock{Text=T("RoomLayoutInnerDoorLabel"),TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
         Grid.SetRow(innerLabel,1);gridInputs.Children.Add(innerLabel);
         Grid.SetRow(innerDoor,1);Grid.SetColumn(innerDoor,1);gridInputs.Children.Add(innerDoor);
+        int roomMask=1,maskColumns=1,maskRows=1;
+        var roomCells=new Grid{Name="RoomLayoutCells",ColumnSpacing=4,RowSpacing=4};
+        var allRooms=new Button{Name="RoomLayoutAllRooms",Content=T("RoomLayoutAllRooms"),HorizontalAlignment=HorizontalAlignment.Stretch};
+        var maskHelp=new TextBlock{Text=T("RoomLayoutMaskHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85};
         var gridOptions=new StackPanel{Spacing=5,Children={gridInputs,
-            new TextBlock{Text=T("RoomLayoutGridHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85}}};
+            new TextBlock{Text=T("RoomLayoutGridHelp"),TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.85},
+            new TextBlock{Text=T("RoomLayoutMaskLabel"),FontWeight=FontWeight.SemiBold},roomCells,allRooms,maskHelp}};
+        void BuildRoomCells(int? mask=null)
+        {
+            int cols=columns.SelectedIndex+1,lines=rows.SelectedIndex+1;
+            if(cols<1||lines<1)return;
+            roomMask=mask??((1<<(cols*lines))-1);maskColumns=cols;maskRows=lines;
+            roomCells.Children.Clear();
+            roomCells.ColumnDefinitions=new(string.Join(",",Enumerable.Repeat("*",cols)));
+            roomCells.RowDefinitions=new(string.Join(",",Enumerable.Repeat("Auto",lines)));
+            for(int j=0;j<lines;j++)for(int i=0;i<cols;i++)
+            {
+                int bit=1<<(j*cols+i);
+                var cell=new CheckBox{Name="RoomLayoutCell"+i+"_"+j,Content=(j*cols+i+1).ToString(),
+                    IsChecked=(roomMask&bit)!=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+                Avalonia.Automation.AutomationProperties.SetName(cell,EditorLocalization.Format("RoomLayoutMaskCell",i+1,j+1));
+                ToolTip.SetTip(cell,EditorLocalization.Format("RoomLayoutMaskCell",i+1,j+1));
+                cell.IsCheckedChanged+=(_,_)=>Review();
+                Grid.SetColumn(cell,i);Grid.SetRow(cell,j);roomCells.Children.Add(cell);
+            }
+        }
         var gridExpander=new Expander{Name="RoomLayoutGridOptions",Header=T("RoomLayoutGridOptions"),Content=gridOptions,
             IsExpanded=false,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
         form.Children.Add(gridExpander);
@@ -133,6 +157,11 @@ internal sealed class RoomLayoutWindow:Window
             int gridColumns=columns.SelectedIndex+1,gridRows=rows.SelectedIndex+1;
             innerDoor.IsEnabled=gridColumns>1||gridRows>1;
             if(gridColumns<1||gridRows<1)return;
+            if(gridColumns!=maskColumns||gridRows!=maskRows)BuildRoomCells();
+            // Read the current controls even if a selection event has not yet been delivered.
+            roomMask=0;
+            foreach(var cell in roomCells.Children.OfType<CheckBox>())
+                if(cell.IsChecked==true)roomMask|=1<<(Grid.GetRow(cell)*gridColumns+Grid.GetColumn(cell));
             double innerGap=64;
             if(innerDoor.IsEnabled&&!Read(innerDoor,out innerGap)){report.Text=T("RoomLayoutInnerOpeningInvalid");return;}
             if(material.SelectedIndex<0||floor.SelectedIndex<0||!Read(cx,out double x)||!Read(cy,out double y)||!Read(width,out double w)||!Read(height,out double h)||!Read(thickness,out double t))return;
@@ -144,21 +173,27 @@ internal sealed class RoomLayoutWindow:Window
             }
             var primary=openings.FirstOrDefault();
             current=RoomLayoutPlan.Review(new(x,y,w,h,t,primary?.Side??RoomOpening.None,primary?.Width??64,primary?.Offset??0,
-                materials[material.SelectedIndex],openings.Skip(1).ToArray(),floor.SelectedIndex==0?null:floorMaterials[floor.SelectedIndex-1],gridColumns,gridRows,innerGap),existing.Length);
+                materials[material.SelectedIndex],openings.Skip(1).ToArray(),floor.SelectedIndex==0?null:floorMaterials[floor.SelectedIndex-1],gridColumns,gridRows,innerGap,roomMask==((1<<(gridColumns*gridRows))-1)?null:roomMask),existing.Length);
             if(!current.CanApply){report.Text=T(current.Error!);return;}
             preview.Review=current;list.ItemsSource=current.Walls.Cast<object>().Concat(current.Floors).ToArray();list.SelectedIndex=0;
             double totalWidth=current.Request.InteriorWidth,totalHeight=current.Request.InteriorHeight;
             var area=new Rect(x-totalWidth/2-t,y-totalHeight/2-t,totalWidth+2*t,totalHeight+2*t);
             var plannedWalls=current.Walls;
-            int visible=origins.Count(point=>area.Contains(point)),overlap=origins.Count(point=>plannedWalls.Any(wall=>wall.Bounds.Contains(point)));
+            var reviewed=current;
+            int visible=origins.Count(point=>reviewed.Request.RoomMask is null?area.Contains(point):
+                plannedWalls.Any(wall=>wall.Bounds.Contains(point))||reviewed.Floors.Any(tile=>tile.Bounds.Contains(point))||
+                Enumerable.Range(0,gridColumns*gridRows).Any(i=>reviewed.Request.RoomAt(i%gridColumns,i/gridColumns)&&reviewed.Request.RoomBounds(i%gridColumns,i/gridColumns).Contains(point)));
+            int overlap=origins.Count(point=>plannedWalls.Any(wall=>wall.Bounds.Contains(point)));
             report.Text=EditorLocalization.Format("RoomLayoutSummaryComplete",current.Walls.Length,current.Floors.Length,openings.Count,totalWidth+2*t,totalHeight+2*t)+" · "+
                 EditorLocalization.Format("RoomLayoutExisting",visible,overlap);
-            if(gridColumns>1||gridRows>1)report.Text+=" · "+EditorLocalization.Format("RoomLayoutGridSummary",gridColumns,gridRows,innerGap);
+            if(gridColumns>1||gridRows>1)report.Text+=" · "+EditorLocalization.Format("RoomLayoutGridSummary",gridColumns,gridRows,innerGap)+
+                " · "+EditorLocalization.Format("RoomLayoutRoomCount",current.Request.RoomCount);
             apply.IsEnabled=true;
         }
         foreach(var input in new[]{cx,cy,width,height,thickness,innerDoor}.Concat(doors.SelectMany(door=>new[]{door.Width,door.Offset})))input.TextChanged+=(_,_)=>Review();
         foreach(var door in doors)door.Enabled.IsCheckedChanged+=(_,_)=>Review();
         columns.SelectionChanged+=(_,_)=>Review();rows.SelectionChanged+=(_,_)=>Review();
+        allRooms.Click+=(_,_)=>{BuildRoomCells();Review();};
         material.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};floor.SelectionChanged+=(_,_)=>{RefreshMaterials();Review();};list.SelectionChanged+=(_,_)=>preview.Selected=list.SelectedItem;
         usePreset.Click+=(_,_) =>
         {
@@ -171,6 +206,7 @@ internal sealed class RoomLayoutWindow:Window
                 width.Text=Number(ready.Width);height.Text=Number(ready.Height);thickness.Text=Number(ready.Thickness);
                 columns.SelectedIndex=ready.Columns-1;rows.SelectedIndex=ready.Rows-1;innerDoor.Text=Number(ready.InnerDoorWidth);
                 gridExpander.IsExpanded=ready.Columns>1||ready.Rows>1;
+                BuildRoomCells(ready.RoomMask);
                 foreach(var door in doors)
                 {
                     var opening=ready.Openings.FirstOrDefault(x=>x.Side==door.Side);
@@ -192,7 +228,7 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetRow(preview,1);right.Children.Add(preview);Grid.SetRow(list,2);right.Children.Add(list);
         var review=StudioDialog.Section(T("RoomLayoutPreviewHeading"),right);Grid.SetColumn(review,2);Grid.SetRow(review,1);main.Children.Add(review);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
-        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;RefreshMaterials();Review();
+        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;BuildRoomCells();RefreshMaterials();Review();
         Closed+=(_,_)=>{wallImage.Source=floorImage.Source=null;wallBitmap?.Dispose();floorBitmap?.Dispose();};
     }
     /// <summary>Render the exact room interior and independent wall rectangles, including the actual open doorway.</summary>
@@ -210,7 +246,14 @@ internal sealed class RoomLayoutWindow:Window
             double scale=Math.Min((Bounds.Width-30)/(w+2*r.Thickness),(Bounds.Height-30)/(h+2*r.Thickness));
             Rect Map(Rect world)=>new((world.X-r.X)*scale+Bounds.Width/2,(world.Y-r.Y)*scale+Bounds.Height/2,
                 world.Width*scale,world.Height*scale);
-            context.DrawRectangle(Brush.Parse("#293242"),null,Map(new Rect(r.X-w/2,r.Y-h/2,w,h)));
+            if(r.RoomMask is null)context.DrawRectangle(Brush.Parse("#293242"),null,Map(new Rect(r.X-w/2,r.Y-h/2,w,h)));
+            else for(int j=0;j<r.Rows;j++)for(int i=0;i<r.Columns;i++)
+            {
+                if(!r.RoomAt(i,j))continue;
+                var cell=r.RoomBounds(i,j);
+                context.DrawRectangle(Brush.Parse("#293242"),null,Map(new Rect(cell.X-r.Thickness/2,cell.Y-r.Thickness/2,
+                    cell.Width+r.Thickness,cell.Height+r.Thickness)));
+            }
             foreach(var tile in review.Floors)
             {
                 bool active=Equals(tile,_selected);
