@@ -716,7 +716,7 @@
                   <StackPanel IsVisible="{Binding IsVisible, ElementName=SceneEmptyText}" Spacing="5" HorizontalAlignment="Center">
                     <StackPanel IsVisible="{Binding IsEnabled, ElementName=RunPreviewButton}" Spacing="7" HorizontalAlignment="Center" MaxWidth="310">
                       <!-- This is a workspace action shelf, not a demonstration project or documentation requirement. -->
-                      <Grid x:Name="EmptySceneQuickActions" IsVisible="False" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="5" RowSpacing="5">
+                      <Grid x:Name="EmptySceneQuickActions" IsVisible="False" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="5" RowSpacing="5">
                         <Button x:Name="EmptySceneAddObject" Grid.ColumnSpan="2" Classes="primary" Padding="8,6" HorizontalAlignment="Stretch"
                             Content="{DynamicResource EmptySceneAddObject}" ToolTip.Tip="{DynamicResource EmptySceneAddObjectHint}" Click="OnEmptySceneQuickClick"/>
                         <Button x:Name="EmptySceneReadySprite" Grid.Row="1" Padding="6,5" HorizontalAlignment="Stretch"
@@ -727,6 +727,8 @@
                             ToolTip.Tip="{DynamicResource EmptySceneImportSpriteHint}" Click="OnEmptySceneQuickClick">
                           <TextBlock Text="{DynamicResource EmptySceneImportSprite}" TextWrapping="Wrap" TextAlignment="Center" FontSize="12"/>
                         </Button>
+                        <Button x:Name="EmptySceneRoom" Grid.Row="2" Grid.ColumnSpan="2" Padding="6,5" HorizontalAlignment="Stretch"
+                            Content="{DynamicResource RoomLayoutTitle}" ToolTip.Tip="{DynamicResource RoomLayoutEmptyHint}" Click="OnEmptySceneQuickClick"/>
                       </Grid>
                       <StackPanel x:Name="EmptySceneFirstPlayerOffer" IsVisible="False" Spacing="4" HorizontalAlignment="Center">
                         <Button x:Name="EmptySceneFirstPlayerButton" Padding="12,7" HorizontalAlignment="Center"

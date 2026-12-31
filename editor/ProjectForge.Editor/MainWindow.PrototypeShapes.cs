@@ -35,6 +35,7 @@ public partial class MainWindow
         if(sender==EmptySceneAddObject)OnAddObjectClick(sender,args);
         else if(sender==EmptySceneReadySprite)await BrowsePrototypeSpritesAsync(project,scene);
         else if(sender==EmptySceneImportSprite)await ImportSpritesAsync(assign:true);
+        else if(sender==EmptySceneRoom)OnRoomLayoutClick(sender,args);
     }
 
     /// <summary>Only a truly unassigned empty 2D scene is eligible for the explicit first-player bootstrap.</summary>

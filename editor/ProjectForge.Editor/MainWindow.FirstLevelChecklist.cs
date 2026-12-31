@@ -82,6 +82,7 @@ public partial class MainWindow
                 Guide("FirstLevelPlayerMissing");
             });
         Role("Obstacle",obstacles,"FirstLevelObstacleMissing");
+        ActionRow("FirstLevelRoom",EditorLocalization.Get("RoomLayoutTitle"),()=>OnRoomLayoutClick(this,new RoutedEventArgs()));
         Role("Pickup",pickups,playerReady?"FirstLevelPickupMissing":"FirstLevelPickupNeedsPlayer");
         Role("Finish",finishes,playerReady?"FirstLevelFinishMissing":"FirstLevelFinishNeedsPlayer");
         menu.Items.Add(new Separator());
