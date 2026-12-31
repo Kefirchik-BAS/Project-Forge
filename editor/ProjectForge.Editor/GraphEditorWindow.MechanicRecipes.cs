@@ -13,9 +13,8 @@ internal sealed partial class GraphEditorWindow
     {
         var source=_draft.Document;
         var available=GraphMechanicRecipeCatalog.Compatible(_draft,entity.Id);
-        var dialog=new Window{Name="MechanicRecipesWindow",Title=T("MechanicRecipes"),Width=720,Height=510,
-            MinWidth=460,MinHeight=350,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new RowDefinitions("Auto,*,Auto"),ColumnDefinitions=new ColumnDefinitions("2*,3*"),ColumnSpacing=12,RowSpacing=8};
+        var dialog=new Window{Name="MechanicRecipesWindow",Title=T("MechanicRecipes"),Width=830,Height=590,
+            MinWidth=570,MinHeight=410,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var search=new TextBox{Name="MechanicSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
         GraphRuleRecipeCatalog.EventCategory[] categories=[GraphRuleRecipeCatalog.EventCategory.All,
             GraphRuleRecipeCatalog.EventCategory.Keyboard,GraphRuleRecipeCatalog.EventCategory.Area,
@@ -23,18 +22,24 @@ internal sealed partial class GraphEditorWindow
             GraphRuleRecipeCatalog.EventCategory.Sensor];
         var eventFilter=new ComboBox{Name="MechanicEventCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=categories.Select(c=>GraphRuleRecipeCatalog.EventCategoryLabel(c)+" ("+available.Count(m=>GraphMechanicRecipeCatalog.Matches(m,c))+")").ToArray(),SelectedIndex=0};
-        layout.Children.Add(new StackPanel{Spacing=6,Children={search,eventFilter}});
-        var list=new ListBox{Name="MechanicList"};Grid.SetRow(list,1);layout.Children.Add(list);
-        var right=new StackPanel{Spacing=6};
-        right.Children.Add(ObjectCard(entity));
-        var description=Label("");right.Children.Add(description);
+        var filters=new StackPanel{Spacing=6,Children={search,eventFilter}};
+        ConfigureStudioRecipeSearch(dialog,search);
+        var list=new ListBox{Name="MechanicList"};
+        list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<GraphMechanicRecipeCatalog.Mechanic>((mechanic,_)=>mechanic is null?new Border():
+            StudioRecipeRow(mechanic.Id,mechanic.Title,"⚡ "+NodeLabel(mechanic.First)+" ↔ "+NodeLabel(mechanic.Second),mechanic.Description));
+        var count=Label("");count.Name="MechanicRecipeCount";
+        var right=new StackPanel{Spacing=8};
+        var title=Label("",true);title.Name="StudioRecipeTitle";title.FontSize=16;
+        var description=Label("");
+        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={title,description}}));
+        var fields=new StackPanel{Spacing=5};
         var keyLabel=Label(T("ObjKey"));
         var keys=new ComboBox{Name="MechanicKey",HorizontalAlignment=HorizontalAlignment.Stretch};
-        right.Children.Add(keyLabel);right.Children.Add(keys);
+        fields.Children.Add(keyLabel);fields.Children.Add(keys);
         var pairLabel=Label(T("RulePairOther"));
         var pair=new ComboBox{Name="MechanicPair",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=T("RulePairChoose")};
         var pairPreview=new StackPanel{Spacing=3};
-        right.Children.Add(pairLabel);right.Children.Add(pair);right.Children.Add(pairPreview);
+        fields.Children.Add(pairLabel);fields.Children.Add(pair);fields.Children.Add(pairPreview);
         var xLabel=Label("");var x=new TextBox{Name="MechanicX",MaxLength=11};
         var yLabel=Label("");var y=new TextBox{Name="MechanicY",MaxLength=11};
         var xSwatch=new Border{Width=28,Height=28,CornerRadius=new CornerRadius(4),IsVisible=false};
@@ -43,18 +48,20 @@ internal sealed partial class GraphEditorWindow
         {
             var row=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};row.Children.Add(input);Grid.SetColumn(swatch,1);row.Children.Add(swatch);return row;
         }
-        right.Children.Add(xLabel);right.Children.Add(InputRow(x,xSwatch));right.Children.Add(yLabel);right.Children.Add(InputRow(y,ySwatch));
-        var preview=Label("");preview.Name="MechanicPreview";right.Children.Add(preview);
+        var xRow=InputRow(x,xSwatch);var yRow=InputRow(y,ySwatch);
+        fields.Children.Add(xLabel);fields.Children.Add(xRow);fields.Children.Add(yLabel);fields.Children.Add(yRow);
+        var parameterSurface=StudioDialog.Section(T("StudioMechanicParameters"),fields);right.Children.Add(parameterSurface);
+        var preview=Label("");preview.Name="MechanicPreview";
+        right.Children.Add(StudioDialog.Section(T("StudioRecipeReview"),preview));
         var libraryName=new TextBox{Name="MechanicLibraryName",MaxLength=72,PlaceholderText=T("ObjName")};
         var libraryStatus=Label("");libraryStatus.Name="MechanicLibraryStatus";
-        right.Children.Add(Label(T("RecipeLibraryName")));right.Children.Add(libraryName);right.Children.Add(libraryStatus);
+        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={Label(T("RecipeLibraryName")),libraryName,libraryStatus}}));
         right.Children.Add(Label(T("MechanicHelp")));
-        var scroll=new ScrollViewer{Content=right};Grid.SetColumn(scroll,1);Grid.SetRowSpan(scroll,2);layout.Children.Add(scroll);
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right};
-        var add=MakeButton("MechanicCreate",()=>{});add.Name="MechanicCreate";buttons.Children.Add(add);
+        var add=MakeButton("MechanicCreate",()=>{});add.Name="MechanicCreate";add.Classes.Add("primary");buttons.Children.Add(add);
         var save=MakeButton("ObjScriptLibrarySave",()=>{});save.Name="MechanicLibrarySave";buttons.Children.Add(save);
-        var cancel=MakeButton("Cancel",()=>dialog.Close(null));buttons.Children.Add(cancel);Grid.SetColumnSpan(buttons,2);Grid.SetRow(buttons,2);layout.Children.Add(buttons);
-        dialog.Content=layout;
+        var cancel=MakeButton("Cancel",()=>dialog.Close(null));buttons.Children.Add(cancel);
+        BuildStudioRecipeCatalog(dialog,entity,filters,list,count,right,buttons);
         SceneGraphDraft.PreparedMechanic? prepared=null;bool changing=false,busy=false;
         string? configured=null;
         void EnableSave()=>save.IsEnabled=!busy&&prepared is not null&&ReferenceEquals(source,_draft.Document)&&
@@ -110,7 +117,8 @@ internal sealed partial class GraphEditorWindow
             try
             {
                 var mechanic=list.SelectedItem as GraphMechanicRecipeCatalog.Mechanic;
-                description.Text=mechanic?.Description??T("ObjScriptLibrarySelect");
+                title.Text=mechanic?.Title??T("ObjScriptLibrarySelect");
+                description.Text=mechanic?.Description??"";
                 if(configured!=mechanic?.Id)
                 {
                     configured=mechanic?.Id;libraryName.Text=GraphNodeNotes.Preview(mechanic?.Title??"",72);libraryStatus.Text="";
@@ -123,8 +131,9 @@ internal sealed partial class GraphEditorWindow
                 var others=otherIds.Select(id=>_scene.Entities.Single(e=>e.Id==id)).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id)
                     .Select(e=>new Choice(e.Id,e.Name+" ["+e.Id.ToString("N")+"]")).ToArray();
                 pair.ItemsSource=others;pair.SelectedIndex=others.Length==1?0:-1;
-                xLabel.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
-                yLabel.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity;
+                xLabel.IsVisible=xRow.IsVisible=x.IsVisible=mechanic is not null&&mechanic.Values!=GraphMechanicRecipeCatalog.Settings.None;
+                yLabel.IsVisible=yRow.IsVisible=y.IsVisible=mechanic?.Values is GraphMechanicRecipeCatalog.Settings.Light or GraphMechanicRecipeCatalog.Settings.Velocity or GraphMechanicRecipeCatalog.Settings.Tint or GraphMechanicRecipeCatalog.Settings.Opacity;
+                parameterSurface.IsVisible=keys.IsVisible||pair.IsVisible||x.IsVisible||y.IsVisible;
                 xLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicRadius",GraphMechanicRecipeCatalog.Settings.Velocity=>"MechanicVelocityX",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintStart",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityStart",_=>"MechanicOpacity"});
                 yLabel.Text=T(mechanic?.Values switch{GraphMechanicRecipeCatalog.Settings.Light=>"MechanicIntensity",GraphMechanicRecipeCatalog.Settings.Tint=>"MechanicTintEnd",GraphMechanicRecipeCatalog.Settings.Opacity=>"MechanicOpacityEnd",_=>"MechanicVelocityY"});
                 bool tint=mechanic?.Values==GraphMechanicRecipeCatalog.Settings.Tint;
@@ -144,6 +153,7 @@ internal sealed partial class GraphEditorWindow
             changing=true;
             try{list.ItemsSource=results;list.SelectedItem=results.FirstOrDefault(m=>m.Id==selected?.Id)??results.FirstOrDefault();}
             finally{changing=false;}
+            count.Text=EditorLocalization.Format("StudioMechanicRecipeCount",results.Length);
             Select();
         }
         search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};

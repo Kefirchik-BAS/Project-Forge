@@ -332,6 +332,16 @@ public partial class MainWindow
                     top.X>=0&&top.Y>=0&&bottom.X<=objects.ClientSize.Width+1&&bottom.Y<=objects.ClientSize.Height+1);
                 if(selectedTitle.Text!=door.Name||!AllQuickVisible()||!ready.IsEnabled||!custom.IsEnabled)
                     throw new Exception("Object quick actions were not visible with the exact selected object.");
+                var objectGrip=Find<GridSplitter>(objects,"StudioObjectNavigatorDivider");
+                var objectCard=Find<Grid>(objects,"StudioObjectNavigatorOwner");
+                var doorRow=actualObjects.GetVisualDescendants().OfType<Grid>()
+                    .SingleOrDefault(row=>row.Name=="StudioObjectNavigatorRow"&&Equals(row.Tag,door.Id));
+                if(!objectGrip.IsEffectivelyVisible||!Equals(objectCard.Tag,door.Id)||
+                    ToolTip.GetTip(objectCard)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                    !objectCard.GetVisualDescendants().OfType<Image>().Any(image=>Equals(image.Tag,door.Id)&&image.Source is not null)||
+                    doorRow is null||Find<TextBlock>(doorRow,"StudioObjectNavigatorName").Text!=door.Name||
+                    ToolTip.GetTip(doorRow)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true)
+                    throw new Exception("Object navigator lost the actual owner preview or the readable exact object row.");
                 var referenceKind=Find<ComboBox>(objects,"ObjectScriptsReferenceKind");
                 var referenceRows=Find<ListBox>(objects,"ObjectScriptsReferences");
                 var previewTitle=Find<TextBlock>(objects,"ObjectScriptsReferenceTitle");
@@ -354,7 +364,9 @@ public partial class MainWindow
                 referenceKind.SelectedIndex=0;
                 actualObjects.SelectedIndex=1;
                 await Task.Delay(50);
-                if(selectedTitle.Text!=crate.Name||!AllQuickVisible()) throw new Exception("Quick actions lost the selected object.");
+                if(selectedTitle.Text!=crate.Name||!AllQuickVisible()||
+                    !Equals(Find<Grid>(objects,"StudioObjectNavigatorOwner").Tag,crate.Id))
+                    throw new Exception("Quick actions and owner preview lost the selected object.");
                 CaptureTestWindow(objects,"studio-object-mechanics");
                 objects.Width=630;objects.Height=440;
                 await Task.Delay(100);
