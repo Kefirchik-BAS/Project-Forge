@@ -102,6 +102,35 @@ public partial class MainWindow
                 throw new Exception("Saving a selection set changed scene or history");
             OriginalFiles();OriginalProtectionAndView();
 
+            // Combine multiple complete saved sets and a live selection by exact identity, without modifying their bytes.
+            var other=new SceneSelectionSet(Guid.NewGuid(),baseline.SceneId,"Other set",new[]{parent.Id,outside.Id}.Order().ToArray());
+            var twoSets=store.Add(store.Read(),other);
+            var union=SelectionSetCombinePlan.Review(baseline,[parent.Id],[stored,other],SelectionSetCombineMode.Union);
+            var overlap=SelectionSetCombinePlan.Review(baseline,[parent.Id,child.Id],[stored],SelectionSetCombineMode.Intersect);
+            var subtract=SelectionSetCombinePlan.Review(baseline,[parent.Id,child.Id],[stored],SelectionSetCombineMode.Subtract);
+            var xor=SelectionSetCombinePlan.Review(baseline,[parent.Id,child.Id],[stored],SelectionSetCombineMode.SymmetricDifference);
+            if(!union.CanApply||union.Ids.Length!=4||union.Added!=3||union.Removed!=0||
+                !overlap.Ids.SequenceEqual([child.Id])||!subtract.Ids.SequenceEqual([parent.Id])||
+                !xor.Ids.SequenceEqual([parent.Id,locked.Id])||
+                SelectionSetCombinePlan.Review(baseline,[parent.Id],[stored,other],SelectionSetCombineMode.CommonToAll).CanApply)
+                throw new Exception("Saved selection combination arithmetic was incorrect.");
+            RefreshHierarchy(parent.Id);
+            var combineMenu=Menu();Click(combineMenu.Items.OfType<MenuItem>().Single(i=>i.Name=="SceneSelectionCombine"),MenuItem.ClickEvent);
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="SceneSelectionCombineWindow"),"Selection combination did not open.");
+            var combined=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SceneSelectionCombineWindow");
+            Find<ComboBox>(combined,"SelectionCombineMode").SelectedIndex=(int)SelectionSetCombineMode.Union;
+            Click(Find<Button>(combined,"SelectionCombineMarkAll"),Button.ClickEvent);
+            await Until(()=>Find<Button>(combined,"SelectionCombineApply").IsEnabled&&
+                Find<ListBox>(combined,"SelectionCombineRows").Items.OfType<ForgeSceneEntity>().Count()==4,"Selection union review unavailable.");
+            await Task.Delay(100);CaptureTestWindow(combined,"scene-selection-combination");
+            Click(Find<Button>(combined,"SelectionCombineApply"),Button.ClickEvent);
+            await Until(()=>!combined.IsVisible&&!_confirming&&SelectedIds().Length==4,"Reviewed union did not select all four exact UUIDs.");
+            if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges||store.Read().Digest!=twoSets.Digest||
+                !SelectedIds().ToHashSet().SetEquals(union.Ids))
+                throw new Exception("Selection combination modified scene, saved sets or exact membership.");
+            OriginalFiles();OriginalProtectionAndView();
+            store.Remove(store.Read(),other);
+
             // Recall exact UUIDs through a folded branch and a text filter incompatible with the set.
             RefreshHierarchy(parent.Id);
             ToggleHierarchyCollapse(parent.Id);

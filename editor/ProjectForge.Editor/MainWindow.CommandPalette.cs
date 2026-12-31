@@ -75,6 +75,7 @@ public partial class MainWindow
         if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
         if (_layoutOpen) yield return Tool("SceneHistoryTitle", "история сцены отмена возврат snapshots scene history undo redo", OnSceneHistoryReviewClick);
         if (_layoutOpen) yield return Tool("SceneSelectionSetsManage", "наборы выделения сохранить группу uuid saved selection sets", OnSceneSelectionSetsManageClick);
+        if (CanUseSceneSelectionSets()) yield return Tool("SelectionCombineTitle", "наборы выделения объединить пересечение исключить toggle selection set combine union intersection", OnSceneSelectionCombineClick);
         if (HierarchyCollapseAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyCollapseAll", "дерево свернуть ветви collapse hierarchy", OnHierarchyCollapseAllClick);
         if (HierarchyExpandAllButton.IsEnabled && HierarchyCollapseActions.IsVisible) yield return Tool("HierarchyExpandAll", "дерево раскрыть ветви expand hierarchy", OnHierarchyExpandAllClick);
         if (HierarchySelectParentButton.IsEnabled) yield return Tool("HierarchySelectParent", "выделить родитель уровень вверх select parent ascend", OnHierarchySelectParentClick);
