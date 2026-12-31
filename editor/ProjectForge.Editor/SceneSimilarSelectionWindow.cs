@@ -45,18 +45,21 @@ internal sealed class SceneSimilarSelectionWindow : Window
         foreach (var type in source.Components.Select(c=>c.TypeId).Distinct(StringComparer.Ordinal)
                      .Where(id=>id.Length>0 && id!="forge.transform2d").OrderBy(id=>id,StringComparer.Ordinal))
         {
-            string label = type switch
-            {
-                "forge.sprite2d" => T("SimilarSceneSprite"), "forge.sprite_region2d" => T("SimilarSceneRegion"),
-                "forge.collider2d.box" => T("SimilarSceneCollider"), "forge.material2d" => T("SimilarSceneMaterial"),
-                "forge.sprite_animation2d" => T("SimilarSceneAnimation"), "forge.csharp_behaviour2d" => T("SimilarSceneScript"),
-                "forge.point_light2d" => T("SimilarSceneLight"), "forge.particle_emitter2d" => T("SimilarSceneParticles"),
-                _ => type
-            };
+            string label = ComponentLabel(type);
             result.Add(new(SimilarSceneKind.Component,type,null,EditorLocalization.Format("SimilarSceneComponent",label)));
         }
         return result.ToArray();
     }
+    /// <summary>Show the same friendly labels in the inspector and scene filters.</summary>
+    internal static string ComponentLabel(string type) => type switch
+    {
+        "forge.sprite2d" => T("SimilarSceneSprite"), "forge.sprite_region2d" => T("SimilarSceneRegion"),
+        "forge.collider2d.box" => T("SimilarSceneCollider"), "forge.material2d" => T("SimilarSceneMaterial"),
+        "forge.sprite_animation2d" => T("SimilarSceneAnimation"), "forge.csharp_behaviour2d" => T("SimilarSceneScript"),
+        "forge.point_light2d" => T("SimilarSceneLight"), "forge.particle_emitter2d" => T("SimilarSceneParticles"),
+        _ => type
+    };
+
     /// <summary>Resolve every exact match in stored order; no file IO or derived runtime state.</summary>
     internal static Guid[] Match(ForgeSceneManifest scene, SimilarSceneCriterion criterion,
         bool exclude, IReadOnlySet<Guid> hidden, IReadOnlySet<Guid> locked) =>

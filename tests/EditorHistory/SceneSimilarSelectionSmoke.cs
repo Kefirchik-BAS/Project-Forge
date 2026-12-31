@@ -34,6 +34,12 @@ public partial class MainWindow
         var source=Sprite(sheet,crop);var same=Sprite(sheet,crop,false);
         var differentCrop=Sprite(sheet,new TileSourceRect(16,0,16,16));var full=Sprite(sheet,null);
         var differentFile=Sprite(other,crop);var plain=new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Twin"};
+        var requirements=new Dictionary<string,bool>{{"forge.sprite2d",true},{"forge.sprite_region2d",false}};
+        if(!SceneComponentQueryWindow.Matches(full,requirements) || SceneComponentQueryWindow.Matches(source,requirements) ||
+            SceneComponentQueryWindow.Matches(plain,requirements) ||
+            !SceneComponentQueryWindow.Combine([same.Id,source.Id],[source.Id,full.Id],1).SequenceEqual(new[]{same.Id,source.Id,full.Id}) ||
+            !SceneComponentQueryWindow.Combine([same.Id,source.Id],[source.Id,full.Id],2).SequenceEqual(new[]{same.Id}))
+            throw new Exception("Component query confused component presence or duplicate object names");
         await _projectService.SaveSceneAsync(project,scene with{Entities=[source,same,differentCrop,full,differentFile,plain]});
         await ShowProjectAsync(project);
         project=_currentProject!;var before=_currentScene!;

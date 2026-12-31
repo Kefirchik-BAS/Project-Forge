@@ -76,6 +76,7 @@
           <MenuItem x:Name="PasteObjectsMenu" Header="{DynamicResource PasteObjectsMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="PasteOriginalMenu" Header="{DynamicResource PasteOriginalMenu}" IsEnabled="False" Click="OnObjectClipboardClick"/>
           <MenuItem x:Name="SceneObjectFindMenu" Header="{DynamicResource SceneObjectFindMenu}" Click="OnSceneObjectFinderClick"/>
+          <MenuItem Header="{DynamicResource ComponentQueryTitle}" Click="OnComponentQueryClick"/>
           <MenuItem x:Name="SceneSimilarSelectionMenu" IsEnabled="False" Header="{DynamicResource SimilarSceneTitle}" Click="OnSceneSimilarSelectionClick"/>
           <MenuItem x:Name="FocusObjectsMenu" Header="{DynamicResource FocusObjectsMenu}" Click="OnObjectClipboardClick"/>
           <MenuItem Header="{DynamicResource MenuDuplicate}" Click="OnEditClick" />
@@ -784,6 +785,8 @@
             <Button Grid.Column="1" Content="＋" Tag="Right" Click="OnExpandSections" ToolTip.Tip="{DynamicResource ForgeExpandSections}" AutomationProperties.Name="{DynamicResource ForgeExpandSections}"/>
             <Button Grid.Column="2" Content="−" Tag="Right" Click="OnFoldSections" ToolTip.Tip="{DynamicResource ForgeFoldSections}" AutomationProperties.Name="{DynamicResource ForgeFoldSections}"/>
           </Grid>
+          <Button IsVisible="{Binding IsVisible, ElementName=InspectorSectionCommands}" Content="{DynamicResource ComponentQueryTitle}"
+              HorizontalAlignment="Stretch" Click="OnComponentQueryClick" ToolTip.Tip="{DynamicResource ComponentQueryHelp}"/>
         </StackPanel>
         <ScrollViewer x:Name="InspectorScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><Border Background="{StaticResource ForgePaper}" Padding="0,4,10,12">
         <StackPanel Spacing="5">
