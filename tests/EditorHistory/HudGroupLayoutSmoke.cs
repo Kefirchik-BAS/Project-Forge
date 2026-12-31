@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
@@ -57,6 +58,12 @@ public partial class MainWindow
             var snapEnabled = Find<CheckBox>(editor, "HudStudioSnapEnabled");
             var guides = Find<CheckBox>(editor, "HudStudioAnchorGuides");
             var anchor = Find<ComboBox>(editor, "HudStudioAnchor");
+            var aspect = Find<ComboBox>(editor, "HudPreviewAspect");
+            var directAspects=Find<StackPanel>(editor,"HudStudioAspectQuick");
+            var direct=directAspects.Children.OfType<ToggleButton>().ToArray();
+            if(direct.Length!=5)throw new Exception("HUD direct format choices omitted a supported aspect.");
+            await Until(()=>directAspects.IsEffectivelyVisible&&!aspect.IsEffectivelyVisible&&direct[0].IsChecked==true,
+                "HUD roomy canvas did not expose direct aspect choices.");
             double originalWindowWidth = editor.Width, originalBoundsWidth = editor.Bounds.Width;
             void CheckCompactFields()
             {
@@ -81,6 +88,8 @@ public partial class MainWindow
             editor.Width = editor.MinWidth;
             await Until(() => editor.Bounds.Width <= editor.MinWidth + 2 && layer.Bounds.Width > 100, "HUD minimum width not arranged.");
             CheckCompactFields();CheckQuickActions();
+            await Until(()=>!directAspects.IsEffectivelyVisible&&aspect.IsEffectivelyVisible,
+                "HUD narrow canvas did not switch to the compact aspect selector.");
             editor.Width = originalWindowWidth;
             await Until(() => Math.Abs(editor.Bounds.Width - originalBoundsWidth) < 3 && layer.Bounds.Width > 200, "HUD normal width not restored.");
             if (!guides.IsChecked.GetValueOrDefault() || !layer.ShowAnchorGuides || anchor.SelectedIndex != (int)HudAnchor.TopLeft ||
@@ -109,8 +118,15 @@ public partial class MainWindow
                 "HUD selected meter settings missing.");
             if (Find<StackPanel>(editor, "HudStudioImageGroup").IsEffectivelyVisible)
                 throw new Exception("HUD meter exposed unrelated image settings.");
-            var aspect = Find<ComboBox>(editor, "HudPreviewAspect");
-            aspect.SelectedIndex = 1;
+            var selectedType=Find<TextBlock>(editor,"HudStudioSelection");
+            if(!selectedType.Text!.StartsWith(EditorLocalization.Get("HudStudioTypeMeter"),StringComparison.Ordinal)||
+                ToolTip.GetTip(selectedType)?.ToString()?.Contains(c.Id.ToString("D"),StringComparison.Ordinal)!=true)
+                throw new Exception("HUD inspector did not show the actual selected element type and exact identity.");
+            await Until(()=>directAspects.IsEffectivelyVisible&&direct.All(b=>b.IsEffectivelyVisible&&b.Bounds.Width>=30),
+                "HUD direct aspect buttons did not fit after restoring the window.");
+            direct[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(aspect.SelectedIndex!=1||direct[1].IsChecked!=true||direct.Count(b=>b.IsChecked==true)!=1)
+                throw new Exception("HUD direct choice did not update the shared aspect index.");
             await Until(() => layer.Bounds.Height > 1 && Math.Abs(layer.Bounds.Width - layer.Bounds.Height * 16d / 9) < 3,
                 "HUD studio did not show the actual 16:9 preview.");
             CaptureTestWindow(editor, "hud-studio-anchor");
@@ -133,7 +149,7 @@ public partial class MainWindow
                 warnings.SelectedIndex = portraitIndex;
                 CaptureTestWindow(sizeDialog!, "hud-studio-size-audit");
                 Find<Button>(sizeDialog!, "HudStudioSizeOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(() => !sizeDialog!.IsVisible && layer.Selected?.Invoke() == bottomLeft.Id && aspect.SelectedIndex == 4,
+                await Until(() => !sizeDialog!.IsVisible && layer.Selected?.Invoke() == bottomLeft.Id && aspect.SelectedIndex == 4 && direct[4].IsChecked==true,
                     "HUD size review did not navigate to the correct element and aspect.");
                 if (!ReferenceEquals(beforeReview, layer.Document!()))
                     throw new Exception("HUD size review changed the authored document.");
@@ -373,7 +389,10 @@ public partial class MainWindow
             Point At(Point point) => layer.TranslatePoint(point, editor) ?? throw new Exception("HUD marquee position");
             layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(start), 1,
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.Alt, 1));
-            if(aspect.IsEnabled)throw new Exception("HUD aspect selector remained available during an active gesture.");
+            var quick=Find<StackPanel>(editor,"HudStudioAspectQuick").Children.OfType<ToggleButton>().ToArray();
+            if(aspect.IsEnabled||quick.Any(b=>b.IsEnabled))throw new Exception("HUD aspect selectors remained available during an active gesture.");
+            quick[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(aspect.SelectedIndex!=0||quick[0].IsChecked!=true)throw new Exception("Direct HUD aspect changed captured gesture geometry.");
             aspect.SelectedIndex=1;
             if(aspect.SelectedIndex!=0)throw new Exception("HUD aspect selection changed captured gesture geometry.");
             layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, layer, pointer, editor, At(end), 2,

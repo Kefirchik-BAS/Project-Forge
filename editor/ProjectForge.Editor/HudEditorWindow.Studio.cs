@@ -121,8 +121,19 @@ internal sealed partial class HudEditorWindow
     private void RefreshHudStudioProperties(HudText? item)
     {
         _studioHudSelection.IsVisible = item is not null;
-        _studioHudSelection.Text = item?.Text.Replace('\n', ' ').Replace('\r', ' ') ?? "";
-        ToolTip.SetTip(_studioHudSelection, _studioHudSelection.Text);
+        if(item is null)
+        {
+            _studioHudSelection.Text="";
+            ToolTip.SetTip(_studioHudSelection,null);
+        }
+        else
+        {
+            string type=T(item switch {HudButton=>"HudStudioTypeButton",HudMeter=>"HudStudioTypeMeter",
+                HudImage=>"HudStudioTypeImage",_=>"HudStudioTypeText"});
+            string caption=item.Text.Replace('\n',' ').Replace('\r',' ').Trim();
+            _studioHudSelection.Text=caption.Length==0?type:type+" · "+caption;
+            ToolTip.SetTip(_studioHudSelection,_studioHudSelection.Text+"\n"+item.Id.ToString("D"));
+        }
         _studioHudEmpty.IsVisible = item is null;
         _studioHudFields.IsVisible = item is not null;
         _studioHudBinding.IsVisible = item is not null && item is not HudButton && item is not HudImage;

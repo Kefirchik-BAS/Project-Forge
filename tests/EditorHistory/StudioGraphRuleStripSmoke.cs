@@ -68,6 +68,15 @@ public partial class MainWindow
             string Short(Guid id) => id.ToString("N")[..8];
             static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Border Card(Guid id) => canvas.GetVisualDescendants().OfType<Border>().Single(c => Equals(c.Tag, id));
+            bool HasRole(Guid id,string glyph,string color)
+            {
+                if(Card(id).Child is not Canvas content||content.Children.FirstOrDefault() is not Border header||
+                    header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not TextBlock label)return false;
+                return brush.Color==Avalonia.Media.Color.Parse(color)&&label.Text?.StartsWith(glyph,StringComparison.Ordinal)==true;
+            }
+            if(!HasRole(start,"⚡ ","#54313F")||!HasRole(branch,"◇ ","#45375F")||
+                !HasRole(yes,"▶ ","#25473F")||!HasRole(end,"■ ","#343D49"))
+                throw new Exception("Studio graph node role colors or glyphs were not rendered by the actual cards.");
             bool InView(Guid id)
             {
                 var card = Card(id);
