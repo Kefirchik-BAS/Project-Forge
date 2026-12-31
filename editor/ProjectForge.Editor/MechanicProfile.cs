@@ -21,6 +21,24 @@ internal sealed record MechanicProfile(string[] Genres, string[] Include, string
         ["Tile"]=["TileRoute","TilePatrol","TopDownPlayer","FollowCamera","SolidCollider","Portal","Pickup","Interact"]
     };
 
+    // Independent ready scripts use exact catalogue IDs, not translated titles or native preset IDs.
+    // These are recommendations only; custom native preset inclusions and exclusions retain their own meaning.
+    internal static readonly IReadOnlyDictionary<string,string[]> ReadyScriptPacks = new Dictionary<string,string[]>(StringComparer.Ordinal)
+    {
+        ["TopDown"]=["free-wasd","held-velocity","movement-animation","movement-sound","area-key-sound","parameter-velocity","parameter-rotation","sensor-visitor-light"],
+        ["Platform"]=["held-velocity","key-impulse","key-brake","movement-animation","contact-impulse","clip-show","marker-particles","parameter-velocity"],
+        ["Role"]=["resource-recharge","resource-drain","stock-restock","area-recharge","area-key-count","counter-color","resource-low-opacity","resource-empty-sound"],
+        ["Survival"]=["resource-drain","area-resource-drain","resource-low-light","resource-low-opacity","contact-counter","movement-sound","sensor-zone-sound-once","parameter-particle-loop"],
+        ["Puzzle"]=["visibility-toggle","timed-visibility","one-shot-area","parameter-position","parameter-light","parameter-mirror","area-key-tint","counter-visibility"],
+        ["Adventure"]=["area-key-animation","area-key-sound","area-key-count","area-visibility","counter-visibility","clip-show","clip-opacity","parameter-material-sound"],
+        ["Physics2D"]=["held-velocity","key-impulse","angular-impulse","key-brake","contact-impulse","parameter-angular-speed","parameter-velocity","contact-mirror"],
+        ["Tile"]=["free-wasd","held-movement","key-position-pair","parameter-position","parameter-translate","movement-animation","area-key-light","sensor-zone-opacity"],
+    };
+
+    /// <summary>Union the selected genres without duplicates; omit retired or unknown ready-script identities.</summary>
+    internal HashSet<string> ResolveReadyScripts()=>Genres.Where(ReadyScriptPacks.ContainsKey).SelectMany(g=>ReadyScriptPacks[g])
+        .Where(ReadyObjectScriptGuide.IsKnownId).ToHashSet(StringComparer.Ordinal);
+
     internal static MechanicProfile Empty => new([],[],[]);
 
     /// <summary>Manual exclusions apply across every selected genre.</summary>

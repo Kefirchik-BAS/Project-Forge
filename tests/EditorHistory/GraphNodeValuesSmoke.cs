@@ -1411,6 +1411,8 @@ public partial class MainWindow
                 (await ProjectObjectScriptLibrary.ReadSelectedAsync(project,libraryEntry)).Name!="Independent library toggle")
                 throw new Exception("Invalid catalog projection, duplicate or exact package read.");
             Select(objects,b.Id);
+            var genreProfile=new MechanicProfile(["Puzzle","Physics2D"],[],[]);
+            editor.ReadyScriptProfileForSmoke=genreProfile;
             var attach=Find<Button>(objects,"ObjectScriptLibraryAttach");
             await Until(()=>attach.IsEnabled,"Library attach unavailable.");Click(attach);
             await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptLibraryWindow"),"Library picker unavailable.");
@@ -1421,6 +1423,25 @@ public partial class MainWindow
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
             await Until(()=>libraryList.Items.Count==122,"Ready built-in script source unavailable.");
+            var genreFilter=Find<CheckBox>(library,"ObjectScriptLibraryGenresOnly");
+            var genreIds=genreProfile.ResolveReadyScripts();
+            if(!genreFilter.IsEffectivelyVisible||genreFilter.IsChecked==true)throw new Exception("Genre filter is missing or unexpectedly active in the full catalogue.");
+            genreFilter.IsChecked=true;
+            await Until(()=>libraryList.Items.Count==genreIds.Count&&libraryConfirm.IsEnabled,"Genre recommendations did not prioritize available entries.");
+            if(!libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Select(entry=>entry.File).ToHashSet().SetEquals(genreIds)||
+                !Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(EditorLocalization.Get("ObjScriptGenreRecommended"))||
+                !ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
+                throw new Exception("Mixed genres lost an exact recommendation or edited the graph.");
+            CaptureTestWindow(library,"studio-script-genre-recommendations");
+            var genreSearch=Find<TextBox>(library,"ObjectScriptLibrarySearch");
+            genreSearch.Text="parameter-velocity";
+            await Until(()=>libraryList.Items.Count==1&&!libraryConfirm.IsEnabled,"Incompatible genre recommendation was not blocked.");
+            var compatibleGenre=Find<CheckBox>(library,"ObjectScriptLibraryCompatible");
+            compatibleGenre.IsChecked=true;
+            await Until(()=>libraryList.Items.Count==0&&!libraryConfirm.IsEnabled,"Genre filter ignored compatibility.");
+            compatibleGenre.IsChecked=false;genreSearch.Text="";genreFilter.IsChecked=false;
+            await Until(()=>libraryList.Items.Count==122,"Genre reset did not restore the full catalog.");
+            editor.ReadyScriptProfileForSmoke=null;
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
             await Until(()=>libraryList.Items.Count==18,"Animation purpose did not include combined scripts.");
@@ -3869,6 +3890,15 @@ public partial class MainWindow
         if(entries.Length!=122||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=122||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
+        // Mixed genres are a read-only union of real editable script identities, independent of custom native presets.
+        if(!MechanicProfile.ReadyScriptPacks.Keys.ToHashSet().SetEquals(MechanicProfile.Packs.Keys)||
+            MechanicProfile.ReadyScriptPacks.Any(pack=>pack.Value.Length!=8||pack.Value.Distinct().Count()!=8||
+                pack.Value.Any(id=>!entries.Any(entry=>entry.File==id)))||MechanicProfile.Empty.ResolveReadyScripts().Count!=0)
+            throw new Exception("Ready genre suggestions contain unknown, duplicate or missing script identities.");
+        var mixedProfile=new MechanicProfile(["Puzzle","Physics2D","Puzzle","unknown"],["Player"],["Interact"]);
+        var expectedGenres=MechanicProfile.ReadyScriptPacks["Puzzle"].Concat(MechanicProfile.ReadyScriptPacks["Physics2D"]).ToHashSet();
+        if(!mixedProfile.ResolveReadyScripts().SetEquals(expectedGenres))
+            throw new Exception("Mixed genre recommendations were not an exact stable union.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
         if(Environment.GetEnvironmentVariable("FORGE_TEST_BACKEND_PROFILE")!="1")
         {

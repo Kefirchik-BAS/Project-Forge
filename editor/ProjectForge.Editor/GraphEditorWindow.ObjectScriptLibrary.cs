@@ -10,6 +10,10 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     private ReadyObjectScriptFavorites? _readyScriptFavorites;
+#if FORGE_EDITOR_TEST
+    // An isolated profile for the existing window smoke; never read or write a real user's preferences.
+    internal MechanicProfile? ReadyScriptProfileForSmoke {get;set;}
+#endif
 
     /// <summary>Draw the exact authored event traversal, preserving true/false branches without executing the package.</summary>
     private static void BuildObjectScriptFlowPreview(StackPanel host,GraphDocument package)
@@ -109,6 +113,13 @@ internal sealed partial class GraphEditorWindow
     {
         readyOnly=readyOnly&&entity is not null;
         var favorites=_readyScriptFavorites??=ReadyObjectScriptFavorites.LoadDefault();
+        // Capture the current project profile once for this review. A genre never changes the graph or adds components.
+        var profile=MechanicProfile.Load(MechanicProfile.Location(_project.ProjectFilePath));
+#if FORGE_EDITOR_TEST
+        profile=ReadyScriptProfileForSmoke??profile;
+#endif
+        var suggested=profile.ResolveReadyScripts();
+        bool ForGenre(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn&&suggested.Contains(entry.File);
         var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
             Width=850,Height=590,MinWidth=570,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
@@ -143,7 +154,10 @@ internal sealed partial class GraphEditorWindow
         var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
         var favoriteOnly=new CheckBox{Name="ObjectScriptLibraryFavoritesOnly",Content=Label(T("ObjScriptFavoritesOnly")),IsVisible=false};
         ToolTip.SetTip(favoriteOnly,T("ObjScriptFavoritesHelp"));
-        var switches=new WrapPanel{Children={compatible,favoriteOnly}};
+        var genreOnly=new CheckBox{Name="ObjectScriptLibraryGenresOnly",Content=Label(T("ObjScriptGenresOnly")),
+            IsVisible=false,IsChecked=readyOnly&&suggested.Count>0};
+        ToolTip.SetTip(genreOnly,T("ObjScriptGenresHelp"));
+        var switches=new WrapPanel{Children={compatible,favoriteOnly,genreOnly}};
         Grid.SetRow(switches,4);left.Children.Add(switches);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
         Grid.SetRow(list,5);left.Children.Add(list);
@@ -193,6 +207,8 @@ internal sealed partial class GraphEditorWindow
                 FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
             row.Children.Add(new TextBlock{Text=category,FontSize=11,Opacity=.8,IsVisible=entry.IsBuiltIn,
                 TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
+            if(ForGenre(entry))row.Children.Add(new TextBlock{Name="StudioScriptGenreBadge",Text=T("ObjScriptGenreRecommended"),
+                FontSize=11,Foreground=Brush.Parse("#FFC678"),TextWrapping=TextWrapping.Wrap});
             row.Children.Add(new TextBlock{Text=compatibility,FontSize=11,Opacity=.85,IsVisible=entity is not null,
                 Foreground=unavailable.ContainsKey(entry)||entry.Package is null?Brush.Parse("#FFA78F"):Brush.Parse("#A4D7B3")});
             ToolTip.SetTip(row,entry.ToString()+"\n"+category+"\n"+(unavailable.GetValueOrDefault(entry)??compatibility));
@@ -230,6 +246,7 @@ internal sealed partial class GraphEditorWindow
                     +(selected.Package.Variables.Length==0?"":"\n"+EditorLocalization.Format("ObjScriptPreviewVariables",
                         string.Join(", ",selected.Package.Variables.Take(16).Select(v=>v.Name))+
                         (selected.Package.Variables.Length>16?" …":"")))
+                    +(ForGenre(selected)?"\n"+T("ObjScriptGenreRecommended"):"")
                     +(entity is null?"":"\n"+(unavailable.GetValueOrDefault(selected)??T("ObjScriptLibraryAvailable")));
             if(!ReferenceEquals(previewed,selected))
             {
@@ -247,14 +264,16 @@ internal sealed partial class GraphEditorWindow
             var category=categories[Math.Max(0,eventFilter.SelectedIndex)];
             var purpose=sourceFilter.SelectedIndex==1?purposes[Math.Max(0,purposeFilter.SelectedIndex)]:ReadyObjectScriptGuide.Purpose.All;
             bool onlyFavorites=sourceFilter.SelectedIndex==1&&favoriteOnly.IsChecked==true;
-            return CurrentListing().Entries.Where(entry=>(!onlyFavorites||favorites.Contains(entry))&&MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
+            bool onlyGenres=sourceFilter.SelectedIndex==1&&suggested.Count>0&&genreOnly.IsChecked==true;
+            return CurrentListing().Entries.Where(entry=>(!onlyFavorites||favorites.Contains(entry))&&(!onlyGenres||ForGenre(entry))&&MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
                 (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
                 summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
                 searchHints.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
                 ReadyObjectScriptGuide.Description(entry).Contains(word,StringComparison.OrdinalIgnoreCase)||
                 ReadyObjectScriptGuide.Categories(entry).Contains(word,StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(entry=>favorites.Contains(entry)).ToArray();
+                .OrderByDescending(entry=>onlyGenres&&entry.Package is not null&&!unavailable.ContainsKey(entry))
+                .ThenByDescending(entry=>favorites.Contains(entry)).ThenByDescending(ForGenre).ToArray();
         }
         void Filter()
         {
@@ -262,6 +281,7 @@ internal sealed partial class GraphEditorWindow
             var listing=CurrentListing();
             sourceLabel.Text=sourceFilter.SelectedIndex==1?T("ObjScriptBuiltInCopy"):ProjectObjectScriptLibrary.RelativeFolder;
             purposeFilter.IsVisible=favoriteOnly.IsVisible=sourceFilter.SelectedIndex==1;
+            genreOnly.IsVisible=sourceFilter.SelectedIndex==1&&suggested.Count>0;
             var matches=CurrentMatches();
             list.ItemsSource=matches;
             if(selected is not null&&matches.Contains(selected))list.SelectedItem=selected;
@@ -271,6 +291,7 @@ internal sealed partial class GraphEditorWindow
             if(sourceFilter.SelectedIndex==1)
             {
                 if(favoriteOnly.IsChecked==true&&favorites.Count==0)status.Text=T("ObjScriptFavoritesEmpty");
+                if(suggested.Count>0)status.Text+="\n"+EditorLocalization.Format("ObjScriptGenreCount",matches.Count(ForGenre));
                 if(favoriteSaveFailed)status.Text+="\n"+T("ObjScriptFavoritesSession");
             }
             if(listing.Incomplete)status.Text+="\n"+T("ObjScriptLibraryIncomplete");
@@ -329,6 +350,7 @@ internal sealed partial class GraphEditorWindow
         compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         purposeFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         favoriteOnly.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
+        genreOnly.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         favorite.Click+=(_,_)=>
         {
             if(!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry entry&&favorites.Toggle(entry))
