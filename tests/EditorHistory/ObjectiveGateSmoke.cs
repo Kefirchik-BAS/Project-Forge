@@ -617,6 +617,12 @@ public partial class MainWindow
             customizedLink.ChangedValues!=1||!originalLink.SourceNodes.ToHashSet().SetEquals(legacy.Nodes.Select(n=>n.Id))||
             originalLink.Anchor==customizedLink.Anchor)
             throw new Exception("Tracked script inventory lost exact IDs or local values");
+        var exactSourceEvents=legacy.Events.Select(e=>e.EntryNodeId).ToHashSet();
+        var usages=SceneGraphDraft.FindScriptUsages(beforeSync,exactSourceEvents);
+        if(usages.Length!=2||usages.Any(usage=>usage.SourceEvents.Length!=1||usage.LocalEvents.Length!=1||usage.MissingEvents!=0||
+           !beforeSync.Events.Any(e=>e.EntryNodeId==usage.LocalEvents[0]))||
+           SceneGraphDraft.FindScriptUsages(beforeSync,new HashSet<Guid>{Guid.NewGuid()}).Length!=0)
+            throw new Exception("Script usage report inferred a name or lost exact event anchors");
         valuesDraft.ForgetScriptTracking(tracking,[originalLink.Anchor]);
         var unlinked=valuesDraft.Document;
         if(!ReferenceEquals(unlinked.Nodes,beforeSync.Nodes)||!ReferenceEquals(unlinked.Variables,beforeSync.Variables)||
@@ -624,6 +630,8 @@ public partial class MainWindow
             valuesDraft.InspectScriptTracking().Instances.Single().Anchor!=customizedLink.Anchor||
             valuesDraft.CompareScriptFile(revision).Edits.Any(edit=>edit.Owner==b.Id))
             throw new Exception("Unlink changed authored behavior or forgot another instance");
+        if(SceneGraphDraft.FindScriptUsages(unlinked,exactSourceEvents).Single().Owner!=thirdTarget)
+            throw new Exception("Script usage report included an independent copy");
         try{valuesDraft.ForgetScriptTracking(tracking,[customizedLink.Anchor]);throw new Exception("Stale tracking review was accepted");}
         catch(InvalidDataException){}
         if(!ReferenceEquals(valuesDraft.Document,unlinked))throw new Exception("Stale tracking review changed graph");

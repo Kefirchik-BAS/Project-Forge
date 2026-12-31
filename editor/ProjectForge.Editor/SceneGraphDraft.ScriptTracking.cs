@@ -12,6 +12,24 @@ internal sealed partial class SceneGraphDraft
         internal bool Incomplete=>MissingOwner||MissingNodes>0||MissingVariables>0||LocalEntries.Length==0;
     }
 
+    /// <summary>A candidate traced by original event UUID, never inferred from names or a filename.</summary>
+    internal sealed record ScriptUsageInstance(Guid Anchor,Guid Owner,Guid[] SourceEvents,Guid[] LocalEvents,int MissingEvents);
+
+    /// <summary>Find recorded links to the selected source's exact events. Compatibility is a separate review.</summary>
+    internal static ScriptUsageInstance[] FindScriptUsages(GraphDocument graph,IReadOnlySet<Guid> sourceEvents)
+    {
+        if(sourceEvents.Count==0)return [];
+        var nodes=graph.Nodes.Select(n=>n.Id).ToHashSet();
+        var live=graph.Events.Select(e=>e.EntryNodeId).Where(nodes.Contains).ToHashSet();
+        return ReadLinks(graph).Select(link=>
+        {
+            var matched=link.Nodes.Where(pair=>sourceEvents.Contains(pair.Key)).OrderBy(pair=>pair.Key).ToArray();
+            var local=matched.Select(pair=>pair.Value).Where(live.Contains).ToArray();
+            return new ScriptUsageInstance(link.Nodes.Values.Order().First(),link.Owner,matched.Select(pair=>pair.Key).ToArray(),
+                local,matched.Length-local.Length);
+        }).Where(candidate=>candidate.SourceEvents.Length>0).OrderBy(candidate=>candidate.Owner).ThenBy(candidate=>candidate.Anchor).ToArray();
+    }
+
     /// <summary>The source reference prevents a stale management dialog from unlinking later graph revisions.</summary>
     internal sealed record ScriptTrackingReview(GraphDocument Source,ScriptTrackingInstance[] Instances);
 
