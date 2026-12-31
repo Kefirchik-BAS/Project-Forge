@@ -17207,6 +17207,14 @@ public partial class MainWindow
             list.ScrollIntoView(list.SelectedIndex);
             await Until(()=>parameters.IsEffectivelyVisible && editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>
                 Equals(t.Tag,dynamicBody.Id) && t.Text=="✓ "+EditorLocalization.Get("StudioPresetReady")),"Compatible mechanic badge missing.");
+            var targetLabel=Find<TextBlock>(editor,"MechanicStudioTarget");
+            var attachedState=Find<TextBlock>(editor,"MechanicStudioSelectedState");
+            if(targetLabel.Text!=target.Name||ToolTip.GetTip(targetLabel)?.ToString()?.Contains(target.Id.ToString("D"),StringComparison.Ordinal)!=true||
+                !attachedState.IsVisible||attachedState.Text!="✓ "+EditorLocalization.Get("StudioPresetAttached")||
+                bodyShortcut.BorderBrush is not Avalonia.Media.ISolidColorBrush bodyAccent||bodyAccent.Color!=Avalonia.Media.Color.Parse("#FFC678")||
+                !editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Name=="MechanicStudioAttachedBadge"&&Equals(t.Tag,dynamicBody.Id)&&
+                    t.Text==EditorLocalization.Get("StudioPresetAttached")))
+                throw new Exception("Studio mechanic assigned state, selected row or exact target identity is missing.");
             var value=Find<TextBox>(editor,"MechanicValue");
             var extra=Find<TextBox>(editor,"MechanicExtra");
             if(value.Bounds.Width<30||extra.Bounds.Width<30||!value.IsEffectivelyVisible||!extra.IsEffectivelyVisible||
@@ -17224,8 +17232,9 @@ public partial class MainWindow
             await Until(()=>Find<CheckBox>(editor,"MechanicReplacementConfirm").IsVisible &&
                 editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>Equals(t.Tag,replacement.Id)&&
                     t.Text=="△ "+EditorLocalization.Get("StudioPresetReplace")),"Replacement status and consent missing.");
-            if(Find<Button>(editor,"MechanicApply").IsEnabled)
-                throw new Exception("Studio replacement could apply without explicit confirmation.");
+            if(Find<Button>(editor,"MechanicApply").IsEnabled||attachedState.IsVisible||
+                editor.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Name=="MechanicStudioAttachedBadge"&&Equals(t.Tag,replacement.Id)))
+                throw new Exception("Studio replacement could apply without explicit confirmation or was mislabelled as attached.");
             filter.IsChecked=true;
             await Until(()=>list.Items.OfType<MechanicPreset>().All(p=>Rank(p)==0),"Compatible-only filter lost actual safety predicate.");
         }

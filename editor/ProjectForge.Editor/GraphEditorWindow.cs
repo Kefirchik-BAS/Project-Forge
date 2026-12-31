@@ -37,7 +37,9 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly LayoutTransformControl _canvasLayout;
     private double _zoom=1;
     private Button? _frameSelection;
-    private readonly TextBlock _zoomText=new() { Name="GraphZoomValue",Text="100%",VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(6,0,6,3) };
+    private Control? _studioZoomBar;
+    private readonly TextBlock _zoomText=new() { Name="GraphZoomValue",Text="100%",VerticalAlignment=VerticalAlignment.Center,
+        HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(3,0) };
     private readonly TreeView _outline = new() { Height = 180 };
     private bool _refreshingOutline;
     private readonly StackPanel _inspector = new() { Spacing = 8 };
@@ -558,11 +560,18 @@ internal sealed partial class GraphEditorWindow : Window
         var zoomIn=MakeButton("GraphZoomIn",()=>SetGraphZoom(_zoom*1.25));
         zoomIn.Name="GraphZoomInButton"; ToolTip.SetTip(zoomIn,T("GraphZoomInHint"));
         var zoomReset=MakeButton("GraphZoomReset",()=>SetGraphZoom(1));
-        zoomReset.Name="GraphZoomResetButton";
+        zoomReset.Name="GraphZoomResetButton";zoomReset.Content=_zoomText;zoomReset.MinWidth=50;
+        ToolTip.SetTip(zoomReset,T("GraphZoomResetHint"));
+        Avalonia.Automation.AutomationProperties.SetName(zoomReset,T("GraphZoomResetHint"));
         var zoomFit=MakeButton("GraphZoomFit",FitGraph);
-        zoomFit.Name="GraphZoomFitButton";
-        advanced.Children.Add(zoomOut); advanced.Children.Add(_zoomText); advanced.Children.Add(zoomIn);
-        advanced.Children.Add(zoomReset); advanced.Children.Add(zoomFit);
+        zoomFit.Name="GraphZoomFitButton";ToolTip.SetTip(zoomFit,T("GraphZoomFit"));
+        // The essentials are always reachable in graph mode, even when the advanced shelf is closed.
+        // Reuse the same buttons and zoom value; the footer avoids covering any canvas cards.
+        var zoomBar=new StackPanel {Name="GraphStudioZoomBar",Orientation=Orientation.Horizontal,Spacing=3,
+            VerticalAlignment=VerticalAlignment.Center,Children={zoomOut,zoomReset,zoomIn,zoomFit}};
+        foreach(var button in zoomBar.Children.OfType<Button>())
+        {button.FontSize=12;button.Padding=new Thickness(6,4);button.Margin=new Thickness(0);}
+        _studioZoomBar=zoomBar;
         _frameSelection=MakeButton("GraphFrameSelection", FrameSelectedNodes); _frameSelection.Name="GraphFrameSelectionButton";
         ToolTip.SetTip(_frameSelection,T("GraphFrameSelectionHelp")); advanced.Children.Add(_frameSelection);
         advanced.Children.Add(CreateSnapToggle());
@@ -716,7 +725,7 @@ internal sealed partial class GraphEditorWindow : Window
 
         // Keep the control overview available without occupying two lines of the normal graph workspace.
         // Real diagnostics and operation results still use the same untruncated status control.
-        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 6 };
+        var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"), ColumnSpacing = 6 };
         var help=new ToggleButton {Name="GraphStudioHelpToggle",Content="?",MinWidth=27,Padding=new Thickness(5,3),
             VerticalAlignment=VerticalAlignment.Center};
         help.Classes.Add("studio-mode");
@@ -733,6 +742,7 @@ internal sealed partial class GraphEditorWindow : Window
         _status.VerticalAlignment=VerticalAlignment.Center;
         footer.Children.Add(help);
         Grid.SetColumn(_status,1);footer.Children.Add(_status);
+        Grid.SetColumn(zoomBar,2);footer.Children.Add(zoomBar);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
         _save.Classes.Add("primary");
@@ -741,7 +751,7 @@ internal sealed partial class GraphEditorWindow : Window
         var cancel = new Button { Name = "GraphCloseButton", Content = T("GraphClose"), IsCancel = true };
         ToolTip.SetTip(cancel, T("GraphCloseHelp"));
         cancel.Click += (_, _) => RequestGraphClose();
-        buttons.Children.Add(cancel); Grid.SetColumn(buttons, 2); footer.Children.Add(buttons);
+        buttons.Children.Add(cancel); Grid.SetColumn(buttons, 3); footer.Children.Add(buttons);
         Grid.SetRow(footer, 2); root.Children.Add(footer);
         Closing += OnGraphClosing;
         KeyDown += (_, e) =>
@@ -1304,14 +1314,7 @@ internal sealed partial class GraphEditorWindow : Window
         var cardPorts=GraphNodeTypes.Ports(node.NodeTypeId);
         // OD-011 Studio palette: node roles use distinct colors and visible glyphs; amber remains the selection accent.
         var kind=StudioCardRole(node.NodeTypeId,cardPorts.Any(p=>p.Id=="false"));
-        var colors=kind switch
-        {
-            StudioGraphCardRole.Event => ("#54313F","#FFB3C1"),
-            StudioGraphCardRole.Condition => ("#45375F","#E2D1FF"),
-            StudioGraphCardRole.Action => ("#25473F","#B1F5E0"),
-            StudioGraphCardRole.Function => ("#283D54","#C6E2FF"),
-            _ => ("#343D49","#D7DEE8")
-        };
+        var colors=StudioRoleColors(kind);
         var titleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*"), Margin = new Thickness(4) };
         var glyph = new TextBlock { Text = StudioCardGlyph(kind), Foreground = Brush.Parse(colors.Item2),
             FontSize = 14, FontWeight = FontWeight.SemiBold };
@@ -1583,6 +1586,16 @@ internal sealed partial class GraphEditorWindow : Window
         _ when SceneGraphDraft.IsEvent(type)=>StudioGraphCardRole.Event,
         _ when branch=>StudioGraphCardRole.Condition,
         _=>StudioGraphCardRole.Action
+    };
+
+    /// <summary>Share the exact graph-role palette between the canvas and selected-node inspector.</summary>
+    private static (string Background,string Foreground) StudioRoleColors(StudioGraphCardRole kind) => kind switch
+    {
+        StudioGraphCardRole.Event => ("#54313F","#FFB3C1"),
+        StudioGraphCardRole.Condition => ("#45375F","#E2D1FF"),
+        StudioGraphCardRole.Action => ("#25473F","#B1F5E0"),
+        StudioGraphCardRole.Function => ("#283D54","#C6E2FF"),
+        _ => ("#343D49","#D7DEE8")
     };
 
     /// <summary>Keep the semantic node label separate from its decorative role glyph.</summary>
@@ -2065,7 +2078,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             _inspector.Children.Add(Label(T("GraphSelectHelp"))); return;
         }
-        _inspector.Children.Add(Label(NodeLabel(node.NodeTypeId), true));
+        _inspector.Children.Add(BuildStudioInspectorHeading(node));
         var ruleOwners=SceneGraphDraft.ObjectRuleOwners(_draft.Document);
         foreach (var linkedId in LinkedEntities(node).Concat(ruleOwners.TryGetValue(node.Id,out var ruleOwner)?new[]{ruleOwner}:Array.Empty<Guid>()).Distinct())
         {

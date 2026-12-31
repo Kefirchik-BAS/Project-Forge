@@ -471,6 +471,10 @@ internal sealed class MechanicsWindow : Window
         compatibility.Children.Add(compatibleOnly); compatibility.Children.Add(filterHint);
         var count = new TextBlock { Name = "MechanicCount", Opacity = .8 };
         var assignments = scene is not null && entity is not null && !multiple ? MechanicOverview.Describe(scene, entity) : [];
+        // A catalog item is already assigned only when the exact, read-only component description has its stable preset ID.
+        // Initial() can also carry mixed player values, so it must not be used as evidence of assignment.
+        var assignedPresetIds=assignments.Where(row=>row.PresetId is not null)
+            .Select(row=>row.PresetId!).ToHashSet(StringComparer.Ordinal);
         var overview = new Button { Name = "MechanicOverview", HorizontalContentAlignment = HorizontalAlignment.Left,
             HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = scene is not null && entity is not null && !multiple,
             Content = scene is not null && entity is not null && !multiple
@@ -507,7 +511,16 @@ internal sealed class MechanicsWindow : Window
             var card=new StackPanel {Spacing=2};
             var heading=new TextBlock {Text=(favorites.Contains(preset.Id)?"★ ":"")+preset.Title,
                 FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
-            card.Children.Add(heading);
+            if(assignedPresetIds.Contains(preset.Id))
+            {
+                var headingRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={heading}};
+                var marker=new TextBlock {Name="MechanicStudioAttachedBadge",Tag=preset.Id,
+                    Text=T("StudioPresetAttached"),FontSize=10,Foreground=Brush.Parse("#9BE2CA"),
+                    VerticalAlignment=VerticalAlignment.Top,TextWrapping=TextWrapping.NoWrap};
+                ToolTip.SetTip(marker,T("StudioPresetAttachedHelp"));
+                Grid.SetColumn(marker,1);headingRow.Children.Add(marker);card.Children.Add(headingRow);
+            }
+            else card.Children.Add(heading);
             // The context labels and filter use the same exact captured authored state.
             var categoryLabel = new TextBlock { Text = T("Preset" + preset.Category), FontSize = 11,
                 TextWrapping = TextWrapping.Wrap, Foreground = Brush.Parse("#B4C1D3") };
@@ -561,10 +574,20 @@ internal sealed class MechanicsWindow : Window
         footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
         apply.Classes.Add("primary");
         var summaryPanel=new StackPanel {Spacing=7};
+        var selectedState=new TextBlock {Name="MechanicStudioSelectedState",Text="✓ "+T("StudioPresetAttached"),
+            Foreground=Brush.Parse("#9BE2CA"),FontSize=12,IsVisible=false,VerticalAlignment=VerticalAlignment.Center};
+        ToolTip.SetTip(selectedState,T("StudioPresetAttachedHelp"));
         if(!multiple&&entity is not null)
-            summaryPanel.Children.Add(new TextBlock {Name="MechanicStudioTarget",
-                Text=entity.Name+"  ["+entity.Id.ToString("N")[..8]+"]",Foreground=Brush.Parse("#FFC070"),
-                TextWrapping=TextWrapping.Wrap});
+        {
+            bool duplicate=scene?.Entities.Count(other=>other.Name==entity.Name)>1;
+            var targetLabel=new TextBlock {Name="MechanicStudioTarget",
+                Text=entity.Name+(duplicate?"  ["+entity.Id.ToString("N")[..8]+"]":""),
+                Foreground=Brush.Parse("#FFC070"),TextWrapping=TextWrapping.NoWrap,
+                TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center};
+            ToolTip.SetTip(targetLabel,entity.Name+" ["+entity.Id.ToString("D")+"]");
+            var targetRow=new Grid {ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={targetLabel}};
+            Grid.SetColumn(selectedState,1);targetRow.Children.Add(selectedState);summaryPanel.Children.Add(targetRow);
+        }
         summaryPanel.Children.Add(title);summaryPanel.Children.Add(description);
         summaryPanel.Children.Add(favorite);summaryPanel.Children.Add(favoriteStatus);
         right.Children.Add(new Border {Background=Brush.Parse("#1D2330"),CornerRadius=new CornerRadius(6),
@@ -650,6 +673,13 @@ internal sealed class MechanicsWindow : Window
         {
             if (p is not null && ReferenceEquals(current, p)) { RefreshFavorite(); Validate(); return; }
             updating = true; current = p; filterHint.IsVisible = false;
+            selectedState.IsVisible=p is not null&&assignedPresetIds.Contains(p.Id);
+            foreach(var (button,id) in assignedLinks)
+            {
+                bool active=p?.Id==id;
+                if(active) {button.BorderBrush=Brush.Parse("#FFC678");button.Background=Brush.Parse("#40362B");}
+                else {button.ClearValue(Button.BorderBrushProperty);button.ClearValue(Button.BackgroundProperty);}
+            }
             string? replacement = p?.Unavailable(scene, entity, locked, multiple, portalAvailable) is null ? p?.ReplacementWarning(scene, entity) : null;
             warning.Text = replacement ?? "";
             warning.IsVisible = confirm.IsVisible = replacement is not null;

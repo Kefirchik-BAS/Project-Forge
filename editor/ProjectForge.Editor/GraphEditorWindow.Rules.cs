@@ -163,6 +163,7 @@ internal sealed partial class GraphEditorWindow
         _rulesPanel.IsVisible = visible;
         _scroll.IsVisible = !visible;
         if (_studioGraphWithRule is not null) _studioGraphWithRule.IsVisible = !visible;
+        if (_studioZoomBar is not null) _studioZoomBar.IsVisible = !visible;
         if (!visible) RefreshStudioRuleStrip();
         if (visible)
         {

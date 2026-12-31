@@ -107,7 +107,25 @@ public partial class MainWindow
                     guide.Element != new Point(placement.X + (center ? placement.Width / 2 : right ? placement.Width : 0),
                         placement.Y + (center ? placement.Height / 2 : bottom ? placement.Height : 0)))
                     throw new Exception("HUD anchor guide did not use actual measured placement.");
+                var badge=HudManipulationLayer.AnchorBadgeBounds(placement,layer.Bounds.Size,new Size(112,24));
+                if(badge is not {} bounds||bounds.Left<4||bounds.Top<4||
+                    bounds.Right>layer.Bounds.Width-4||bounds.Bottom>layer.Bounds.Height-4||
+                    (model.Rotation==0&&bounds.Intersects(new Rect(placement.X,placement.Y,placement.Width,placement.Height))))
+                    throw new Exception("HUD anchor badge overlaps its exact selected placement or leaves the preview.");
+                string glyph=model.Anchor switch{HudAnchor.TopLeft=>"↖",HudAnchor.TopRight=>"↗",
+                    HudAnchor.BottomLeft=>"↙",HudAnchor.BottomRight=>"↘",_=>"⊙"};
+                string expected=EditorLocalization.Format("HudStudioAnchorBadge",glyph,
+                    model.OffsetX.ToString("0.##",System.Globalization.CultureInfo.CurrentCulture),
+                    model.OffsetY.ToString("0.##",System.Globalization.CultureInfo.CurrentCulture));
+                if(HudManipulationLayer.AnchorBadgeText(model)!=expected||
+                    HudManipulationLayer.AnchorBadgeBounds(placement,new Size(80,20),new Size(112,24)) is not null)
+                    throw new Exception("HUD anchor readout omitted the authored insets or failed narrow-preview gating.");
             }
+            var signed=centerText with {OffsetX=-32.5,OffsetY=12.25};
+            if(HudManipulationLayer.AnchorBadgeText(signed)!=EditorLocalization.Format("HudStudioAnchorBadge","⊙",
+                signed.OffsetX.ToString("0.##",System.Globalization.CultureInfo.CurrentCulture),
+                signed.OffsetY.ToString("0.##",System.Globalization.CultureInfo.CurrentCulture)))
+                throw new Exception("HUD anchor readout lost signed logical offsets.");
             guides.IsChecked = false;
             snapStep.SelectedIndex = 2; snapEnabled.IsChecked = true;
             if (layer.ShowAnchorGuides || layer.SnapStep != 8 || !layer.Snap)
@@ -356,7 +374,9 @@ public partial class MainWindow
             var modes = Find<ComboBox>(editor, "HudGroupLayoutMode");
             var apply = Find<Button>(editor, "HudGroupLayoutApply");
             var undo = Find<Button>(editor, "HudGroupLayoutUndo");
-            if (apply.IsEnabled || undo.IsEnabled) throw new Exception("HUD group command active without a group");
+            var contextualCommands=Find<WrapPanel>(editor,"HudStudioGroupCommands");
+            if(apply.IsEnabled||undo.IsEnabled||contextualCommands.Opacity!=0||contextualCommands.IsHitTestVisible)
+                throw new Exception("HUD group command active or visible without a group");
 
             // The format selector changes actual preview and handle geometry, never HUD data or selection.
             var aspect=Find<ComboBox>(editor,"HudPreviewAspect");
@@ -407,7 +427,10 @@ public partial class MainWindow
                 new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.Alt));
             layer.RaiseEvent(new PointerReleasedEventArgs(layer, pointer, editor, At(end), 3,
                 new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.Alt, MouseButton.Left));
-            await Until(() => layer.LayoutSelection().SetEquals(group) && apply.IsEnabled && aspect.IsEnabled, "HUD real marquee did not select exact group");
+            await Until(()=>layer.LayoutSelection().SetEquals(group)&&apply.IsEnabled&&aspect.IsEnabled&&
+                contextualCommands.Opacity==1&&contextualCommands.IsHitTestVisible,"HUD real marquee did not reveal the exact group commands");
+            if(Math.Abs(layer.Bounds.Width-autoBounds.Width)>2||Math.Abs(layer.Bounds.Height-autoBounds.Height)>2)
+                throw new Exception("Revealing HUD group actions shifted the actual preview geometry.");
             // The new group launch state is explicit, undoable and visible only in the launch preview.
             modes.SelectedIndex=11;
             Click(apply);
@@ -446,7 +469,7 @@ public partial class MainWindow
             Click(undo);
             await Until(() => !undo.IsEnabled && current.All(p => Math.Abs(Canvas.GetTop(FindElement(p.Element.Id)) - p.Y) < 1e-6),
                 "HUD local undo failed to restore vertical layout");
-            // Match both dimensions of the blue-handle lead, not another same-size target.
+            // Match both dimensions of the amber-handle lead, not another same-size target.
             modes.SelectedIndex = 10;
             if (!apply.IsEnabled || modes.SelectedItem?.ToString() != EditorLocalization.Get("HudGroupModeMatchSize"))
                 throw new Exception("HUD group size command not accessible");
