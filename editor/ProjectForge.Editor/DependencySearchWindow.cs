@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace ProjectForge.Editor;
@@ -26,7 +27,7 @@ internal sealed class DependencySearchWindow : Window
     internal DependencySearchWindow(DependencySearchSnapshot snapshot)
     {
         _snapshot = snapshot;
-        Title = T("DependencyTitle"); Width = 990; Height = 620; MinWidth = 620; MinHeight = 380;
+        Title = T("DependencyTitle"); Width = 990; Height = 620; MinWidth = 680; MinHeight = 410;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         if (OperatingSystem.IsWindows()) FontFamily = new("Segoe UI");
         _kind.ItemsSource = new[] { new KindChoice(null, T("ResourceKindAll")) }.Concat(
             Enum.GetValues<DependencyResourceKind>().Select(kind => new KindChoice(kind, KindLabel(kind)))).ToArray();
@@ -43,11 +44,23 @@ internal sealed class DependencySearchWindow : Window
         var filters = new Grid { ColumnDefinitions = new("Auto,Auto,*"), ColumnSpacing = 8 };
         filters.Children.Add(_kind); Grid.SetColumn(_status, 1); filters.Children.Add(_status);
         Grid.SetColumn(_search, 2); filters.Children.Add(_search);
-        var header = new StackPanel { Spacing = 6, Children = { scope, issues, filters, _count } };
-        var body = new Grid { ColumnDefinitions = new("*,*"), ColumnSpacing = 10 };
-        body.Children.Add(_rows); Grid.SetColumn(_detail, 1); body.Children.Add(_detail);
-        var root = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 10, Margin = new Thickness(12) };
-        root.Children.Add(header); Grid.SetRow(body, 1); root.Children.Add(body); Content = root;
+        _rows.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<Row>((row,_)=>row is null?null:
+            new StackPanel{Spacing=3,Children={
+                new TextBlock{Text=row.Value.Entry.AssetPath,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=KindLabel(row.Value.Kind)+" · "+StatusLabel(row.Value.Entry.Status),FontSize=11,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=EditorLocalization.Format("DependencyReferenceCount",row.Value.Entry.References.Length),FontSize=11,Opacity=.9}
+            }});
+        var root=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("*,6,*"),RowSpacing=8,ColumnSpacing=5};
+        var header=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={scope,issues,filters}});
+        Grid.SetColumnSpan(header,3);root.Children.Add(header);
+        var board=new Grid{RowDefinitions=new("*,Auto"),RowSpacing=5,Children={_rows}};
+        Grid.SetRow(_count,1);board.Children.Add(_count);
+        var catalog=StudioDialog.Section(T("DependencyCatalogHeading"),board);Grid.SetRow(catalog,1);root.Children.Add(catalog);
+        StudioDialog.Divider(root,1,1,"DependencyDivider");
+        var review=StudioDialog.Section(T("DependencyReferencesHeading"),_detail);Grid.SetColumn(review,2);Grid.SetRow(review,1);root.Children.Add(review);
+        var close=new Button{Name="DependencyClose",Content=T("InspectClose"),IsCancel=true,HorizontalAlignment=HorizontalAlignment.Right};
+        close.Click+=(_,_)=>Close();Grid.SetRow(close,2);Grid.SetColumnSpan(close,3);root.Children.Add(close);
+        Content=root;
         _kind.SelectionChanged += (_, _) => Refresh(); _status.SelectionChanged += (_, _) => Refresh();
         _search.TextChanged += (_, _) => Refresh(); _rows.SelectionChanged += (_, _) => ShowSelection();
         Opened += (_, _) => _search.Focus();
@@ -77,7 +90,7 @@ internal sealed class DependencySearchWindow : Window
     /// <summary>Display only known references and exact audit scope; do not infer that unlinked resources are safe to delete.</summary>
     private void ShowSelection()
     {
-        if (_rows.SelectedItem is not Row row) { _detail.Text = ""; return; }
+        if (_rows.SelectedItem is not Row row) { _detail.Text = T("DependencyNoSelection"); return; }
         var entry = row.Value.Entry;
         var terms = (_search.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         bool Matches(string reference) => terms.Any(term => reference.Contains(term, StringComparison.OrdinalIgnoreCase));

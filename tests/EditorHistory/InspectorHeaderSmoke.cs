@@ -304,6 +304,8 @@ public partial class MainWindow
             await VerifyStudioProjectMaintenanceAsync(_currentProject!,baseline,a,root);
             await VerifyStudioRecoveryAsync(_currentProject!,baseline,root);
             await VerifyStudioGraphReviewWindowsAsync(_currentProject!,baseline);
+            await VerifyStudioCodeNavigationAsync();
+            await VerifyStudioMechanicPreviewsAsync(baseline);
         }
         finally
         {
@@ -311,6 +313,121 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+    }
+
+
+    /// <summary>Exercise exact C# source and binding reviews plus dependency filtering without publishing anything.</summary>
+    private async Task VerifyStudioCodeNavigationAsync()
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        var dependency=new DependencySearchWindow(new DependencySearchSnapshot([
+            new(DependencyResourceKind.Sprite,new AssetAuditEntry("Art/Shape.png",AssetAuditStatus.Used,["Room · Object"])),
+            new(DependencyResourceKind.Audio,new AssetAuditEntry("Audio/Click.wav",AssetAuditStatus.MissingOrUnsafe,["Room · Sound"],"Missing file"))
+        ],[]));var dc=dependency.ShowDialog(this);
+        try{
+            Field<TextBox>(dependency,"DependencySearchText").Text="Click.wav";await Task.Delay(80);
+            if(Field<ListBox>(dependency,"DependencyRows").Items.Count!=1||
+                Field<TextBox>(dependency,"DependencyDetail").Text?.Contains("Room · Sound",StringComparison.Ordinal)!=true)
+                throw new Exception("Dependency search did not expose exact reference.");
+            CaptureTestWindow(dependency,"studio-group-dashboard-dependency-search");
+        }finally{dependency.Close();await dc;}
+        Guid current=Guid.NewGuid(),saved=Guid.NewGuid(),entity=Guid.NewGuid();
+        var rows=new[]{
+            new CSharpBindingUsage(current,"Зал","Current.forgeScene",null,true,entity,"Таймер",true,new SceneCSharpBehaviour("Timer")),
+            new CSharpBindingUsage(saved,"Зал","Saved.forgeScene",null,false,Guid.NewGuid(),"Таймер",false,new SceneCSharpBehaviour("Timer"))
+        };
+        var uses=new CSharpBindingUsageWindow("Timer",rows,true);var uc=uses.ShowDialog<CSharpBindingUsage?>(this);
+        try{
+            var list=Field<ListBox>(uses,"BoundUsageRows");var go=Field<Button>(uses,"BoundUsageGo");
+            Field<TextBox>(uses,"BoundUsageSearch").Text=saved.ToString("D");await Task.Delay(80);
+            if(list.Items.OfType<CSharpBindingUsage>().Single()!=rows[1])throw new Exception("C# usage scene identity missing.");
+            list.SelectedIndex=0;await Task.Delay(80);
+            if(go.IsEnabled||Field<SelectableTextBlock>(uses,"BoundUsageDetail").Text?.Contains(saved.ToString("D"),StringComparison.Ordinal)!=true)
+                throw new Exception("Dirty external scene navigation was not protected.");
+            Field<TextBox>(uses,"BoundUsageSearch").Text="";Field<ComboBox>(uses,"BoundUsageScope").SelectedIndex=1;await Task.Delay(80);
+            if(list.Items.OfType<CSharpBindingUsage>().Single()!=rows[0]||go.IsEnabled)throw new Exception("C# usage filter redirected implicit selection.");
+            list.SelectedIndex=0;await Task.Delay(80);CaptureTestWindow(uses,"studio-group-dashboard-csharp-bindings");
+            Click(go);if(await uc!=rows[0])throw new Exception("C# usage selected incorrect object.");
+        }finally{if(uses.IsVisible)uses.Close(null);await uc;}
+        var search=new CSharpProjectSearchWindow(()=>[new("A.cs","// A\n// needle here"),new("B.cs","// B\n// needle there")],"needle",false);
+        var sc=search.ShowDialog<CSharpProjectMatch?>(this);
+        try{
+            Click(Field<Button>(search,"CodeProjectSearchRun"));await Task.Delay(80);
+            var results=Field<ListBox>(search,"CodeProjectMatches");var open=Field<Button>(search,"CodeProjectOpen");
+            Field<ComboBox>(search,"CodeProjectFileFilter").SelectedIndex=2;await Task.Delay(80);
+            if(results.Items.OfType<CSharpProjectMatch>().Single().Source.Name!="B.cs"||open.IsEnabled)throw new Exception("C# file filter selected unintended match.");
+            results.SelectedIndex=0;await Task.Delay(80);
+            var preview=Field<TextBox>(search,"CodeProjectContext");
+            if(preview.Text?.Contains("needle there",StringComparison.Ordinal)!=true||!open.IsEnabled)throw new Exception("C# context did not show exact acquired source.");
+            CaptureTestWindow(search,"studio-group-dashboard-csharp-search");
+            Field<TextBox>(search,"CodeProjectQuery").Text="changed";await Task.Delay(80);
+            if(open.IsEnabled||!string.IsNullOrEmpty(preview.Text))throw new Exception("C# stale search remained navigable.");
+        }finally{if(search.IsVisible)search.Close(null);await sc;}
+        var drafts=new CSharpDraftsWindow([new("A.cs","// one","// changed",false),new("B.cs","// saved","// draft",true)]);
+        var rc=drafts.ShowDialog<CSharpDraftReview?>(this);
+        try{
+            var list=Field<ListBox>(drafts,"CodeDraftsList");
+            Field<TextBox>(drafts,"CodeDraftSearch").Text="B.cs";await Task.Delay(80);
+            if(list.Items.OfType<CSharpDraftReview>().Single().Name!="B.cs"||Field<Button>(drafts,"CodeDraftResume").IsEnabled)
+                throw new Exception("C# draft filter remapped prior selection.");
+            list.SelectedIndex=0;await Task.Delay(80);
+            if(Field<TextBox>(drafts,"CodeDraftPending").Text!="// draft"||Field<TextBox>(drafts,"CodeDraftOriginal").Text!="// saved")
+                throw new Exception("C# draft comparison did not show exact buffers.");
+            CaptureTestWindow(drafts,"studio-group-dashboard-csharp-drafts");
+        }finally{if(drafts.IsVisible)drafts.Close(null);await rc;}
+    }
+
+
+    /// <summary>Exercise preview-only recipe controls and exact targets without changing authored values.</summary>
+    private async Task VerifyStudioMechanicPreviewsAsync(ForgeSceneManifest scene)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        ForgeSceneEntity Zone(string name,double x)=>SceneBox2D.Write(Object(name,x),new SceneBox2D(16,30,IsTrigger:true));
+        var player=SceneBox2D.Write(Object("Игрок",0),new SceneBox2D(4,4));var npc=Zone("Собеседник",60);var portal=Zone("Развилка",120);var gate=Zone("Условие",180);
+        var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,npc,portal,gate]});
+        var first=fixture with{SceneId=Guid.NewGuid(),Name="Сад"};var second=fixture with{SceneId=Guid.NewGuid(),Name="Башня"};
+        var draft=SceneGraphDraft.Create("Предпросмотр",ProjectService.GraphTriggers(fixture),[first.SceneId,second.SceneId],ProjectService.GraphEntities(fixture));
+        draft.AttachBranchConversation(fixture,npc,new("Dialogue.Choice","Куда идти?","Выбран сад","Выбрана башня","1",null,"2",null));
+        draft.AttachChoicePortal(portal,new("Dialogue.Choice",first.SceneId,second.SceneId,"Сначала сделайте выбор."));
+        draft.AttachCompositeGate(gate,new("Quest.A",2,"Quest.B",3,"Нужны предметы.",ObjectiveGateAction.Win));
+        var before=draft.Document;
+        var shape=draft.BranchConversationEdits(fixture).Single();
+        var branch=new BranchConversationEditWindow(shape,npc);var bc=branch.ShowDialog<BranchConversationEdit?>(this);
+        try{
+            Click(Field<Button>(branch,"BranchEditPreviewSecond"));await Task.Delay(60);
+            if(Field<TextBlock>(branch,"BranchEditPlayerResponse").Text!="Выбрана башня"||Field<Button>(branch,"BranchEditApply").IsEnabled)
+                throw new Exception("Dialogue simulation affected authored values.");
+            CaptureTestWindow(branch,"studio-group-dashboard-branch-preview");
+        }finally{if(branch.IsVisible)branch.Close(null);await bc;}
+        var pshape=draft.ChoicePortalEdits(fixture).Single();
+        var routes=new[]{new PortalRepairWindow.Destination(first.SceneId,"Сад","Garden.forgeScene",100,DateTime.UtcNow),
+            new PortalRepairWindow.Destination(second.SceneId,"Башня","Tower.forgeScene",100,DateTime.UtcNow)};
+        var choice=new ChoicePortalEditWindow(pshape,portal,routes);var pc=choice.ShowDialog<ChoicePortalSettings?>(this);
+        try{
+            Click(Field<Button>(choice,"ChoicePortalPreviewSecond"));await Task.Delay(60);
+            if(Field<TextBlock>(choice,"ChoicePortalPreviewRoute").Text?.Contains(second.SceneId.ToString("D"),StringComparison.Ordinal)!=true||
+                Field<Button>(choice,"ChoicePortalEditApply").IsEnabled)throw new Exception("Portal simulation did not preserve route.");
+            Field<TextBox>(choice,"ChoicePortalEditFirstSearch").Text=second.SceneId.ToString("D");await Task.Delay(60);
+            if((Field<ComboBox>(choice,"ChoicePortalEditFirst").SelectedItem as PortalRepairWindow.Destination)!=routes[0]||
+                Field<Button>(choice,"ChoicePortalEditApply").IsEnabled)throw new Exception("Portal lookup changed selection.");
+            CaptureTestWindow(choice,"studio-group-dashboard-choice-portal-preview");
+        }finally{if(choice.IsVisible)choice.Close(null);await pc;}
+        var cshape=draft.CompositeGateEdits(fixture).Single();
+        var composite=new CompositeGateEditWindow(cshape,gate,[first,second]);var cc=composite.ShowDialog<CompositeGateEditValues?>(this);
+        try{
+            var output=Field<TextBlock>(composite,"CompositeEditSimulated");var apply=Field<Button>(composite,"CompositeEditApply");
+            Field<CheckBox>(composite,"CompositeEditPreviewFirstMet").IsChecked=true;await Task.Delay(60);
+            if(output.Text?.Contains(EditorLocalization.Get("RecipePreviewBlocked"),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Composite AND simulation opened gate with one condition.");
+            Field<CheckBox>(composite,"CompositeEditPreviewSecondMet").IsChecked=true;await Task.Delay(60);
+            if(output.Text?.Contains(EditorLocalization.Get("RecipePreviewPass"),StringComparison.Ordinal)!=true||apply.IsEnabled)
+                throw new Exception("Composite AND simulation failed to show success without editing.");
+            CaptureTestWindow(composite,"studio-group-dashboard-composite-gate-preview");
+        }finally{if(composite.IsVisible)composite.Close(null);await cc;}
+        if(!ReferenceEquals(before,draft.Document))throw new Exception("Recipe preview mutated graph.");
     }
 
 

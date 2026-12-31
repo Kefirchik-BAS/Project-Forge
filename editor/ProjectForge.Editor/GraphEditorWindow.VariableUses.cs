@@ -48,7 +48,7 @@ internal sealed partial class GraphEditorWindow
         var body=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("275,6,*"),RowSpacing=8,ColumnSpacing=5};
         var search = new TextBox { Name="GraphUseSearch",PlaceholderText = T("GraphUseFilter"), MaxLength = 220 };
         var unused = new CheckBox { Content = T("GraphUseUnused"), Margin = new Thickness(8,0) };
-        var scope=new ComboBox{Name="GraphUseScope",ItemsSource=new[]{T("GraphAuditAll"),T("GraphUseGraphOnly"),T("GraphUseHud")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var scope=new ComboBox{Name="GraphUseScope",ItemsSource=new[]{T("PrefabReviewAll"),T("GraphUseGraphOnly"),T("GraphUseHudOnly")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,160,Auto"),ColumnSpacing=6 };
         top.Children.Add(search);Grid.SetColumn(scope,1); top.Children.Add(scope);
         Grid.SetColumn(unused,2);top.Children.Add(unused);

@@ -12,7 +12,7 @@ internal sealed class CompositeGateEditWindow:Window
     internal CompositeGateEditWindow(CompositeGateEditShape shape,ForgeSceneEntity entity,ForgeSceneManifest[] targets)
     {
         string L(string key)=>EditorLocalization.Get(key);
-        Title=L("ScriptCompositeEditTitle");Width=900;Height=690;MinWidth=550;MinHeight=420;
+        Title=L("ScriptCompositeEditTitle");Width=980;Height=690;MinWidth=660;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=shape.Initial;var fields=new StackPanel{Spacing=8};
         TextBox Input(string name,string label,string value,int limit,bool wrap)
@@ -30,13 +30,19 @@ internal sealed class CompositeGateEditWindow:Window
         var success=Input("CompositeEditSuccess",L("ScriptCompositeEditSuccess"),original.SuccessText,300,true);
         var preview=new TextBlock{Name="CompositeEditPreview",TextWrapping=TextWrapping.Wrap,FontSize=15};
         var changes=new TextBlock{Name="CompositeEditChanges",TextWrapping=TextWrapping.Wrap};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
-        body.Children.Add(new ScrollViewer{Content=fields});
-        var right=new ScrollViewer{Content=new StackPanel{Spacing=10,Children={
-            new TextBlock{Text=L("ScriptCompositeEditPreviewLabel"),FontWeight=FontWeight.Bold},
-            new Border{Background=new SolidColorBrush(Color.Parse("#283345")),CornerRadius=new CornerRadius(8),Padding=new Thickness(10),Child=preview},
-            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}};
-        Grid.SetColumn(right,1);body.Children.Add(right);
+        var firstMet=new CheckBox{Name="CompositeEditPreviewFirstMet",Content=EditorLocalization.Format("RecipePreviewMet",shape.FirstKey)};
+        var secondMet=new CheckBox{Name="CompositeEditPreviewSecondMet",Content=EditorLocalization.Format("RecipePreviewMet",shape.SecondKey)};
+        var simulated=new TextBlock{Name="CompositeEditSimulated",TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold};
+        var simulation=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={
+            new TextBlock{Text=L("RecipePreviewOnly"),FontSize=11,TextWrapping=TextWrapping.Wrap},firstMet,secondMet,simulated
+        }});
+        var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=5};
+        body.Children.Add(StudioDialog.Section(L("RecipeEditSettings"),new ScrollViewer{Content=fields}));
+        StudioDialog.Divider(body,1,0,"CompositeEditDivider");
+        var right=StudioDialog.Section(L("RecipeEditPreview"),new ScrollViewer{Content=new StackPanel{Spacing=8,Children={
+            simulation,StudioAssetCatalog.Surface(preview),
+            new TextBlock{Text=L("ScriptTimedEditChangesLabel"),FontWeight=FontWeight.Bold},changes}}});
+        Grid.SetColumn(right,2);body.Children.Add(right);
         string outcome=shape.Action==ObjectiveGateAction.Win?L("ScriptObjectiveWin"):L("ScriptObjectiveTransition")+" · "+
             PortalRepairWindow.Destination.Safe(targets.Single(s=>s.SceneId==shape.Destination).Name)+" · "+shape.Destination!.Value.ToString("D");
         var header=new TextBlock{Name="CompositeEditIdentity",Text=EditorLocalization.Format("ScriptCompositeEditIdentity",PortalRepairWindow.Destination.Safe(entity.Name),
@@ -45,9 +51,9 @@ internal sealed class CompositeGateEditWindow:Window
         var reset=new Button{Name="CompositeEditReset",Content=L("ScriptTimedEditResetLabel")};
         var cancel=new Button{Name="CompositeEditCancel",Content=L("Cancel")};
         var apply=new Button{Name="CompositeEditApply",Content=L("DialogueExistingApplyLabel")};
-        var buttons=new WrapPanel{Orientation=Orientation.Horizontal};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
+        apply.Classes.Add("primary");var buttons=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};foreach(var b in new[]{reset,cancel,apply}){b.Margin=new Thickness(0,0,8,4);buttons.Children.Add(b);}
         var grid=new Grid{Margin=new Thickness(16),RowDefinitions=new("Auto,*,Auto"),RowSpacing=10};
-        grid.Children.Add(new StackPanel{Spacing=4,Children={header,new TextBlock{Text=L("ScriptCompositeEditHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9}}});
+        grid.Children.Add(StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={header,new TextBlock{Text=L("ScriptCompositeEditHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.9}}}));
         Grid.SetRow(body,1);grid.Children.Add(body);var footer=new StackPanel{Spacing=6,Children={status,buttons}};Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;
         int Read(TextBox box)=>int.TryParse(box.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int value)?value:0;
         CompositeGateEditValues Draft()=>new(Read(first),Read(second),firstHint is null?null:firstHint.Text??"",secondHint.Text??"",success.Text??"");
@@ -62,6 +68,10 @@ internal sealed class CompositeGateEditWindow:Window
                 condition+="\n"+shape.SecondFailure.Prefix(draft.SecondHint,shape.SecondKey,draft.SecondThreshold)+L("ScriptCompositeEditActual");
             }
             preview.Text=draft.IsValid?condition:L("ScriptCompositeEditInvalid");
+            bool a=firstMet.IsChecked==true,b=secondMet.IsChecked==true,pass=shape.RequireBoth?a&&b:a||b;
+            simulated.Text=!draft.IsValid?L("ScriptCompositeEditInvalid"):pass?L("RecipePreviewPass")+" · "+outcome+"\n"+draft.SuccessText:
+                L("RecipePreviewBlocked")+"\n"+(shape.RequireBoth&&!a?draft.FirstHint??draft.SecondHint:draft.SecondHint);
+            simulated.Foreground=Brush.Parse(pass&&draft.IsValid?"#A7E7B5":"#FFC28A");
             var diff=new List<string>();
             void Change(string label,int before,int after){if(before!=after)diff.Add(label+": "+before+" → "+after);}
             void TextChange(string label,string? before,string? after){if(before!=after)diff.Add(label+"\n− "+before+"\n+ "+after);}
@@ -72,6 +82,7 @@ internal sealed class CompositeGateEditWindow:Window
             apply.IsEnabled=draft.IsValid&&count>0;
             status.Text=!draft.IsValid?L("ScriptCompositeEditInvalid"):count==0?L("ScriptTimedEditNoChanges"):EditorLocalization.Format("ScriptTimedEditCount",count);
         }
+        firstMet.IsCheckedChanged+=(_,_)=>Update();secondMet.IsCheckedChanged+=(_,_)=>Update();
         foreach(var box in new[]{first,second,secondHint,success})box.TextChanged+=(_,_)=>Update();
         if(firstHint is not null)firstHint.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{first.Text=Number(original.FirstThreshold);second.Text=Number(original.SecondThreshold);if(firstHint is not null)firstHint.Text=original.FirstHint;
