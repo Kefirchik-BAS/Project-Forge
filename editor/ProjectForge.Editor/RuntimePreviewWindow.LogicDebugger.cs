@@ -27,6 +27,8 @@ internal sealed partial class RuntimePreviewWindow
     private readonly CheckBox _logicFunctionTraceRecord = new() { Name = "GraphFunctionTraceRecord", Margin = new Thickness(4) };
     private readonly CheckBox _logicHistoryRecord = new() { Name = "GraphHistoryRecord", Margin = new Thickness(4) };
     private readonly ComboBox _logicHistoryPicker = new() { Name = "GraphHistoryEvent", Width = 244, Margin = new Thickness(4) };
+    private readonly Button _historyOlder = new() { Name="StudioOlderEvent", Content="‹", Margin=new Thickness(2,4) };
+    private readonly Button _historyNewer = new() { Name="StudioNewerEvent", Content="›", Margin=new Thickness(2,4) };
     private readonly Button _logicHistoryPin = new() { Name = "GraphHistoryPin", Margin = new Thickness(4) };
     // Retain at most one existing immutable dispatch beyond the bounded rolling history.
     private LogicHistoryEntry? _pinnedLogicHistory;
@@ -64,7 +66,15 @@ internal sealed partial class RuntimePreviewWindow
         BuildLogicDebuggerNavigation();
         var historyControls = new WrapPanel { Name = "GraphDebuggerHistoryToolbar", Margin = new Thickness(6, 0) };
         historyControls.Children.Add(_logicHistoryRecord);
+        historyControls.Children.Add(_historyOlder);
         historyControls.Children.Add(_logicHistoryPicker);
+        historyControls.Children.Add(_historyNewer);
+        ToolTip.SetTip(_historyOlder, EditorLocalization.Get("StudioOlderEvent"));
+        ToolTip.SetTip(_historyNewer, EditorLocalization.Get("StudioNewerEvent"));
+        Avalonia.Automation.AutomationProperties.SetName(_historyOlder,EditorLocalization.Get("StudioOlderEvent"));
+        Avalonia.Automation.AutomationProperties.SetName(_historyNewer,EditorLocalization.Get("StudioNewerEvent"));
+        _historyOlder.Click+=(_,_)=>BrowseRecordedEvent(false);
+        _historyNewer.Click+=(_,_)=>BrowseRecordedEvent(true);
         historyControls.Children.Add(_logicHistoryClear);
         historyControls.Children.Add(_logicHistoryPin);
         Grid.SetRow(historyControls, 1);
@@ -275,6 +285,29 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>Use the captured dispatch tick and revision, with faults distinct from successful events.</summary>
+    // The picker puts pinned events first. Resolve chronological neighbours by revision instead.
+    private HistoryChoice? NearbyEvent(bool newer)
+    {
+        var current=(_logicHistoryPicker.SelectedItem as HistoryChoice)?.Entry;
+        if(current is null && newer) return null;
+        HistoryChoice? result=null;
+        foreach(var choice in _logicHistoryPicker.Items.OfType<HistoryChoice>())
+        {
+            if(choice.IsBreakpoint || choice.Entry is not { } entry)continue;
+            if(current!=null && (newer ? entry.Revision<=current.Revision : entry.Revision>=current.Revision))continue;
+            if(result?.Entry is not { } best || (newer ? entry.Revision<best.Revision : entry.Revision>best.Revision))
+                result=choice;
+        }
+        // Moving forward from the newest snapshot returns to live observation.
+        return result ?? (newer ? _logicHistoryPicker.Items.OfType<HistoryChoice>().FirstOrDefault(c=>c.Entry is null) : null);
+    }
+
+    /// <summary>Inspect another snapshot without advancing or rewinding the running game.</summary>
+    private void BrowseRecordedEvent(bool newer)
+    {
+        if(NearbyEvent(newer) is { } choice) _logicHistoryPicker.SelectedItem=choice;
+    }
+
     private static string HistoryLabel(LogicHistoryEntry entry) => EditorLocalization.Format("GraphHistoryEntry",
         entry.Revision, entry.Tick, entry.Snapshot.Error is not null ? EditorLocalization.Get("GraphHistoryFault")
             : EditorLocalization.Get(entry.Snapshot.EventType));
@@ -302,6 +335,8 @@ internal sealed partial class RuntimePreviewWindow
         _shownLogicRevision = _runtimeService.LogicRevision;
         RefreshLogicBreakpointChoices();
         var choice = _logicHistoryPicker.SelectedItem as HistoryChoice;
+        _historyOlder.IsEnabled=NearbyEvent(false)!=null;
+        _historyNewer.IsEnabled=NearbyEvent(true)!=null;
         var selected = choice?.Entry;
         bool pinned = selected is not null && ReferenceEquals(selected, _pinnedLogicHistory);
         _logicHistoryPin.Content = EditorLocalization.Get(pinned ? "GraphHistoryUnpin" : "GraphHistoryPin");

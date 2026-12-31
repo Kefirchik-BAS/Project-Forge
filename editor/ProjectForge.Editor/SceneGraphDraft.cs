@@ -1516,12 +1516,23 @@ internal sealed partial class SceneGraphDraft
         var left=new double[columnCount];var nextTop=Enumerable.Repeat(30d,columnCount).ToArray();
         left[0]=30;
         for(int column=1;column<columnCount;column++)left[column]=left[column-1]+widths[column-1]+60;
+        // Order each layer by the centre of its incoming links. True precedes false
+        // for siblings, with authored order as a deterministic tie breaker.
+        var parents=ids.Select(_=>new List<(int Source,double Bias)>()).ToArray();
+        foreach(var edge in Document.Connections)
+            if(index.TryGetValue(edge.FromNodeId,out int source) && index.TryGetValue(edge.ToNodeId,out int target)
+                && columns[source]<columns[target])
+                parents[target].Add((source,edge.FromPortId switch { "true"=>-.25, "false"=>.25, _=>0d }));
+        var centres=new double[ids.Length];
         var nodes=new GraphNode[ids.Length];
-        for(int i=0;i<ids.Length;i++)
+        foreach(var layer in Enumerable.Range(0,ids.Length).GroupBy(i=>columns[i]).OrderBy(group=>group.Key))
+        foreach(int i in layer.OrderBy(i=>parents[i].Count==0 ? double.MaxValue :
+            parents[i].Average(parent=>centres[parent.Source]+parent.Bias)))
         {
             int column=columns[i];
             double x=left[column],y=nextTop[column];
             if(x>100000 || y>100000)throw new InvalidOperationException(EditorLocalization.Get("GraphArrangeTooLarge"));
+            centres[i]=y+dimensions[i].Height/2;
             nextTop[column]=y+dimensions[i].Height+36;
             var node=Document.Nodes[i];
             var position=Position(x,y);

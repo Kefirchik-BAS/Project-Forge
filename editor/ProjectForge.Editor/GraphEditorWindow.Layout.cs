@@ -128,7 +128,25 @@ internal sealed partial class GraphEditorWindow
         PlaceControl(content.Children[1], layout.Summary);
         var ports = GraphNodeTypes.Ports(node.NodeTypeId);
         for (int i = 0; i < ports.Length; i++) PlaceControl(content.Children[i + 2], layout.Ports[ports[i].Id]);
+        ApplyOverviewTitle(content,layout);
         return layout.Height;
+    }
+
+    /// <summary>Combine the title and summary space at overview zoom. Port anchors and authored sizes stay fixed.</summary>
+    private void ApplyOverviewTitle(Canvas content, CardLayout layout)
+    {
+        if (content.Children[0] is not Border { Child: Grid title } header ||
+            title.Children[1] is not TextBlock label) return;
+        bool overview = _zoom < .7;
+        content.Children[1].IsVisible = !overview;
+        var area = overview ? new Rect(layout.Title.X, layout.Title.Y, layout.Title.Width,
+            layout.Summary.Bottom-layout.Title.Y) : layout.Title;
+        PlaceControl(header,area);
+        label.FontSize = overview ? Math.Clamp(12 / _zoom, 17, 29) : 14;
+        label.MaxLines = overview ? Math.Max(1,(int)((area.Height-8)/(label.FontSize*1.35))) : 0;
+        label.TextTrimming = overview ? TextTrimming.CharacterEllipsis : TextTrimming.None;
+        label.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        title.Children[0].VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
     }
 
     /// <summary>Position a control within the card's measured layout.</summary>
