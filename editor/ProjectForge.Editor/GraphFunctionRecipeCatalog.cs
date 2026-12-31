@@ -6,7 +6,9 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial, Timing }
+    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial, Timing, Numbers }
+    /// <summary>One expected total for the whole ready-function library and its window regression.</summary>
+    internal const int TotalReadyFunctionCount=78;
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
     internal static GraphDocument Create()=>CreateCore(Group.Basic);
 
@@ -39,6 +41,9 @@ internal static class GraphFunctionRecipeCatalog
 
     /// <summary>Time, animation and periodic-state arithmetic at a caller-selected tick rate.</summary>
     internal static GraphDocument CreateTiming()=>CreateCore(Group.Timing);
+
+    /// <summary>Checked integer arithmetic and fair distribution for reusable game parameters.</summary>
+    internal static GraphDocument CreateNumbers()=>CreateCore(Group.Numbers);
 
     private static GraphDocument CreateCore(Group group)
     {
@@ -1196,9 +1201,127 @@ internal static class GraphFunctionRecipeCatalog
             }
         }
 
+        if(group==Group.Numbers)
+        {
+            // Validate every bound before operating; rejected inputs leave zero outputs.
+            void Guard(GraphNode entry,GraphNode[] checks,GraphNode success,GraphNode fail)
+            {
+                Link(entry,checks[0]);
+                for(int i=0;i<checks.Length;i++)
+                {Link(checks[i],i+1<checks.Length?checks[i+1]:success,"true");Link(checks[i],fail,"false");}
+            }
+            {
+                double y=400;
+                var amount=Param("GraphRecipeAmount");var divisor=Param("GraphRecipeDivisor",4);
+                var result=Param("GraphRecipeResult");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCeilingDivide","GraphRecipeCeilingDivideHelp",entry,[amount,divisor],[result,valid]);
+                var first=Set(result.Id,amount.Id,3,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+11*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,divisor.Id,0,2,y)],first,exit);
+                var remainder=Arithmetic(GraphNodeTypes.ModuloInt,amount.Id,divisor.Id,5,y);
+                var nonzero=CompareValue(GraphNodeTypes.BranchIntGt,amount.Id,0,6,y);
+                Chain(first,Arithmetic(GraphNodeTypes.DivideInt,result.Id,divisor.Id,4,y),remainder,nonzero);
+                var round=ArithmeticValue(GraphNodeTypes.AddInt,result.Id,1,7,y);
+                var yes=Value(valid.Id,1,8,y+250);
+                Link(nonzero,round,"true");Link(nonzero,yes,"false");Chain(round,yes,exit);
+            }
+            {
+                double y=1250;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var result=Param("GraphRecipeResult");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeSaturatingSubtract","GraphRecipeSaturatingSubtractHelp",entry,[a,b],[result]);
+                // MIN+b is representable when b>0; MAX+b is representable when b<0.
+                var positive=CompareValue(GraphNodeTypes.BranchIntGt,b.Id,0,1,y);
+                var negative=CompareValue(GraphNodeTypes.BranchIntLt,b.Id,0,2,y+500);
+                var min=Value(result.Id,int.MinValue,2,y);var max=Value(result.Id,int.MaxValue,3,y+500);
+                var minAdd=Arithmetic(GraphNodeTypes.AddInt,result.Id,b.Id,3,y);
+                var maxAdd=Arithmetic(GraphNodeTypes.AddInt,result.Id,b.Id,4,y+500);
+                var below=Compare(GraphNodeTypes.BranchIntLt,a.Id,result.Id,4,y);
+                var above=Compare(GraphNodeTypes.BranchIntGt,a.Id,result.Id,5,y+500);
+                var low=Value(result.Id,int.MinValue,5,y);var high=Value(result.Id,int.MaxValue,6,y+500);
+                var subtract=Set(result.Id,a.Id,7,y+250);var exit=Node(GraphNodeTypes.ReturnFunction,40+9*330,y+250);
+                Link(entry,positive);Link(positive,min,"true");Link(positive,negative,"false");Chain(min,minAdd,below);
+                Link(below,low,"true");Link(below,subtract,"false");Link(low,exit);
+                Link(negative,max,"true");Link(negative,subtract,"false");Chain(max,maxAdd,above);
+                Link(above,high,"true");Link(above,subtract,"false");Link(high,exit);
+                Chain(subtract,Arithmetic(GraphNodeTypes.SubtractInt,result.Id,b.Id,8,y+250),exit);
+            }
+            {
+                double y=2100;
+                var amount=Param("GraphRecipeAmount");var percent=Param("GraphRecipePercent",50);
+                var result=Param("GraphRecipeResult");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipePercentOf","GraphRecipePercentOfHelp",entry,[amount,percent],[result,valid]);
+                // q*percent + remainder*percent/100 is exact and never exceeds amount.
+                var first=Set(result.Id,amount.Id,4,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+14*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGe,percent.Id,0,2,y),
+                    CompareValue(GraphNodeTypes.BranchIntLe,percent.Id,100,3,y)],first,exit);
+                Chain(first,ArithmeticValue(GraphNodeTypes.DivideInt,result.Id,100,5,y),
+                    Arithmetic(GraphNodeTypes.MultiplyInt,result.Id,percent.Id,6,y),
+                    ArithmeticValue(GraphNodeTypes.ModuloInt,amount.Id,100,7,y),
+                    Arithmetic(GraphNodeTypes.MultiplyInt,amount.Id,percent.Id,8,y),
+                    ArithmeticValue(GraphNodeTypes.DivideInt,amount.Id,100,9,y),
+                    Arithmetic(GraphNodeTypes.AddInt,result.Id,amount.Id,10,y),Value(valid.Id,1,11,y),exit);
+            }
+            {
+                double y=2950;
+                var amount=Param("GraphRecipeAmount");var unit=Param("GraphRecipeMultiple",10);
+                var lower=Param("GraphRecipeLowerMultiple");var upper=Param("GraphRecipeUpperMultiple");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeNeighborMultiples","GraphRecipeNeighborMultiplesHelp",entry,[amount,unit],[lower,upper,valid]);
+                var first=Set(lower.Id,amount.Id,3,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+15*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,amount.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,unit.Id,0,2,y)],first,exit);
+                var exact=CompareValue(GraphNodeTypes.BranchIntEq,amount.Id,0,6,y);
+                Chain(first,Arithmetic(GraphNodeTypes.ModuloInt,amount.Id,unit.Id,4,y),
+                    Arithmetic(GraphNodeTypes.SubtractInt,lower.Id,amount.Id,5,y),exact);
+                var copy=Set(upper.Id,lower.Id,11,y);var yes=Value(valid.Id,1,13,y);
+                Link(exact,copy,"true");
+                var limit=Value(upper.Id,int.MaxValue,7,y+500);
+                var fits=Compare(GraphNodeTypes.BranchIntLe,lower.Id,upper.Id,9,y+500);
+                Link(exact,limit,"false");Chain(limit,Arithmetic(GraphNodeTypes.SubtractInt,upper.Id,unit.Id,8,y+500),fits);
+                var no=Value(upper.Id,0,10,y+500);Link(fits,no,"false");Link(no,exit);
+                var prior=Set(upper.Id,lower.Id,10,y+250);Link(fits,prior,"true");
+                Chain(prior,Arithmetic(GraphNodeTypes.AddInt,upper.Id,unit.Id,12,y+250),yes);Chain(copy,yes,exit);
+            }
+            {
+                double y=3800;
+                var total=Param("GraphRecipeTotal");var count=Param("GraphRecipeRecipientCount",3);var index=Param("GraphRecipeIndex");
+                var share=Param("GraphRecipeShare");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeFairShare","GraphRecipeFairShareHelp",entry,[total,count,index],[share,valid]);
+                var first=Set(share.Id,total.Id,5,y);var exit=Node(GraphNodeTypes.ReturnFunction,40+13*330,y+250);
+                Guard(entry,[CompareValue(GraphNodeTypes.BranchIntGe,total.Id,0,1,y),CompareValue(GraphNodeTypes.BranchIntGt,count.Id,0,2,y),
+                    CompareValue(GraphNodeTypes.BranchIntGe,index.Id,0,3,y),Compare(GraphNodeTypes.BranchIntLt,index.Id,count.Id,4,y)],first,exit);
+                var extra=Compare(GraphNodeTypes.BranchIntLt,index.Id,total.Id,8,y);
+                Chain(first,Arithmetic(GraphNodeTypes.DivideInt,share.Id,count.Id,6,y),Arithmetic(GraphNodeTypes.ModuloInt,total.Id,count.Id,7,y),extra);
+                var add=ArithmeticValue(GraphNodeTypes.AddInt,share.Id,1,9,y);var yes=Value(valid.Id,1,10,y+250);
+                Link(extra,add,"true");Link(extra,yes,"false");Chain(add,yes,exit);
+            }
+            {
+                double y=4650;
+                var a=Param("GraphRecipeFirst");var b=Param("GraphRecipeSecond");var result=Param("GraphRecipeResult");var valid=Param("GraphRecipeValid");
+                var entry=Node(GraphNodeTypes.FunctionEntry,40,y);Declare("GraphRecipeCheckedProduct","GraphRecipeCheckedProductHelp",entry,[a,b],[result,valid]);
+                var az=CompareValue(GraphNodeTypes.BranchIntEq,a.Id,0,1,y);var bz=CompareValue(GraphNodeTypes.BranchIntEq,b.Id,0,2,y);
+                var ap=CompareValue(GraphNodeTypes.BranchIntGt,a.Id,0,3,y);var bpPositive=CompareValue(GraphNodeTypes.BranchIntGt,b.Id,0,4,y);
+                var bpNegative=CompareValue(GraphNodeTypes.BranchIntGt,b.Id,0,4,y+750);
+                var zero=Value(result.Id,0,11,y+1000);var yes=Value(valid.Id,1,13,y+250);var exit=Node(GraphNodeTypes.ReturnFunction,40+15*330,y+500);
+                var multiply=Set(result.Id,a.Id,11,y+250);
+                var no=Value(result.Id,0,12,y+1000);Link(no,exit);
+                // Only divide MAX by nonzero b or MIN by a strictly positive divisor; MIN/-1 is never attempted.
+                void Bound(GraphNode from,string port,int limit,Guid divisor,Guid value,string comparison,int row)
+                {
+                    var set=Value(result.Id,limit,5,y+row);var divide=Arithmetic(GraphNodeTypes.DivideInt,result.Id,divisor,6,y+row);
+                    var fits=Compare(comparison,value,result.Id,7,y+row);
+                    Link(from,set,port);Chain(set,divide,fits);Link(fits,multiply,"true");Link(fits,no,"false");
+                }
+                Link(entry,az);Link(az,zero,"true");Link(az,bz,"false");Link(bz,zero,"true");Link(bz,ap,"false");
+                Link(ap,bpPositive,"true");Link(ap,bpNegative,"false");
+                Bound(bpPositive,"true",int.MaxValue,b.Id,a.Id,GraphNodeTypes.BranchIntLe,0);
+                Bound(bpPositive,"false",int.MinValue,a.Id,b.Id,GraphNodeTypes.BranchIntGe,250);
+                Bound(bpNegative,"true",int.MinValue,b.Id,a.Id,GraphNodeTypes.BranchIntGe,750);
+                Bound(bpNegative,"false",int.MaxValue,b.Id,a.Id,GraphNodeTypes.BranchIntGe,1000);
+                Chain(multiply,Arithmetic(GraphNodeTypes.MultiplyInt,result.Id,b.Id,12,y+250),yes,exit);Link(zero,yes);
+            }
+        }
+
         // Catalog functions are not called until the user imports and wires one into a scene.
         var start=Node(GraphNodeTypes.Start,40,40);var end=Node(GraphNodeTypes.End,370,40);Link(start,end);
-        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",Group.Decisions=>"GraphFunctionLibraryDecisions",Group.Spatial=>"GraphFunctionLibrarySpatial",Group.Timing=>"GraphFunctionLibraryTiming",_=>"GraphFunctionLibraryBuiltIn"}),
+        var graph=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name=T(group switch{Group.Resources=>"GraphFunctionLibraryGameplay",Group.States=>"GraphFunctionLibraryStates",Group.Motion=>"GraphFunctionLibraryMotion",Group.Progression=>"GraphFunctionLibraryProgression",Group.Interface=>"GraphFunctionLibraryInterface",Group.Character=>"GraphFunctionLibraryCharacter",Group.Commerce=>"GraphFunctionLibraryCommerce",Group.Decisions=>"GraphFunctionLibraryDecisions",Group.Spatial=>"GraphFunctionLibrarySpatial",Group.Timing=>"GraphFunctionLibraryTiming",Group.Numbers=>"GraphFunctionLibraryNumbers",_=>"GraphFunctionLibraryBuiltIn"}),
             Variables=[],Functions=functions.Select(f=>f.Write()).ToArray(),Events=[new GraphEvent{Id=Guid.NewGuid(),
                 EntryNodeId=start.Id,EventTypeId=GraphNodeTypes.Start,Name="Start",PayloadParameters=[]}],
             Nodes=nodes.ToArray(),Connections=edges.ToArray(),ExposedParameters=[]};

@@ -126,6 +126,7 @@ public partial class MainWindow
             VerifyDecisionsFunctionRecipes();
             VerifySpatialFunctionRecipes();
             VerifyTimingFunctionRecipes();
+            VerifyNumberFunctionRecipes();
             VerifyBuiltInObjectScriptCatalog();
         }
         await VerifyObjectScriptPackageUiAsync(root);
@@ -3845,6 +3846,47 @@ public partial class MainWindow
         Check("GraphRecipeCountdownParts",[0,int.MaxValue,1],[int.MaxValue,int.MaxValue,0,1]);
         Check("GraphRecipeCountdownParts",[0,int.MaxValue,2],[int.MaxValue,1073741824,0,1]);
         Check("GraphRecipeCountdownParts",[-1,100,60],[0,0,0,0]);
+    }
+
+    /// <summary>Exercise the ordinary graph nodes at exact Int32 boundaries and verify the importable parameter-only group.</summary>
+    private static void VerifyNumberFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateNumbers();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Numbers catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Number helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeCeilingDivide",[5,4],[2,1]);Check("GraphRecipeCeilingDivide",[0,1],[0,1]);
+        Check("GraphRecipeCeilingDivide",[int.MaxValue,2],[1073741824,1]);Check("GraphRecipeCeilingDivide",[int.MaxValue,1],[int.MaxValue,1]);
+        Check("GraphRecipeCeilingDivide",[-1,4],[0,0]);Check("GraphRecipeCeilingDivide",[8,0],[0,0]);
+        foreach(var (a,b) in new (int,int)[]{(int.MinValue,1),(int.MaxValue,-1),(int.MinValue,int.MinValue),(int.MaxValue,int.MaxValue),
+            (int.MaxValue,int.MinValue),(int.MinValue,int.MaxValue),(8,-5),(-8,5),(0,0),(-8,-5)})
+            Check("GraphRecipeSaturatingSubtract",[a,b],[(int)Math.Clamp((long)a-b,int.MinValue,int.MaxValue)]);
+        foreach(var (a,p) in new (int,int)[]{(int.MaxValue,100),(int.MaxValue,63),(99,75),(123,33),(0,50),(5,0)})
+            Check("GraphRecipePercentOf",[a,p],[(int)((long)a*p/100),1]);
+        Check("GraphRecipePercentOf",[-1,50],[0,0]);Check("GraphRecipePercentOf",[100,101],[0,0]);Check("GraphRecipePercentOf",[100,-1],[0,0]);
+        Check("GraphRecipeNeighborMultiples",[37,10],[30,40,1]);Check("GraphRecipeNeighborMultiples",[30,10],[30,30,1]);
+        Check("GraphRecipeNeighborMultiples",[int.MaxValue,2],[int.MaxValue-1,0,0]);Check("GraphRecipeNeighborMultiples",[int.MaxValue,1],[int.MaxValue,int.MaxValue,1]);
+        Check("GraphRecipeNeighborMultiples",[-1,10],[0,0,0]);Check("GraphRecipeNeighborMultiples",[20,0],[0,0,0]);
+        Check("GraphRecipeFairShare",[10,3,0],[4,1]);Check("GraphRecipeFairShare",[10,3,1],[3,1]);Check("GraphRecipeFairShare",[10,3,2],[3,1]);
+        Check("GraphRecipeFairShare",[int.MaxValue,2,0],[1073741824,1]);Check("GraphRecipeFairShare",[int.MaxValue,2,1],[1073741823,1]);
+        Check("GraphRecipeFairShare",[10,3,3],[0,0]);Check("GraphRecipeFairShare",[10,0,0],[0,0]);Check("GraphRecipeFairShare",[10,3,-1],[0,0]);
+        foreach(var (a,b) in new (int,int)[]{(int.MinValue,-1),(int.MinValue,1),(int.MinValue,0),(int.MaxValue,2),
+            (int.MaxValue,1),(int.MaxValue,-1),(-1073741824,2),(-1073741825,2),(2,-1073741824),(2,-1073741825),
+            (-46340,-46340),(-46341,-46341),(-7,9),(7,-9),(7,9),(0,int.MinValue)})
+        {
+            long product=(long)a*b;
+            Check("GraphRecipeCheckedProduct",[a,b],product is >=int.MinValue and <=int.MaxValue?[(int)product,1]:[0,0]);
+        }
     }
 
     private static void VerifyDecisionsFunctionRecipes()
