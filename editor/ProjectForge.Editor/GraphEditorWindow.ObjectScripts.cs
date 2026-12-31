@@ -262,6 +262,8 @@ internal sealed partial class GraphEditorWindow
         updateFile.Name = "ObjectScriptUpdateFile";
         var updateLibrary=MakeButton("ObjScriptLibraryUpdate",()=>{});
         updateLibrary.Name="ObjectScriptLibraryUpdate";
+        var trackingManager=MakeButton("ObjTrackManager",()=>{});
+        trackingManager.Name="ObjectScriptsTrackingManager";
         sync.Click += async (_,_) =>
         {
             if (fileBusy || objects.SelectedItem is not Choice owner || refs.SelectedItem is not Choice branch) return;
@@ -310,13 +312,28 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){fileStatus.Text=error.Message;}
             finally{fileBusy=false;UpdateFileActions();}
         };
+        trackingManager.Click+=async(_,_)=>
+        {
+            if(fileBusy)return;
+            var source=_draft.Document;
+            fileBusy=true;UpdateFileActions();
+            try
+            {
+                var entry=await ShowTrackedScriptsAsync(dialog);
+                bool changed=!ReferenceEquals(source,_draft.Document);
+                if(changed){_armed=null;Refresh();}
+                if(entry.HasValue||changed)dialog.Close(entry);
+            }
+            catch(Exception failure){fileStatus.Text=failure.Message;}
+            finally{fileBusy=false;UpdateFileActions();}
+        };
         void UpdateFileActions()
         {
             saveFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice selectedOwner&&refs.SelectedItem is Choice row&&
                 nodes.TryGetValue(row.Id,out var node)&&GraphObjectScriptPackageFile.PortableEvent(node)&&
                 (!SceneGraphDraft.IsContactEvent(node.NodeTypeId)||SceneGraphDraft.ObjectRuleBranchOwner(_draft.Document,node.Id)==selectedOwner.Id);
             sync.IsEnabled=saveFile.IsEnabled&&refs.SelectedItem is Choice syncRow&&nodes.TryGetValue(syncRow.Id,out var syncNode)&&!SceneGraphDraft.IsContactEvent(syncNode.NodeTypeId);
-            updateLibrary.IsEnabled=updateFile.IsEnabled=!fileBusy;
+            trackingManager.IsEnabled=updateLibrary.IsEnabled=updateFile.IsEnabled=!fileBusy;
             attachReady.IsEnabled=attachLibrary.IsEnabled=attachFile.IsEnabled=!fileBusy&&objects.SelectedItem is Choice;
         }
         refs.SelectionChanged+=(_,_)=>UpdateFileActions();
@@ -365,7 +382,7 @@ internal sealed partial class GraphEditorWindow
         attachLibrary.Click+=async(_,_)=>await AttachLibraryAsync();
         attachReady.Click+=async(_,_)=>await AttachLibraryAsync(true);
         right.Children.Add(Label(T("ObjectScriptsFiles"),true));
-        var fileActions = new WrapPanel { Children = { saveFile, attachLibrary, attachFile, updateLibrary, updateFile, sync } };
+        var fileActions = new WrapPanel { Children = { saveFile, attachLibrary, attachFile, updateLibrary, updateFile, sync, trackingManager } };
         right.Children.Add(fileActions);right.Children.Add(fileStatus);
         right.Children.Add(Label(T("ObjScriptIndependent")));
         right.Children.Add(Label(T("ObjNew"),true));

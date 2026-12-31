@@ -609,6 +609,26 @@ public partial class MainWindow
         if(updatedValues.Enter(b.Id).Message!="Visits: 4"||updatedValues.Enter(thirdTarget).Message!="Visits: 19")
             throw new Exception("Selective safe update overwrote another tracked copy");
         valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeSync))throw new Exception("File update not one Undo");
+        // Inventory and unlink one exact tracked copy without touching any authored graph data or the other copy.
+        var tracking=valuesDraft.InspectScriptTracking();
+        var originalLink=tracking.Instances.Single(instance=>instance.Owner==b.Id);
+        var customizedLink=tracking.Instances.Single(instance=>instance.Owner==thirdTarget);
+        if(tracking.Instances.Length!=2||originalLink.Incomplete||customizedLink.Incomplete||originalLink.ChangedValues!=0||
+            customizedLink.ChangedValues!=1||!originalLink.SourceNodes.ToHashSet().SetEquals(legacy.Nodes.Select(n=>n.Id))||
+            originalLink.Anchor==customizedLink.Anchor)
+            throw new Exception("Tracked script inventory lost exact IDs or local values");
+        valuesDraft.ForgetScriptTracking(tracking,[originalLink.Anchor]);
+        var unlinked=valuesDraft.Document;
+        if(!ReferenceEquals(unlinked.Nodes,beforeSync.Nodes)||!ReferenceEquals(unlinked.Variables,beforeSync.Variables)||
+            !ReferenceEquals(unlinked.Connections,beforeSync.Connections)||!ReferenceEquals(unlinked.Events,beforeSync.Events)||
+            valuesDraft.InspectScriptTracking().Instances.Single().Anchor!=customizedLink.Anchor||
+            valuesDraft.CompareScriptFile(revision).Edits.Any(edit=>edit.Owner==b.Id))
+            throw new Exception("Unlink changed authored behavior or forgot another instance");
+        try{valuesDraft.ForgetScriptTracking(tracking,[customizedLink.Anchor]);throw new Exception("Stale tracking review was accepted");}
+        catch(InvalidDataException){}
+        if(!ReferenceEquals(valuesDraft.Document,unlinked))throw new Exception("Stale tracking review changed graph");
+        valuesDraft.Undo(false);if(!ReferenceEquals(valuesDraft.Document,beforeSync))throw new Exception("Tracking unlink not one Undo");
+
 
         // Actual attachment review: searching other objects retains the hidden selection and its exact custom field.
         var searchTarget=Object("Third search target",180,true);
