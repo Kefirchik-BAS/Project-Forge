@@ -606,7 +606,8 @@ public partial class MainWindow
             Window? reviewWindow=null;
             try
             {
-                var lifetime=(Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)Avalonia.Application.Current!.ApplicationLifetime!;
+                if(Avalonia.Application.Current?.ApplicationLifetime is not Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime lifetime)
+                    throw new Exception("Desktop lifetime required for the group review smoke");
                 for(int i=0;i<100&&reviewWindow is null;i++)
                 {
                     reviewWindow=lifetime.Windows.SingleOrDefault(w=>w.Name=="ObjectScriptAttachReview");
