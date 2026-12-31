@@ -577,13 +577,15 @@ public partial class MainWindow
                 !Field<ListBox>(gridDialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(placement.Walls)||
                 !Field<ListBox>(gridDialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(placement.Floors))
                 throw new Exception("Room grid preset not reflected in exact plan and controls.");
+            var report=Field<TextBlock>(gridDialog,"RoomLayoutReport");
             Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="0";
-            if(apply.IsEnabled)throw new Exception("Exterior doorway across partition was not rejected.");
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutOuterPartitionConflict"),"Exterior doorway across partition was not rejected.");
             Field<TextBox>(gridDialog,"RoomLayoutTopOffset").Text="-130";
             Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="160";
-            if(apply.IsEnabled)throw new Exception("Excessive internal doorway was not rejected.");
-            Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="64";await Task.Delay(60);
-            if(!apply.IsEnabled||!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Valid review mutated the existing project.");
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutInnerOpeningInvalid"),"Excessive internal doorway was not rejected.");
+            Field<TextBox>(gridDialog,"RoomLayoutInnerDoorWidth").Text="64";
+            await Until(()=>apply.IsEnabled,"Valid room grid review did not recover.");
+            if(!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Valid review mutated the existing project.");
             CaptureTestWindow(gridDialog,"studio-group-dashboard-room-grid");
             Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(original,_currentScene),"Room grid not applied.");
         }
