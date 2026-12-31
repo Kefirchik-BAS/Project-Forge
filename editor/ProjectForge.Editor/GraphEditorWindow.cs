@@ -1381,6 +1381,7 @@ internal sealed partial class GraphEditorWindow : Window
             content.Children.Add(button);
         }
         Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
+        ApplyOverviewTitle(content,layout);
         _canvas.Children.Add(card); _cards.Add(node.Id, card);
         var menu = new ContextMenu();
         void Item(string key, Action action, bool enabled = true)
@@ -1489,6 +1490,16 @@ internal sealed partial class GraphEditorWindow : Window
         {
             if (_canvasPointerBusy || !e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
             _scroll.Focus();
+            if (_zoom < .7 && e.ClickCount == 2 && e.KeyModifiers == KeyModifiers.None)
+            {
+                _groupNodes.Clear();
+                _selected=node.Id;
+                RefreshSelection();
+                RefreshInspector();
+                FrameCardSet(new[]{ node.Id });
+                e.Handled=true;
+                return;
+            }
             if (e.KeyModifiers.HasFlag(KeyModifiers.Control)) { ToggleGroupNode(node.Id); e.Handled = true; return; }
             ShowGraphSidebar(GraphSidebarSection.Properties);
             _selected = node.Id; RefreshSelection(); RefreshInspector();
@@ -3120,6 +3131,9 @@ internal sealed partial class GraphEditorWindow : Window
         var view=_scroll.Viewport;
         var previousCenter=(_scroll.Offset+new Vector(view.Width/2,view.Height/2))/_zoom;
         _zoom=next;
+        foreach(var (id,card) in _cards)
+            if(card.Child is Canvas content && _nodeLayouts.TryGetValue(id,out var layout))
+                ApplyOverviewTitle(content,layout);
         _canvasLayout.LayoutTransform=new ScaleTransform(_zoom,_zoom);
         _zoomText.Text=(_zoom*100).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+"%";
         // Apply the new extent before setting offset so ScrollViewer clamps against the new scale.

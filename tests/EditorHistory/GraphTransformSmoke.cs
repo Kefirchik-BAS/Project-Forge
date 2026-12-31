@@ -203,6 +203,14 @@ public partial class MainWindow
             if(zoomLabel.Text=="100%" || graphScroll.Extent.Width>=normalExtent.Width || graphScroll.Extent.Height>=normalExtent.Height)
                 throw new Exception("Fit graph did not scale scroll extent");
             CaptureTestWindow(dialog,"graph-fit-all");
+            for(int step=0;step<5;step++) ZoomButton("GraphZoomOutButton");
+            await Task.Delay(60);
+            var overviewLabels=dialog.GetVisualDescendants().OfType<Border>()
+                .Where(b=>b.Tag is Guid && b.Child is Canvas)
+                .SelectMany(b=>b.GetVisualDescendants().OfType<TextBlock>())
+                .Where(label=>label.FontSize>=17 && label.MaxLines>0).ToArray();
+            if(overviewLabels.Length==0) throw new Exception("Zoomed-out graph did not expose overview titles");
+            ZoomButton("GraphZoomFitButton");
             ZoomButton("GraphZoomInButton"); await Task.Delay(50);
             ZoomButton("GraphZoomOutButton"); await Task.Delay(50);
             // Navigate to a far node under the fitted coordinate conversion.

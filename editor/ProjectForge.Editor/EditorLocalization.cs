@@ -2291,6 +2291,8 @@ internal static class EditorLocalization
             ["GraphBreakpointHit"] = ("Точка останова: тик {0}, событие #{1}", "Breakpoint: tick {0}, event #{1}"),
             ["GraphBreakpointPaused"] = ("Граф: пауза после завершения тика.", "Graph: paused after completing the tick."),
             ["GraphHistoryRecord"] = ("Записывать историю (до {0})", "Record history (up to {0})"),
+            ["StudioOlderEvent"] = ("Предыдущее записанное событие", "Previous recorded event"),
+            ["StudioNewerEvent"] = ("Следующее событие или возврат к текущему состоянию", "Next event or return to live state"),
             ["GraphHistoryLive"] = ("Текущее состояние", "Current state"),
             ["GraphSourceSelect"] = ("Узел из трассы", "Node from trace"),
             ["GraphSourceOpenScene"] = ("Стоп F5, открыть сцену и узел", "Stop F5, open scene and node"),
