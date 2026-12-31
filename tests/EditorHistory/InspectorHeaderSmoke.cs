@@ -392,7 +392,7 @@ public partial class MainWindow
         var loose=ForgeSceneSprite2D.Write(Zone("Кристалл",100),"Assets/Sprites/crystal.png");
         var portal=Zone("Выход",160);var progress=Zone("Зарядка",220);var dialogueZone=Zone("Диалог",280);
         var fixture=new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,sample,loose,portal,progress,dialogueZone]});
-        var hud=new ProjectForge.GameUI.HudText{Id=Guid.NewGuid(),Text="Цель",Width=260,Height=30,FontSize=18,Color="#E1D291"};
+        var hud=new ProjectForge.GameUI.HudText{Id=Guid.NewGuid(),Text="Цель",Anchor=ProjectForge.GameUI.HudAnchor.TopLeft,OffsetX=12,OffsetY=8,Width=260,Height=30,FontSize=18,Color="#E1D291"};
         var layout=SceneHud.Read(fixture);fixture=SceneHud.Write(fixture,layout with{Texts=[hud]});
         var next=Guid.NewGuid();
         var draft=SceneGraphDraft.Create("Примеры механик",ProjectService.GraphTriggers(fixture),[next],ProjectService.GraphEntities(fixture),
