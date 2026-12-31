@@ -806,7 +806,7 @@ public partial class MainWindow
                 picker.SelectedItem=picker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get(key));
             }
             SelectLibrary("GraphFunctionLibraryAllReady");
-            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==72,"Combined ready function catalog missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==GraphFunctionRecipeCatalog.TotalReadyFunctionCount,"Combined ready function catalog missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCellAt");
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCellOffset"))&&
@@ -814,6 +814,12 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text="unmatched-ready-fixture-573";
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==0&&
                 !L<Button>("GraphFunctionLibraryImport").IsEnabled,"Combined library retained a stale selection.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryNumbers");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Numeric distribution library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipePercentOf");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<Button>("GraphFunctionLibraryImport").IsEnabled,"Numeric function preview missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryTiming");
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Timing library selection missing.");
@@ -1019,8 +1025,12 @@ public partial class MainWindow
             Find<TextBox>(mechanics,"MechanicLibraryName").Text="Prepared sensor without scene edits";
             var savePrepared=Find<Button>(mechanics,"MechanicLibrarySave");
             await Until(()=>savePrepared.IsEnabled,"Prepared mechanic save unavailable.");Click(savePrepared);
-            await Until(()=>Find<TextBlock>(mechanics,"MechanicLibraryStatus").Text!.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))&&install.IsEnabled,
-                "Prepared mechanic library save failed.");
+            var saveStatus=Find<TextBlock>(mechanics,"MechanicLibraryStatus");
+            // Disk persistence can be slower on Windows backend runners. Stop as soon as the reviewed save completes.
+            var saveDeadline=System.Diagnostics.Stopwatch.StartNew();
+            while(!install.IsEnabled&&saveDeadline.Elapsed<TimeSpan.FromSeconds(15))await Task.Delay(20);
+            if(!install.IsEnabled||saveStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
+                throw new Exception("Prepared mechanic library save failed: "+saveStatus.Text);
             var saved=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
             var preparedPackage=saved.Entries.Single().Package!;
             if(preparedPackage.Name!="Prepared sensor without scene edits"||preparedPackage.Events.Length!=2||
