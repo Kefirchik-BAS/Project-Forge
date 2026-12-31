@@ -11,7 +11,8 @@ public partial class MainWindow
         // Keep component discovery and filtering above the scroll region, but never offer an
         // object-specific component action when there is no unique authoring target.
         InspectorNoSelectionText.IsVisible = selected.Length == 0;
-        InspectorSearchBar.IsVisible = InspectorComponentBar.IsVisible = selected.Length > 0;
+        InspectorSearchBar.IsVisible=StudioInspectorFilterToggle.IsVisible=selected.Length==1;
+        InspectorComponentBar.IsVisible=selected.Length>0;
         AddParameter.IsVisible = selected.Length == 1;
         if (selected.Length == 0) InspectorSectionToolsToggle.IsChecked = false;
         if (selected.Length != 1)

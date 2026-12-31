@@ -28,6 +28,7 @@ public partial class MainWindow
         RefreshGroupBindingActions(group,editable,groupIds);
         RefreshGroupAnimationActions(group, editable);
         RefreshGroupRuntimeActions(group, editable);
+        RefreshGroupDashboard(group,editable,groupIds);
     }
 
     /// <summary>Resolve the exact current group before opening or applying a dialog.</summary>
