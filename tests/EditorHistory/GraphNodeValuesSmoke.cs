@@ -125,6 +125,7 @@ public partial class MainWindow
             VerifyCommerceFunctionRecipes();
             VerifyDecisionsFunctionRecipes();
             VerifySpatialFunctionRecipes();
+            VerifyTimingFunctionRecipes();
             VerifyBuiltInObjectScriptCatalog();
         }
         await VerifyObjectScriptPackageUiAsync(root);
@@ -804,7 +805,7 @@ public partial class MainWindow
                 picker.SelectedItem=picker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Get(key));
             }
             SelectLibrary("GraphFunctionLibraryAllReady");
-            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==66,"Combined ready function catalog missing.");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==72,"Combined ready function catalog missing.");
             L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeCellAt");
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
                 L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeCellOffset"))&&
@@ -812,6 +813,13 @@ public partial class MainWindow
             L<TextBox>("GraphFunctionLibrarySearch").Text="unmatched-ready-fixture-573";
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==0&&
                 !L<Button>("GraphFunctionLibraryImport").IsEnabled,"Combined library retained a stale selection.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text="";
+            SelectLibrary("GraphFunctionLibraryTiming");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Timing library selection missing.");
+            L<TextBox>("GraphFunctionLibrarySearch").Text=EditorLocalization.Get("GraphRecipeClockParts");
+            await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==1&&
+                L<TextBlock>("GraphFunctionLibraryInfo").Text!.Contains(EditorLocalization.Get("GraphRecipeMinutes"))&&
+                L<Button>("GraphFunctionLibraryImport").IsEnabled,"Timing library did not display exact function outputs.");
             L<TextBox>("GraphFunctionLibrarySearch").Text="";
             SelectLibrary("GraphFunctionLibraryGameplay");
             await Until(()=>L<ListBox>("GraphFunctionLibraryPicker").Items.Count==6,"Gameplay library selection missing.");
@@ -3732,6 +3740,43 @@ public partial class MainWindow
         Check("GraphRecipeRectIntersection",[0,0,10,10,5,-2,20,6],[5,0,10,6,1]);
         Check("GraphRecipeRectIntersection",[0,0,10,10,10,2,20,8],[0,0,0,0,0]);
         Check("GraphRecipeRectIntersection",[int.MinValue,int.MinValue,int.MaxValue,int.MaxValue,-1,-1,1,1],[-1,-1,1,1,1]);
+    }
+
+    /// <summary>Validate all six elapsed-time helpers by importing editable bodies and dispatching their real graph code.</summary>
+    private static void VerifyTimingFunctionRecipes()
+    {
+        var catalog=GraphFunctionRecipeCatalog.CreateTiming();
+        var functions=new SceneGraphDraft(catalog,[]).LocalFunctions();
+        if(functions.Length!=6||catalog.Variables.Length!=0)throw new Exception("Timing catalog scope.");
+        void Check(string key,int[] args,int[] expected)
+        {
+            var function=functions.Single(f=>f.Name==EditorLocalization.Get(key));var package=GraphFunctionPackage.Capture(catalog,function.Id);
+            var draft=SceneGraphDraft.Create("Timing helper",[]);var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+            var inputs=function.Inputs.Select((p,i)=>(p.Id,Value:System.Text.Json.JsonSerializer.SerializeToElement(args[i]))).ToDictionary(p=>p.Id,p=>p.Value);
+            var outputs=function.Outputs.Select((p,i)=>(p.Id,Name:"Result "+i)).ToDictionary(p=>p.Id,p=>p.Name);
+            draft.InsertReadyFunction(package,start,"out",new(){X=500,Y=800},new(){X=500,Y=100},new(inputs,new Dictionary<Guid,Guid>(),outputs));
+            var instance=draft.Compile().Instantiate();instance.Start();
+            var actual=expected.Select((_,i)=>instance.ReadInt(draft.Document.Variables.Single(v=>v.Name=="Result "+i).Id)).ToArray();
+            if(!actual.SequenceEqual(expected))throw new Exception(key+" ["+string.Join(",",args)+"] -> "+string.Join(",",actual));
+        }
+        Check("GraphRecipeClockParts",[3661,60],[1,1,1,1]);Check("GraphRecipeClockParts",[int.MaxValue,1],[35791394,7,0,1]);
+        Check("GraphRecipeClockParts",[-1,60],[0,0,0,0]);Check("GraphRecipeClockParts",[1,0],[0,0,0,0]);
+        Check("GraphRecipeDurationToTicks",[5,60],[300,1]);Check("GraphRecipeDurationToTicks",[0,60],[0,1]);
+        Check("GraphRecipeDurationToTicks",[1073741823,2],[2147483646,1]);Check("GraphRecipeDurationToTicks",[int.MaxValue,2],[0,0]);
+        Check("GraphRecipeDurationToTicks",[10,0],[0,0]);
+        Check("GraphRecipePeriodCount",[125,60],[2,5,1]);Check("GraphRecipePeriodCount",[int.MaxValue,1],[int.MaxValue,0,1]);
+        Check("GraphRecipePeriodCount",[1,-1],[0,0,0]);
+        Check("GraphRecipeTimedFrame",[90,4,8],[6,2,1]);Check("GraphRecipeTimedFrame",[int.MaxValue,int.MaxValue,int.MaxValue],[1,0,1]);
+        Check("GraphRecipeTimedFrame",[90,4,0],[0,0,0]);Check("GraphRecipeTimedFrame",[-1,4,8],[0,0,0]);
+        Check("GraphRecipeCycleWindow",[70,60,10,30],[1,10,1]);Check("GraphRecipeCycleWindow",[90,60,10,30],[0,30,1]);
+        Check("GraphRecipeCycleWindow",[65,60,50,10],[1,5,1]);Check("GraphRecipeCycleWindow",[70,60,50,10],[0,10,1]);
+        Check("GraphRecipeCycleWindow",[50,60,50,10],[1,50,1]);Check("GraphRecipeCycleWindow",[5,60,5,5],[0,5,1]);
+        Check("GraphRecipeCycleWindow",[59,60,50,60],[1,59,1]);Check("GraphRecipeCycleWindow",[1,60,60,1],[0,0,0]);
+        Check("GraphRecipeCountdownParts",[1,120,60],[119,2,0,1]);Check("GraphRecipeCountdownParts",[60,120,60],[60,1,0,1]);
+        Check("GraphRecipeCountdownParts",[120,120,60],[0,0,1,1]);Check("GraphRecipeCountdownParts",[1,0,60],[0,0,1,1]);
+        Check("GraphRecipeCountdownParts",[0,int.MaxValue,1],[int.MaxValue,int.MaxValue,0,1]);
+        Check("GraphRecipeCountdownParts",[0,int.MaxValue,2],[int.MaxValue,1073741824,0,1]);
+        Check("GraphRecipeCountdownParts",[-1,100,60],[0,0,0,0]);
     }
 
     private static void VerifyDecisionsFunctionRecipes()

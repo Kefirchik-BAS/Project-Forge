@@ -23,6 +23,7 @@ internal sealed partial class GraphEditorWindow
         yield return (GraphFunctionRecipeCatalog.CreateCommerce(),"GraphFunctionLibraryCommerce");
         yield return (GraphFunctionRecipeCatalog.CreateDecisions(),"GraphFunctionLibraryDecisions");
         yield return (GraphFunctionRecipeCatalog.CreateSpatial(),"GraphFunctionLibrarySpatial");
+        yield return (GraphFunctionRecipeCatalog.CreateTiming(),"GraphFunctionLibraryTiming");
     }
 
     /// <summary>Capture one library snapshot for each authoring palette; reuse the same package identity across rule cards.</summary>
