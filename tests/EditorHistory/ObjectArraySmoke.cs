@@ -31,6 +31,26 @@ public partial class MainWindow
         var ids = new[] { a.Id, b.Id };
         if (ObjectArrayPlan.CheckSources(before, ids.ToHashSet(), new HashSet<Guid> { a.Id }) != "ObjectArrayBindings")
             throw new Exception("Graph references were not protected.");
+        // All patterns share the same identity and budget validation, and exact original-relative offsets.
+        var border=ObjectArrayPlan.Cells(new("3","4","80","60",ObjectArrayPattern.Border));
+        var checker=ObjectArrayPlan.Cells(new("3","4","80","60",ObjectArrayPattern.Checkerboard));
+        var staggered=ObjectArrayPlan.Cells(new("3","4","80","60",ObjectArrayPattern.Staggered));
+        var line=ObjectArrayPlan.Cells(new("ignored","4","-25","20",ObjectArrayPattern.Line));
+        var ring=ObjectArrayPlan.Cells(new("ignored","4","100","ignored",ObjectArrayPattern.Ring));
+        if(border is not {Length:9}||border.Any(c=>c.Row==1&&c.Column is 1 or 2)||
+            checker is not {Length:5}||checker.Any(c=>(c.Row+c.Column)%2!=0)||
+            staggered is not {Length:11}||!staggered.Contains(new ObjectArrayCell(1,0,40,60))||
+            line is not {Length:3}||line[^1]!=new ObjectArrayCell(0,3,-75,60)||
+            ring is not {Length:3}||!ring.SequenceEqual(new[]{new ObjectArrayCell(0,1,-100,100),
+                new ObjectArrayCell(0,2,-200,0),new ObjectArrayCell(0,3,-100,-100)})||
+            ObjectArrayPlan.Cells(new("1","4","0","0",ObjectArrayPattern.Line)) is not null||
+            ObjectArrayPlan.Cells(new("1","4","-100","0",ObjectArrayPattern.Ring)) is not null)
+            throw new Exception("Object array pattern offsets are not exact.");
+        var circleReview=ObjectArrayPlan.Review(before,ids.ToHashSet(),new("1","4","100","0",ObjectArrayPattern.Ring),null);
+        var circleCopies=ObjectArrayPlan.Create(circleReview);
+        if(!circleReview.CanApply||circleCopies.Length!=6||circleCopies.Select(e=>e.Id).Distinct().Count()!=6||
+            circleCopies.Chunk(2).Any(pair=>pair[1].ParentId!=pair[0].Id||SceneDistanceJoint2D.Read(pair[0])?.Target!=pair[1].Id))
+            throw new Exception("Ring placement lost independent branch identities.");
         void Budget(ForgeSceneEntity source, string error)
         {
             var fixture = before with { Entities = [source] };

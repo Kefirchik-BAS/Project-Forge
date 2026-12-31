@@ -4,8 +4,13 @@ using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Rows and columns include the original at (0,0); preview lists only new objects.</summary>
-internal sealed record ObjectArrayRequest(string Rows, string Columns, string StepX, string StepY);
+/// <summary>Placement shapes share the same copy validation and per-cell identity remapping.</summary>
+internal enum ObjectArrayPattern { Grid, Border, Checkerboard, Staggered, Line, Ring }
+
+/// <summary>Rows/columns or count include the original; ring radius uses StepX. Preview lists only new objects.</summary>
+internal sealed record ObjectArrayRequest(string Rows, string Columns, string StepX, string StepY,
+    ObjectArrayPattern Pattern = ObjectArrayPattern.Grid);
+internal readonly record struct ObjectArrayCell(int Row,int Column,double X,double Y);
 internal sealed record ObjectArrayRow(int Row, int Column, ForgeSceneEntity Source, ForgeTransform2D Pose, string Name)
 {
     public override string ToString() => $"[{Row + 1},{Column + 1}] {Name} · X {Pose.PositionX:G17} / Y {Pose.PositionY:G17}";
@@ -59,36 +64,71 @@ internal static class ObjectArrayPlan
         return null;
     }
 
+    /// <summary>Generate deterministic offsets around the unchanged first group; disabled inputs are ignored.</summary>
+    internal static ObjectArrayCell[]? Cells(ObjectArrayRequest request)
+    {
+        bool linear=request.Pattern is ObjectArrayPattern.Line or ObjectArrayPattern.Ring;
+        bool ring=request.Pattern==ObjectArrayPattern.Ring;
+        if(!Enum.IsDefined(request.Pattern))return null;
+        int rows=1;
+        double dy=0;
+        bool Parse(string input,out double value)=>double.TryParse(input.Replace(',', '.'),NumberStyles.Float,
+            CultureInfo.InvariantCulture,out value)&&double.IsFinite(value)&&Math.Abs(value)<=20000;
+        if((!linear&&(!int.TryParse(request.Rows,NumberStyles.None,CultureInfo.InvariantCulture,out rows)||rows is <1 or >32))||
+            !int.TryParse(request.Columns,NumberStyles.None,CultureInfo.InvariantCulture,out int columns)||columns is <1 or >32||
+            !Parse(request.StepX,out double dx)||(!ring&&!Parse(request.StepY,out dy)))return null;
+        if(ring)
+        {
+            if(columns<2||dx<=0)return null;
+            // Original is at the rightmost point of the ring; translations keep each branch's orientation.
+            var ringCells=Enumerable.Range(1,columns-1).Select(c=>
+            {
+                double angle=2*Math.PI*c/columns;
+                return new ObjectArrayCell(0,c,Math.Round(dx*(Math.Cos(angle)-1),9),Math.Round(dx*Math.Sin(angle),9));
+            }).ToArray();
+            return ringCells.Any(cell=>cell.X==0&&cell.Y==0)||
+                ringCells.Select(cell=>(cell.X,cell.Y)).Distinct().Count()!=ringCells.Length?null:ringCells;
+        }
+        if(request.Pattern==ObjectArrayPattern.Line)
+        {
+            if(columns<2||(dx==0&&dy==0))return null;
+            return Enumerable.Range(1,columns-1).Select(c=>new ObjectArrayCell(0,c,c*dx,c*dy)).ToArray();
+        }
+        if(rows*columns<2||columns>1&&dx==0||rows>1&&dy==0||
+            request.Pattern==ObjectArrayPattern.Staggered&&rows>1&&dx==0)return null;
+        var cells=new List<ObjectArrayCell>(rows*columns-1);
+        for(int r=0;r<rows;r++)
+        for(int c=0;c<columns;c++)
+        {
+            if(r==0&&c==0)continue;
+            if(request.Pattern==ObjectArrayPattern.Border&&r>0&&r<rows-1&&c>0&&c<columns-1)continue;
+            if(request.Pattern==ObjectArrayPattern.Checkerboard&&(r+c)%2!=0)continue;
+            double offset=request.Pattern==ObjectArrayPattern.Staggered&&r%2!=0?dx/2:0;
+            cells.Add(new(r,c,c*dx+offset,r*dy));
+        }
+        return cells.Count>0?cells.ToArray():null;
+    }
+
     /// <summary>Review the exact positions and names, without clipping coordinates or skipping objects.</summary>
     internal static ObjectArrayReview Review(ForgeSceneManifest scene, IReadOnlySet<Guid> selected,
         ObjectArrayRequest request, string? sourceError)
     {
         if (sourceError is not null) return new([], sourceError);
-        if (!int.TryParse(request.Rows, NumberStyles.None, CultureInfo.InvariantCulture, out int rows) ||
-            !int.TryParse(request.Columns, NumberStyles.None, CultureInfo.InvariantCulture, out int columns) ||
-            !double.TryParse(request.StepX.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double dx) ||
-            !double.TryParse(request.StepY.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out double dy) ||
-            rows is < 1 or > 32 || columns is < 1 or > 32 || rows * columns < 2 ||
-            !double.IsFinite(dx) || !double.IsFinite(dy) || Math.Abs(dx) > 20000 || Math.Abs(dy) > 20000 ||
-            columns > 1 && dx == 0 || rows > 1 && dy == 0)
-            return new([], "ObjectArrayInput");
-        int count = (rows * columns - 1) * selected.Count;
+        var cells=Cells(request);
+        if(cells is null)return new([],"ObjectArrayInput");
+        int count=cells.Length*selected.Count;
         if (count > MaximumNewObjects || scene.Entities.Length + count > MaximumSceneObjects)
             return new([], "ObjectArrayLimit");
         var sources = scene.Entities.Where(entity => selected.Contains(entity.Id)).ToArray();
         var result = new List<ObjectArrayRow>(count);
-        for (int r = 0; r < rows; r++)
-        for (int c = 0; c < columns; c++)
+        foreach(var cell in cells)
+        foreach (var source in sources)
         {
-            if (r == 0 && c == 0) continue;
-            foreach (var source in sources)
-            {
-                var old = ForgeSceneTransform2D.Read(source);
-                var pose = old with { PositionX = old.PositionX + c * dx, PositionY = old.PositionY + r * dy };
-                var name = source.Name + $" [{r + 1},{c + 1}]";
-                if (!InspectorTransformRules.IsValid(pose) || !GroupRenamePlan.ValidName(name)) return new([], "ObjectArrayBounds");
-                result.Add(new(r, c, source, pose, name));
-            }
+            var old = ForgeSceneTransform2D.Read(source);
+            var pose = old with { PositionX = old.PositionX + cell.X, PositionY = old.PositionY + cell.Y };
+            var name = source.Name + $" [{cell.Row + 1},{cell.Column + 1}]";
+            if (!InspectorTransformRules.IsValid(pose) || !GroupRenamePlan.ValidName(name)) return new([], "ObjectArrayBounds");
+            result.Add(new(cell.Row, cell.Column, source, pose, name));
         }
         if (result.Count != count) return new([], "ObjectArrayStale");
         // The entire new authored scene must remain within its real renderer/physics budgets,
