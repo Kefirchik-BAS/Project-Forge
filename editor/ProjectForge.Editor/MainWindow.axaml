@@ -614,6 +614,11 @@
                     <Button Classes="studio" Padding="5,2" x:Name="WorkspaceGraphTool" Click="OnSceneGraphClick"  ToolTip.Tip="{DynamicResource HintGraph}" AutomationProperties.Name="{DynamicResource GraphEditor}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M3,3 H9 V9 H3 Z M15,15 H21 V21 H15 Z M9,6 H17 V15"/><TextBlock Text="{DynamicResource StudioLogicShort}" VerticalAlignment="Center"/></StackPanel></Button>
                     <Button Classes="studio" Padding="5,2" x:Name="WorkspaceHudTool" Click="OnSceneHudClick"  ToolTip.Tip="{DynamicResource HintHud}" AutomationProperties.Name="{DynamicResource HudEditor}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{StaticResource ForgeAccent}" StrokeThickness="1.6" Data="M2,4 H22 V20 H2 Z M5,8 H11 M5,12 H9 M15,16 H19"/><TextBlock Text="{DynamicResource StudioHudShort}" VerticalAlignment="Center"/></StackPanel></Button>
                     <Border Width="1" Background="#485668" Margin="2,4"/>
+                    <ToggleButton x:Name="StudioOverlayToggle" Classes="studio-mode" IsChecked="True" Padding="6,3"
+                        ToolTip.Tip="{DynamicResource StudioOverlayHelp}" AutomationProperties.Name="{DynamicResource StudioOverlayHelp}">
+                      <Path Width="16" Height="12" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioOverlayToggle}" StrokeThickness="1.6"
+                            Data="M1,1 H23 V17 H1 Z M4,5 H15 V9 H4 Z M8,5 V9 M12,5 V9"/>
+                    </ToggleButton>
                     <Button x:Name="FitSceneButton" Classes="studio" Content="⤢" AutomationProperties.Name="{DynamicResource ButtonFitView}" ToolTip.Tip="{DynamicResource ButtonFitView}" Click="OnFitViewClick" Padding="5,2"/>
                     <Button x:Name="ViewportBookmarksButton" Classes="studio" Content="☆" AutomationProperties.Name="{DynamicResource ViewportBookmarks}" ToolTip.Tip="{DynamicResource ViewportBookmarkTooltip}" Click="OnViewportBookmarksClick" Padding="5,2"/>
                     <Button x:Name="FirstLevelChecklistButton" Classes="studio" Content="☑" AutomationProperties.Name="{DynamicResource FirstLevelChecklist}" ToolTip.Tip="{DynamicResource FirstLevelChecklistHelp}" Click="OnFirstLevelChecklistClick" Padding="5,2"/>
@@ -621,21 +626,31 @@
                 </Border>
             </Grid>
             <Border Grid.Row="1" Background="#141B26" BorderBrush="#303947" BorderThickness="1" CornerRadius="3">
-              <Grid RowDefinitions="Auto,*">
+              <Grid RowDefinitions="0,*" ClipToBounds="True">
                 <Canvas Grid.Row="1" x:Name="SceneGridCanvas" IsHitTestVisible="False" />
                 <Canvas Grid.Row="1" x:Name="CameraGuideCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
                 <Canvas Grid.Row="1" x:Name="SceneCanvas" Focusable="True" PointerExited="OnPlacementExited" PointerCaptureLost="OnViewportCaptureLost" Background="Transparent" ClipToBounds="True" SizeChanged="OnSceneCanvasSizeChanged" PointerPressed="OnSceneCanvasPointerPressed" PointerMoved="OnSceneCanvasPointerMoved" PointerReleased="OnSceneCanvasPointerReleased" PointerWheelChanged="OnSceneCanvasPointerWheelChanged" />
                 <Canvas Grid.Row="1" x:Name="PrefabPlacementCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
-                <!-- Float the compact tool cards on the viewport backdrop, in a separate row so no authored corner or handle is covered. -->
-                <Border x:Name="StudioSceneTools" HorizontalAlignment="Left" VerticalAlignment="Top"
+                <!-- Tools share the viewport row so toggling them preserves the camera centre. -->
+                <Border Grid.Row="1" ZIndex="5" IsVisible="{Binding IsChecked, ElementName=StudioOverlayToggle}" x:Name="StudioSceneTools" HorizontalAlignment="Left" VerticalAlignment="Top"
                         Background="#F21D2633" BorderBrush="#485668" BorderThickness="1" CornerRadius="7" 
                         Padding="3" Margin="7,5" ToolTip.Tip="{DynamicResource TransformHelp}">
-                  <WrapPanel>
+                  <Grid ColumnDefinitions="Auto,*">
+                    <Border x:Name="StudioOverlayGrip" Background="Transparent" Cursor="SizeAll" Padding="4,0" Margin="0,0,3,0"
+                        ToolTip.Tip="{DynamicResource StudioOverlayGripHelp}" AutomationProperties.Name="{DynamicResource StudioOverlayGripHelp}"
+                        PointerPressed="OnOverlayGripPressed" PointerMoved="OnOverlayGripMoved"
+                        PointerReleased="OnOverlayGripReleased" PointerCaptureLost="OnOverlayGripLost">
+                      <TextBlock Text="⋮⋮" Foreground="#A5B4C7" VerticalAlignment="Center"/>
+                    </Border>
+                    <WrapPanel Grid.Column="1">
+                      <StackPanel Orientation="Horizontal">
                 
                 <Button x:Name="StudioSelectTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioSelectToolHint}" AutomationProperties.Name="{DynamicResource StudioSelectToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioSelectTool}" StrokeThickness="1.6" Data="M4,2 L4,19 L9,14 13,21 16,19 12,12 19,12 Z"/></Button>
                 <Button x:Name="StudioMoveTool" Classes="primary" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioMoveToolHint}" AutomationProperties.Name="{DynamicResource StudioMoveToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioMoveTool}" StrokeThickness="1.6" Data="M12,2 V22 M2,12 H22 M8,6 L12,2 16,6 M8,18 L12,22 16,18 M6,8 L2,12 6,16 M18,8 L22,12 18,16"/></Button>
                 <Button x:Name="StudioRotateTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioRotateToolHint}" AutomationProperties.Name="{DynamicResource StudioRotateToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioRotateTool}" StrokeThickness="1.6" Data="M20,10 A8,8 0 1 0 20,15 M20,4 V10 H14"/></Button>
                 <Button x:Name="StudioScaleTool" Click="OnStudioTransformMode" Padding="6,3" Margin="0,0,2,0" ToolTip.Tip="{DynamicResource StudioScaleToolHint}" AutomationProperties.Name="{DynamicResource StudioScaleToolHint}"><Path Width="13" Height="13" Stretch="Uniform" Stroke="{Binding Foreground, ElementName=StudioScaleTool}" StrokeThickness="1.6" Data="M3,21 L21,3 M13,3 H21 V11 M3,13 V21 H11"/></Button>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal">
                 <Border Width="1" Background="#485668" Margin="3,3,5,3"/>
                 <Button x:Name="StudioGrid" Padding="6,3" Click="OnStudioGrid" Margin="0,0,3,0">
                   <StackPanel Orientation="Horizontal" Spacing="4">
@@ -644,12 +659,16 @@
                   </StackPanel>
                 </Button>
                 <Button x:Name="StudioSnap" Click="OnStudioSnap" Content="{DynamicResource StudioSnapLabel}" FontSize="12" Padding="6,3" Margin="0,0,6,0"/>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal">
                 <Button x:Name="StudioZoomOut" Content="−" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomOutHint}" AutomationProperties.Name="{DynamicResource StudioZoomOutHint}"/>
                 <Button x:Name="StudioZoom" Content="100%" Click="OnStudioZoom" MinWidth="52" Padding="4,3" FontSize="12" ToolTip.Tip="{DynamicResource StudioZoomResetHint}"/>
                 <Button x:Name="StudioZoomIn" Content="+" Click="OnStudioZoom" Padding="7,3" ToolTip.Tip="{DynamicResource StudioZoomInHint}" AutomationProperties.Name="{DynamicResource StudioZoomInHint}"/>
-              </WrapPanel>
+                      </StackPanel>
+                    </WrapPanel>
+                  </Grid>
                 </Border>
-                <Border Grid.Row="1" x:Name="SpritePlacementHint" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#E01B2130" BorderBrush="#FFC070" BorderThickness="1" Padding="8,4" CornerRadius="4" Margin="8">
+                <Border Grid.Row="1" x:Name="SpritePlacementHint" IsVisible="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" ZIndex="6" Background="#E01B2130" BorderBrush="#FFC070" BorderThickness="1" Padding="8,4" CornerRadius="4" Margin="8">
                   <TextBlock x:Name="SpritePlacementMessage" Text="{DynamicResource SpritePlacementHint}" FontSize="11" Foreground="#FFC070" TextWrapping="Wrap"/>
                 </Border>
                 <!-- Only the explicit command buttons are interactive; ordinary empty viewport hits and placement remain available. -->
