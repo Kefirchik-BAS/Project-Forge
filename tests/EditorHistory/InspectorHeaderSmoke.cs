@@ -322,8 +322,77 @@ public partial class MainWindow
             ApplyPanelProfile(layout);
             RefreshHierarchy(a.Id);
         }
+        await VerifyStudioGroupBindingRemovalAsync(root);
     }
 
+    /// <summary>Exact C# group detachment through the real inspector, including graph safeguards and source preservation.</summary>
+    private async Task VerifyStudioGroupBindingRemovalAsync(DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task Until(Func<bool> done,string error)
+        {
+            for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}
+            throw new Exception(error);
+        }
+        var project=await _projectService.CreateAsync(root.FullName,"Снятие C# привязок");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string code=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,"Scripts","Actor.cs");
+        File.WriteAllText(code,"using ProjectForge.GameSdk; namespace Game; public sealed class Actor : GameBehaviour {}");
+        byte[] sourceBytes=File.ReadAllBytes(code);
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
+        if(!SceneCSharpBehaviour.TryParseParameters("Speed=42\nMode=3",out var values))throw new Exception("Invalid C# removal fixture.");
+        var first=SceneLighting2D.Write(SceneCSharpBehaviour.Write(Object("Декор",0),new SceneCSharpBehaviour("Game.Actor",values)),PointLight2D.Default);
+        var second=SceneCSharpBehaviour.Write(Object("Декор",60),new SceneCSharpBehaviour("Game.Other",GraphBridge:true));
+        var third=Object("Без скрипта",120);
+        await _projectService.SaveSceneAsync(project,scene with{Entities=[first,second,third]});
+        await ShowProjectAsync(project);
+        var before=_currentScene!;var targets=before.Entities;var ids=targets.Select(e=>e.Id).ToArray();
+        byte[] beforeScene=File.ReadAllBytes(before.SceneFilePath);var empty=new HashSet<Guid>();
+        var graph=GroupComponentRemovalGuard.From(null);
+        var review=GroupBindingRemovalPlan.Review(before,targets,empty,empty,graph);
+        if(!review.CanApply||review.Rows.Count(r=>r.Remove)!=2||review.Rows[0].Parameters!="Mode=3, Speed=42"||
+            !review.Rows[1].Bridge||!ReferenceEquals(review.Scene.Entities[2],targets[2]))
+            throw new Exception("Group C# removal review lost exact authored information.");
+        foreach(var guard in new[]{GroupComponentRemovalGuard.Unknown,new GroupComponentRemovalGuard(true,"preview",new HashSet<Guid>{second.Id})})
+        {
+            var blocked=GroupBindingRemovalPlan.Review(before,targets,empty,empty,guard);
+            if(blocked.CanApply||!ReferenceEquals(blocked.Scene,before))throw new Exception("Group C# removal bypassed graph protection.");
+        }
+        var locked=GroupBindingRemovalPlan.Review(before,targets,new HashSet<Guid>{first.Id},empty,graph);
+        if(locked.CanApply||!ReferenceEquals(locked.Scene,before))throw new Exception("Group C# removal modified a locked object.");
+        GroupLogicExpander.IsExpanded=true;RefreshHierarchy(selectionIds:ids);
+        await Until(()=>GroupBindingRemoveButton.IsVisible&&GroupBindingRemoveButton.IsEnabled,"Group C# removal action unavailable.");
+        Click(GroupBindingRemoveButton);
+        await Until(()=>OwnedWindows.OfType<GroupBindingRemovalWindow>().Any(w=>w.IsVisible),"Group C# removal dialog missing.");
+        var dialog=OwnedWindows.OfType<GroupBindingRemovalWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            Field<TextBox>(dialog,"GroupBindingRemoveSearch").Text=first.Id.ToString("D");await Task.Delay(65);
+            var row=Field<ListBox>(dialog,"GroupBindingRemoveRows").Items.OfType<GroupBindingRemovalRow>().Single();
+            var detail=Field<SelectableTextBlock>(dialog,"GroupBindingRemoveDetails").Text??"";
+            if(row.Id!=first.Id||!detail.Contains("Speed=42",StringComparison.Ordinal)||
+                !Field<Button>(dialog,"GroupBindingRemoveApply").IsEnabled)
+                throw new Exception("C# binding removal filtering lost exact params or full scope.");
+            CaptureTestWindow(dialog,"studio-group-dashboard-csharp-removal");
+            Click(Field<Button>(dialog,"GroupBindingRemoveApply"));
+            await Until(()=>!_confirming&&!ReferenceEquals(before,_currentScene),"Group C# removal did not apply.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(false);}
+        var after=_currentScene!;
+        if(after.Entities.Any(e=>SceneCSharpBehaviour.Read(e) is not null)||!ReferenceEquals(after.Entities[2],targets[2])||
+            !after.Entities[0].Components.SequenceEqual(targets[0].Components.Where(c=>c.TypeId!=SceneCSharpBehaviour.TypeId))||
+            !File.ReadAllBytes(code).SequenceEqual(sourceBytes)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(beforeScene)||
+            !UndoMenu.IsEnabled||!HasChanges)
+            throw new Exception("Group C# removal changed source, other components or failed to detach.");
+        MoveHistory(false);
+        if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Group C# removal was not one Undo.");
+        MoveHistory(true);
+        if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Group C# removal redo/save failed.");
+        await ShowProjectAsync(_currentProject!);
+        if(_currentScene!.Entities.Any(e=>SceneCSharpBehaviour.Read(e) is not null)||!File.ReadAllBytes(code).SequenceEqual(sourceBytes))
+            throw new Exception("Group C# removal detached different references after reopening.");
+    }
 
     /// <summary>Remove complete animation sets or freeze their actual initial frames, preserving collider/static data.</summary>
     private async Task VerifyStudioGroupAnimationRemovalAsync(ForgeSceneManifest scene,string root)
@@ -332,7 +401,7 @@ public partial class MainWindow
         static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
         ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
         string circle=PrototypeShapeAsset.Create(root,PrototypeShape.Circle),square=PrototypeShapeAsset.Create(root,PrototypeShape.Square),diamond=PrototypeShapeAsset.Create(root,PrototypeShape.Diamond);
-        var crop=new TileSourceRect(0,0,16,16);
+        var crop=new TileSourceRect(16,8,32,32);
         Guid clipId=Guid.NewGuid(),markerId=Guid.NewGuid();
         var firstClip=new SceneSpriteAnimation([square,diamond],12,true,Reverse:true,Regions:[null,crop],
             Markers:[null,new AnimationFrameMarker(markerId,"Начало")]);

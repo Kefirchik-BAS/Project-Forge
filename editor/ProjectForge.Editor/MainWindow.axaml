@@ -110,6 +110,7 @@
           <MenuItem x:Name="GroupEffectEditMenu" Header="{DynamicResource GroupEffectEditTitle}" IsEnabled="False" Click="OnGroupEffectEditClick"/>
           <MenuItem x:Name="GroupEffectMenu" Header="{DynamicResource GroupEffectTitle}" IsEnabled="False" Click="OnGroupEffectClick"/>
           <MenuItem x:Name="GroupBindingMenu" Header="{DynamicResource GroupBindingTitle}" IsEnabled="False" Click="OnGroupBindingClick"/>
+          <MenuItem x:Name="GroupBindingRemoveMenu" Header="{DynamicResource GroupBindingRemoveTitle}" IsEnabled="False" Click="OnGroupBindingRemoveClick"/>
           <MenuItem x:Name="GroupParameterMenu" Header="{DynamicResource GroupParameterTitle}" IsEnabled="False" Click="OnGroupParameterClick"/>
           <MenuItem x:Name="GroupPhysicsMenu" Header="{DynamicResource GroupPhysicsTitle}" IsEnabled="False" Click="OnGroupPhysicsClick"/>
           <MenuItem x:Name="GroupEnableMenu" Header="{DynamicResource GroupEnableTitle}" IsEnabled="False" Click="OnGroupEnableClick"/>
@@ -876,9 +877,10 @@
                 </Grid>
               </Expander>
               <Expander x:Name="GroupLogicExpander" Header="{DynamicResource GroupDashboardLogic}" IsExpanded="False" HorizontalContentAlignment="Stretch">
-                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupLogicExpander}" ColumnDefinitions="*,*" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupLogicExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="4" RowSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupBindingButton" Content="{DynamicResource GroupBindingTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupBindingClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupBindingHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupParameterButton" Content="{DynamicResource GroupParameterTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupParameterClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupParameterHelp}"/>
+                  <Button Grid.Column="0" Grid.Row="1" Grid.ColumnSpan="2" x:Name="GroupBindingRemoveButton" Content="{DynamicResource GroupBindingRemoveTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupBindingRemoveClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupBindingRemoveHelp}"/>
                 </Grid>
               </Expander>
             </StackPanel>

@@ -107,8 +107,10 @@ internal sealed class GroupAnimationRemovalWindow:Window
         var report=new TextBlock{Name="GroupAnimationRemoveReport",TextWrapping=TextWrapping.Wrap};
         var details=new SelectableTextBlock{Name="GroupAnimationRemoveDetails",TextWrapping=TextWrapping.Wrap};
         var image=new Image{Name="GroupAnimationRemoveImage",Stretch=Stretch.Uniform,MinHeight=90,MaxHeight=220};
+        var checker=new TransparencySample{IsVisible=false};
+        var imagePanel=new Grid{MinHeight=90,MaxHeight=220,Children={checker,image}};
         var imageState=new TextBlock{Name="GroupAnimationRemoveImageState",TextWrapping=TextWrapping.Wrap,FontSize=11};
-        var verify=new Button{Name="GroupAnimationRemoveReview",Content=T("GroupColliderReview")};
+        var verify=new Button{Name="GroupAnimationRemoveReview",Content=T("GroupAnimationRemoveReview")};
         var apply=new Button{Name="GroupAnimationRemoveApply",Content=T("GroupAnimationRemoveApply"),IsEnabled=false};apply.Classes.Add("primary");
         var cancel=new Button{Name="GroupAnimationRemoveCancel",Content=T("Cancel"),IsCancel=true};
         var stop=new CancellationTokenSource();bool busy=false,closed=false,filtering=false;GroupAnimationRemovalReview? current=null;
@@ -123,7 +125,7 @@ internal sealed class GroupAnimationRemovalWindow:Window
                 new TextBlock{Text=row.Name+" · "+row.Id,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold},
                 new TextBlock{Text=EditorLocalization.Format("GroupAnimationRemoveClips",row.Clips,row.Frames),FontSize=11},status}};
         });
-        void ClearImage(){previewVersion++;image.Source=null;bitmap?.Dispose();bitmap=null;imageState.Text="";}
+        void ClearImage(){previewVersion++;image.Source=null;checker.IsVisible=false;bitmap?.Dispose();bitmap=null;imageState.Text="";}
         async Task PreviewAsync()
         {
             ClearImage();int revision=previewVersion;var row=list.SelectedItem as GroupAnimationRemovalRow;
@@ -136,7 +138,8 @@ internal sealed class GroupAnimationRemovalWindow:Window
                 if(data.Digest!=digest||data.Size!=row.Pixels){imageState.Text=T("GroupAnimationChanged");apply.IsEnabled=false;return;}
                 var decoded=SpriteImageValidation.DecodeBoundedBitmap(data.Bytes);
                 if(closed||revision!=previewVersion){decoded.Dispose();return;}
-                bitmap=decoded;image.Source=SceneSpriteRegion.Image(decoded,row.ResultRegion);imageState.Text=Asset(path,row.ResultRegion);
+                bitmap=decoded;image.Source=SceneSpriteRegion.Image(decoded,row.ResultRegion);checker.IsVisible=true;
+                imageState.Text=Asset(path,row.ResultRegion)+" · "+T("GroupAnimationRemoveTransparency");
             }
             catch(Exception){if(!closed&&revision==previewVersion){imageState.Text=T("GroupAnimationRemoveSprite");apply.IsEnabled=false;}}
         }
@@ -160,7 +163,7 @@ internal sealed class GroupAnimationRemovalWindow:Window
         }
         void Invalidate()
         {
-            current=null;apply.IsEnabled=false;ClearImage();report.Text=T("GroupColliderReviewFirst");Filter();
+            current=null;apply.IsEnabled=false;ClearImage();report.Text=T("GroupAnimationRemoveReviewFirst");Filter();
         }
         async Task ReviewAsync()
         {
@@ -187,7 +190,7 @@ internal sealed class GroupAnimationRemovalWindow:Window
             new TextBlock{Text=T("GroupAnimationRemoveHelp"),TextWrapping=TextWrapping.Wrap},mode,report}});
         var left=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5,Children={search}};
         Grid.SetRow(filter,1);left.Children.Add(filter);Grid.SetRow(list,2);left.Children.Add(list);Grid.SetRow(shown,3);left.Children.Add(shown);
-        var right=new Grid{RowDefinitions=new("*,Auto,*"),RowSpacing=6,Children={image}};
+        var right=new Grid{RowDefinitions=new("*,Auto,*"),RowSpacing=6,Children={imagePanel}};
         Grid.SetRow(imageState,1);right.Children.Add(imageState);var scroll=new ScrollViewer{Content=details};Grid.SetRow(scroll,2);right.Children.Add(scroll);
         var grid=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("1.2*,6,*"),RowSpacing=8,ColumnSpacing=6};
         Grid.SetColumnSpan(header,3);grid.Children.Add(header);var leftSection=StudioDialog.Section(T("GroupColliderResults"),left);
@@ -196,4 +199,19 @@ internal sealed class GroupAnimationRemovalWindow:Window
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,verify,apply}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);grid.Children.Add(footer);Content=grid;Invalidate();
     }
+
+    /// <summary>Show alpha transparently over a neutral grid, including a completely transparent atlas crop.</summary>
+    private sealed class TransparencySample:Control
+    {
+        private static readonly IBrush Dark=Brush.Parse("#222936"),Light=Brush.Parse("#303948");
+        public override void Render(DrawingContext context)
+        {
+            base.Render(context);const double step=16;
+            for(int y=0;y*step<Bounds.Height;y++)
+                for(int x=0;x*step<Bounds.Width;x++)
+                    context.DrawRectangle((x+y)%2==0?Dark:Light,null,new Rect(x*step,y*step,
+                        Math.Min(step,Bounds.Width-x*step),Math.Min(step,Bounds.Height-y*step)));
+        }
+    }
+
 }
