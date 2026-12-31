@@ -19,18 +19,19 @@ internal sealed class ReadyHudArtWindow:Window
     private readonly ComboBox _kind=new(){Name="ReadyHudArtKind",MinWidth=130};
     private readonly ListBox _list=new(){Name="ReadyHudArtList"};
     private readonly Border _preview=new(){Name="ReadyHudArtPreview",Height=170,Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(8)};
-    private readonly TextBlock _title=new(){FontSize=20,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+    private readonly TextBlock _title=new(){FontSize=16,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly TextBlock _hint=new(){TextWrapping=TextWrapping.Wrap,Opacity=.85};
     private readonly TextBlock _count=new(){Opacity=.8};
     private readonly TextBox _tint=new(){Name="ReadyHudArtTint",Text="#FFFFFF",MaxLength=7,MinWidth=110};
     private readonly StackPanel _colors=new(){Spacing=6};
+    private Control? _colorSection;
     private Bitmap? _coloredPreview;
     private readonly Button _add=new(){Name="ReadyHudArtAdd",IsDefault=true,MinWidth=130};
     private static string T(string key)=>EditorLocalization.Get(key);
 
     internal ReadyHudArtWindow()
     {
-        Title=T("HudArtTitle");Width=760;Height=620;MinWidth=580;MinHeight=420;
+        Title=T("HudArtTitle");Width=850;Height=635;MinWidth=620;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var rows=new List<Row>();
         try
@@ -54,17 +55,15 @@ internal sealed class ReadyHudArtWindow:Window
             {
                 new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(5),Padding=new Thickness(3),
                     Child=new Image{Source=row.Bitmap,Width=44,Height=44,Stretch=Stretch.Uniform}},
-                new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3,Children=
+                new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=3,MaxWidth=190,Children=
                 {
-                    new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold},
-                    new TextBlock{Text=T(row.Entry.Shape is PrototypeShape shape?PrototypeShapeAsset.CategoryKey(PrototypeShapeAsset.Category(shape)):"HudArtFrames"),FontSize=11,Opacity=.75}
+                    new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                    new TextBlock{Text=T(row.Entry.Shape is PrototypeShape shape?PrototypeShapeAsset.CategoryKey(PrototypeShapeAsset.Category(shape)):"HudArtFrames"),FontSize=11,Opacity=.75,TextWrapping=TextWrapping.Wrap}
                 }}
             }
         });
-        var filters=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=8};
-        filters.Children.Add(_kind);Grid.SetColumn(_search,1);filters.Children.Add(_search);
-        var header=new StackPanel{Spacing=8,Children={new TextBlock{Text=Title,FontSize=21,FontWeight=FontWeight.SemiBold},
-            new TextBlock{Text=T("HudArtHelp"),TextWrapping=TextWrapping.Wrap},filters,_count}};
+        var filters=new StackPanel{Spacing=5,Children={_search,_kind}};
+        var header=new TextBlock{Text=T("HudArtHelp"),TextWrapping=TextWrapping.Wrap};
         var swatches=new WrapPanel{ItemWidth=34,ItemHeight=30};
         foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA","22272F"})
         {
@@ -72,13 +71,12 @@ internal sealed class ReadyHudArtWindow:Window
                 CornerRadius=new CornerRadius(3),Background=Brush.Parse("#"+hex)}};
             ToolTip.SetTip(swatch,"#"+hex);swatch.Click+=(_,_)=>_tint.Text="#"+hex;swatches.Children.Add(swatch);
         }
-        _colors.Children.Add(new TextBlock{Text=T("PrototypeGalleryTintLabel")});_colors.Children.Add(_tint);_colors.Children.Add(swatches);
-        var detail=new StackPanel{Spacing=12,Children={_title,_preview,_colors,_hint}};
-        var body=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};body.Children.Add(_list);
-        var detailScroll=new ScrollViewer{Content=detail};Grid.SetColumn(detailScroll,1);body.Children.Add(detailScroll);
+        _colors.Children.Add(_tint);_colors.Children.Add(swatches);
+        var colorSection=StudioDialog.Section(T("PrototypeGalleryTintLabel"),_colors);_colorSection=colorSection;
+        var detail=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_preview),colorSection,StudioAssetCatalog.Surface(_hint)}};
+        _add.Classes.Add("primary");
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_add}};
-        var root=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(16),RowSpacing=12};
-        root.Children.Add(header);Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
+        Content=StudioAssetCatalog.Build(this,Title,header,_search,filters,_list,_count,_title,detail,footer,"StudioHudArt");
         _kind.SelectionChanged+=(_,_)=>Refresh();_search.TextChanged+=(_,_)=>Refresh();
         _list.SelectionChanged+=(_,_)=>ShowSelection();_tint.TextChanged+=(_,_)=>ShowSelection();_list.DoubleTapped+=(_,_)=>Confirm();
         _add.Click+=(_,_)=>Confirm();cancel.Click+=(_,_)=>Close();
@@ -100,7 +98,7 @@ internal sealed class ReadyHudArtWindow:Window
     {
         var old=(_list.SelectedItem as Row)?.Entry.Id;var rows=CurrentRows();
         _list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(r=>r.Entry.Id==old)??rows.FirstOrDefault();
-        _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,_rows.Length);ShowSelection();
+        _count.Text=EditorLocalization.Format("StudioHudArtCount",rows.Length,_rows.Length);ShowSelection();
     }
     /// <summary>Use the shared runtime nine-slice mapper, not a stretched thumbnail, for the frame preview.</summary>
     private void ShowSelection()
@@ -110,6 +108,7 @@ internal sealed class ReadyHudArtWindow:Window
         bool valid=SceneSpritePresentation.TryParseTint(_tint.Text,out int tint);
         _add.IsEnabled=row is not null&&(row.Entry.IsFrame||valid);
         _colors.IsVisible=row is not null&&!row.Entry.IsFrame;
+        if(_colorSection is not null)_colorSection.IsVisible=_colors.IsVisible;
         _hint.Text=row is null?"":T(row.Entry.IsFrame?"HudArtFrameHint":valid?"HudArtImageHint":"HudArtInvalidTint");
         _preview.Child=null;_coloredPreview?.Dispose();_coloredPreview=null;
         if(row is null)return;

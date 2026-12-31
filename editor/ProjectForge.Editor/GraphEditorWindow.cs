@@ -565,15 +565,18 @@ internal sealed partial class GraphEditorWindow : Window
         Avalonia.Automation.AutomationProperties.SetName(zoomReset,T("GraphZoomResetHint"));
         var zoomFit=MakeButton("GraphZoomFit",FitGraph);
         zoomFit.Name="GraphZoomFitButton";ToolTip.SetTip(zoomFit,T("GraphZoomFit"));
+        // Frame a selected card at readable scale without opening the advanced tools shelf.
+        _frameSelection=MakeButton("GraphFrameSelection", FrameSelectedNodes); _frameSelection.Name="GraphFrameSelectionButton";
+        ToolTip.SetTip(_frameSelection,T("GraphFrameSelectionHelp"));
+        Avalonia.Automation.AutomationProperties.SetName(_frameSelection,T("GraphFrameSelection"));
+        _frameSelection.Content=T("StudioGraphFrameShort");
         // The essentials are always reachable in graph mode, even when the advanced shelf is closed.
         // Reuse the same buttons and zoom value; the footer avoids covering any canvas cards.
         var zoomBar=new StackPanel {Name="GraphStudioZoomBar",Orientation=Orientation.Horizontal,Spacing=3,
-            VerticalAlignment=VerticalAlignment.Center,Children={zoomOut,zoomReset,zoomIn,zoomFit}};
+            VerticalAlignment=VerticalAlignment.Center,Children={zoomOut,zoomReset,zoomIn,zoomFit,_frameSelection}};
         foreach(var button in zoomBar.Children.OfType<Button>())
         {button.FontSize=12;button.Padding=new Thickness(6,4);button.Margin=new Thickness(0);}
         _studioZoomBar=zoomBar;
-        _frameSelection=MakeButton("GraphFrameSelection", FrameSelectedNodes); _frameSelection.Name="GraphFrameSelectionButton";
-        ToolTip.SetTip(_frameSelection,T("GraphFrameSelectionHelp")); advanced.Children.Add(_frameSelection);
         advanced.Children.Add(CreateSnapToggle());
         var curveToggle = new CheckBox { Name = "GraphCurvedWires", Content = T("GraphCurvedWires"), IsChecked = _curvedWires };
         ToolTip.SetTip(curveToggle, T("GraphCurvedWiresHelp"));

@@ -16,7 +16,8 @@ internal sealed class AssetAuditWindow : Window
     private readonly TextBox _search = new() { Name = "AssetAuditSearch", MinWidth = 200 };
     private readonly ListBox _list = new() { Name = "AssetAuditList" };
     private readonly TextBox _detail = new() { Name = "AssetAuditDetail", IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
-    private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _count = new() { VerticalAlignment = VerticalAlignment.Center,TextWrapping=TextWrapping.Wrap };
+    private readonly TextBlock _selectedTitle=new(){Name="StudioAuditSelected",FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
     private readonly bool _navigateSprite;
     private readonly Guid? _activeOnlyScene;
     private bool _refreshingAssets, _usageProjectionReady;
@@ -40,19 +41,29 @@ internal sealed class AssetAuditWindow : Window
         _entries = entries; _navigateSprite = navigateSprite && kind == AssetAuditKind.Sprite;
         _activeOnlyScene = activeOnlyScene;
         Title = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAudit",AssetAuditKind.Mesh=>"MeshAudit",AssetAuditKind.Material=>"MaterialAudit",_=>"SpriteAudit" });
-        Width = 900; Height = 560; MinWidth = 600; MinHeight = 350;
+        Width = 1000; Height = 650; MinWidth = 680; MinHeight = 430;
         if (OperatingSystem.IsWindows()) FontFamily = new FontFamily("Segoe UI");
         _filter.ItemsSource = new[] { EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditAll",AssetAuditKind.Mesh=>"MeshAuditAll",AssetAuditKind.Material=>"MaterialAuditAll",_=>"SpriteAuditAll" }), EditorLocalization.Get("SpriteAuditMissing"),
             EditorLocalization.Get("SpriteAuditUnlinked"), EditorLocalization.Get("SpriteAuditUsed") };
         _filter.SelectedIndex = 0;
         _search.PlaceholderText = EditorLocalization.Get(kind == AssetAuditKind.Material ? "MaterialAuditSearch" : "SpriteAuditSearch");
         _search.Text = initialSearch ?? "";
-        var header = new WrapPanel { Children = { _filter, _search, _count } };
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 10 };
-        body.Children.Add(_list);
+        _list.ItemTemplate=new FuncDataTemplate<Row>((row,_)=>row is null?null:new StackPanel{
+            Margin=new Thickness(3),Spacing=3,Children={
+                new TextBlock{Text=row.Entry.AssetPath,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=Label(row.Entry.Status),FontSize=11,TextWrapping=TextWrapping.Wrap,
+                    Foreground=row.Entry.Status==AssetAuditStatus.MissingOrUnsafe?Brushes.Gold:Brushes.LightGray}}});
+        var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5};
+        left.Children.Add(new StackPanel{Spacing=5,Children={_search,_filter}});
+        Grid.SetRow(_list,1);left.Children.Add(_list);Grid.SetRow(_count,2);left.Children.Add(_count);
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("300,6,*"), ColumnSpacing = 5 };
+        body.ColumnDefinitions[0].MinWidth=215;body.ColumnDefinitions[2].MinWidth=285;
+        body.Children.Add(StudioDialog.Section(Title,left));
+        StudioDialog.Divider(body,1,0,"StudioAuditDivider");
         Control right = _detail;
         if (_navigateSprite)
         {
+            _openUsage.Classes.Add("primary");
             var pane = new Grid { RowDefinitions = new("*,Auto,Auto,2*,Auto"), RowSpacing = 6 };
             pane.Children.Add(_detail);
             var heading = new TextBlock { Text = EditorLocalization.Get("SpriteUsageHeading"), FontWeight = FontWeight.SemiBold,
@@ -82,13 +93,18 @@ internal sealed class AssetAuditWindow : Window
             };
             right = pane;
         }
-        Grid.SetColumn(right, 1);
-        body.Children.Add(right);
-        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*"), RowSpacing = 8, Margin = new Thickness(14) };
-        root.Children.Add(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>exportScope?"SpriteAuditExportScope":"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap });
-        Grid.SetRow(header, 1); root.Children.Add(header);
-        Grid.SetRow(body, 2); root.Children.Add(body);
-        Content = root;
+        var selected=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=5,Children={StudioAssetCatalog.Surface(_selectedTitle)}};
+        Grid.SetRow(right,1);selected.Children.Add(right);Grid.SetColumn(selected,2);body.Children.Add(selected);
+        var root = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
+        root.Children.Add(StudioAssetCatalog.Surface(new TextBlock { Text = EditorLocalization.Get(kind switch { AssetAuditKind.Audio=>"AudioAuditScope",AssetAuditKind.Mesh=>"MeshAuditScope",AssetAuditKind.Material=>"MaterialAuditScope",_=>exportScope?"SpriteAuditExportScope":"SpriteAuditScope" }), TextWrapping = TextWrapping.Wrap }));
+        Grid.SetRow(body,1);root.Children.Add(body);
+        var close=new Button{Name="StudioAuditClose",Content=EditorLocalization.Get("StudioAuditClose"),IsCancel=true,HorizontalAlignment=HorizontalAlignment.Right};
+        close.Click+=(_,_)=>Close();Grid.SetRow(close,2);root.Children.Add(close);
+        Content=root;
+        ToolTip.SetTip(_search,_search.PlaceholderText+" · Ctrl+F");
+        KeyDown+=(_,e)=>{if(!e.Handled&&e.Key==Avalonia.Input.Key.F&&e.KeyModifiers==Avalonia.Input.KeyModifiers.Control)
+            {_search.Focus();_search.SelectAll();e.Handled=true;}};
+        _search.KeyDown+=(_,e)=>{if(e.Key==Avalonia.Input.Key.Escape&&!string.IsNullOrEmpty(_search.Text)){_search.Text="";e.Handled=true;}};
         _filter.SelectionChanged += (_, _) => Refresh();
         _search.TextChanged += (_, _) => Refresh();
         _list.SelectionChanged += (_, _) => { if (!_refreshingAssets) ShowSelection(); };
@@ -130,6 +146,7 @@ internal sealed class AssetAuditWindow : Window
     /// <summary>Shows references for the selected asset, including missing assets, without opening files.</summary>
     private void ShowSelection()
     {
+        _selectedTitle.Text=(_list.SelectedItem as Row)?.Entry.AssetPath??EditorLocalization.Get("PrototypeGalleryNoResults");
         _detail.Text = _list.SelectedItem is Row row
             ? row.Entry.AssetPath + "\n" + Label(row.Entry.Status) + (row.Entry.Diagnostic is null ? "" : "\n" + row.Entry.Diagnostic) + "\n\n" + string.Join("\n", row.Entry.References)
             : "";

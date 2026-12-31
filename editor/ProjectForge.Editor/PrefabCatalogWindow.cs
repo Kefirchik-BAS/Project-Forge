@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -21,6 +22,8 @@ internal sealed class PrefabCatalogWindow : Window
     private readonly ComboBox _kind;
     private readonly ListBox _rows,_dependencies;
     private readonly TextBlock _detail,_status;
+    private readonly TextBlock _title=new(){Name="StudioPrefabTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
+    private readonly TextBlock _count=new(){Name="StudioPrefabCount",TextWrapping=TextWrapping.Wrap,FontSize=11};
     private readonly Canvas _preview;
     private readonly Button _select,_place,_link;
     private PrefabCatalogPreview? _review;
@@ -30,14 +33,14 @@ internal sealed class PrefabCatalogWindow : Window
     internal PrefabCatalogWindow(ProjectService service,ForgeProjectManifest project,PrefabCatalogListing listing,string? selected)
     {
         _service=service;_project=project;_listing=listing;_cache=new(Path.GetDirectoryName(project.ProjectFilePath)!,128L*1024*1024);
-        Title=T("PrefabCatalog");Width=850;Height=620;MinWidth=650;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=T("PrefabCatalog");Width=960;Height=680;MinWidth=680;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _search=new TextBox{Name="PrefabCatalogSearch",PlaceholderText=T("PrefabCatalogSearchHint")};
         _kind=new ComboBox{Name="PrefabCatalogKind",ItemsSource=new[]{T("PrefabCatalogAll"),T("PrefabSingleKind"),T("PrefabBranchKind"),T("PrefabUnknownKind")},SelectedIndex=0,MinWidth=130};
         _rows=new ListBox{Name="PrefabCatalogRows",MinWidth=180};
         _dependencies=new ListBox{Name="PrefabCatalogDependencies",MaxHeight=120};
         _detail=new TextBlock{Name="PrefabCatalogDetail",TextWrapping=TextWrapping.Wrap};
         _status=new TextBlock{Name="PrefabCatalogStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
-        _preview=new Canvas{Name="PrefabCatalogPreview",MinHeight=155,Background=new SolidColorBrush(Color.Parse("#171C25")),ClipToBounds=true,IsHitTestVisible=false};
+        _preview=new Canvas{Name="PrefabCatalogPreview",Height=225,Background=new SolidColorBrush(Color.Parse("#171C25")),ClipToBounds=true,IsHitTestVisible=false};
         Button Make(string key,string name)=>new(){Content=T(key),Name=name,IsEnabled=false};
         _select=Make("PrefabCatalogSelect","PrefabCatalogSelect");
         _place=Make("PlacePrefab","PrefabCatalogPlace");
@@ -50,21 +53,22 @@ internal sealed class PrefabCatalogWindow : Window
         _search.TextChanged+=(_,_)=>Filter();_kind.SelectionChanged+=(_,_)=>Filter();
         _rows.SelectionChanged+=async(_,_)=>await ReviewAsync();
         _preview.SizeChanged+=(_,_)=>DrawPreview();
-        var filters=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=7};
-        filters.Children.Add(_search);Grid.SetColumn(_kind,1);filters.Children.Add(_kind);
-        var main=new Grid{ColumnDefinitions=new("250,*"),ColumnSpacing=10};
-        main.Children.Add(_rows);
-        var right=new Grid{RowDefinitions=new("Auto,*,Auto,Auto"),RowSpacing=5};
-        right.Children.Add(_detail);Grid.SetRow(_preview,1);right.Children.Add(_preview);
-        var dependencyLabel=new TextBlock{Text=T("PrefabCatalogDependenciesLabel")};Grid.SetRow(dependencyLabel,2);right.Children.Add(dependencyLabel);
-        Grid.SetRow(_dependencies,3);right.Children.Add(_dependencies);
-        Grid.SetColumn(right,1);main.Children.Add(right);
-        var actions=new WrapPanel{Orientation=Orientation.Horizontal};
-        foreach(var button in new[]{_select,_place,_link,close}){button.Margin=new Thickness(0,0,6,6);actions.Children.Add(button);}
-        var body=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,Auto,*,Auto,Auto"),RowSpacing=8};
-        body.Children.Add(new TextBlock{Text=T("PrefabCatalogHint")+(listing.Truncated?" "+T("PrefabCatalogLimit"):""),TextWrapping=TextWrapping.Wrap});
-        Grid.SetRow(filters,1);body.Children.Add(filters);Grid.SetRow(main,2);body.Children.Add(main);
-        Grid.SetRow(_status,3);body.Children.Add(_status);Grid.SetRow(actions,4);body.Children.Add(actions);Content=body;
+        var filters=new StackPanel{Spacing=5,Children={_search,_kind}};
+        _rows.ItemTemplate=new FuncDataTemplate<PrefabCatalogRow>((row,_)=>row is null?null:new StackPanel{
+            Spacing=3,Margin=new Thickness(4),Children={
+                new TextBlock{Text=row.Name,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=row.File,FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=row.Version>0?EditorLocalization.Format("StudioPrefabRow",row.Count,row.Version):T("PrefabUnknownKind"),FontSize=11,Opacity=.8}}});
+        var details=new StackPanel{Spacing=7,Children={
+            _status,
+            StudioAssetCatalog.Surface(_preview),StudioAssetCatalog.Surface(_detail),
+            StudioDialog.Section(T("PrefabCatalogDependenciesLabel"),_dependencies)}};
+        _dependencies.MaxHeight=190;
+        var actions=new WrapPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
+        _place.Classes.Add("primary");
+        foreach(var button in new[]{close,_select,_link,_place}){button.Margin=new Thickness(4,0,0,0);actions.Children.Add(button);}
+        var intro=new TextBlock{Text=T("PrefabCatalogHint")+(listing.Truncated?" "+T("PrefabCatalogLimit"):""),TextWrapping=TextWrapping.Wrap};
+        Content=StudioAssetCatalog.Build(this,Title,intro,_search,filters,_rows,_count,_title,details,actions,"StudioPrefab");
         Closed+=(_,_)=>{_closed=true;_version++;_preview.Children.Clear();_tints.Dispose();_cache.Dispose();};
         Filter(selected);
     }
@@ -76,9 +80,10 @@ internal sealed class PrefabCatalogWindow : Window
         string query=_search.Text?.Trim()??"";
         var rows=_listing.Rows.Where(row=>(_kind.SelectedIndex<=0||(_kind.SelectedIndex==3?row.Version==0:row.Version==_kind.SelectedIndex))&&
             (row.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||row.File.Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
+        _count.Text=EditorLocalization.Format("StudioPrefabCount",rows.Length,_listing.Rows.Length);
         _rows.ItemsSource=rows;_rows.SelectedItem=rows.FirstOrDefault(row=>row.File==before);
         if(_rows.SelectedItem is null&&rows.Length>0)_rows.SelectedIndex=0;
-        if(rows.Length==0){++_version;ClearReview();_detail.Text=T("PrefabCatalogNoMatch");}
+        if(rows.Length==0){++_version;ClearReview();_title.Text=_detail.Text=T("PrefabCatalogNoMatch");}
     }
 
     private void ClearReview()
@@ -91,8 +96,8 @@ internal sealed class PrefabCatalogWindow : Window
     private async Task ReviewAsync()
     {
         int request=++_version;ClearReview();_status.Text="";
-        if(_rows.SelectedItem is not PrefabCatalogRow row){_detail.Text=T("PrefabCatalogNoMatch");return;}
-        _detail.Text=row.File+" · "+T("PrefabCatalogLoading");
+        if(_rows.SelectedItem is not PrefabCatalogRow row){_title.Text=_detail.Text=T("PrefabCatalogNoMatch");return;}
+        _title.Text=row.Name;_detail.Text=row.File+" · "+T("PrefabCatalogLoading");
         if(row.Digest is null){_status.Text=T("PrefabCatalogInvalid");return;}
         try
         {
