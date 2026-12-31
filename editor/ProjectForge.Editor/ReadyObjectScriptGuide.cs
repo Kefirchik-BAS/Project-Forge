@@ -118,6 +118,18 @@ internal static class ReadyObjectScriptGuide
         ["area-key-tint"]=new(Purpose.Appearance,"ReadyScriptGuide-area-key-tint"),
         ["contact-visibility"]=new(Purpose.Appearance,"ReadyScriptGuide-contact-visibility"),
         ["sensor-zone-opacity"]=new(Purpose.Appearance,"ReadyScriptGuide-sensor-zone-opacity"),
+        ["parameter-position"]=new(Purpose.State|Purpose.Movement,"ReadyScriptGuide-parameter-position"),
+        ["parameter-translate"]=new(Purpose.State|Purpose.Movement,"ReadyScriptGuide-parameter-translate"),
+        ["parameter-rotation"]=new(Purpose.State|Purpose.Movement,"ReadyScriptGuide-parameter-rotation"),
+        ["parameter-velocity"]=new(Purpose.State|Purpose.Movement,"ReadyScriptGuide-parameter-velocity"),
+        ["parameter-angular-speed"]=new(Purpose.State|Purpose.Movement,"ReadyScriptGuide-parameter-angular-speed"),
+        ["parameter-light-cone"]=new(Purpose.State|Purpose.Lighting,"ReadyScriptGuide-parameter-light-cone"),
+        ["parameter-particle-burst"]=new(Purpose.State|Purpose.Particles,"ReadyScriptGuide-parameter-particle-burst"),
+        ["parameter-material-sound"]=new(Purpose.State|Purpose.Sound,"ReadyScriptGuide-parameter-material-sound"),
+        ["parameter-particle-loop"]=new(Purpose.State|Purpose.Particles,"ReadyScriptGuide-parameter-particle-loop"),
+        ["contact-mirror"]=new(Purpose.Appearance,"ReadyScriptGuide-contact-mirror"),
+        ["sensor-visitor-light"]=new(Purpose.Lighting,"ReadyScriptGuide-sensor-visitor-light"),
+        ["clip-opacity"]=new(Purpose.Animation|Purpose.Appearance,"ReadyScriptGuide-clip-opacity"),
     };
 
     /// <summary>Stable built-in identity, independent of translated names.</summary>

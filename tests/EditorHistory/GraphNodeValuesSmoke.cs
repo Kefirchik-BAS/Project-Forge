@@ -1412,17 +1412,17 @@ public partial class MainWindow
             await Until(()=>libraryList.Items.Count==3,"Library catalogue incomplete.");
             var sourceFilter=Find<ComboBox>(library,"ObjectScriptLibrarySource");
             sourceFilter.SelectedIndex=1;
-            await Until(()=>libraryList.Items.Count==110,"Ready built-in script source unavailable.");
+            await Until(()=>libraryList.Items.Count==122,"Ready built-in script source unavailable.");
             var purpose=Find<ComboBox>(library,"ObjectScriptLibraryPurpose");
             purpose.SelectedIndex=Array.IndexOf(Enum.GetValues<ReadyObjectScriptGuide.Purpose>(),ReadyObjectScriptGuide.Purpose.Animation);
-            await Until(()=>libraryList.Items.Count==17,"Animation purpose did not include combined scripts.");
+            await Until(()=>libraryList.Items.Count==18,"Animation purpose did not include combined scripts.");
             if(libraryList.Items.Cast<ProjectObjectScriptLibrary.Entry>().Any(e=>!ReadyObjectScriptGuide.Matches(e,ReadyObjectScriptGuide.Purpose.Animation)))
                 throw new Exception("Wrong ready script purpose.");
             var guide=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
             if(!Find<TextBlock>(library,"ObjectScriptLibraryPreview").Text!.Contains(ReadyObjectScriptGuide.Description(guide)))
                 throw new Exception("Ready script guide missing from preview.");
             purpose.SelectedIndex=0;
-            await Until(()=>libraryList.Items.Count==110,"Purpose reset lost ready scripts.");
+            await Until(()=>libraryList.Items.Count==122,"Purpose reset lost ready scripts.");
             Find<TextBox>(library,"ObjectScriptLibrarySearch").Text=EditorLocalization.Get("BuiltinScriptVisibilityToggle");
             await Until(()=>libraryList.Items.Count==1&&libraryConfirm.IsEnabled,"Ready built-in script not selectable.");
             var selectedBuiltIn=(ProjectObjectScriptLibrary.Entry)libraryList.SelectedItem!;
@@ -3818,7 +3818,7 @@ public partial class MainWindow
     private static void VerifyBuiltInObjectScriptCatalog()
     {
         var entries=BuiltInObjectScriptCatalog.Create();
-        if(entries.Length!=110||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=110||
+        if(entries.Length!=122||entries.Select(e=>e.File).Distinct(StringComparer.Ordinal).Count()!=122||
             entries.Any(e=>!e.IsBuiltIn||e.Package is null||e.Digest is null||ReadyObjectScriptGuide.Find(e) is null))
             throw new Exception("Built-in object script catalogue is incomplete.");
         // Exercise the real bounded local preference format without touching the actual user's settings.
@@ -3898,8 +3898,14 @@ public partial class MainWindow
                 }
                 else if(enter.Length==0||enter.Any(c=>c.EntityId!=target))throw new Exception("Ready pair script did not target Self: "+entry.File);
                 var exit=bound.ContactChanged(pair,false,GraphCompiler.MaxNodes).Commands;
-                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius" or "sensor-zone-light" or "contact-visibility" or "sensor-zone-opacity")
+                if(entry.File is "contact-tint" or "contact-opacity" or "sensor-visitor-opacity" or "sensor-visitor-tint" or "contact-radius" or "sensor-zone-light" or "contact-visibility" or "sensor-zone-opacity" or "contact-mirror" or "sensor-visitor-light")
                     if(exit.Length!=1||exit[0].EntityId!=target)throw new Exception("Ready pair exit did not restore Self.");
+                if(entry.File=="contact-mirror"&&(enter[0].Kind!=GraphGameCommandKind.SetMirror||enter[0].Value!=1||
+                    exit[0].Kind!=GraphGameCommandKind.SetMirror||exit[0].Value!=0))
+                    throw new Exception("Ready contact mirror did not apply exact active and resting values.");
+                if(entry.File=="sensor-visitor-light"&&(enter[0].Kind!=GraphGameCommandKind.SetLightIntensity||enter[0].Value!=100||
+                    exit[0].Kind!=GraphGameCommandKind.SetLightIntensity||exit[0].Value!=0))
+                    throw new Exception("Ready visitor light did not apply exact active and resting values.");
                 if(entry.File=="sensor-zone-sound-once"&&bound.ContactChanged(pair,true,GraphCompiler.MaxNodes).Commands.Length!=0)
                     throw new Exception("Ready zone one-shot fired again.");
             }
@@ -3914,6 +3920,8 @@ public partial class MainWindow
                     :bound.AnimationMarker(target,marker,GraphCompiler.MaxNodes).Commands;
                 if(wrong.Length!=0||right.Length!=1||right[0].EntityId!=target)
                     throw new Exception("Ready animation slot did not bind exact authored identity: "+entry.File);
+                if(entry.File=="clip-opacity"&&right[0] is not {Kind:GraphGameCommandKind.SetOpacity,Value:40})
+                    throw new Exception("Ready clip opacity did not use configured value.");
             }
             graph.Undo(false);
             if(!ReferenceEquals(before,graph.Document))throw new Exception("Built-in attachment was not one Undo.");
@@ -3982,6 +3990,97 @@ public partial class MainWindow
         var adapterCommands=adapterRuntime.AdvanceTimerTick().SelectMany(due=>adapterRuntime.FireTimer(due,GraphCompiler.MaxNodes).Commands).ToArray();
         if(adapterCommands.Single() is not {Kind:GraphGameCommandKind.SetTint,EntityId:var actualAdapter,Value:0x123456}||actualAdapter!=adapterOwner)
             throw new Exception("Ready parameter adapter lost exact setting and owner.");
+        // Reactive parameters are ordinary object variables. Paired values are staged until one exact command number changes.
+        void CheckReactive(string id,GraphGameCommandKind kind,int first,int second,
+            (string Key,int Value)[] changes,bool commit)
+        {
+            var owner=Guid.NewGuid();
+            var package=entries.Single(entry=>entry.File==id).Package!;
+            var required=GraphObjectScriptPackageFile.RequiredComponents(package);
+            HashSet<Guid> If(GraphObjectScriptPackageFile.Components flag)=>required.HasFlag(flag)?[owner]:[];
+            var bodies=If(GraphObjectScriptPackageFile.Components.DynamicBody);
+            if(required.HasFlag(GraphObjectScriptPackageFile.Components.AngularBody))bodies.Add(owner);
+            var graph=SceneGraphDraft.Create("Reactive adapter",[],sceneEntities:[owner],sceneTargets:[owner],
+                dynamicBodies:bodies,angularBodies:If(GraphObjectScriptPackageFile.Components.AngularBody),
+                transformTargets:If(GraphObjectScriptPackageFile.Components.FreeTransform),
+                sceneLights:If(GraphObjectScriptPackageFile.Components.Light),sceneEmitters:If(GraphObjectScriptPackageFile.Components.Particles));
+            graph.AttachObjectScript(package,owner);
+            var parameters=SceneGraphDraft.ParameterOwners(graph.Document);
+            Guid Parameter(string key)=>parameters.Single(p=>p.Value.Entity==owner&&p.Value.Label==EditorLocalization.Get(key)).Key;
+            void Rule(string key,SceneGraphDraft.RuleAction[] actions)=>graph.CreateObjectRule(owner,"Configure "+key,GraphNodeTypes.KeyDown,key,actions,[],null,"",0);
+            if(changes.Length>0)Rule("K",changes.Select(change=>new SceneGraphDraft.RuleAction(GraphNodeTypes.SetInt,change.Value,Destination:Parameter(change.Key))).ToArray());
+            if(commit)
+            {
+                Guid command=Parameter("BuiltinScriptApplyNumber");
+                Rule("J",[new(GraphNodeTypes.SetInt,1,Destination:command)]);
+                Rule("L",[new(GraphNodeTypes.SetInt,2,Destination:command)]);
+            }
+            var runtime=graph.Compile().Instantiate();
+            GraphGameCommand[] Tick()=>runtime.AdvanceTimerTick().SelectMany(due=>runtime.FireTimer(due,GraphCompiler.MaxNodes).Commands).ToArray();
+            GraphGameCommand[] Press(string key)
+            {
+                if(runtime.KeyChanged(key,true,GraphCompiler.MaxNodes).Commands.Length!=0||
+                    runtime.KeyChanged(key,false,GraphCompiler.MaxNodes).Commands.Length!=0)
+                    throw new Exception("A parameter setter emitted an unexpected direct command: "+id);
+                return Tick();
+            }
+            void Expect(GraphGameCommand[] commands)
+            {
+                if(commands.Length!=1||commands[0].Kind!=kind||commands[0].EntityId!=owner||
+                    commands[0].Value!=first||commands[0].SecondaryValue!=second)
+                    throw new Exception("Reactive adapter lost exact owner or payload: "+id);
+            }
+            if(runtime.Start().Commands.Length!=0||Tick().Length!=0)
+                throw new Exception("Reactive script started without a request: "+id);
+            if(commit)
+            {
+                if(changes.Length>0&&Press("K").Length!=0)
+                    throw new Exception("A staged payload was applied before its command: "+id);
+                Expect(Press("J"));
+                if(Tick().Length!=0||Press("J").Length!=0)
+                    throw new Exception("Unchanged command number repeated an effect: "+id);
+                Expect(Press("L"));
+            }
+            else
+            {
+                Expect(Press("K"));
+                if(Tick().Length!=0||Press("K").Length!=0)
+                    throw new Exception("Unchanged parameter repeated an effect: "+id);
+            }
+        }
+        CheckReactive("parameter-position",GraphGameCommandKind.SetPosition2D,120,-80,
+            [("BuiltinScriptPositionX",120),("BuiltinScriptPositionY",-80)],true);
+        CheckReactive("parameter-translate",GraphGameCommandKind.Translate2D,13,-21,
+            [("BuiltinScriptDeltaX",13),("BuiltinScriptDeltaY",-21)],true);
+        CheckReactive("parameter-rotation",GraphGameCommandKind.SetRotation2D,-45,0,[("BuiltinScriptAbsoluteAngle",-45)],false);
+        CheckReactive("parameter-velocity",GraphGameCommandKind.SetVelocity2D,240,-120,
+            [("BuiltinScriptVelocityX",240),("BuiltinScriptVelocityY",-120)],true);
+        CheckReactive("parameter-angular-speed",GraphGameCommandKind.SetAngularVelocity2D,-90,0,[("BuiltinScriptAngularSpeed",-90)],false);
+        CheckReactive("parameter-light-cone",GraphGameCommandKind.SetLightCone,120,0,[("BuiltinScriptLightConeAngle",120)],false);
+        CheckReactive("parameter-particle-burst",GraphGameCommandKind.ParticleBurst,23,0,[("BuiltinScriptBurstCount",23)],true);
+        CheckReactive("parameter-material-sound",GraphGameCommandKind.PlayMaterialAudio,0,0,[],true);
+        // Continuous particles are periodic only while the exposed state is enabled, not on attachment.
+        var particleOwner=Guid.NewGuid();
+        var particleGraph=SceneGraphDraft.Create("Particle state",[],sceneEntities:[particleOwner],sceneTargets:[particleOwner],sceneEmitters:[particleOwner]);
+        particleGraph.AttachObjectScript(entries.Single(entry=>entry.File=="parameter-particle-loop").Package!,particleOwner);
+        var particleParams=SceneGraphDraft.ParameterOwners(particleGraph.Document);
+        Guid particleFlag=particleParams.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptParticleState")).Key;
+        Guid particleCount=particleParams.Single(p=>p.Value.Label==EditorLocalization.Get("BuiltinScriptBurstCount")).Key;
+        particleGraph.CreateObjectRule(particleOwner,"Enable",GraphNodeTypes.KeyDown,"K",
+            [new(GraphNodeTypes.SetInt,1,Destination:particleFlag),new(GraphNodeTypes.SetInt,11,Destination:particleCount)],[],null,"",0);
+        particleGraph.CreateObjectRule(particleOwner,"Disable",GraphNodeTypes.KeyDown,"J",
+            [new(GraphNodeTypes.SetInt,0,Destination:particleFlag)],[],null,"",0);
+        var particles=particleGraph.Compile().Instantiate();
+        GraphGameCommand[] ParticleTick()=>particles.AdvanceTimerTick().SelectMany(due=>particles.FireTimer(due,GraphCompiler.MaxNodes).Commands).ToArray();
+        if(particles.Start().Commands.Length!=0||Enumerable.Range(0,15).SelectMany(_=>ParticleTick()).Any())
+            throw new Exception("Disabled particle loop ran automatically.");
+        particles.KeyChanged("K",true,GraphCompiler.MaxNodes);
+        if(Enumerable.Range(0,14).SelectMany(_=>ParticleTick()).Any()||
+            ParticleTick().Single() is not {Kind:GraphGameCommandKind.ParticleBurst,Value:11,EntityId:var emitter}||emitter!=particleOwner)
+            throw new Exception("Enabled particle loop did not honor its exact period and count.");
+        particles.KeyChanged("J",true,GraphCompiler.MaxNodes);
+        if(Enumerable.Range(0,30).SelectMany(_=>ParticleTick()).Any())
+            throw new Exception("Disabled particle loop kept emitting.");
         // A ready package attaches to several exact objects without sharing private state.
         Guid a=Guid.NewGuid(),b=Guid.NewGuid();
         var group=SceneGraphDraft.Create("Built-in copies",[],sceneEntities:[a,b]);

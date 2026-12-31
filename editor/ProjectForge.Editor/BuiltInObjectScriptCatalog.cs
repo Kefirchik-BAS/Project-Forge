@@ -805,6 +805,77 @@ internal static class BuiltInObjectScriptCatalog
             return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.SensorEnter,[new(GraphNodeTypes.SetOpacity,Operand:active)]),
                 b.Rule("BuiltinScriptExit",GraphNodeTypes.SensorExit,[new(GraphNodeTypes.SetOpacity,Operand:rest)])];
         },binding:BindingMode.SensorZone);
+        // A separate command number commits paired coordinates atomically. Updating X/Y alone never invokes an action.
+        Add("parameter-position","BuiltinScriptParameterPosition",b=>
+        {
+            var x=b.Number("BuiltinScriptPositionX",0,-10000,10000);var y=b.Number("BuiltinScriptPositionY",0,-10000,10000);
+            var apply=b.Number("BuiltinScriptApplyNumber",0,0,1000000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetPosition2D,Operand:x,SecondaryOperand:y)],watch:apply)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("parameter-translate","BuiltinScriptParameterTranslate",b=>
+        {
+            var x=b.Number("BuiltinScriptDeltaX",10,-10000,10000);var y=b.Number("BuiltinScriptDeltaY",0,-10000,10000);
+            var apply=b.Number("BuiltinScriptApplyNumber",0,0,1000000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.Translate2D,Operand:x,SecondaryOperand:y)],watch:apply)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("parameter-rotation","BuiltinScriptParameterRotation",b=>
+        {
+            var angle=b.Number("BuiltinScriptAbsoluteAngle",0,-360,360);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetRotation2D,Operand:angle)],watch:angle)];
+        },GraphObjectScriptPackageFile.Components.FreeTransform);
+        Add("parameter-velocity","BuiltinScriptParameterVelocity",b=>
+        {
+            var x=b.Number("BuiltinScriptVelocityX",0,-GraphNodeTypes.MaxVelocityTenths,GraphNodeTypes.MaxVelocityTenths);
+            var y=b.Number("BuiltinScriptVelocityY",0,-GraphNodeTypes.MaxVelocityTenths,GraphNodeTypes.MaxVelocityTenths);
+            var apply=b.Number("BuiltinScriptApplyNumber",0,0,1000000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetVelocity2D,Operand:x,SecondaryOperand:y)],watch:apply)];
+        },GraphObjectScriptPackageFile.Components.DynamicBody);
+        Add("parameter-angular-speed","BuiltinScriptParameterAngularSpeed",b=>
+        {
+            var speed=b.Number("BuiltinScriptAngularSpeed",0,-1000,1000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetAngularVelocity2D,Operand:speed)],watch:speed)];
+        },GraphObjectScriptPackageFile.Components.AngularBody);
+        Add("parameter-light-cone","BuiltinScriptParameterLightCone",b=>
+        {
+            var angle=b.Number("BuiltinScriptLightConeAngle",90,10,360);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.SetLightCone,Operand:angle)],watch:angle)];
+        },GraphObjectScriptPackageFile.Components.Light);
+        // Repeated one-shot effects require a changed request number, not an always-true condition.
+        Add("parameter-particle-burst","BuiltinScriptParameterParticleBurst",b=>
+        {
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(16,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            var apply=b.Number("BuiltinScriptApplyNumber",0,0,1000000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.ParticleBurst,Operand:count)],watch:apply)];
+        },GraphObjectScriptPackageFile.Components.Particles);
+        Add("parameter-material-sound","BuiltinScriptParameterMaterialSound",b=>
+        {
+            var apply=b.Number("BuiltinScriptApplyNumber",0,0,1000000);
+            return [b.Rule("BuiltinScriptChanged",GraphNodeTypes.Timer,[new(GraphNodeTypes.PlayMaterialAudio)],watch:apply)];
+        });
+        Add("parameter-particle-loop","BuiltinScriptParameterParticleLoop",b=>
+        {
+            var enabled=b.Toggle("BuiltinScriptParticleState",false);
+            var count=b.Number("BuiltinScriptBurstCount",Math.Min(8,GraphNodeTypes.MaxParticleBurst),1,GraphNodeTypes.MaxParticleBurst);
+            return [b.Rule("BuiltinScriptTick",GraphNodeTypes.Timer,[new(GraphNodeTypes.ParticleBurst,Operand:count)],
+                condition:enabled,compare:GraphNodeTypes.BranchIntEq,threshold:1,ticks:15)];
+        },GraphObjectScriptPackageFile.Components.Particles);
+        Add("contact-mirror","BuiltinScriptContactMirror",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveMirror",1,0,3);var rest=b.Number("BuiltinScriptRestMirror",0,0,3);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.ContactEnter,[new(GraphNodeTypes.SetMirror,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.ContactExit,[new(GraphNodeTypes.SetMirror,Operand:rest)])];
+        },binding:BindingMode.Contact);
+        Add("sensor-visitor-light","BuiltinScriptSensorVisitorLight",b=>
+        {
+            var active=b.Number("BuiltinScriptActiveLight",100,0,100);var rest=b.Number("BuiltinScriptRestLight",0,0,100);
+            return [b.Rule("BuiltinScriptEnter",GraphNodeTypes.SensorEnter,[new(GraphNodeTypes.SetLightIntensity,Operand:active)]),
+                b.Rule("BuiltinScriptExit",GraphNodeTypes.SensorExit,[new(GraphNodeTypes.SetLightIntensity,Operand:rest)])];
+        },GraphObjectScriptPackageFile.Components.Light,binding:BindingMode.SensorVisitor);
+        Add("clip-opacity","BuiltinScriptClipOpacity",b=>
+        {
+            var opacity=b.Number("BuiltinScriptResultOpacity",40,0,100);
+            return [b.Rule("BuiltinScriptClipFinished",GraphNodeTypes.AnimationCompleted,[new(GraphNodeTypes.SetOpacity,Operand:opacity)])];
+        },GraphObjectScriptPackageFile.Components.Animation,binding:BindingMode.Clip);
         return entries.ToArray();
     }
 }
