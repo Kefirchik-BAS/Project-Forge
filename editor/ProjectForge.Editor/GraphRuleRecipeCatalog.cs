@@ -127,7 +127,19 @@ internal static class GraphRuleRecipeCatalog
         new("ContactBrake",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.SetVelocity2D,0,SecondaryAmount:0)]),
         new("ContactImpulse",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.ApplyImpulse2D,0,SecondaryAmount:-20)]),
         new("SensorLightOn",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetLightRadius,160),new(GraphNodeTypes.SetLightIntensity,100)]),
-        new("SensorLightOff",GraphNodeTypes.SensorExit,60,false,[new(GraphNodeTypes.SetLightIntensity,0)])
+        new("SensorLightOff",GraphNodeTypes.SensorExit,60,false,[new(GraphNodeTypes.SetLightIntensity,0)]),
+        new("ParameterRotation",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetRotation2D)],ParameterUse.Number,Watch:true),
+        new("ParameterScale",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetScale2D,100,SecondaryAmount:100)],ParameterUse.Number,Watch:true),
+        new("ParameterAngularSpeed",GraphNodeTypes.Timer,1,true,[new(GraphNodeTypes.SetAngularVelocity2D)],ParameterUse.Number,Watch:true),
+        new("KeyVelocity",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetVelocity2D,120,SecondaryAmount:0)]),
+        new("KeyAbsoluteRotation",GraphNodeTypes.KeyDown,60,false,[new(GraphNodeTypes.SetRotation2D,0)]),
+        new("MoveTint",GraphNodeTypes.MovementStart,60,false,[new(GraphNodeTypes.SetTint,0x6CE3AD)]),
+        new("StopClearTint",GraphNodeTypes.MovementStop,60,false,[new(GraphNodeTypes.SetTint,0xFFFFFF)]),
+        new("FinishOpacity",GraphNodeTypes.AnimationCompleted,60,false,[new(GraphNodeTypes.SetOpacity,40)],Animation:AnimationUse.Event),
+        new("MarkerMirror",GraphNodeTypes.AnimationMarker,60,false,[new(GraphNodeTypes.SetMirror,1)],Animation:AnimationUse.Event),
+        new("ContactOpacity",GraphNodeTypes.ContactEnter,60,false,[new(GraphNodeTypes.SetOpacity,40)]),
+        new("ContactRestoreOpacity",GraphNodeTypes.ContactExit,60,false,[new(GraphNodeTypes.SetOpacity,100)]),
+        new("SensorHide",GraphNodeTypes.SensorEnter,60,false,[new(GraphNodeTypes.SetVisible,Visible:false)])
     ];
 
     /// <summary>Only the exact selected object's existing compatible parameters are eligible.</summary>
@@ -144,7 +156,7 @@ internal static class GraphRuleRecipeCatalog
     {
         "ParameterMirror" or "ParameterTint" or "ParameterLightRadius" or "ParameterLightCone" or
         "ParameterLightColor" or "ParameterLightTint" or "ParameterParticles" or
-        "ParameterAnimation" or "ParameterLightSwitch"=>"RuleRecipe"+recipe.Id+"Name",
+        "ParameterAnimation" or "ParameterLightSwitch" or "ParameterRotation" or "ParameterScale" or "ParameterAngularSpeed"=>"RuleRecipe"+recipe.Id+"Name",
         "TriggerCount"=>"RuleRecipeNewCounterName",
         _ when recipe.Parameter==ParameterUse.Toggle=>"RuleRecipeNewToggleName",
         _ when recipe.Watch=>"RuleRecipeNewValueName",
@@ -155,6 +167,9 @@ internal static class GraphRuleRecipeCatalog
     internal static (int Minimum,int Maximum,int Initial) ParameterDefaults(Recipe recipe)
     {
         if(recipe.Parameter==ParameterUse.Toggle)return (0,1,IsWatch(recipe)?1:0);
+        if(recipe.Id=="ParameterRotation")return (-360,360,0);
+        if(recipe.Id=="ParameterScale")return (1,1000,100);
+        if(recipe.Id=="ParameterAngularSpeed")return (-1000,1000,0);
         if(recipe.Watch&&SceneGraphDraft.RuleVisualNumber(recipe.Actions[0].Type))
         {
             var (minimum,maximum)=SceneGraphDraft.RuleVisualRange(recipe.Actions[0].Type);
@@ -224,6 +239,9 @@ internal static class GraphRuleRecipeCatalog
                 new(id,GraphNodeTypes.BranchIntGt,lower)),
             "SwitchVisibility"=>new(current,[new(GraphNodeTypes.SetInt,1,Destination:id),new(GraphNodeTypes.SetVisible,Visible:true)],
                 [new(GraphNodeTypes.SetInt,0,Destination:id),new(GraphNodeTypes.SetVisible,Visible:false)],new(id,GraphNodeTypes.BranchIntEq,0)),
+            "ParameterRotation"=>new(current,[new(GraphNodeTypes.SetRotation2D,Operand:id)],[],WatchVariable:id),
+            "ParameterScale"=>new(current,[new(GraphNodeTypes.SetScale2D,Operand:id,SecondaryOperand:id)],[],WatchVariable:id),
+            "ParameterAngularSpeed"=>new(current,[new(GraphNodeTypes.SetAngularVelocity2D,Operand:id)],[],WatchVariable:id),
             _ when current.Watch&&current.Parameter==ParameterUse.Number&&SceneGraphDraft.RuleVisualNumber(current.Actions[0].Type)
                 =>new(current,[new(current.Actions[0].Type,Operand:id)],[],WatchVariable:id),
             "ParameterVisibility"=>new(current,[new(GraphNodeTypes.SetVisible,Visible:true)],

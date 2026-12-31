@@ -11041,7 +11041,7 @@ public partial class MainWindow
             Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(150);
             var library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
             var options=Find<ListBox>(library,"GraphFunctionLibraryPicker");
-            if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedItem?.ToString()!=EditorLocalization.Get("GraphFunctionLibraryAllReady")||options.Items.Count!=66)
+            if(Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedItem?.ToString()!=EditorLocalization.Get("GraphFunctionLibraryAllReady")||options.Items.Count!=72)
                 throw new Exception("Empty graph should open all ready functions by default");
             var sourcePicker=Find<ComboBox>(library,"GraphFunctionLibrarySource");
             sourcePicker.SelectedIndex=0;
@@ -11067,7 +11067,7 @@ public partial class MainWindow
             Find<Button>(dialog,"GraphFunctionLibrary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(130);
             library=dialog.OwnedWindows.Single(w=>w.Name=="GraphFunctionLibraryDialog"&&w.IsVisible);
             options=Find<ListBox>(library,"GraphFunctionLibraryPicker");
-            if(options.Items.Count!=66||Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedItem?.ToString()!=EditorLocalization.Get("GraphFunctionLibraryAllReady"))
+            if(options.Items.Count!=72||Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedItem?.ToString()!=EditorLocalization.Get("GraphFunctionLibraryAllReady"))
                 throw new Exception("Combined copy undo left local declarations");
             Find<ComboBox>(library,"GraphFunctionLibrarySource").SelectedIndex=1;
             for(int i=0;i<100&&options.Items.Count!=12;i++)await Task.Delay(20);
