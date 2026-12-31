@@ -17,11 +17,24 @@ public partial class MainWindow
     {
         bool available=_currentScene is {} scene&&scene.Entities.Length==0&&ScenePrimitives3D.Read(scene).Length==0;
         if(PrototypeShapeButton is not null)PrototypeShapeButton.IsVisible=available;
+        if(EmptySceneQuickActions is not null)EmptySceneQuickActions.IsVisible=available&&_currentScene is {} emptyViewport&&
+            SceneTileMap.Read(emptyViewport).Cells.Count==0;
         if(FirstLevelChecklistButton is not null)FirstLevelChecklistButton.IsVisible=
             _currentScene is {} level&&ScenePrimitives3D.Read(level).Length==0;
         if(SceneEmptyText is not null)SceneEmptyText.Text=EditorLocalization.Get(available?"EmptyScenePrototypeHint":"EmptySceneHint");
         if(EmptySceneFirstPlayerOffer is not null)EmptySceneFirstPlayerOffer.IsVisible=
             available&&_currentScene is {} empty&&FirstPlayerCandidate(empty);
+    }
+
+    /// <summary>Direct empty-scene authoring shortcuts, sharing the existing guarded creation/import/catalog paths.</summary>
+    private async void OnEmptySceneQuickClick(object? sender, RoutedEventArgs args)
+    {
+        if(sender is not Button button||!button.IsEffectivelyVisible||!button.IsEnabled||
+            !CanCreatePrototypeShape()||_currentProject is not {} project||_currentScene is not {} scene||
+            scene.Entities.Length!=0||SceneTileMap.Read(scene).Cells.Count!=0||SpritePlacementHint.IsVisible)return;
+        if(sender==EmptySceneAddObject)OnAddObjectClick(sender,args);
+        else if(sender==EmptySceneReadySprite)await BrowsePrototypeSpritesAsync(project,scene);
+        else if(sender==EmptySceneImportSprite)await ImportSpritesAsync(assign:true);
     }
 
     /// <summary>Only a truly unassigned empty 2D scene is eligible for the explicit first-player bootstrap.</summary>

@@ -321,7 +321,7 @@ public partial class MainWindow
         await ShowProjectAsync(project);project=_currentProject!;var before=_currentScene!;
         // Gallery browsing/placement can retain the user's previous dock and scroll state.
         // Deliberately open the hierarchy, as a user would, before testing its actual pointer hit.
-        ApplyPanelProfile(CapturePanels() with{Hierarchy=true,ResourceTab=false});
+        ApplyPanelProfile(CapturePanels() with{Hierarchy=true,Inspector=true,ResourceTab=false});
         LeftRailModeCombo.SelectedIndex=1;LeftHierarchySection.IsExpanded=true;
         ForgeLeftScroll.Offset=default;UpdateLayout();PrototypeShapeButton.BringIntoView();
         bool ShapeButtonHittable()
@@ -370,6 +370,37 @@ public partial class MainWindow
                 this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(EmptySceneFirstPlayerButton);
         }
         await Until(()=>FirstPlayerHittable(),"Empty viewport first-player action not actually hittable.");
+        bool EmptyQuickHittable(Button button)=>button.IsEffectivelyVisible&&button.IsEnabled&&button.Bounds.Width>24&&
+            button.Bounds.Height>15&&button.TranslatePoint(new Point(button.Bounds.Width/2,button.Bounds.Height/2),this) is Point point&&
+            this.InputHitTest(point) is Visual hit&&hit.GetSelfAndVisualAncestors().Contains(button);
+        Button[] emptyCommands=[EmptySceneAddObject,EmptySceneReadySprite,EmptySceneImportSprite];
+        await Until(()=>emptyCommands.All(EmptyQuickHittable),"Empty viewport commands are not physically reachable.");
+        Click(EmptySceneReadySprite);
+        await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Empty viewport sprite gallery did not open.");
+        var quickGallery=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+        Click(quickGallery.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="PrototypeGalleryCancel"));
+        await Until(()=>!quickGallery.IsVisible&&emptyCommands.All(EmptyQuickHittable),"Closing ready sprite gallery lost empty viewport actions.");
+        if(!ReferenceEquals(before,_currentScene)||!Images().SequenceEqual(bootstrapBefore))
+            throw new Exception("Browsing the ready sprite gallery wrote scene or resources.");
+        Click(EmptySceneAddObject);
+        await Until(()=>_currentScene!.Entities.Length==1&&UndoMenu.IsEnabled&&!EmptySceneQuickActions.IsEffectivelyVisible,
+            "Empty viewport Add Object did not create an ordinary authored object.");
+        var emptyObject=_currentScene!.Entities.Single();
+        if(_selectedEntityId!=emptyObject.Id||ForgeSceneSprite2D.ReadAssetPath(emptyObject) is not null||
+            !Images().SequenceEqual(bootstrapBefore)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
+            throw new Exception("Plain new object action created extra resources or modified the saved scene.");
+        await Until(()=>EmptyQuickHittable(InspectorReadyAppearance),"Sprite shortcut did not appear on the new blank object.");
+        CaptureEditorView("prototype-ready-appearance");
+        var plainScene=_currentScene;
+        Click(InspectorReadyAppearance);
+        await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Blank-object sprite shortcut did not open.");
+        var assignment=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+        Click(assignment.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="PrototypeGalleryCancel"));
+        await Until(()=>!assignment.IsVisible&&ReferenceEquals(plainScene,_currentScene),"Cancelling blank-object sprite gallery changed the object.");
+        MoveHistory(false);
+        await Until(()=>ReferenceEquals(before,_currentScene)&&emptyCommands.All(EmptyQuickHittable),
+            "Undo did not restore the empty workspace.");
+
         var noPlayerMenu=ShowLayerMenu(new Point(SceneCanvas.Bounds.Width*.8,SceneCanvas.Bounds.Height*.2))
             ??throw new Exception("Empty scene context unavailable.");
         if(noPlayerMenu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeGoalHere").IsEnabled)
@@ -377,14 +408,15 @@ public partial class MainWindow
         noPlayerMenu.Close();
         // Active placement owns the canvas, not the initial guide overlay.
         ArmSpritePlacement("Assets/Sprites/existing.png",null);
-        await Until(()=>!EmptySceneFirstPlayerButton.IsEffectivelyVisible,"First-player action obstructed active sprite placement.");
-        Click(EmptySceneFirstPlayerButton);
+        await Until(()=>!EmptySceneFirstPlayerButton.IsEffectivelyVisible&&emptyCommands.All(button=>!button.IsEffectivelyVisible),
+            "Empty viewport actions obstructed active sprite placement.");
+        Click(EmptySceneFirstPlayerButton);Click(EmptySceneAddObject);
         if(!ReferenceEquals(before,_currentScene)||!Images().SequenceEqual(bootstrapBefore))
             throw new Exception("First-player action interrupted placement.");
         CancelSpritePlacement();
         OnFocusSceneClick(this,new RoutedEventArgs());
-        await Until(()=>!ProjectHierarchyPanel.IsVisible&&!ForgeInspectorDock.IsVisible&&FirstPlayerHittable(),
-            "First-player action unavailable when side panels are hidden.");
+        await Until(()=>!ProjectHierarchyPanel.IsVisible&&!ForgeInspectorDock.IsVisible&&FirstPlayerHittable()&&emptyCommands.All(EmptyQuickHittable),
+            "Empty viewport actions unavailable when side panels are hidden.");
         UpdateLayout();_cameraOffset=new Point(48,-32);_cameraZoom=1.25;RenderScene();
         await Until(()=>FirstPlayerHittable(),"First-player action not hittable after focus layout.");
         var firstPose=PlacementTransform(new Point(SceneCanvas.Bounds.Width/2,SceneCanvas.Bounds.Height/2),_snapAlways)
