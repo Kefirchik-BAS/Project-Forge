@@ -25,7 +25,7 @@ public partial class MainWindow
     /// <summary>Classify stable command IDs rather than guessing from translated labels or current search terms.</summary>
     private static string PaletteCategory(string key)=>key switch
     {
-        "ButtonFitView" or "SceneQuickTitle" or "SceneOverviewTitle" or "RoomLayoutTitle" or "StudioSpriteToolsHint" or
+        "ButtonFitView" or "SceneQuickTitle" or "SceneOverviewTitle" or "RoomLayoutTitle" or "StudioSpriteToolsHint" or "BatchSpriteTitle" or
         "SceneObjectFindMenu" or "SceneHistoryTitle" or "SceneSelectionSetsManage" or "SelectionCombineTitle" or
         "PreviousSelection" or "NextSelection" or "ComponentQueryTitle" or "SimilarSceneTitle" or "MaterialSelectMatching"
             =>"PaletteCategoryScene",
@@ -76,6 +76,7 @@ public partial class MainWindow
             yield return Bound("ButtonFitView", keys.FitScene, "вписать всё сцена вид fit all viewport scene", OnFitViewClick);
         }
         if(CanOpenSceneOverview()) yield return Tool("SceneOverviewTitle","миникарта найти координаты перейти сцена map overview navigate",OnSceneOverviewClick);
+        if(CanOpenViewportSpriteBatch()) yield return Tool("BatchSpriteTitle","набор спрайтов расстановка повтор кольцо сетка batch sprite arrange pattern repeat",OnViewportSpriteBatchClick);
         if(CanCreatePrototypeShape()) yield return Tool("RoomLayoutTitle","комната сетка помещения стены пол проёмы room layout connected floor walls",OnRoomLayoutClick);
         if(CanOpenViewportAuthoringTools()&&StudioSpriteTools.IsEffectivelyVisible) yield return new PaletteEntry(EditorLocalization.Get("StudioSpriteToolsHint"),
             "инструменты спрайтов кисть штамп пипетка ластик sprite tools brush stamp picker eraser",

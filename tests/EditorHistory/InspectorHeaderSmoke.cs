@@ -508,14 +508,22 @@ public partial class MainWindow
                 "Overlapping batch radius did not report its exact blocker.");
             if(apply.IsEnabled)throw new Exception("Overlapping batch ring could be applied.");
             Field<TextBox>(dialog,"BatchSpriteRadius").Text="0";
+            var repeat=Field<TextBox>(dialog,"BatchSpriteRepeat");repeat.Text="11";
+            await Until(()=>Field<SelectableTextBlock>(dialog,"BatchSpriteReport").Text==EditorLocalization.Get("BatchSpriteRepeatLimit"),"Repeat size limit missing.");
+            if(Field<Button>(dialog,"BatchSpriteReview").IsEnabled||apply.IsEnabled)throw new Exception("Oversized repeated sprite set available.");
+            repeat.Text="2";
             Field<TextBox>(dialog,"BatchSpriteStartDegrees").Text="-90";await Task.Delay(40);
             Click(Field<Button>(dialog,"BatchSpriteReview"));
             await Until(()=>apply.IsEnabled,"Automatic batch ring did not review.");
             reviewed=rows.Items.OfType<SpriteBatchRow>().ToArray();rows.SelectedIndex=1;
             double ringRadius=-reviewed[0].Transform.PositionY;
             if(ringRadius<=0||reviewed.Any(r=>Math.Abs(Math.Sqrt(r.Transform.PositionX*r.Transform.PositionX+r.Transform.PositionY*r.Transform.PositionY)-ringRadius)>1e-8)||
-                !reviewed.Select(r=>r.Asset.Entry.RelativePath).SequenceEqual(assets))
-                throw new Exception("Ring formation lost automatic radius, order or centre.");
+                !reviewed.Select(r=>r.Asset.Entry.RelativePath).SequenceEqual(assets.Concat(assets)))
+                throw new Exception("Repeated ring lost automatic radius, exact order or centre.");
+            var repeatedMarkers=canvas.Children.OfType<Border>().Select(b=>((Grid)b.Child!).Children.OfType<Image>().Single().Source).ToArray();
+            if(repeatedMarkers.Length!=6||Enumerable.Range(0,3).Any(i=>!ReferenceEquals(repeatedMarkers[i],repeatedMarkers[i+3]))||
+                reviewed.Select(r=>r.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=6)
+                throw new Exception("Repeat did not reuse unique thumbnails or distinct object names.");
             CaptureTestWindow(dialog,"studio-group-dashboard-sprite-batch-ring");
 
             Click(apply);await operation;
@@ -527,8 +535,8 @@ public partial class MainWindow
             if(browser.IsVisible)browser.Close();
         }
         var after=_currentScene!;
-        if(reviewed.Length!=3||after.Entities.Length!=4||!ReferenceEquals(after.Entities[0],before.Entities[0])||
-            !after.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets)||
+        if(reviewed.Length!=6||after.Entities.Length!=7||!ReferenceEquals(after.Entities[0],before.Entities[0])||
+            !after.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets.Concat(assets))||
             !after.Entities.Skip(1).Select(ForgeSceneTransform2D.Read).SequenceEqual(reviewed.Select(r=>r.Transform))||
             !after.Entities.Skip(1).Select(SceneBox2D.Read).SequenceEqual(reviewed.Select(r=>(SceneBox2D?)new SceneBox2D(r.Marker.Width,r.Marker.Height)))||
             !File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||!UndoMenu.IsEnabled||!HasChanges)
@@ -538,7 +546,7 @@ public partial class MainWindow
         MoveHistory(false);if(!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled||HasChanges)throw new Exception("Sprite batch was not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(after,_currentScene)||!await SaveCurrentAsync())throw new Exception("Sprite batch redo/save failed.");
         await ShowProjectAsync(_currentProject!);
-        if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets)||
+        if(!_currentScene!.Entities.Skip(1).Select(ForgeSceneSprite2D.ReadAssetPath).SequenceEqual(assets.Concat(assets))||
             !_currentScene.Entities.Skip(1).Select(SceneBox2D.Read).SequenceEqual(reviewed.Select(r=>(SceneBox2D?)new SceneBox2D(r.Marker.Width,r.Marker.Height))))
             throw new Exception("Sprite batch exact sprite and collider data changed after reopening.");
         // The viewport uses the same source and tool state even with the resource rail closed.
@@ -579,6 +587,32 @@ public partial class MainWindow
         if(!_spritePickerMode||!StudioCancelPlacement.IsVisible)throw new Exception("Viewport picker not armed.");
         Click(StudioCancelPlacement);
         if(_spritePickerMode||HasChanges||!ReferenceEquals(stable,_currentScene))throw new Exception("Viewport picker cancel changed scene.");
+        Click(StudioCreateActions);var create=StudioCreateActions.ContextMenu!;
+        if(!Command(create,"BatchSpriteTitle").IsEnabled)throw new Exception("Direct sprite placement missing from creation menu.");
+        Invoke(Command(create,"BatchSpriteTitle"));create.Close();
+        await Until(()=>OwnedWindows.OfType<SpriteBatchLayoutWindow>().Any(w=>w.IsVisible),"Direct source-free sprite placement missing.");
+        var direct=OwnedWindows.OfType<SpriteBatchLayoutWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            if(Field<ListBox>(direct,"BatchSpriteBasket").ItemCount!=0||Field<Button>(direct,"BatchSpriteReview").IsEnabled)
+                throw new Exception("Direct sprite placement guessed an initial source.");
+            Field<TextBox>(direct,"BatchSpriteSearch").Text=Path.GetFileName(square);
+            await Until(()=>Field<ListBox>(direct,"BatchSpriteAvailable").ItemCount==1,"Direct sprite catalog search failed.");
+            Click(Field<Button>(direct,"BatchSpriteAddAll"));
+            Field<TextBox>(direct,"BatchSpriteRepeat").Text="4";
+            Field<ComboBox>(direct,"BatchSpriteMode").SelectedIndex=(int)SpriteBatchMode.Row;
+            await Until(()=>Field<Button>(direct,"BatchSpriteReview").IsEnabled,"Direct repeated placement not reviewable.");
+            Click(Field<Button>(direct,"BatchSpriteReview"));
+            await Until(()=>Field<Button>(direct,"BatchSpriteApply").IsEnabled,"Direct repeated placement review failed.");
+            if(Field<ListBox>(direct,"BatchSpriteRows").Items.OfType<SpriteBatchRow>().Count(r=>r.Asset.Entry.RelativePath==square)!=4)
+                throw new Exception("Direct review lost repeated source identity.");
+            CaptureTestWindow(direct,"studio-group-dashboard-sprite-repeat-direct");
+            Click(Field<Button>(direct,"BatchSpriteCancel"));
+            await Until(()=>!_confirming&&!direct.IsVisible,"Direct placement cancel did not return.");
+        }
+        finally{if(direct.IsVisible)direct.Close(null);}
+        if(!ReferenceEquals(stable,_currentScene)||!File.ReadAllBytes(stable.SceneFilePath).SequenceEqual(stableBytes)||HasChanges)
+            throw new Exception("Direct sprite preview changed scene or source before confirmation.");
 
     }
 
@@ -631,12 +665,30 @@ public partial class MainWindow
             if(Math.Min(a.Right,b.Right)>Math.Max(a.Left,b.Left)&&Math.Min(a.Bottom,b.Bottom)>Math.Max(a.Top,b.Top))
                 throw new Exception("Room grid wall interiors overlap.");
         }
+        var maskedRequest=gridRequest with{RoomMask=0b0111,AdditionalOpenings=[new(RoomOpening.Bottom,64,-130)]};
+        var maskedPlan=RoomLayoutPlan.Review(maskedRequest,0);
+        static bool Overlap(Rect a,Rect b)=>Math.Min(a.Right,b.Right)>Math.Max(a.Left,b.Left)+1e-8&&Math.Min(a.Bottom,b.Bottom)>Math.Max(a.Top,b.Top)+1e-8;
+        if(!maskedPlan.CanApply||maskedPlan.Request.RoomCount!=3||maskedPlan.Walls.Any(w=>w.Bounds.Contains(new Point(130,90)))||
+            maskedPlan.Floors.Any(f=>f.Bounds.Contains(new Point(130,90)))||
+            maskedPlan.Walls.Any(w=>w.Bounds.Contains(new Point(0,-90))||w.Bounds.Contains(new Point(-130,0)))||
+            maskedPlan.Floors.Count(f=>f.Bounds.Contains(new Point(0,-90)))!=1||
+            maskedPlan.Floors.Count(f=>f.Bounds.Contains(new Point(-130,0)))!=1||
+            RoomLayoutPlan.Review(gridRequest with{RoomMask=0b0111},0).Error!="RoomLayoutMaskOuterConflict"||
+            RoomLayoutPlan.Review(maskedRequest with{RoomMask=0b1001},0).Error!="RoomLayoutMaskDisconnected"||
+            RoomLayoutPlan.Review(maskedRequest with{RoomMask=0},0).CanApply)
+            throw new Exception("Masked room plan lost connected passages, holes, floor or validity guards.");
+        for(int i=0;i<maskedPlan.Walls.Length;i++)for(int j=i+1;j<maskedPlan.Walls.Length;j++)
+            if(Overlap(maskedPlan.Walls[i].Bounds,maskedPlan.Walls[j].Bounds))throw new Exception("Masked room walls overlap.");
+        for(int i=0;i<maskedPlan.Floors.Length;i++)for(int j=i+1;j<maskedPlan.Floors.Length;j++)
+            if(Overlap(maskedPlan.Floors[i].Bounds,maskedPlan.Floors[j].Bounds))throw new Exception("Masked room floors overlap.");
+        if(Math.Abs(maskedPlan.Floors.Sum(f=>f.Bounds.Width*f.Bounds.Height)-(3d*240*160+20d*160+20d*240))>1e-4)
+            throw new Exception("Masked room floor did not include shared door passages.");
         foreach(var kind in Enum.GetValues<RoomLayoutPresetKind>())
         {
             var preset=RoomLayoutPlan.Preset(kind);var first=preset.Openings[0];
             var presetPlan=RoomLayoutPlan.Review(new(0,0,preset.Width,preset.Height,preset.Thickness,first.Side,first.Width,first.Offset,
-                PrototypeShape.TerrainBrick,preset.Openings.Skip(1).ToArray(),null,preset.Columns,preset.Rows,preset.InnerDoorWidth),0);
-            if(!presetPlan.CanApply||presetPlan.Walls.Length!=(kind==RoomLayoutPresetKind.Grid?13:4+preset.Openings.Length))throw new Exception("Invalid ready room layout: "+kind);
+                PrototypeShape.TerrainBrick,preset.Openings.Skip(1).ToArray(),null,preset.Columns,preset.Rows,preset.InnerDoorWidth,preset.RoomMask),0);
+            if(!presetPlan.CanApply||preset.RoomMask is null&&presetPlan.Walls.Length!=(kind==RoomLayoutPresetKind.Grid?13:4+preset.Openings.Length))throw new Exception("Invalid ready room layout: "+kind);
         }
         var project=await _projectService.CreateAsync(root.FullName,"Комната");
         var scene=await _projectService.LoadMainSceneAsync(project);
@@ -730,6 +782,45 @@ public partial class MainWindow
             throw new Exception("Room grid changed prior objects, floors or physical wall geometry.");
         MoveHistory(false);if(!ReferenceEquals(original,_currentScene)||HasChanges)throw new Exception("Room grid not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(built,_currentScene)||!await SaveCurrentAsync())throw new Exception("Room grid redo/save failed.");
+        var maskedPlacement=RoomLayoutPlan.Review(maskedRequest with{X=-1000},built.Entities.Length);
+        var maskMenu=CreateViewportCreationMenu()??throw new Exception("Masked room menu missing.");
+        maskMenu.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"RoomLayoutTitle")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<RoomLayoutWindow>().Any(w=>w.IsVisible),"Masked room window missing.");
+        var maskedDialog=OwnedWindows.OfType<RoomLayoutWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            Field<TextBox>(maskedDialog,"RoomLayoutX").Text="-1000";Field<TextBox>(maskedDialog,"RoomLayoutY").Text="0";
+            Field<ComboBox>(maskedDialog,"RoomLayoutFloorMaterial").SelectedIndex=1;
+            Field<ComboBox>(maskedDialog,"RoomLayoutPreset").SelectedIndex=(int)RoomLayoutPresetKind.LShape;
+            Click(Field<Button>(maskedDialog,"RoomLayoutUsePreset"));
+            Field<TextBox>(maskedDialog,"RoomLayoutTopOffset").Text="-130";
+            var apply=Field<Button>(maskedDialog,"RoomLayoutApply");var report=Field<TextBlock>(maskedDialog,"RoomLayoutReport");
+            await Until(()=>apply.IsEnabled,"L-shaped room preset unavailable.");
+            if(Field<CheckBox>(maskedDialog,"RoomLayoutCell1_1").IsChecked==true)throw new Exception("L-shaped preset did not leave its hole.");
+            Field<CheckBox>(maskedDialog,"RoomLayoutCell0_0").IsChecked=false;
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutMaskDisconnected"),"Disconnected room selection accepted.");
+            Field<CheckBox>(maskedDialog,"RoomLayoutCell0_0").IsChecked=true;
+            Field<TextBox>(maskedDialog,"RoomLayoutBottomOffset").Text="130";
+            await Until(()=>!apply.IsEnabled&&report.Text==EditorLocalization.Get("RoomLayoutMaskOuterConflict"),"Exterior opening into a missing room accepted.");
+            Field<TextBox>(maskedDialog,"RoomLayoutBottomOffset").Text="-130";
+            await Until(()=>apply.IsEnabled,"Masked room review did not recover.");
+            if(!Field<ListBox>(maskedDialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(maskedPlacement.Walls)||
+                !Field<ListBox>(maskedDialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(maskedPlacement.Floors)||
+                !ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Masked room preview differs from exact geometry.");
+            CaptureTestWindow(maskedDialog,"studio-group-dashboard-room-mask");
+            Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(built,_currentScene),"Masked room not applied.");
+        }
+        finally{if(maskedDialog.IsVisible)maskedDialog.Close(null);}
+        var maskedBuilt=_currentScene!;
+        int floorCount=maskedPlacement.Floors.Length;
+        if(!maskedBuilt.Entities.Take(floorCount).Select(ForgeSceneTransform2D.Read).SequenceEqual(maskedPlacement.Floors.Select(f=>f.Pose))||
+            maskedBuilt.Entities.Take(floorCount).Any(e=>SceneBox2D.Read(e) is not null)||
+            !maskedBuilt.Entities.Skip(floorCount).Take(built.Entities.Length).SequenceEqual(built.Entities)||
+            !maskedBuilt.Entities.Skip(floorCount+built.Entities.Length).Select(ForgeSceneTransform2D.Read).SequenceEqual(maskedPlacement.Walls.Select(w=>w.Pose))||
+            maskedBuilt.Entities.Skip(floorCount+built.Entities.Length).Any(e=>SceneBox2D.Read(e)!=new SceneBox2D(64,64)))
+            throw new Exception("Masked room application changed earlier objects or geometry.");
+        MoveHistory(false);if(!ReferenceEquals(built,_currentScene)||HasChanges)throw new Exception("Masked room not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(maskedBuilt,_currentScene)||!await SaveCurrentAsync())throw new Exception("Masked room redo/save failed.");
 
     }
 

@@ -7,11 +7,30 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Open a separate reviewed creation workflow, without altering the source selection or any existing object.</summary>
-    private async Task CreateSpriteBatchAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
+    private Task CreateSpriteBatchAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
     {
-        if (entry.Kind != ProjectResourceKind.Sprite || view.Selected != entry || resolve() is not { } project ||
-            _currentScene is not { } scene || ScenePrimitives3D.Read(scene).Length!=0 || TopLevel.GetTopLevel(view) is not Window owner ||
-            _confirming || _switching || _saving || _dragEntityId.HasValue || _marquee is not null || _hierarchyDrag is not null ||
+        if(entry.Kind!=ProjectResourceKind.Sprite||view.Selected!=entry||resolve() is not {} project||
+            _currentScene is not {} scene||TopLevel.GetTopLevel(view) is not Window owner)return Task.CompletedTask;
+        return CreateSpriteBatchCoreAsync(project,scene,owner,entry,()=>ReferenceEquals(resolve(),project)&&view.Selected==entry);
+    }
+
+    /// <summary>Allow source-free placement from the scene; the catalog basket starts empty.</summary>
+    private bool CanOpenViewportSpriteBatch()=>CanOpenViewportAuthoringTools()&&_currentScene is {} scene&&
+        ScenePrimitives3D.Read(scene).Length==0&&SceneCanvas.Bounds.Width>0&&SceneCanvas.Bounds.Height>0;
+
+    /// <summary>Open exactly the same reviewed sprite placement workflow from the scene.</summary>
+    private async void OnViewportSpriteBatchClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if(!CanOpenViewportSpriteBatch()||_currentProject is not {} project||_currentScene is not {} scene)return;
+        await CreateSpriteBatchCoreAsync(project,scene,this,null,()=>true);
+    }
+
+    /// <summary>Share the exact snapshot, validation, asset budget and one-undo write path for both entry points.</summary>
+    private async Task CreateSpriteBatchCoreAsync(ForgeProjectManifest project,ForgeSceneManifest scene,Window owner,
+        ProjectResourceEntry? entry,Func<bool> sourceValid)
+    {
+        if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||!sourceValid()||
+            ScenePrimitives3D.Read(scene).Length!=0||_confirming || _switching || _saving || _dragEntityId.HasValue || _marquee is not null || _hierarchyDrag is not null ||
             _isPanning || _placementAsset is not null || _prefabPlacement is not null || _spritePickerMode || _brushStroke is not null || _stampStart is not null || _eraseOperation is not null || _dockPointer is not null ||
             _runtimeService is not null || _boundPreviewBusy || _bindingBusy || _importingSprites ||
             OwnedWindows.Any(w => w.IsVisible && w.IsDialog && w != owner)) return;
@@ -19,8 +38,8 @@ public partial class MainWindow
         if (center is null) return;
         var priorIds = SelectedIds().ToHashSet();
         string root = Path.GetDirectoryName(project.ProjectFilePath)!;
-        bool ScopeValid() => ReferenceEquals(resolve(), project) && ReferenceEquals(project, _currentProject) &&
-            ReferenceEquals(scene, _currentScene) && view.Selected == entry && priorIds.SetEquals(SelectedIds()) &&
+        bool ScopeValid() => sourceValid()&&ReferenceEquals(project, _currentProject) &&
+            ReferenceEquals(scene, _currentScene) && priorIds.SetEquals(SelectedIds()) &&
             !_saving && !_switching && !_dragEntityId.HasValue && _marquee is null && _hierarchyDrag is null &&
             !_isPanning && _placementAsset is null && _prefabPlacement is null && !_spritePickerMode && _brushStroke is null && _stampStart is null && _eraseOperation is null && _dockPointer is null &&
             _runtimeService is null && !_boundPreviewBusy && !_bindingBusy && !_importingSprites;
@@ -28,7 +47,7 @@ public partial class MainWindow
         {
             if(!ScopeValid()||!SpriteBatchLayout.Valid(request))
                 throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
-            if(scene.Entities.Length>SpriteBatchLayout.MaximumSceneObjects-request.Entries.Length)
+            if(scene.Entities.Length>SpriteBatchLayout.MaximumSceneObjects-request.ObjectCount)
                 throw new InvalidDataException(EditorLocalization.Get("BatchSpriteSceneLimit"));
             var assets=new List<SpriteBatchAsset>();var thumbnails=new List<Bitmap>();
             long bytes=0;

@@ -6,11 +6,12 @@ namespace ProjectForge.Editor;
 internal enum SpriteBatchMode { Grid, Row, Column, Ring, Arc }
 
 /// <summary>Exact ordered basket and authored formation settings in world units.</summary>
-internal sealed record SpriteBatchRequest(ProjectResourceEntry[] Entries, int Columns, int Gap, double CenterX, double CenterY, bool Collider=false,SpriteBatchMode Mode=SpriteBatchMode.Grid,double Radius=0,double StartDegrees=-90,double ArcDegrees=180)
+internal sealed record SpriteBatchRequest(ProjectResourceEntry[] Entries, int Columns, int Gap, double CenterX, double CenterY, bool Collider=false,SpriteBatchMode Mode=SpriteBatchMode.Grid,double Radius=0,double StartDegrees=-90,double ArcDegrees=180,int Repeat=1)
 {
+    internal int ObjectCount=>Entries.Length*Repeat;
     internal bool Same(SpriteBatchRequest other) => Columns == other.Columns && Gap == other.Gap &&
         CenterX == other.CenterX && CenterY == other.CenterY && Collider==other.Collider && Mode==other.Mode&&
-        Radius==other.Radius&&StartDegrees==other.StartDegrees&&ArcDegrees==other.ArcDegrees&&Entries.SequenceEqual(other.Entries);
+        Radius==other.Radius&&StartDegrees==other.StartDegrees&&ArcDegrees==other.ArcDegrees&&Repeat==other.Repeat&&Entries.SequenceEqual(other.Entries);
 }
 
 internal sealed record SpriteBatchAsset(ProjectResourceEntry Entry, string Digest, PixelSize Size);
@@ -23,6 +24,12 @@ internal sealed class SpriteBatchVisualReview(SpriteBatchReview plan,Bitmap[] th
     internal SpriteBatchReview Plan{get;}=plan;
     internal Bitmap[] Thumbnails{get;}=thumbnails;
     private bool _disposed;
+    /// <summary>Reuse the unique source thumbnail for every repeated occurrence.</summary>
+    internal Bitmap? ThumbnailFor(SpriteBatchRow row)
+    {
+        int index=Array.IndexOf(Plan.Request.Entries,row.Asset.Entry);
+        return index>=0&&index<Thumbnails.Length?Thumbnails[index]:null;
+    }
     public void Dispose()
     {
         if(_disposed)return;_disposed=true;
@@ -51,7 +58,7 @@ internal static class SpriteBatchLayout
 
     /// <summary>Check active formation settings before decoding assets; the arrangement must fit world bounds.</summary>
     internal static bool Valid(SpriteBatchRequest request) =>
-        request.Entries.Length is >= 1 and <= Limit && request.Entries.All(e => e.Kind == ProjectResourceKind.Sprite) &&
+        request.Entries.Length is >= 1 and <= Limit && request.Repeat is >=1 and <=Limit&&request.ObjectCount<=Limit&&request.Entries.All(e => e.Kind == ProjectResourceKind.Sprite) &&
         request.Entries.Select(e => e.RelativePath).Distinct(StringComparer.Ordinal).Count() == request.Entries.Length &&
         Enum.IsDefined(request.Mode)&&request.Columns is >= 1 and <= 16 && request.Gap is >= 0 and <= 256 &&
         double.IsFinite(request.Radius)&&request.Radius is >=0 and <=10000&&double.IsFinite(request.StartDegrees)&&request.StartDegrees is >=-360 and <=360&&
@@ -64,8 +71,10 @@ internal static class SpriteBatchLayout
     {
         if (!Valid(request) || !request.Entries.SequenceEqual(assets.Select(asset => asset.Entry)))
             throw new InvalidDataException(EditorLocalization.Get("BatchSpriteInvalid"));
-        if(scene.Entities.Length>MaximumSceneObjects-assets.Length)
+        if(scene.Entities.Length>MaximumSceneObjects-request.ObjectCount)
             throw new InvalidDataException(EditorLocalization.Get("BatchSpriteSceneLimit"));
+        // Only unique assets are inspected; the authored basket order repeats using those same validated references.
+        assets=Enumerable.Range(0,request.Repeat).SelectMany(_=>assets).ToArray();
         var sizes = assets.Select(asset => SpritePreviewGeometry.BaseSize(asset.Size)).ToArray();
         if(request.Collider&&sizes.Any(size=>size.Width<0.1||size.Height<0.1))
             throw new InvalidDataException(EditorLocalization.Get("BatchSpriteColliderInvalid"));

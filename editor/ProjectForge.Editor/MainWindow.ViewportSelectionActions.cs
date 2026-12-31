@@ -134,6 +134,7 @@ public partial class MainWindow
         Add("StudioCreateEmpty",()=>HierarchyAddPrimary.IsEnabled,OnAddObjectClick);
         Add("PrototypeGalleryTitle",CanCreatePrototypeShape,OnPrototypeGalleryClick);
         Add("RoomLayoutTitle",CanCreatePrototypeShape,OnRoomLayoutClick);
+        Add("BatchSpriteTitle",CanOpenViewportSpriteBatch,OnViewportSpriteBatchClick);
         Add("PrefabCatalog",()=>PrefabCatalogButton.IsEnabled,OnPrefabCatalogClick);
         Add("StudioCreateImport",()=>true,OnImportSpriteClick);
         return menu;
@@ -167,6 +168,8 @@ public partial class MainWindow
                 _floatingResourceBrowser?.Browser.SelectCategory(ProjectResourceKind.Sprite);
                 _floatingResourceBrowser?.Browser.FocusSearch();
             }));
+        menu.Items.Add(Command("BatchSpriteTitle",EditorLocalization.Get("BatchSpriteTitle"),()=>SameScene()&&CanOpenViewportSpriteBatch(),
+            args=>OnViewportSpriteBatchClick(this,args)));
         menu.Items.Add(Command("PickSprite",EditorLocalization.Get("PickSprite"),()=>SameScene()&&PickSpriteButton.IsEnabled,
             args=>OnPickSpriteClick(this,args)));
         menu.Items.Add(new Separator());
