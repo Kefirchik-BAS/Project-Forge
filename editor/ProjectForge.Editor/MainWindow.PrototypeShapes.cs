@@ -115,7 +115,7 @@ public partial class MainWindow
     }
 
     /// <summary>Only an explicit gallery confirmation can generate a project PNG; a stale scene cannot be modified.</summary>
-    private async Task BrowsePrototypeSpritesAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D? fixedPose=null)
+    private async Task BrowsePrototypeSpritesAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D? fixedPose=null,bool locateImported=false)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
         try
@@ -139,7 +139,11 @@ public partial class MainWindow
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             string path=choice.TerrainAtlas?PrototypeTerrainAsset.CreateAtlas(directory):PrototypeShapeAsset.Create(directory,choice.Shape);
             RefreshSpriteAssets(path,revealSelection:false);
-            if(_resourceDock is {} dock)_=dock.RefreshAsync();
+            if(_resourceDock is {} dock)
+            {
+                if(locateImported)await dock.LocateAsync(ProjectResourceKind.Sprite,path);
+                else _=dock.RefreshAsync();
+            }
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
             SetStatus(EditorLocalization.Format("PrototypeGalleryImported",path));
         }

@@ -1378,7 +1378,7 @@
 
       <Border x:Name="OutputPanelBorder" Grid.Column="2" Grid.Row="2" Grid.ColumnSpan="3" Background="#191F29" BorderBrush="#303947" BorderThickness="0,1,0,0" Padding="8,4,8,6">
         <Grid RowDefinitions="Auto,*" RowSpacing="4">
-          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="5">
             <Button x:Name="ConsoleTabButton" Click="OnConsoleTab" Padding="8,3" MinHeight="24" FontSize="11"
                     Content="{DynamicResource HeadingOutput}" ToolTip.Tip="{DynamicResource PanelOutput}"/>
             <Button x:Name="ResourceTabButton" Grid.Column="1" Padding="8,3" MinHeight="24" Click="OnResourcesTab">
@@ -1388,13 +1388,15 @@
                 <TextBlock Text="{DynamicResource DockTitle}" FontSize="11" FontWeight="SemiBold"/>
               </StackPanel>
             </Button>
-            <Button x:Name="LocateResourceButton" Grid.Column="3" Padding="7,3" MinHeight="24" FontSize="11"
+            <Button x:Name="ResourceReadyLibraryButton" Grid.Column="2" Padding="7,3" MinHeight="24" FontSize="11"
+                    Content="{DynamicResource StudioReadyAssets}" IsVisible="False" Click="OnStudioResourceLibraryClick"/>
+            <Button x:Name="LocateResourceButton" Grid.Column="4" Padding="7,3" MinHeight="24" FontSize="11"
                     Content="{DynamicResource DockFromObject}" Click="OnLocateResource"/>
-            <Button x:Name="FloatResourceButton" Grid.Column="4" Padding="7,3" MinHeight="24" FontSize="11"
+            <Button x:Name="FloatResourceButton" Grid.Column="5" Padding="7,3" MinHeight="24" FontSize="11"
                     Content="{DynamicResource DockFloat}" ToolTip.Tip="{DynamicResource ResourceBrowserFloatingHelp}" Click="OnFloatingResourceBrowserClick"/>
-            <Button x:Name="HideResourceButton" Grid.Column="5" Padding="7,2" MinHeight="24" Content="×"
+            <Button x:Name="HideResourceButton" Grid.Column="6" Padding="7,2" MinHeight="24" Content="×"
                     AutomationProperties.Name="{DynamicResource DockHide}" ToolTip.Tip="{DynamicResource DockHide}" Click="OnToggleResourceDock"/>
-            <Button x:Name="CollapseBottomPanelButton" Grid.Column="6" Padding="7,2" MinHeight="24" Content="▾"
+            <Button x:Name="CollapseBottomPanelButton" Grid.Column="7" Padding="7,2" MinHeight="24" Content="▾"
                     AutomationProperties.Name="{DynamicResource WorkspaceBottomCollapse}" ToolTip.Tip="{DynamicResource WorkspaceBottomCollapse}" Click="OnToggleBottomPanelClick"/>
           </Grid>
           <ContentControl x:Name="ResourceDockHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsVisible="False"/>

@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 
 namespace ProjectForge.Editor;
 
@@ -121,12 +123,86 @@ public partial class MainWindow
             await Select(window, ProjectResourceCatalog.MaterialKey(material.Id));
             await Finish(window, "ObjectSourceLocate");
             await Located(ProjectResourceKind.Material, ProjectResourceCatalog.MaterialKey(material.Id), material.Id);
+            if(ResourceReadyLibraryButton.IsEffectivelyVisible)throw new Exception("Materials offered an unrelated built-in gallery.");
             window = await Open(() => FilterPalette(PaletteCommands(), "object sources asset references").Single().Execute());
             await Select(window, audio); await Finish(window, "ObjectSourceLocate");
             await Located(ProjectResourceKind.Audio, audio);
+
+            // The context button opens the corresponding real library without revealing the old left-side tools.
+            string[] AudioFiles()=>Directory.GetFiles(Path.Combine(directory,"Assets/Audio"),"*.wav").Order(StringComparer.Ordinal).ToArray();
+            var audioFiles=AudioFiles();
+            bool ReadyButtonHittable()=>ResourceReadyLibraryButton.IsEffectivelyVisible&&ResourceReadyLibraryButton.IsEnabled&&
+                ResourceReadyLibraryButton.Bounds.Width>20&&ResourceReadyLibraryButton.Bounds.Height>16&&
+                ResourceReadyLibraryButton.TranslatePoint(new Point(ResourceReadyLibraryButton.Bounds.Width/2,
+                    ResourceReadyLibraryButton.Bounds.Height/2),this) is Point point&&this.InputHitTest(point) is Visual hit&&
+                hit.GetSelfAndVisualAncestors().Contains(ResourceReadyLibraryButton);
+            await Until(ReadyButtonHittable,
+                "Audio dock does not expose its built-in library.");
+            Click(ResourceReadyLibraryButton);
+            await Until(()=>OwnedWindows.OfType<BuiltInSoundWindow>().Any(w=>w.IsVisible),"Ready sound library did not open.");
+            var sounds=OwnedWindows.OfType<BuiltInSoundWindow>().Single(w=>w.IsVisible);
+            Click(Find<Button>(sounds,"ReadySoundCancel"));
+            await Until(()=>!sounds.IsVisible&&!_confirming,"Ready sound library did not close.");
+            if(!AudioFiles().SequenceEqual(audioFiles)||_resourceDock?.Selected?.RelativePath!=audio)
+                throw new Exception("Cancelling the ready sound library changed files or the source selection.");
+            Unchanged();
+
+            Click(ResourceReadyLibraryButton);
+            await Until(()=>OwnedWindows.OfType<BuiltInSoundWindow>().Any(w=>w.IsVisible),"Ready sound library did not reopen.");
+            sounds=OwnedWindows.OfType<BuiltInSoundWindow>().Single(w=>w.IsVisible);
+            Find<TextBox>(sounds,"ReadySoundSearch").Text="ButtonPress";
+            await Until(()=>Find<ListBox>(sounds,"ReadySoundList").ItemCount==1&&Find<Button>(sounds,"ReadySoundImport").IsEnabled,
+                "Exact ready sound could not be chosen.");
+            Click(Find<Button>(sounds,"ReadySoundImport"));
+            const string readyAudio="Assets/Audio/clip-forge-buttonpress.wav";
+            await Until(()=>!sounds.IsVisible&&!_confirming&&_resourceDock?.Selected?.RelativePath==readyAudio,
+                "Ready sound not imported and revealed in the actual dock.");
+            if(AudioFiles().Length!=audioFiles.Length+1||
+                !File.ReadAllBytes(Path.Combine(directory,readyAudio)).SequenceEqual(BuiltInSoundCatalog.Encode(
+                    BuiltInSoundCatalog.Entries.Single(entry=>entry.Id=="ButtonPress"))))
+                throw new Exception("Ready sound import did not produce the exact reviewed asset.");
+            Unchanged();
+            await Until(ReadyButtonHittable,"Ready library action left the visible resource dock after import.");
+            CaptureEditorView("studio-resource-ready-audio");
+
             window = await Open(() => Click(InspectorObjectSources));
             await Select(window, frame); await Finish(window, "ObjectSourceLocate");
             await Located(ProjectResourceKind.Sprite, frame);
+
+            string[] SpriteFiles()=>Directory.GetFiles(Path.Combine(directory,"Assets/Sprites"),"*.png").Order(StringComparer.Ordinal).ToArray();
+            var spriteFiles=SpriteFiles();
+            await Until(ReadyButtonHittable,
+                "Sprite dock does not expose its built-in library.");
+            Click(ResourceReadyLibraryButton);
+            await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Ready sprite gallery did not open.");
+            var gallery=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+            Click(Find<Button>(gallery,"PrototypeGalleryCancel"));
+            await Until(()=>!gallery.IsVisible&&IsEnabled,"Ready sprite gallery did not close.");
+            if(!SpriteFiles().SequenceEqual(spriteFiles)||_resourceDock?.Selected?.RelativePath!=frame)
+                throw new Exception("Cancelling the ready sprite gallery changed files or resource selection.");
+            Unchanged();
+            Click(ResourceReadyLibraryButton);
+            await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible),"Ready sprite gallery did not reopen.");
+            gallery=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+            Find<TextBox>(gallery,"PrototypeGallerySearch").Text="PressurePlate";
+            await Until(()=>Find<ListBox>(gallery,"PrototypeGalleryList").ItemCount==1&&
+                Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled,"Exact ready sprite could not be chosen.");
+            Click(Find<Button>(gallery,"PrototypeGalleryImport"));
+            string? importedPath=null;
+            await Until(()=>
+            {
+                if(gallery.IsVisible||_resourceDock?.Selected is not { Kind:ProjectResourceKind.Sprite } selected||
+                   !selected.RelativePath.StartsWith("Assets/Sprites/Prototype-PressurePlate-",StringComparison.Ordinal))return false;
+                importedPath=selected.RelativePath;
+                return true;
+            },"Ready sprite not imported and revealed in the actual dock.");
+            using(var expected=PrototypeShapeAsset.Encode(PrototypeShape.PressurePlate))
+                if(importedPath is null||SpriteFiles().Length!=spriteFiles.Length+1||
+                    !File.ReadAllBytes(Path.Combine(directory,importedPath)).SequenceEqual(expected.ToArray()))
+                    throw new Exception("Ready sprite import did not produce the exact reviewed asset.");
+            Unchanged();
+            await Until(ReadyButtonHittable,"Ready library action left the visible sprite dock after import.");
+            CaptureEditorView("studio-resource-ready-sprite");
 
             // A stale selection or immediate raw query change cannot navigate an old reviewed choice.
             window = await Open(() => Click(InspectorObjectSources));
@@ -134,12 +210,12 @@ public partial class MainWindow
             Find<TextBox>(window, "ObjectSourceSearch").Text = "not-a-source";
             Click(Find<Button>(window, "ObjectSourceLocate"));
             await Until(() => !Find<Button>(window, "ObjectSourceLocate").IsEnabled, "Stale query still enabled.");
-            if (!window.IsVisible || _resourceDock?.Selected?.RelativePath != frame)
+            if (!window.IsVisible || _resourceDock?.Selected?.RelativePath != importedPath)
                 throw new Exception("Delayed source search navigated stale row.");
             await Select(window, sprite);
             RefreshHierarchy(other.Id);
             await Finish(window, "ObjectSourceLocate");
-            if (_selectedEntityId != other.Id || _resourceDock?.Selected?.RelativePath != frame || InspectorObjectSources.IsVisible)
+            if (_selectedEntityId != other.Id || _resourceDock?.Selected?.RelativePath != importedPath || InspectorObjectSources.IsVisible)
                 throw new Exception("Stale selection changed catalog or inspector actions.");
             Unchanged();
             RefreshHierarchy(selectionIds: [actor.Id, other.Id]);
