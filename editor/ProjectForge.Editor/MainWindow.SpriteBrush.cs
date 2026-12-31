@@ -34,7 +34,7 @@ public partial class MainWindow
         _brushMode = true;
         _eraseMode = erase;
         _stampCollider = collider;
-        StampColliderInput.IsEnabled = false;
+        StampShapeInput.IsEnabled = StampColliderInput.IsEnabled = false;
         (erase ? EraseSpriteButton : PaintSpriteButton).Content = EditorLocalization.Get("CancelSpritePlacement");
         SpritePlacementHint.IsVisible = true;
         SpritePlacementMessage.Text = EditorLocalization.Get(erase ? "EraseHint" : "BrushHint");
