@@ -19027,6 +19027,19 @@ public partial class MainWindow
             await WaitFor(() => !dialog.IsVisible && !_confirming, "Group physics dialog did not finish");
         }
         if (!GroupPhysicsButton.IsEnabled || !GroupPhysicsMenu.IsEnabled) throw new Exception("Group physics action unavailable");
+        var presetDialog=await Open();
+        var presetPicker=Find<ComboBox>(presetDialog,"GroupPhysicsPreset");
+        presetPicker.SelectedItem=BodyMotionPresets.All.Single(p=>p.Id=="rubber");
+        if(Find<Button>(presetDialog,"GroupPhysicsApply").IsEnabled)
+            throw new Exception("Selecting a body profile silently changed the form.");
+        Find<Button>(presetDialog,"GroupPhysicsPresetFill").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Find<TextBox>(presetDialog,"GroupPhysicsBounce").Text!="0.85"||
+            Find<TextBox>(presetDialog,"GroupPhysicsInitialVelocityX").Text?.Length>0||
+            !Find<Button>(presetDialog,"GroupPhysicsApply").IsEnabled)
+            throw new Exception("Body profile did not fill independent editable fields.");
+        Find<Button>(presetDialog,"GroupPhysicsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(()=>!presetDialog.IsVisible&&!_confirming,"Group profile cancel");
+        if(!ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled)throw new Exception("Unapproved group profile changed scene.");
         var dialog = await Open();
         var density = Find<TextBox>(dialog, "GroupPhysicsDensity");
         var apply = Find<Button>(dialog, "GroupPhysicsApply");
@@ -19057,9 +19070,20 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene) || !dialog.IsVisible || UndoMenu.IsEnabled)
             throw new Exception("Invalid body field applied a partial collision edit");
         density.Text = "+=0,5";
+        var rotationLock=Find<ComboBox>(dialog,"GroupPhysicsRotationLock");
+        rotationLock.SelectedIndex=2;
+        apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await WaitFor(()=>Find<TextBlock>(dialog,"GroupPhysicsError").Text?.Contains(
+            EditorLocalization.Format("GroupPhysicsLockedSpin",Entity(a).Name))==true,"Rotation lock conflict was not reported.");
+        if(!ReferenceEquals(baseline,_currentScene)||!dialog.IsVisible||UndoMenu.IsEnabled)
+            throw new Exception("Rotation lock silently discarded angular velocity.");
+        rotationLock.SelectedIndex=1;
+        Find<TextBox>(dialog,"GroupPhysicsInitialVelocityX").Text="+=3";
+        Find<TextBox>(dialog,"GroupPhysicsInitialVelocityY").Text="-4";
+        Find<TextBox>(dialog,"GroupPhysicsInitialAngularVelocity").Text="+=0,75";
         await Apply(dialog);
-        var expectedA = boxA with { Layer = 4, CollidesWith = 4, Density = 2, Friction = 0.2, LinearDamping = 3 };
-        var expectedB = boxB with { Layer = 4, CollidesWith = 6, Density = 600.5, Friction = 0.2, LinearDamping = 1 };
+        var expectedA = boxA with { Layer = 4, CollidesWith = 4, Density = 2, Friction = 0.2, LinearDamping = 3, InitialVelocityX=13, InitialVelocityY=-4, InitialAngularVelocity=2 };
+        var expectedB = boxB with { Layer = 4, CollidesWith = 6, Density = 600.5, Friction = 0.2, LinearDamping = 1, FixedRotation=false, InitialVelocityX=3, InitialVelocityY=-4, InitialAngularVelocity=.75 };
         var expectedC = boxC with { Layer = 4, CollidesWith = 12 };
         var expectedD = boxD with { Layer = 4, CollidesWith = 254 };
         if (Box(a) != expectedA || Box(b) != expectedB || Box(c) != expectedC || Box(d) != expectedD ||

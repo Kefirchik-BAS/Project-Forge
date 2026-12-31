@@ -20,13 +20,19 @@ internal sealed class GroupPhysicsWindow : Window
         new("Bounce", "BodyBounce", 0, 1, b => b.Bounce, (b, v) => b with { Bounce = v }),
         new("Gravity", "BodyGravity", -100, 100, b => b.Gravity, (b, v) => b with { Gravity = v }),
         new("LinearDamping", "BodyLinearDamping", 0, 100, b => b.LinearDamping, (b, v) => b with { LinearDamping = v }),
-        new("AngularDamping", "BodyAngularDamping", 0, 100, b => b.AngularDamping, (b, v) => b with { AngularDamping = v })
+        new("AngularDamping", "BodyAngularDamping", 0, 100, b => b.AngularDamping, (b, v) => b with { AngularDamping = v }),
+        new("InitialVelocityX", "BodyInitialVelocityX", -10000, 10000, b => b.InitialVelocityX, (b,v) => b with { InitialVelocityX = v }),
+        new("InitialVelocityY", "BodyInitialVelocityY", -10000, 10000, b => b.InitialVelocityY, (b,v) => b with { InitialVelocityY = v }),
+        new("InitialAngularVelocity", "BodyInitialAngularVelocity", -10000, 10000, b => b.InitialAngularVelocity, (b,v) => b with { InitialAngularVelocity = v }),
+        new("JumpSpeed", "JumpSpeedLabel", 0.1, 30, b=>b.JumpSpeed,(b,v)=>b with{JumpSpeed=v})
     ];
 
     private readonly Target[] _targets;
     private readonly ComboBox _layer = new() { Name = "GroupPhysicsLayer", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox[] _filters;
     private readonly TextBox[] _numbers;
+    private readonly ComboBox _rotationLock = new() { Name = "GroupPhysicsRotationLock", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ComboBox _platformer = new() { Name = "GroupPhysicsPlatformer", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _error = new() { Name = "GroupPhysicsError", Foreground = Brushes.Salmon, TextWrapping = TextWrapping.Wrap };
     private readonly Button _apply = new() { Name = "GroupPhysicsApply", IsEnabled = false, IsDefault = true };
 
@@ -80,8 +86,36 @@ internal sealed class GroupPhysicsWindow : Window
         _numbers = Fields.Select(field => new TextBox { Name = "GroupPhysics" + field.Name,
             IsEnabled = dynamicTargets.Length > 0, PlaceholderText = dynamicTargets.Length == 0 ? T("GroupPhysicsNoDynamic") :
                 Hint(dynamicTargets.Select(t => field.Read(t.Box).ToString("R", CultureInfo.InvariantCulture))) }).ToArray();
+        _rotationLock.ItemsSource = new[] { Keep(dynamicTargets.Select(t => T(t.Box.FixedRotation ? "GroupAppearanceOn" : "GroupAppearanceOff"))),
+            T("GroupAppearanceOff"), T("GroupAppearanceOn") };
+        _rotationLock.SelectedIndex=0;_rotationLock.IsEnabled=dynamicTargets.Length>0;
+        _platformer.ItemsSource=new[]{Keep(dynamicTargets.Select(t=>T(t.Box.Platformer?"GroupAppearanceOn":"GroupAppearanceOff"))),T("GroupAppearanceOff"),T("GroupAppearanceOn")};
+        _platformer.SelectedIndex=0;_platformer.IsEnabled=dynamicTargets.Length>0;
+        var preset=new ComboBox{Name="GroupPhysicsPreset",ItemsSource=BodyMotionPresets.All,IsEnabled=dynamicTargets.Length>0,
+            HorizontalAlignment=HorizontalAlignment.Stretch};
+        var presetHelp=new TextBlock{Text=T("GroupPhysicsPresetHelp"),TextWrapping=TextWrapping.Wrap,FontSize=12};
+        var presetFill=new Button{Name="GroupPhysicsPresetFill",Content=T("GroupPhysicsPresetFill"),IsEnabled=false};
+        Row(T("GroupPhysicsPreset"),preset);panel.Children.Add(presetHelp);panel.Children.Add(presetFill);
+        preset.SelectionChanged+=(_,_)=>{
+            presetHelp.Text=preset.SelectedItem is BodyMotionPresets.Entry profile?profile.Description:T("GroupPhysicsPresetHelp");
+            presetFill.IsEnabled=preset.SelectedItem is BodyMotionPresets.Entry;
+        };
+        presetFill.Click+=(_,_)=>{
+            if(preset.SelectedItem is not BodyMotionPresets.Entry selected)return;
+            var values=new Dictionary<string,double>{{"Density",selected.Density},{"Friction",selected.Friction},{"Bounce",selected.Bounce},
+                {"Gravity",selected.Gravity},{"LinearDamping",selected.LinearDamping},{"AngularDamping",selected.AngularDamping},{"JumpSpeed",selected.JumpSpeed}};
+            for(int i=0;i<Fields.Length;i++)if(values.TryGetValue(Fields[i].Name,out var amount))_numbers[i].Text=amount.ToString("R",CultureInfo.InvariantCulture);
+            _rotationLock.SelectedIndex=selected.FixedRotation?2:1;_platformer.SelectedIndex=selected.Platformer?2:1;
+        };
         for (int i = 0; i < Fields.Length; i++)
         {
+            if(Fields[i].Name=="InitialVelocityX")
+            {
+                panel.Children.Add(new TextBlock{Text=T("GroupPhysicsMotionHeading"),FontWeight=FontWeight.SemiBold});
+                panel.Children.Add(new TextBlock{Text=T("GroupPhysicsMotionHelp"),TextWrapping=TextWrapping.Wrap,FontSize=12});
+                Row(T("BodyLock"),_rotationLock);
+            }
+            if(Fields[i].Name=="JumpSpeed")Row(T("BodyPlatform"),_platformer);
             var f = Fields[i]; var input = _numbers[i];
             ToolTip.SetTip(input, EditorLocalization.Format("GroupPhysicsRange", f.Min.ToString("R", CultureInfo.InvariantCulture),
                 f.Max.ToString("R", CultureInfo.InvariantCulture)) + " " + T("InspectorNumericExpressionHelp"));
@@ -97,6 +131,8 @@ internal sealed class GroupPhysicsWindow : Window
             Spacing = 8, Children = { _apply, cancel } };
         Grid.SetRow(buttons, 2); layout.Children.Add(buttons); Content = layout;
         _layer.SelectionChanged += (_, _) => RefreshApply();
+        _rotationLock.SelectionChanged += (_, _) => RefreshApply();
+        _platformer.SelectionChanged += (_, _) => RefreshApply();
         foreach (var combo in _filters) combo.SelectionChanged += (_, _) => RefreshApply();
         foreach (var input in _numbers) input.TextChanged += (_, _) => RefreshApply();
     }
@@ -117,7 +153,7 @@ internal sealed class GroupPhysicsWindow : Window
     {
         _error.Text = "";
         _apply.IsEnabled = _targets.Length > 0 && (_layer.SelectedIndex > 0 || _filters.Any(c => c.SelectedIndex > 0) ||
-            _numbers.Any(n => n.IsEnabled && !string.IsNullOrWhiteSpace(n.Text)));
+            _rotationLock.SelectedIndex>0 || _platformer.SelectedIndex>0 || _numbers.Any(n => n.IsEnabled && !string.IsNullOrWhiteSpace(n.Text)));
     }
 
     /// <summary>Apply explicit per-bit choices, leaving all other collision filters unchanged.</summary>
@@ -140,6 +176,9 @@ internal sealed class GroupPhysicsWindow : Window
                 CollidesWith = Filter(before.CollidesWith) };
             var next = filterEdit;
             if (before.Dynamic)
+            {
+                next=next with{FixedRotation=_rotationLock.SelectedIndex switch{1=>false,2=>true,_=>next.FixedRotation},
+                    Platformer=_platformer.SelectedIndex switch{1=>false,2=>true,_=>next.Platformer}};
                 for (int i = 0; i < Fields.Length; i++)
                 {
                     var field = Fields[i];
@@ -153,12 +192,20 @@ internal sealed class GroupPhysicsWindow : Window
                     }
                     next = field.Write(next, value);
                 }
+                // Refuse rather than silently erase authored angular velocity when rotation is locked.
+                if(next.FixedRotation&&next.InitialAngularVelocity!=0)
+                {
+                    _error.Text=EditorLocalization.Format("GroupPhysicsLockedSpin",target.Entity.Name);
+                    _numbers[Array.FindIndex(Fields,f=>f.Name=="InitialAngularVelocity")].Focus();return;
+                }
+            }
             if (next == before) continue;
             // Keep the original component encoding and unrelated fields for a filter-only edit.
             var updated = next == filterEdit
                 ? SceneBox2D.WriteFilter(target.Entity, next.Layer, next.CollidesWith)
                 : SceneBox2D.Write(target.Entity, next);
-            changes.Add(target.Entity.Id, updated);
+            var collider=updated.Components.Single(c=>c.TypeId==SceneBox2D.TypeId);
+            changes.Add(target.Entity.Id,target.Entity with{Components=target.Entity.Components.Select(c=>c.TypeId==SceneBox2D.TypeId?collider:c).ToArray()});
         }
         _apply.IsEnabled = false; Close(changes);
     }
