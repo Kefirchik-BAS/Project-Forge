@@ -75,6 +75,7 @@
     <Compile Include="../../tests/EditorHistory/LeftRailModesSmoke.cs" Link="LeftRailModesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GraphNodeValuesSmoke.cs" Link="GraphNodeValuesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InspectorHeaderSmoke.cs" Link="InspectorHeaderSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/StudioGraphRuleStripSmoke.cs" Link="StudioGraphRuleStripSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrototypeShapeSmoke.cs" Link="PrototypeShapeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/LiveResourceUsageSmoke.cs" Link="LiveResourceUsageSmoke.cs" />

@@ -31,7 +31,7 @@ internal sealed partial class GraphEditorWindow : Window
     private readonly ForgeSceneManifest[] _targets;
     private readonly string? _digest;
     private KeyOption[]? _audioOptions;
-    private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#191D27")) };
+    private readonly Canvas _canvas = new() { Background = new SolidColorBrush(Color.Parse("#141B26")) };
     private readonly ScrollViewer _scroll;
     private readonly LayoutTransformControl _canvasLayout;
     private double _zoom=1;
@@ -586,7 +586,7 @@ internal sealed partial class GraphEditorWindow : Window
         body.Children.Add(BuildRuleWorkspace());
         var divider = new GridSplitter { Name = "GraphStudioInspectorDivider", ResizeDirection = GridResizeDirection.Columns,
             ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch, Background = Brush.Parse("#353F4E") };
+            VerticalAlignment = VerticalAlignment.Stretch, Background = Brush.Parse("#303947") };
         ToolTip.SetTip(divider, T("GraphStudioResizeInspector"));
         Grid.SetColumn(divider, 1); body.Children.Add(divider);
         var side = new StackPanel { Spacing = 6 };
@@ -1978,6 +1978,7 @@ internal sealed partial class GraphEditorWindow : Window
         _disconnect.IsEnabled = _armed.HasValue;
         if (_frameSelection is not null) _frameSelection.IsEnabled = _selected is Guid framed && _cards.ContainsKey(framed);
         _refreshInsertConnection?.Invoke();
+        RefreshStudioRuleStrip();
     }
 
     /// <summary>Translate stable animation action identifiers without changing their serialized form.</summary>
