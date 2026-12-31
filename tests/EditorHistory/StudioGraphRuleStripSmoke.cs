@@ -71,6 +71,20 @@ public partial class MainWindow
             var fit = Find<Button>(window, "StudioGraphRuleFit");
             var ownerButton = Find<Button>(window,"StudioGraphRuleOwner");
             var canvas = Find<ScrollViewer>(window, "GraphCanvasScroll");
+            var breadcrumb=Find<TextBlock>(window,"GraphStudioBreadcrumb");
+            var zoomBar=Find<StackPanel>(window,"GraphStudioZoomBar");
+            var zoomValue=Find<TextBlock>(window,"GraphZoomValue");
+            var zoomReset=Find<Button>(window,"GraphZoomResetButton");
+            if(breadcrumb.Text!=project.Name+" / "+scene.Name||ToolTip.GetTip(breadcrumb)?.ToString()!=breadcrumb.Text||
+                !zoomBar.IsEffectivelyVisible||!zoomBar.GetVisualDescendants().Contains(zoomReset)||
+                !zoomReset.GetVisualDescendants().Contains(zoomValue)||ToolTip.GetTip(zoomReset)?.ToString()!=EditorLocalization.Get("GraphZoomResetHint"))
+                throw new Exception("Studio graph lacks the exact breadcrumb or always-accessible zoom controls.");
+            zoomReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find<Button>(window,"GraphZoomOutButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(zoomValue.Text!="80%")throw new Exception("Studio direct zoom did not update its actual reset readout.");
+            zoomReset.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(zoomValue.Text!="100%"||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Studio zoom reset did not restore scale without editing the graph.");
             var historyUndo=Find<Button>(window,"GraphUndoButton");
             var settings=Find<Button>(window,"StudioConfigure");
             if(historyUndo.ContentTemplate is null||settings.ContentTemplate is null||
@@ -141,6 +155,12 @@ public partial class MainWindow
                 ToolTip.GetTip(ownerButton)?.ToString()?.Contains(door.Id.ToString("D"),StringComparison.Ordinal)!=true||
                 ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("Changing the rule did not show the exact authored event, object and asset.");
+            var selectedNode=Find<Grid>(window,"GraphStudioSelectedNode");
+            var selectedRole=Find<TextBlock>(selectedNode,"GraphStudioSelectedRole");
+            if(!Equals(selectedNode.Tag,timer)||!Equals(selectedRole.Tag,timer)||
+                selectedRole.Text!="⚡ "+EditorLocalization.Get("StudioGraphCardEvent")||
+                ToolTip.GetTip(selectedNode)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true)
+                throw new Exception("Studio inspector role lost the exact selected event.");
             var noteSection=Find<Expander>(window,"GraphNodeNoteExpander");
             var repeatOption=window.GetVisualDescendants().OfType<CheckBox>().Single(box=>Equals(box.Content,EditorLocalization.Get("GraphTimerRepeat")));
             if(noteSection.GetVisualParent() is not StackPanel inspector||repeatOption.GetVisualParent()!=inspector||
@@ -155,16 +175,19 @@ public partial class MainWindow
                 yesStep.Content is not TextBlock selectedLabel||selectedLabel.FontWeight!=Avalonia.Media.FontWeight.SemiBold||
                 ToolTip.GetTip(yesStep)?.ToString()?.Contains(yes.ToString("D"),StringComparison.Ordinal)!=true)
                 throw new Exception("Selected rule step lost its exact link or visible selection.");
+            var actionRole=Find<TextBlock>(window,"GraphStudioSelectedRole");
+            if(!Equals(actionRole.Tag,yes)||actionRole.Text!="▶ "+EditorLocalization.Get("StudioGraphCardAction"))
+                throw new Exception("Studio inspector role did not follow the exact action.");
             if (ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true || !Equals(Steps()[0].Tag, timer))
                 throw new Exception("Shared downstream node switched away from the explicitly chosen event.");
             Click(edit);
             await Task.Delay(50);
-            if (canvas.IsEffectivelyVisible || phrase.IsEffectivelyVisible ||
+            if (canvas.IsEffectivelyVisible || phrase.IsEffectivelyVisible || zoomBar.IsEffectivelyVisible ||
                 !Find<ComboBox>(window, "GraphRuleRoot").SelectedItem!.ToString()!.Contains(Short(timer)))
                 throw new Exception("Rule edit did not open the same authored event.");
             Find<ToggleButton>(window, "GraphStudioGraphToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(50);
-            if (!canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !Equals(Steps()[0].Tag, timer))
+            if (!canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !zoomBar.IsEffectivelyVisible || !Equals(Steps()[0].Tag, timer))
                 throw new Exception("Returning to graph lost the combined rule.");
             Click(fit);
             await FitChecked(timer, branch, yes, end);

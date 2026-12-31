@@ -10,6 +10,7 @@ internal sealed partial class HudEditorWindow
     private readonly ComboBox _layoutMode = new() { Name = "HudGroupLayoutMode", Width = 180 };
     private readonly TextBlock _layoutSelection = new() { Name = "HudGroupLayoutSelection", VerticalAlignment = VerticalAlignment.Center };
     private Button? _layoutApply, _layoutUndo;
+    private WrapPanel? _layoutCommands;
     private HudDocument? _layoutBefore, _layoutAfter;
 
     /// <summary>Keep the group command in the preview toolbar instead of burying it in single-element properties.</summary>
@@ -25,11 +26,11 @@ internal sealed partial class HudEditorWindow
         ToolTip.SetTip(_layoutApply, T("HudGroupLayoutHint"));
         ToolTip.SetTip(_layoutUndo, T("HudGroupLayoutUndoHelp"));
         _layoutMode.SelectionChanged += (_, _) => RefreshGroupLayoutTools();
-        var tools = new WrapPanel { Children = { _layoutMode, _layoutApply, _layoutUndo } };
-        return new StackPanel { Spacing = 3, Children =
-        {
-            _layoutSelection, tools
-        }};
+        // Reserve the same real preview geometry with or without a group. Hiding only the ink
+        // avoids shifting captured pointers, anchored elements or the exact layout-undo coordinates.
+        _layoutCommands = new WrapPanel { Name="HudStudioGroupCommands", Opacity=0, IsHitTestVisible=false,
+            Children = { _layoutMode, _layoutApply, _layoutUndo } };
+        return new StackPanel { Spacing=3, Children={_layoutSelection,_layoutCommands} };
     }
 
     /// <summary>Update controls only on actual group/preview/authoring state changes.</summary>
@@ -50,6 +51,12 @@ internal sealed partial class HudEditorWindow
         _layoutApply.IsEnabled = _layoutMode.IsEnabled && _layoutMode.SelectedIndex >= 0 &&
             (_layoutMode.SelectedIndex is not (6 or 7) || count >= 3)&&onlyButtons;
         _layoutUndo.IsEnabled = !_manipulation.GestureActive && _layoutBefore is not null && ReferenceEquals(_layoutAfter, _draft);
+        if(_layoutCommands is {} commands)
+        {
+            bool show=count>1||_layoutUndo.IsEnabled;
+            commands.Opacity=show?1:0;
+            commands.IsHitTestVisible=show;
+        }
     }
 
     /// <summary>Apply a single layout or initial-state operation to the exact selected group, retaining a local reversible snapshot.</summary>

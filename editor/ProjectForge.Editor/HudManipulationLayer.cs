@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,6 +24,13 @@ internal sealed class HudManipulationLayer : Control
     internal bool ShowAnchorGuides { get; set; } = true;
     private static readonly IBrush AnchorGuideBrush = new SolidColorBrush(Color.Parse("#D9AA56"));
     private static readonly Pen AnchorGuidePen = new(AnchorGuideBrush, 1);
+    private static readonly IBrush SelectedBrush = Brush.Parse("#FFC678");
+    private static readonly IBrush GroupBrush = Brush.Parse("#83CDBB");
+    private static readonly IBrush MarqueeFill = Brush.Parse("#28FFC678");
+    private static readonly IBrush BadgeBackground = Brush.Parse("#252D39");
+    private static readonly Pen SelectionPen = new(SelectedBrush,1.5);
+    private static readonly Pen GroupPen = new(GroupBrush,1);
+    private static readonly Pen MarqueePen = new(SelectedBrush,1);
     internal Action? SelectionChanged { get; set; }
     internal bool GestureActive => _start.HasValue || _box.HasValue;
 
@@ -81,29 +89,82 @@ internal sealed class HudManipulationLayer : Control
         context.DrawRectangle(AnchorGuideBrush, null, new Rect(x - 3, y - 3, 6, 6));
     }
 
-    /// <summary>Draw handles only for the selected element.</summary>
+    /// <summary>Use the exact authored insets in logical HUD pixels, not the scaled viewport distances.</summary>
+    internal static string AnchorBadgeText(HudText item)
+    {
+        string glyph = item.Anchor switch
+        {
+            HudAnchor.TopLeft => "↖", HudAnchor.TopRight => "↗",
+            HudAnchor.BottomLeft => "↙", HudAnchor.BottomRight => "↘", _ => "⊙"
+        };
+        return EditorLocalization.Format("HudStudioAnchorBadge",glyph,
+            item.OffsetX.ToString("0.##",CultureInfo.CurrentCulture),
+            item.OffsetY.ToString("0.##",CultureInfo.CurrentCulture));
+    }
+
+    /// <summary>Place the readout next to the selected, rotated handles without covering them or leaving the real game preview.</summary>
+    internal static Rect? AnchorBadgeBounds(HudPlacement placement, Size viewport, Size badge)
+    {
+        const double edge = 4, separation = 8;
+        if(!double.IsFinite(viewport.Width) || !double.IsFinite(viewport.Height) ||
+            !double.IsFinite(badge.Width) || !double.IsFinite(badge.Height) ||
+            badge.Width <= 0 || badge.Height <= 0 ||
+            viewport.Width < badge.Width + 2 * edge || viewport.Height < badge.Height + 2 * edge)
+            return null;
+        var points = Handles(Rectangle(placement),placement.Element.Rotation);
+        double left = points.Min(p=>p.X), right = points.Max(p=>p.X);
+        double top = points.Min(p=>p.Y), bottom = points.Max(p=>p.Y);
+        double x = Math.Clamp(left,edge,viewport.Width-badge.Width-edge);
+        double y = Math.Clamp(top,edge,viewport.Height-badge.Height-edge);
+        Rect[] candidates =
+        [
+            new(x,bottom+separation,badge.Width,badge.Height),
+            new(x,top-separation-badge.Height,badge.Width,badge.Height),
+            new(right+separation,y,badge.Width,badge.Height),
+            new(left-separation-badge.Width,y,badge.Width,badge.Height)
+        ];
+        foreach(var candidate in candidates)
+            if(candidate.Left>=edge && candidate.Top>=edge &&
+                candidate.Right<=viewport.Width-edge && candidate.Bottom<=viewport.Height-edge)
+                return candidate;
+        // A full-screen or oversized selection has no free space: the inspector is still available.
+        return null;
+    }
+
+    /// <summary>Paint a non-interactive OD-011 anchor badge using the current selected element, including during drags.</summary>
+    private void DrawAnchorBadge(DrawingContext context, HudPlacement placement)
+    {
+        var label = new FormattedText(AnchorBadgeText(placement.Element),CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight,Typeface.Default,12,SelectedBrush);
+        var size = new Size(Math.Ceiling(label.WidthIncludingTrailingWhitespace)+12,Math.Ceiling(label.Height)+8);
+        if(AnchorBadgeBounds(placement,Bounds.Size,size) is not {} badge) return;
+        context.DrawRectangle(BadgeBackground,AnchorGuidePen,badge,4,4);
+        context.DrawText(label,new Point(badge.X+6,badge.Y+4));
+    }
+
+    /// <summary>Draw the lead in amber; distinguish the other selected objects and show their actual anchor readout.</summary>
     public override void Render(DrawingContext context)
     {
         base.Render(context);
         context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));
         var placements = Placements();
         if (_box is Rect area)
-            context.DrawRectangle(new SolidColorBrush(Color.Parse("#335DCBFF")), new Pen(Brushes.DeepSkyBlue,1), area);
+            context.DrawRectangle(MarqueeFill,MarqueePen,area);
         if (Selected?.Invoke() is not Guid lead || !_group.Contains(lead)) _group.Clear();
         foreach (var member in placements.Where(x => _group.Contains(x.Element.Id)))
         {
             var corners = Handles(Rectangle(member), member.Element.Rotation);
             for (int i = 0; i < 8; i += 2)
-                context.DrawLine(new Pen(Brushes.Gold, 1.5), corners[i], corners[(i+2)%8]);
+                context.DrawLine(GroupPen,corners[i],corners[(i+2)%8]);
         }
         var selected = placements.FirstOrDefault(p => p.Element.Id == Selected?.Invoke());
         if (selected.Element is null) return;
         if (ShowAnchorGuides) DrawAnchorGuide(context, selected);
         var points = Handles(Rectangle(selected), selected.Element.Rotation);
-        var pen = new Pen(Brushes.DeepSkyBlue, 1.5);
-        for (int i = 0; i < 8; i++) context.DrawLine(pen, points[i], points[(i + 1) % 8]);
-        context.DrawLine(pen, points[1], points[8]);
-        foreach (var p in points) context.DrawRectangle(Brushes.White, pen, new Rect(p.X - 4, p.Y - 4, 8, 8));
+        for (int i = 0; i < 8; i++) context.DrawLine(SelectionPen,points[i],points[(i+1)%8]);
+        context.DrawLine(SelectionPen,points[1],points[8]);
+        foreach(var p in points) context.DrawRectangle(BadgeBackground,SelectionPen,new Rect(p.X-4,p.Y-4,8,8));
+        if(ShowAnchorGuides)DrawAnchorBadge(context,selected);
     }
 
     private static double Distance(Point a, Point b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -26,6 +27,24 @@ internal sealed partial class GraphEditorWindow
         return toggle;
     }
 
+    /// <summary>Show the exact selected node and its shared Studio role, never infer a role from a displayed name.</summary>
+    private Control BuildStudioInspectorHeading(GraphNode node)
+    {
+        var role=StudioCardRole(node.NodeTypeId,GraphNodeTypes.Ports(node.NodeTypeId).Any(port=>port.Id=="false"));
+        var colors=StudioRoleColors(role);
+        var title=Label(NodeLabel(node.NodeTypeId),true);title.TextWrapping=TextWrapping.Wrap;
+        var marker=new TextBlock {Name="GraphStudioSelectedRole",Tag=node.Id,
+            Text=StudioCardGlyph(role)+" "+T("StudioGraphCard"+role),
+            FontSize=11,Foreground=Brush.Parse(colors.Foreground),TextWrapping=TextWrapping.Wrap};
+        var badge=new Border {Background=Brush.Parse(colors.Background),CornerRadius=new CornerRadius(4),
+            Padding=new Thickness(5,3),VerticalAlignment=VerticalAlignment.Top,Child=marker};
+        var row=new Grid {Name="GraphStudioSelectedNode",Tag=node.Id,ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,
+            Children={title}};
+        Grid.SetColumn(badge,1);row.Children.Add(badge);
+        ToolTip.SetTip(row,NodeLabel(node.NodeTypeId)+" · "+node.Id.ToString("D"));
+        return row;
+    }
+
     /// <summary>The two views are always visible in a single mode selector; they share the same authored draft.</summary>
     private Control BuildStudioModeBar(WrapPanel commands)
     {
@@ -44,7 +63,8 @@ internal sealed partial class GraphEditorWindow
         _rulesToggle.Click += (_, _) => ShowRules(_rulesToggle.IsChecked == true);
         var modes = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3,
             Children = { BuildStudioStructureToggle(), _graphToggle, _rulesToggle } };
-        var scene = Label(_scene.Name, true);
+        var scene = Label(_project.Name+" / "+_scene.Name,true);
+        scene.Name="GraphStudioBreadcrumb";
         scene.VerticalAlignment = VerticalAlignment.Center;
         scene.TextTrimming = TextTrimming.CharacterEllipsis;
         scene.TextWrapping = TextWrapping.NoWrap;
@@ -70,7 +90,8 @@ internal sealed partial class GraphEditorWindow
             CompactIcon(configure,"⚙",T("GraphWorkspaceSettings"));
         var bar = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 6 };
         scene.MaxWidth=110;
-        ToolTip.SetTip(scene,_scene.Name);
+        ToolTip.SetTip(scene,scene.Text);
+        Avalonia.Automation.AutomationProperties.SetName(scene,scene.Text??"");
         Grid.SetColumn(commands,1); bar.Children.Add(commands);
         bar.Children.Add(scene); Grid.SetColumn(modes, 2); bar.Children.Add(modes);
         return StudioSurface(bar);
