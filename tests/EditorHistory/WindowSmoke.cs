@@ -26026,10 +26026,6 @@ public partial class MainWindow
                     }
                     if (Changes("ProjectSharedKeys","SharedKey"))
                         await TraceSmokeStageAsync(nameof(VerifyProjectSharedKeyPickerAsync), () => VerifyProjectSharedKeyPickerAsync(root,reviewOnly:true));
-                    if (Changes("SceneConnections","SceneLevelMap","SceneArchive"))
-                        await TraceSmokeStageAsync(nameof(VerifySceneLevelMapAsync), () => VerifySceneLevelMapAsync(root));
-                    if (Changes("SceneSimilarSelection"))
-                        await TraceSmokeStageAsync(nameof(VerifySceneSimilarSelectionAsync), () => VerifySceneSimilarSelectionAsync(root));
                 }
                 SmokeStageMarker("Быстрая проверка PR завершена. Полный набор сценариев запускается после слияния.");
             }
