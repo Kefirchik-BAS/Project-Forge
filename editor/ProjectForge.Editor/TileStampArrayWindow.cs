@@ -100,6 +100,14 @@ internal sealed class TileStampArrayWindow:Window
             shown=null;apply.IsEnabled=false;summary.Text="";status.Foreground=Brushes.Gold;
             status.Text=T("TileStampArrayDirty");Filter();map.InvalidateVisual();
         }
+        // TextChanged can be delivered after the initial layout. Preserve an exact review when
+        // the current request has not actually changed, including queued initialization events.
+        void OnSettingsChanged()
+        {
+            try{if(shown is {} review&&review.Request==Request())return;}
+            catch(InvalidDataException){}
+            InvalidateReview();
+        }
         void Review()
         {
             try
@@ -113,9 +121,9 @@ internal sealed class TileStampArrayWindow:Window
             }
             catch(InvalidDataException error){InvalidateReview();status.Text=error.Message;}
         }
-        foreach(var field in new[]{sx,sy,cols,rows,dx,dy})field.TextChanged+=(_,_)=>InvalidateReview();
-        layer.SelectionChanged+=(_,_)=>InvalidateReview();holes.IsCheckedChanged+=(_,_)=>InvalidateReview();
-        overwrite.IsCheckedChanged+=(_,_)=>InvalidateReview();search.TextChanged+=(_,_)=>Filter();
+        foreach(var field in new[]{sx,sy,cols,rows,dx,dy})field.TextChanged+=(_,_)=>OnSettingsChanged();
+        layer.SelectionChanged+=(_,_)=>OnSettingsChanged();holes.IsCheckedChanged+=(_,_)=>OnSettingsChanged();
+        overwrite.IsCheckedChanged+=(_,_)=>OnSettingsChanged();search.TextChanged+=(_,_)=>Filter();
         compact.Click+=(_,_)=>{dx.Text=stamp.Width.ToString(CultureInfo.InvariantCulture);dy.Text=stamp.Height.ToString(CultureInfo.InvariantCulture);};
         preview.Click+=(_,_)=>Review();
         apply.Click+=(_,_)=>{try{if(shown is {CanApply:true} review&&review.Request==Request())Close(review);else Review();}

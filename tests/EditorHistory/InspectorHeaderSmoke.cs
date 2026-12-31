@@ -237,7 +237,11 @@ public partial class MainWindow
             if(!ArrayField<Button>("TileStampArrayApply").IsEnabled||
                 ArrayField<ListBox>("TileStampArrayChanges").Items.OfType<TileStampArrayChange>().Count()!=8)
                 throw new Exception("Stamp array did not review exactly four disjoint copies.");
-            await Task.Delay(100);CaptureTestWindow(array,"studio-group-dashboard-tile-stamp-array");
+            await Task.Delay(100);
+            if(!ArrayField<Button>("TileStampArrayApply").IsEnabled||
+                ArrayField<ListBox>("TileStampArrayChanges").Items.OfType<TileStampArrayChange>().Count()!=8)
+                throw new Exception("Initial stamp array preview was invalidated by queued unchanged input events.");
+            CaptureTestWindow(array,"studio-group-dashboard-tile-stamp-array");
             array.Close(null);
             for(int i=0;i<100&&(array.IsVisible||!dialog.IsEnabled);i++)await Task.Delay(25);
             if(array.IsVisible||!dialog.IsEnabled||Field<Button>("TileMapUndo").IsEnabled)
