@@ -13640,7 +13640,9 @@ public partial class MainWindow
             if (await Task.WhenAny(opened, Task.Delay(5000)) != opened || !await opened)
                 throw new Exception("Graph UI did not save");
             var asset = await ProjectService.LoadSceneGraphAsync(sceneProject, scene);
-            if (asset is null || asset.Document.Nodes.Length != 3 || asset.Document.Connections.Length != 2)
+            if (asset is null || asset.Document.Nodes.Length != 2 || asset.Document.Connections.Length != 1 ||
+                asset.Document.Connections[0].FromNodeId != asset.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id ||
+                asset.Document.Connections[0].ToNodeId != asset.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id)
                 throw new Exception("Graph UI save round trip");
             using (var graphWorld = EngineRuntimeService.StartScene(Path.GetDirectoryName(sceneProject.ProjectFilePath)!,
                 scene.Entities, null, 1, SceneMovementKeys.Default, graph: asset.Compiled))
