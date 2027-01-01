@@ -103,12 +103,28 @@ public partial class MainWindow
         }
         _layout = sizes;
         _layoutOpen = open;
+        EditorLayoutGrid.SizeChanged -= OnWorkspaceBoundsChanged;
+        if (open) EditorLayoutGrid.SizeChanged += OnWorkspaceBoundsChanged;
         _focusScene = false;
         // Start with an unobstructed scene; an explicitly saved resource tab remains open.
         // Named workspace profiles still restore their own requested expanded panes.
         _bottomPanelCollapsed = open && sizes.Output && !sizes.ResourceTab;
         ArrangePanels();
         RefreshWorkspaceProfileMenu();
+    }
+
+    /// <summary>Respond to window and monitor changes without rebuilding controls or cancelling a drag.</summary>
+    private void OnWorkspaceBoundsChanged(object? sender, SizeChangedEventArgs args) => UpdateDockLimits();
+
+    /// <summary>Keep Width and Height intact so capture, F11 and profile saves retain the expanded sizes.</summary>
+    private void UpdateDockLimits()
+    {
+        var bounds = EditorLayoutGrid.Bounds;
+        var limits = _layout.DockLimits(bounds.Width, bounds.Height);
+        var columns = EditorLayoutGrid.ColumnDefinitions;
+        columns[Grid.GetColumn(ProjectHierarchyPanel)].MaxWidth = limits.Tree;
+        columns[Grid.GetColumn(ForgeInspectorDock)].MaxWidth = limits.Inspector;
+        EditorLayoutGrid.RowDefinitions[2].MaxHeight = limits.Bottom;
     }
 
     /// <summary>Collapse the pane and its splitter together; keep the logical widths while moving controls to a new dock.</summary>
@@ -144,9 +160,7 @@ public partial class MainWindow
         cols[hierarchyColumn].MinWidth = hierarchy ? 220 : 0;
         cols[inspectorColumn].MinWidth = inspector ? 255 : 0;
         rows[2].MinHeight = bottom ? (_layout.ResourceTab ? 195 : 85) : 0;
-        cols[hierarchyColumn].MaxWidth = 350;
-        cols[inspectorColumn].MaxWidth = 380;
-        rows[2].MaxHeight = _layout.ResourceTab ? 335 : 310;
+        UpdateDockLimits();
         cols[swapped ? 3 : 1].Width = new GridLength(hierarchy ? 6 : 0);
         cols[swapped ? 1 : 3].Width = new GridLength(inspector ? 6 : 0);
         rows[1].Height = new GridLength(bottom ? 6 : 0);

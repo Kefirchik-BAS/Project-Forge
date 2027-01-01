@@ -5,6 +5,18 @@ internal static class WorkspaceLayoutProfilesSmoke
 {
     internal static void Run()
     {
+        var wide = new PanelSizes(350, 380, 310, ResourceTab: true, ResourceHeight: 335);
+        var compact = wide.DockLimits(960, 500);
+        if (compact.Tree + compact.Inspector != 588 || compact.Bottom != 244 ||
+            (wide with { SwapSides = true }).DockLimits(960, 500) != compact ||
+            (wide with { Hierarchy = false }).DockLimits(960, 500).Inspector != 380 ||
+            (wide with { Inspector = false }).DockLimits(960, 500).Tree != 350 ||
+            wide.DockLimits(1920, 900) != (350d, 380d, 335d) ||
+            wide.DockLimits(0, 0) != (350d, 380d, 335d) ||
+            wide.DockLimits(700, 320) != (220d, 255d, 195d) ||
+            (wide with { ResourceTab = false }).DockLimits(960, 320).Bottom != 85 ||
+            wide.Left != 350 || wide.Right != 380 || wide.ResourceHeight != 335)
+            throw new Exception("Adaptive workspace limits must preserve profile sizes and logical docking");
         var root = Path.Combine(Path.GetTempPath(), "forge-workspace-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(root, "profiles.json");
         var first = new PanelSizes(280, 300, 220, 32, true, false, false, true, true);
