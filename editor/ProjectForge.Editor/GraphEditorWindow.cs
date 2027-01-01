@@ -962,10 +962,13 @@ internal sealed partial class GraphEditorWindow : Window
         ContainsPaletteTerm(function.Name,term)||ContainsPaletteTerm(function.Id.ToString("D"),term)||
         ContainsPaletteTerm(function.Description??"",term)||function.Inputs.Concat(function.Outputs).Any(p=>ContainsPaletteTerm(p.Name,term));
 
+    /// <summary>Localizes a shared value observation direction.</summary>
+    private static string SessionWatchDirectionLabel(string direction)=>direction switch { "1"=>"ParamIncreased", "-1"=>"ParamDecreased", "3"=>"ParamAbove", "-3"=>"ParamBelow", _=>"ParamChanged" };
+
     /// <summary>Localizes the supported node and port labels, preserving the stable type identifiers on disk.</summary>
     internal static string NodeLabel(string type) => T(type switch
     {
-        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.BehaviourIntEvent => "GraphBehaviourIntEvent", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.BehaviourIntEvent => "GraphBehaviourIntEvent", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.SessionIntChanged => "GraphSessionIntChanged", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.FunctionEntry => "GraphFunctionEntry", GraphNodeTypes.CallFunction => "GraphCallFunction", GraphNodeTypes.ReturnFunction => "GraphReturnFunction",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
@@ -1974,6 +1977,9 @@ internal sealed partial class GraphEditorWindow : Window
                     ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
             return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
+        if(node.NodeTypeId==GraphNodeTypes.SessionIntChanged)
+            return SceneGraphDraft.ReadValue(node,"key")+" · "+T(SessionWatchDirectionLabel(SceneGraphDraft.ReadValue(node,"change_direction")))+
+                (node.Properties.ContainsKey("watch_threshold")?" "+SceneGraphDraft.ReadValue(node,"watch_threshold"):"");
         if(node.NodeTypeId==GraphNodeTypes.Timer && SceneGraphDraft.ReadId(node,"variable_id") is Guid watchedVariable)
         {
             var label=_draft.Document.Variables.FirstOrDefault(v=>v.Id==watchedVariable)?.Name;
@@ -2374,6 +2380,27 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T("GraphOperand")));_inspector.Children.Add(operandChoice);
             _inspector.Children.Add(Label(T("GraphValue")));_inspector.Children.Add(valueInput);number=valueInput;
             _inspector.Children.Add(Label(T("GraphSignalHelp")));
+        }
+        else if (node.NodeTypeId==GraphNodeTypes.SessionIntChanged)
+        {
+            _inspector.Children.Add(Label(T("GraphSessionKey")));
+            text=new TextBox {Name="GraphSessionKeyInput",Text=SceneGraphDraft.ReadValue(node,"key"),MaxLength=GraphSessionState.MaxKeyLength};
+            _inspector.Children.Add(text);
+            var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",text);
+            suggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities),_project.SessionDefaults).Where(k=>GraphNodeTypes.IsSessionWatchKey(k.Key)).ToArray());
+            _inspector.Children.Add(suggestions);
+            string[] directions=["0","1","-1","3","-3"];
+            var options=directions.Select(d=>new KeyOption(d,T(SessionWatchDirectionLabel(d)))).ToArray();
+            var directionChoice=new ComboBox {Name="GraphSessionWatchDirection",ItemsSource=options,SelectedIndex=Array.FindIndex(options,o=>o.Key==SceneGraphDraft.ReadValue(node,"change_direction")),HorizontalAlignment=HorizontalAlignment.Stretch};
+            sessionOperationChoice=directionChoice;
+            _inspector.Children.Add(Label(T("GraphSessionWatchDirection")));_inspector.Children.Add(directionChoice);
+            var threshold=new TextBox {Name="GraphSessionWatchThreshold",Text=SceneGraphDraft.ReadValue(node,"watch_threshold"),MaxLength=11};
+            if(string.IsNullOrEmpty(threshold.Text))threshold.Text="0";
+            var thresholdLabel=Label(T("GraphSessionWatchThreshold"));
+            void UpdateThreshold() { bool crossing=(directionChoice.SelectedItem as KeyOption)?.Key is "3" or "-3";threshold.IsVisible=thresholdLabel.IsVisible=crossing; }
+            directionChoice.SelectionChanged+=(_,_)=>UpdateThreshold();UpdateThreshold();
+            _inspector.Children.Add(thresholdLabel);_inspector.Children.Add(threshold);number=threshold;
+            _inspector.Children.Add(Label(T("GraphSessionWatchHelp"),true));
         }
         else if (GraphNodeTypes.IsSessionDirect(node.NodeTypeId))
         {
@@ -3126,7 +3153,7 @@ internal sealed partial class GraphEditorWindow : Window
             if(tertiaryOperandChoice is not null&&tertiaryOperand is null)
                 throw new InvalidOperationException(T("GraphVariableInvalid"));
             tertiaryOperand=tertiaryOperand==Guid.Empty?null:tertiaryOperand;
-            if (number is not null && operand is null)
+            if (number is not null && operand is null && (node.NodeTypeId!=GraphNodeTypes.SessionIntChanged || (sessionOperationChoice?.SelectedItem as KeyOption)?.Key is "3" or "-3"))
             {
                 bool tint = node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetColor3D or GraphNodeTypes.SetLightColor;
                 if (!(tint ? SceneSpritePresentation.TryParseTint(number.Text, out value) : int.TryParse(number.Text, out value)))

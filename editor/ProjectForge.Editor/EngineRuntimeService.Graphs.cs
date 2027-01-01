@@ -431,7 +431,8 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
                 foreach (var timer in graph.AdvanceTimerTick())
                 {
                     if (GameEnded || PendingScene is not null) break;
-                    ApplyLogicResult(graph.FireTimer(timer, _logicBudget, CaptureGraphGameSnapshot()), "GraphTimer", null);
+                    string? key=graph.SessionWatchKey(timer);
+                    ApplyLogicResult(graph.FireTimer(timer, _logicBudget, CaptureGraphGameSnapshot()), key is null ? "GraphTimer" : "GraphSessionIntChanged", null, key:key);
                 }
         }
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }

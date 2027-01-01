@@ -857,6 +857,39 @@ public partial class MainWindow
             Click(Find<Button>(window,"GraphUndoButton"));
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Event creation did not undo as one transaction.");
+            // The same creation path exposes a global shared-value event and its exact key/condition.
+            eventPicker=await EventPicker();
+            Find<TextBox>(eventPicker,"GraphQuickAddSearch").Text=GraphNodeTypes.SessionIntChanged;
+            if(Find<ListBox>(eventPicker,"GraphQuickAddResults").ItemCount!=1)
+                throw new Exception("Shared-value event missing from the event palette.");
+            Click(Find<Button>(eventPicker,"GraphQuickAddConfirm"));
+            for(int i=0;i<100&&!window.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="GraphSessionWatchDirection");i++)await Task.Delay(20);
+            var withWatch=window.ObjectScriptDocumentForSmoke;
+            var watch=withWatch.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged);
+            if(withWatch.Events.Length!=ownedGraph.Events.Length+1||SceneGraphDraft.ObjectRuleOwners(withWatch).ContainsKey(watch.Id))
+                throw new Exception("Global watch acquired a rule owner or replaced another event.");
+            var watchKey=Find<TextBox>(window,"GraphSessionKeyInput");
+            var direction=Find<ComboBox>(window,"GraphSessionWatchDirection");
+            var threshold=Find<TextBox>(window,"GraphSessionWatchThreshold");
+            if(threshold.IsVisible||direction.Items.Count!=5)throw new Exception("Unexpected initial shared watch fields.");
+            watchKey.Text="Space";direction.SelectedIndex=3;threshold.Text="7";
+            for(int i=0;i<100&&!threshold.IsVisible;i++)await Task.Delay(20);
+            if(!threshold.IsVisible)throw new Exception("Crossing threshold is hidden.");
+            Click(Find<Button>(window,"GraphApplyProperties"));
+            var configured=window.ObjectScriptDocumentForSmoke;
+            var authoredWatch=configured.Nodes.Single(n=>n.Id==watch.Id);
+            if(SceneGraphDraft.ReadValue(authoredWatch,"key")!="Space"||authoredWatch.Properties["change_direction"].GetInt32()!=3||
+                authoredWatch.Properties["watch_threshold"].GetInt32()!=7)
+                throw new Exception("Shared event did not retain authored key and threshold.");
+            var usage=SceneSessionKeyCatalog.Collect(configured,SceneHud.Read(scene),scene.Entities).Single(k=>k.Key=="Space");
+            if(usage.GraphReads!=1||usage.GraphWrites!=0)throw new Exception("Shared watch is not counted as a read.");
+            await Task.Delay(80);CaptureTestWindow(window,"studio-graph-session-watch");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(withWatch).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Shared event settings did not undo once.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Shared event creation did not undo once.");
             await ChooseCreation("GraphStructureNewFunction");
             await Task.Delay(80);
             var withFunction=window.ObjectScriptDocumentForSmoke;

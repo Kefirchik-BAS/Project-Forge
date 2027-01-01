@@ -373,8 +373,8 @@ public sealed class GraphInstance
         _maxSteps = maxSteps;
         _values = (int[])graph.InitialValues.Clone();
         _timerRemaining = graph.Timers.Select(timer => timer.IntervalTicks).ToArray();
-        _watchedValues=graph.Timers.Any(t=>t.WatchSlot>=0)
-            ? graph.Timers.Select(t=>t.WatchSlot<0?0:_values[t.WatchSlot]).ToArray() : [];
+        _watchedValues=graph.SessionWatchKeys is not null||graph.Timers.Any(t=>t.WatchSlot>=0)
+            ? graph.Timers.Select(t=>t.WatchKey is string key?_session.Read(key):t.WatchSlot<0?0:_values[t.WatchSlot]).ToArray() : [];
     }
 
     /// <summary>Dispatches the world start event at most once.</summary>
@@ -501,9 +501,9 @@ public sealed class GraphInstance
             var timer = _graph.Timers[i];
             if (timer.Repeat) _timerRemaining[i] = timer.IntervalTicks;
             // Sample every watcher before dispatch. Changes inside handlers become eligible next tick.
-            if(timer.WatchSlot>=0)
+            if(timer.WatchSlot>=0||timer.WatchKey is not null)
             {
-                int current=_values[timer.WatchSlot];
+                int current=timer.WatchKey is string key?_session.Read(key):_values[timer.WatchSlot];
                 int previous=_watchedValues[i];
                 _watchedValues[i]=current;
                 // Inclusive entry, strict rearming. Never subtract two Int32 values.
@@ -522,6 +522,9 @@ public sealed class GraphInstance
         }
         return due[..count].ToArray();
     }
+
+    /// <summary>Identify a shared-value observation in the host debugger; ordinary timers return null.</summary>
+    public string? SessionWatchKey(Guid timerNode)=>_graph.SessionWatchKeys?.GetValueOrDefault(timerNode);
 
     /// <summary>Runs a due timer at most once in its current tick, using the same execution budget as other events.</summary>
     public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget, GraphGameSnapshot? game = null)

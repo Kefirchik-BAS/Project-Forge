@@ -135,7 +135,7 @@ internal sealed class RuntimeTriggerTimelineWindow : Window
         var detail = new System.Text.StringBuilder(row);
         if (graph.Entity is Guid entity) detail.AppendLine().Append(Safe(_names.GetValueOrDefault(entity, entity.ToString("D")))).Append(" · ").Append(entity.ToString("D"));
         if (graph.Other is Guid other) detail.AppendLine().Append(Safe(_names.GetValueOrDefault(other, other.ToString("D")))).Append(" · ").Append(other.ToString("D"));
-        if (graph.Key is not null) detail.AppendLine().Append(GraphEditorWindow.KeyLabel(graph.Key));
+        if (graph.Key is not null) detail.AppendLine().Append(graph.EventType=="GraphSessionIntChanged"?graph.Key:GraphEditorWindow.KeyLabel(graph.Key));
         if (graph.Clip is Guid clip) detail.AppendLine().Append(EditorLocalization.Get("GraphAnimationClip")).Append(": ").Append(clip.ToString("D"));
         if (graph.Marker is Guid marker) detail.AppendLine().Append(EditorLocalization.Get("GraphAnimationMarker")).Append(": ").Append(marker.ToString("D"));
         if (graph.FaultCode is not null) detail.AppendLine().Append(Safe(graph.FaultCode));

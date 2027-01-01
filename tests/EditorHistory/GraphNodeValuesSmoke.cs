@@ -109,6 +109,41 @@ public partial class MainWindow
         if(world.IsHudVisible(hidden)||world.QueueHudClick(hidden))throw new Exception("A queued button fired after a preceding event hid it.");
     }
 
+    /// <summary>Real native fixed steps execute a shared-value observation in the scene host and update the HUD.</summary>
+    private static void VerifySharedSessionWatchWorld(string directory)
+    {
+        Guid button=Guid.NewGuid();
+        var control=new HudButton{Id=button,Text="Continue",Anchor=HudAnchor.TopLeft,OffsetX=10,OffsetY=10,
+            Width=150,Height=40,FontSize=18,Color="#FFFFFF",Background="#345678",HiddenAtStart=true};
+        var hud=HudDocument.Empty with {Buttons=[control]};
+        var draft=SceneGraphDraft.Create("Shared state reaction",[],sceneButtons:[button],hudElements:[button]);
+        var watch=draft.AddNode(GraphNodeTypes.SessionIntChanged,40,400);
+        draft.SetProperties(watch,"Space",null,7,sessionOperation:"3");
+        var show=draft.AddNode(GraphNodeTypes.SetHudVisible,340,400);
+        draft.SetProperties(show,"",button,0,visible:true);
+        draft.Connect(watch,"out",show);
+        draft.Connect(show,"out",draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id);
+        var seed=GraphSessionState.FromValues([new("Space",6)]);
+        using var world=EngineRuntimeService.StartScene(directory,[],null,1,SceneMovementKeys.Default,
+            graph:draft.Compile(),hud:hud,session:seed);
+        world.SetPaused(true);
+        var before=world.LogicRevision;
+        world.Step();
+        if(world.IsHudVisible(button)||world.LogicRevision!=before)
+            throw new Exception("Initial shared value unexpectedly fired a native scene event.");
+        if(!world.SessionState.TryWrite("Space",7)||world.IsHudVisible(button))
+            throw new Exception("Shared-value reaction fired before a fixed step or fixture could not write.");
+        world.Step();
+        var observed=world.InspectLogic();
+        if(!world.IsHudVisible(button)||observed is not {EventType:"GraphSessionIntChanged",Key:"Space"})
+            throw new Exception("Actual fixed step did not dispatch the exact shared-key event or HUD action.");
+        var after=world.LogicRevision;
+        if(!world.SessionState.TryWrite("Space",7))throw new Exception("Unchanged fixture write failed.");
+        world.Step();
+        if(world.LogicRevision!=after||!world.IsHudVisible(button))
+            throw new Exception("Unchanged shared value fired again in the actual game host.");
+    }
+
     /// <summary>Capture actual integer writes/comparisons, verify the bound and read live and retained events through F5 controls.</summary>
     private async Task VerifyGraphNodeValuesAsync(DirectoryInfo root)
     {
@@ -204,6 +239,7 @@ public partial class MainWindow
         var scene = await _projectService.LoadMainSceneAsync(project);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         if(includeHud)VerifyHudInitialWorld(directory);
+        VerifySharedSessionWatchWorld(directory);
         var draft = SceneGraphDraft.Create("F5 values", []);
         var count = draft.AddVariable("Counter", 0);
         var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250); draft.SetProperties(timer, "", null, 1, repeat: true);

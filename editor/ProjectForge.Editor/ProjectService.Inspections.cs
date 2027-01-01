@@ -430,6 +430,7 @@ public sealed partial class ProjectService
     {
         "GRAPH_CONNECTION" or "GRAPH_PORT" => "InspectGraphConnections",
         "GRAPH_CYCLE" or "GRAPH_UNREACHABLE" or "GRAPH_EVENT" => "InspectGraphFlow",
+        "GRAPH_SESSION_WATCH_CYCLE" or "GRAPH_SESSION_WATCH_CALLBACK" or "GRAPH_EVENT_OWNER" => "GraphDiagnostic_" + code,
         "GRAPH_REFERENCE" or "GRAPH_VARIABLE" => "InspectGraphReferences",
         "GRAPH_TYPE" or "GRAPH_PROPERTY" or "GRAPH_DIVIDE_ZERO" => "InspectGraphValues",
         _ => "InspectGraphInvalid"
