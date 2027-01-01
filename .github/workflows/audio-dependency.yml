@@ -1,129 +1,24 @@
-name: Сборка и проверка аудиобэкенда
-run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
+name: Завершить очистку релизов Windows
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/audio-dependency.yml']
-  pull_request:
-    branches: [main]
-    paths:
-      - "engine/native/audio/**"
-      - "engine/managed/ProjectForge.Audio/**"
-      - "third_party/licenses/miniaudio.txt"
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: "Опубликовать обновление Windows после полной проверки этого коммита main"
-        type: boolean
-        default: false
 permissions:
-  contents: read
-
-# Только устаревшие проверки одного PR отменяются; main и ручные запуски независимы.
-concurrency:
-  group: audio-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  contents: write
 jobs:
-  audio:
-    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == 'f898196da3f471b9e39706fc5d60ffbe6357ddf0')
-    name: Аудио / ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(github.event_name != 'pull_request' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  cleanup:
+    if: github.event.before == '5db323b43c39973511337a880177474c917ad22b'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
-      - name: Получение исходного кода
-        uses: actions/checkout@v4
-      - name: Настройка Windows x64
-        if: runner.os == 'Windows'
-        run: cmake -S engine/native/audio -B out/audio -A x64 -DBUILD_TESTING=ON
-      - name: Настройка Linux x64
-        if: runner.os == 'Linux'
-        run: cmake -S engine/native/audio -B out/audio -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
-      - name: Сборка
-        run: cmake --build out/audio --config Release --parallel 4
-      - name: Контракт без аудиоустройства
-        run: ctest --test-dir out/audio -C Release --output-on-failure --no-tests=error
-
-      - name: Установка .NET 10 SDK
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - name: Сборка управляющего адаптера
-        run: dotnet build tests/EditorHistory/EditorHistory.csproj -c Release
-      - name: Проверка C# / Windows без устройства
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Copy-Item out/audio/Release/forge_audio.dll tests/EditorHistory/bin/Release/net10.0/
-          $env:FORGE_TEST_AUDIO = '1'
-          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release --no-build
-      - name: Проверка C# / Linux без устройства
-        if: runner.os == 'Linux'
-        env:
-          FORGE_TEST_AUDIO: '1'
-        run: |
-          cp out/audio/libforge_audio.so tests/EditorHistory/bin/Release/net10.0/
-          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release --no-build
-      - name: Экспериментальный пакет Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/package-audio-demo.ps1
-      - name: Загрузка пакета со звуком в артефакты
-        uses: actions/upload-artifact@v4
-        if: runner.os == 'Windows'
-        with:
-          name: project-forge-audio-windows-x64-${{ github.run_number }}
-          path: out/editor/audio-windows-x64/
-          if-no-files-found: error
-
-  publish:
-    name: Публикация обновления Windows
-    needs: audio
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == 'f898196da3f471b9e39706fc5d60ffbe6357ddf0')) && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      actions: read
-    concurrency:
-      group: forge-windows-release
-      cancel-in-progress: false
-    steps:
-      - name: Получить проверенный пакет с физикой и звуком
-        uses: actions/download-artifact@v4
-        with:
-          name: project-forge-audio-windows-x64-${{ github.run_number }}
-          path: package
-      - name: Дождаться проверок редактора и опубликовать ZIP
+      - name: Оставить два последних выпуска Windows
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        shell: bash
         run: |
           set -euo pipefail
-          for attempt in {1..100}; do
-            state=$(gh run list --workflow ci-windows.yml --event "$GITHUB_EVENT_NAME" --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
-            if [[ -n "$state" ]]; then break; fi
-            sleep 15
-          done
-          echo "Полная проверка текущего коммита main — $state"
-          [[ "$state" == success ]]
-          (cd package && zip -qr ../Project-Forge-win-x64.zip .)
-          unzip -tq Project-Forge-win-x64.zip
-          [[ "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 0
-          gh release create "forge-win-$GITHUB_RUN_NUMBER" Project-Forge-win-x64.zip \
-            --target "$GITHUB_SHA" --latest --title "Project Forge · Windows x64 · $GITHUB_RUN_NUMBER" \
-            --notes "Распакуйте архив целиком и запустите Project Forge.exe. Для последующих обновлений используйте кнопку на стартовом экране. Удерживайте Shift при запуске для возврата к исходной сборке."
-          if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
-          tag="forge-win-$GITHUB_RUN_NUMBER"
-          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
-          [[ "$latest" == "$tag" ]]
-          mkdir verified
-          gh release download "$tag" -p Project-Forge-win-x64.zip -D verified
-          cmp Project-Forge-win-x64.zip verified/Project-Forge-win-x64.zip
-          sha256sum verified/Project-Forge-win-x64.zip
+          tag=forge-win-685
+          [[ "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" == "$tag" ]]
           list_versions() {
             gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp | jq -r 'add | map(select(.draft == false and .prerelease == false and (.tag_name|test("^forge-win-[0-9]+$")))) | sort_by(.published_at,.id) | reverse | .[].tag_name'
           }
@@ -131,7 +26,11 @@ jobs:
           [[ "$(head -1 versions)" == "$tag" ]]
           echo "До очистки $(wc -l < versions)"
           tail -n +3 versions | while read -r old; do
-            gh release delete "$old" --yes
+            for delay in 5 15 30 60; do
+              if gh release delete "$old" --yes; then break; fi
+              sleep "$delay"
+              if ! gh release view "$old" >/dev/null; then break; fi
+            done
             sleep 1
           done
           list_versions > remaining
