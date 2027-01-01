@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   audio:
-    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == '843d58843252ef0527074fdcfdfc8e554e727a62')
+    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == '6b7169c388a79d698e9fe7511b3b6a84fdc99d7e')
     name: Аудио / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -82,7 +82,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == '843d58843252ef0527074fdcfdfc8e554e727a62')) && github.ref == 'refs/heads/main'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == '6b7169c388a79d698e9fe7511b3b6a84fdc99d7e')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

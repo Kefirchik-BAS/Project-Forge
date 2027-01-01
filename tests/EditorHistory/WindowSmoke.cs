@@ -19993,7 +19993,7 @@ public partial class MainWindow
         void Select(PrefabBackupPickerWindow picker, string name)
         {
             var list = Find<ListBox>(picker, "PrefabBackupList");
-            var row = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            var row = list.Items.Cast<PrefabBackupEntry>().Single(entry => string.Equals(entry.FileName, name, StringComparison.Ordinal));
             list.SelectedItem = row;
             if (!Find<Button>(picker, "PrefabBackupCompare").IsEnabled) throw new Exception("Backup compare disabled");
             Click(picker, "PrefabBackupCompare");
@@ -20899,7 +20899,7 @@ public partial class MainWindow
         void Select(PrefabBackupPickerWindow picker, string name)
         {
             var list = Find<ListBox>(picker, "PrefabBackupList");
-            list.SelectedItem = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            list.SelectedItem = list.Items.Cast<PrefabBackupEntry>().Single(entry => string.Equals(entry.FileName, name, StringComparison.Ordinal));
             Click(picker, "PrefabBackupCompare");
         }
         var pending = ReplacePrefabSourceAsync(); var preview = await Open<PrefabSourceReplaceWindow>();
