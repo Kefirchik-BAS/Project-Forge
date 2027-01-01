@@ -61,34 +61,57 @@ public partial class MainWindow
             SceneCanvas.Focus();
             SetStatus(EditorLocalization.Get(key));
         }
-        void Role(string suffix, List<ForgeSceneEntity> entities, string missingKey)
+        void OpenRole(GameObjectRole? preferred=null)=>_ = ShowGameObjectWizardAsync(project,scene,preferred);
+        void Role(string suffix, List<ForgeSceneEntity> entities, string missingKey,GameObjectRole? create=null)
         {
             if (entities.Count > 0)
                 ActionRow("FirstLevel"+suffix, EditorLocalization.Format("FirstLevelFound",
                     EditorLocalization.Get("FirstLevel"+suffix),entities.Count), () => Locate(entities[0].Id));
             else
-                ActionRow("FirstLevel"+suffix, EditorLocalization.Get(missingKey), () => Guide(missingKey));
+                ActionRow("FirstLevel"+suffix, EditorLocalization.Get(missingKey), () =>
+                {
+                    if(create.HasValue)OpenRole(create);
+                    else Guide(missingKey);
+                });
         }
         menu.Items.Add(new MenuItem { Name="FirstLevelSummary", IsEnabled=false,
             Header=EditorLocalization.Format("FirstLevelSummary",count) });
+        ActionRow("FirstLevelCreateObject",EditorLocalization.Get("GameObjectWizardTitle"),()=>OpenRole());
         if (cameraReady)
             ActionRow("FirstLevelPlayer", EditorLocalization.Get("FirstLevelPlayerFound"), () => Locate(player!.Id));
         else if (FirstPlayerCandidate(scene) && SceneTileMap.Read(scene).Cells.Count==0)
             ActionRow("FirstLevelPlayer", EditorLocalization.Get("FirstPlayerCreate"), () => CreateFirstPlayerAtCenter(project,scene));
+        else if(CanAuthorGamePlayer(scene))
+            ActionRow("FirstLevelPlayer",EditorLocalization.Get("GameObjectCreatePlayer"),()=>OpenRole(GameObjectRole.Player));
         else
             ActionRow("FirstLevelPlayer", EditorLocalization.Get("FirstLevelPlayerMissing"), () =>
             {
                 if (player is not null) Locate(player.Id);
                 Guide("FirstLevelPlayerMissing");
             });
-        Role("Obstacle",obstacles,"FirstLevelObstacleMissing");
+        Role("Obstacle",obstacles,"GameObjectCreateObstacle",GameObjectRole.Block);
         ActionRow("FirstLevelRoom",EditorLocalization.Get("RoomLayoutTitle"),()=>OnRoomLayoutClick(this,new RoutedEventArgs()));
-        Role("Pickup",pickups,playerReady?"FirstLevelPickupMissing":"FirstLevelPickupNeedsPlayer");
-        Role("Finish",finishes,playerReady?"FirstLevelFinishMissing":"FirstLevelFinishNeedsPlayer");
+        Role("Pickup",pickups,playerReady?"GameObjectCreatePickup":"FirstLevelPickupNeedsPlayer",playerReady?GameObjectRole.Pickup:null);
+        Role("Finish",finishes,playerReady?"GameObjectCreateFinish":"FirstLevelFinishNeedsPlayer",playerReady?GameObjectRole.Finish:null);
+        var configure=new MenuItem{Name="FirstLevelConfigure",Header=EditorLocalization.Get("GameObjectConfigureGame")};
+        void Configure(string key,Action action,bool available=true)
+        {
+            var item=new MenuItem{Header=EditorLocalization.Get(key),IsEnabled=available};
+            item.Click+=(_,_)=>{if(menu.IsOpen&&item.IsEnabled&&Current()){menu.Close();if(Current())action();}};
+            configure.Items.Add(item);
+        }
+        Configure("MechanicsTitle",()=>OnMechanicsClick(this,new RoutedEventArgs()));
+        Configure("GraphEditor",()=>OnSceneGraphClick(this,new RoutedEventArgs()));
+        Configure("HudEditor",()=>OnSceneHudClick(this,new RoutedEventArgs()));
+        Configure("ControlMapTitle",()=>OnSceneControlMapClick(this,new RoutedEventArgs()));
+        Configure("GameBriefingTitle",()=>OnGameBriefingClick(this,new RoutedEventArgs()),SceneGameBriefingButton.IsEnabled);
+        Configure("GameEndingTitle",()=>OnGameEndingClick(this,new RoutedEventArgs()),SceneGameEndingButton.IsEnabled);
+        Configure("StudioProject",()=>OnStudioProjectClick(this,new RoutedEventArgs()));
+        menu.Items.Add(configure);
         menu.Items.Add(new Separator());
         ActionRow("FirstLevelRun",EditorLocalization.Get("FirstLevelRun"), () => OnRunClick(this,new RoutedEventArgs()),RunPreviewButton.IsEnabled);
         ActionRow("FirstLevelSave",EditorLocalization.Get("FirstLevelSave"), () => OnSaveProjectClick(this,new RoutedEventArgs()),HasChanges);
-        ActionRow("FirstLevelExport",EditorLocalization.Get("FirstLevelExport"), () => OnExportGame(this,new RoutedEventArgs()),!HasChanges);
+        ActionRow("FirstLevelExport",EditorLocalization.Get("FirstLevelExport"), () => OnExportGame(this,new RoutedEventArgs()),!_exportFlowActive);
         menu.Items.Add(new MenuItem { Name="FirstLevelDisclaimer", IsEnabled=false,
             Header=new TextBlock { Text=EditorLocalization.Get("FirstLevelDisclaimer"), MaxWidth=340, TextWrapping=Avalonia.Media.TextWrapping.Wrap } });
         menu.Closed+=(_,_)=>Dispatcher.UIThread.Post(()=>

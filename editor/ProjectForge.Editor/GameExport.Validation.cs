@@ -4,7 +4,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>One actionable export blocker, with a project-relative or package-relative location only.</summary>
 internal sealed record GameExportIssue(string Code, string Location, string Explanation, bool ProjectIssue,
-    CSharpExportDiagnosticTarget? CodeTarget = null, string? SpritePath = null);
+    CSharpExportDiagnosticTarget? CodeTarget = null, string? SpritePath = null, ProjectInspectionTarget? InspectionTarget = null);
 
 /// <summary>Scene identity for the export chooser; selecting it cannot change the project's authored start scene.</summary>
 internal sealed record GameExportSceneChoice(Guid Id, string Name, string File, bool Default, bool Active);
@@ -37,13 +37,13 @@ public sealed partial class ProjectService
         GameExportSceneChoice[] scenes = [];
         CSharpExportPlan? csharp = null;
         void Issue(string code, string location, string explanation, bool projectIssue, bool inspectable = true,
-            CSharpExportDiagnosticTarget? codeTarget = null, string? spritePath = null)
+            CSharpExportDiagnosticTarget? codeTarget = null, string? spritePath = null, ProjectInspectionTarget? inspectionTarget = null)
         {
             issueCount++;
             projectIssues |= projectIssue;
             inspectionIssues |= projectIssue && inspectable;
             if (issues.Count < GameExportIssueLimit)
-                issues.Add(new(code, location, explanation, projectIssue, codeTarget, spritePath));
+                issues.Add(new(code, location, explanation, projectIssue, codeTarget, spritePath, inspectionTarget));
         }
         bool CheckFile(string trustedRoot, string path, string location, bool inProject, bool requireNonempty = false, string? spritePath = null)
         {
@@ -182,7 +182,25 @@ public sealed partial class ProjectService
                 // This existing validator also checks HUD images, tile/atlas regions, mesh budgets,
                 // unique graph identities, graph bindings and per-scene WAV resources.
                 cancellation.ThrowIfCancellationRequested();
-                graphs = await LoadSceneGraphsAsync(project, catalog).ConfigureAwait(false);
+                graphs = await InspectSceneGraphsForExportAsync(project,catalog,(level,error,source)=>{
+                    ProjectInspectionTarget? target=null;
+                    string location=level is null?"Assets/ · Scenes/":"Scenes/"+Path.GetFileName(level.SceneFilePath)+" · "+level.Name;
+                    if(level is not null)
+                    {
+                        bool isActive=level.SceneId==active.SceneId;
+                        bool nodeKnown=error is GraphDiagnosticException diagnostic&&diagnostic.NodeId is Guid node&&
+                            source is not null&&source.Document.GraphId==diagnostic.GraphId&&source.Document.Nodes?.Count(n=>n?.Id==node)==1;
+                        target=nodeKnown&&error is GraphDiagnosticException exact&&source is not null&&exact.NodeId is Guid id?
+                            new ProjectInspectionTarget(level.SceneId,id,level.Name,ProjectInspectionTargetKind.GraphNode,
+                                source.Digest,Path.GetFileName(level.SceneFilePath),level.SourceRevision,isActive):
+                            new ProjectInspectionTarget(level.SceneId,level.SceneId,level.Name,ProjectInspectionTargetKind.Scene,
+                                SceneFile:Path.GetFileName(level.SceneFilePath),SceneRevision:level.SourceRevision,Active:isActive);
+                    }
+                    if(error is GraphDiagnosticException graph)
+                        Issue(graph.Code,location+" · "+graph.GraphId.ToString("D")+(graph.NodeId is Guid nodeId?" · "+nodeId.ToString("D"):""),
+                            GraphExplanation(graph.Code),true,inspectionTarget:target);
+                    else Issue("EXPORT_SCENE_CONTENT",location,"ExportReadinessContent",true,inspectionTarget:target);
+                },cancellation).ConfigureAwait(false);
                 cancellation.ThrowIfCancellationRequested();
             }
             catch (GraphDiagnosticException error)

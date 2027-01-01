@@ -283,9 +283,11 @@ public sealed partial class ProjectService
     }
 
     /// <summary>Compiles the exact graph source for the owning scene without changing either file.</summary>
-    internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets = null)
+    internal static async Task<SceneGraphAsset?> LoadSceneGraphAsync(ForgeProjectManifest project, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets = null,
+        Action<SceneGraphSource?>? observeSource = null)
     {
         var source = await ReadSceneGraphSourceAsync(project, scene).ConfigureAwait(false);
+        observeSource?.Invoke(source);
         SceneHud.ValidateBindings(scene, source?.Document);
         if (source is null) return null;
         targets ??= await ResolveGraphTargetsAsync(project, scene, source.Document).ConfigureAwait(false);
@@ -316,6 +318,49 @@ public sealed partial class ProjectService
             graphs.Add(scene.SceneId, graph);
         }
         return graphs;
+    }
+
+    /// <summary>Use the same runtime validators across the whole catalog; report each scene's blocker rather than stopping at the first one.
+    /// A partial result is never usable for export. The strict normal loader remains unchanged.</summary>
+    internal static async Task<Dictionary<Guid,SceneGraphAsset>?> InspectSceneGraphsForExportAsync(
+        ForgeProjectManifest project,ForgeSceneManifest[] catalog,
+        Action<ForgeSceneManifest?,Exception,SceneGraphSource?> report,CancellationToken cancellation)
+    {
+        var graphs=new Dictionary<Guid,SceneGraphAsset>();var graphIds=new HashSet<Guid>();
+        string directory=Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        bool complete=true,limit=false;long total=0;
+        bool Known(Exception error)=>error is GraphDiagnosticException||IsInspectionInputError(error);
+        void Fail(ForgeSceneManifest? scene,Exception error,SceneGraphSource? source=null)
+        {complete=false;report(scene,error,source);}
+        cancellation.ThrowIfCancellationRequested();
+        try{ProjectMeshAssets.ValidateCatalog(directory,catalog);}
+        catch(Exception error) when(Known(error)){Fail(null,error);}
+        foreach(var scene in catalog)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            try
+            {
+                SceneHud.ValidateImageReferences(directory,scene);
+                SceneTileMap.ValidateAssets(directory,scene);
+                SceneSpriteRegion.ValidateAssets(directory,scene.Entities);
+            }
+            catch(Exception error) when(Known(error)){Fail(scene,error);}
+            SceneGraphSource? source=null;
+            try
+            {
+                var graph=await LoadSceneGraphAsync(project,scene,GraphSceneTargets(scene,catalog),read=>{
+                    source=read;
+                    if(read is not null&&(total+=read.Bytes.Length)>16L*1024*1024)
+                    {limit=true;throw new InvalidDataException("Graph catalog size exceeded.");}
+                }).ConfigureAwait(false);
+                if(graph is null)continue;
+                if(!graphIds.Add(graph.Document.GraphId))throw new InvalidDataException("Duplicate graph identity.");
+                graphs.Add(scene.SceneId,graph);
+            }
+            catch(Exception error) when(Known(error)){Fail(scene,error,source);if(limit)break;}
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return complete?graphs:null;
     }
 
     /// <summary>Check the exact project and scene bytes on which the editor acquired its authoring context.

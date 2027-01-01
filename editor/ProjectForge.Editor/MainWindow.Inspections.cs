@@ -17,9 +17,14 @@ public partial class MainWindow
             repairablePortals: active?.Entities.Where(entity => entity.Enabled && entity.PrefabInstance is null && !_fixedObjects.Contains(entity.Id))
                 .Select(entity => entity.Id).ToHashSet(), allowCrossSceneNavigation: !HasChanges)
             .ShowDialog<ProjectInspectionTarget?>(this);
-        if (target is null || active is null || !ReferenceEquals(project, _currentProject) ||
-            !ReferenceEquals(active, _currentScene) || !CanUseResources()) return;
+        if (target is null || active is null) return;
+        await NavigateInspectionTargetAsync(project,active,target);
+    }
 
+    /// <summary>Reuse the same exact scene/graph source checks for inspection and export diagnostics.</summary>
+    private async Task NavigateInspectionTargetAsync(ForgeProjectManifest project,ForgeSceneManifest active,ProjectInspectionTarget target)
+    {
+        if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(active,_currentScene)||!CanUseResources())return;
         if (target.SceneId != active.SceneId)
         {
             // A navigation click is not a request to save or discard. Cross-scene actions stay

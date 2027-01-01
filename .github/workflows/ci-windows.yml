@@ -41,6 +41,7 @@ jobs:
     timeout-minutes: 12
     outputs:
       studio_group: ${{ steps.scope.outputs.studio_group }}
+      studio_authoring: ${{ steps.scope.outputs.studio_authoring }}
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
       studio_hud: ${{ steps.scope.outputs.studio_hud }}
       studio_presets: ${{ steps.scope.outputs.studio_presets }}
@@ -85,7 +86,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true' || needs.quick.outputs.studio_authoring == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -101,6 +102,35 @@ jobs:
       - name: Сборка оконного редактора
         id: studio_build
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -p:ForgeEditorTest=true -o out/test-studio-group
+      - name: Реальный путь создания объектов и предэкспортной проверки
+        id: studio_authoring
+        if: needs.quick.outputs.studio_authoring == 'true'
+        shell: pwsh
+        run: |
+          $env:FORGE_WINDOW_PART = 'studio-authoring'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-authoring.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-authoring.err"
+          if (!$p.WaitForExit(300000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/studio-authoring.out" -Tail 60 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/studio-authoring.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки рабочего пути'
+          }
+          Get-Content "$env:RUNNER_TEMP/studio-authoring.out" -Tail 60
+          Get-Content "$env:RUNNER_TEMP/studio-authoring.err"
+          if ($p.ExitCode -ne 0) { throw "Сбой рабочего пути ($($p.ExitCode))" }
+      - name: Снимки создания объектов и предэкспортной диагностики
+        if: always() && needs.quick.outputs.studio_authoring == 'true' && steps.studio_authoring.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-studio-authoring-${{ github.run_number }}
+          path: |
+            out/editor-views/prototype-game-object-wizard.png
+            out/editor-views/export-readiness-*.png
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Реальное окно группы при узком инспекторе
         if: needs.quick.outputs.studio_group == 'true'
         shell: pwsh

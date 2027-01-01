@@ -6,56 +6,78 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Export all project scenes, keeping the active editor snapshot and choosing an independent entry scene, without modifying the source project.</summary>
+    private bool _exportFlowActive;
+
+    /// <summary>Export all project scenes, retaining the reviewed active snapshot and offering explicit save/recheck or exact repair navigation.</summary>
     private async void OnExportGame(object? sender, RoutedEventArgs args)
     {
-        if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue) return;
+        if (_exportFlowActive||_saving||_switching||_confirming||_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue) return;
+        _exportFlowActive=true;
         try
         {
             string root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
-            bool unsaved = HasChanges;
-            var decision = await new GameExportReadinessWindow(token => ProjectService.InspectGameExportAsync(root,
-                project, scene, OperatingSystem.IsWindows(), token, prepareCSharp: !unsaved), unsaved).ShowDialog<GameExportReadinessDecision?>(this);
-            if (decision is null || !ReferenceEquals(_currentProject, project) ||
-                !ReferenceEquals(_currentScene, scene)) return;
-            if (decision.SpritePath is { } spritePath)
+            while(true)
             {
-                // A typed blocked-resource choice is a read-only navigation request, not approval to export.
-                await ShowSpriteAuditAsync(spritePath);
+                bool unsaved = HasChanges;
+                var decision = await new GameExportReadinessWindow(token => ProjectService.InspectGameExportAsync(root,
+                    project, scene, OperatingSystem.IsWindows(), token, prepareCSharp: !unsaved), unsaved,project.Name,scene.Name)
+                    .ShowDialog<GameExportReadinessDecision?>(this);
+                if (decision is null || !ReferenceEquals(_currentProject, project) ||
+                    !ReferenceEquals(_currentScene, scene)) return;
+                if(decision.SaveAndRecheck)
+                {
+                    // This is an explicit ordinary Save; a failed/conflicting write never approves or resumes export.
+                    if(!unsaved||!HasChanges||!await SaveCurrentAsync()||HasChanges||
+                        !ReferenceEquals(_currentProject,project)||!ReferenceEquals(_currentScene,scene))return;
+                    continue;
+                }
+                if(decision.InspectionTarget is {} targetIssue)
+                {
+                    await NavigateInspectionTargetAsync(project,scene,targetIssue);
+                    return;
+                }
+                if (decision.SpritePath is { } spritePath)
+                {
+                    await ShowSpriteAuditAsync(spritePath);
+                    return;
+                }
+                if (decision.InspectProject)
+                {
+                    await ShowProjectInspectionAsync();
+                    return;
+                }
+                if (decision.OpenCSharpEditor)
+                {
+                    await new ProjectCodeWindow(project, listNotice: decision.CodeLocation is null ? "BoundExportCodeList" : null,
+                        exportLocation: decision.CodeLocation).ShowDialog(this);
+                    return;
+                }
+                if (decision.Entry is not Guid entry) return;
+                var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = EditorLocalization.Get("ExportGame"), AllowMultiple = false
+                });
+                if (folders.FirstOrDefault() is not { } target) return;
+                var parent = target.Path.LocalPath;
+                if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene) || (decision.CSharpPlan is not null && HasChanges)) return;
+                SetStatus(EditorLocalization.Get("ExportBusy"));
+                GameExportCompletionReceipt? receipt=null;
+                string output;
+                _confirming=true;IsEnabled=false;
+                try
+                {
+                    output=await Task.Run(() => ProjectService.ExportGameAsync(root,parent,project,scene,entry,decision.CSharpPlan,
+                        completion:completed=>receipt=completed));
+                }
+                finally{_confirming=false;IsEnabled=true;}
+                Log(output);
+                SetStatus(EditorLocalization.Format("ExportDone", output));
+                if(receipt is not null)await new GameExportSuccessWindow(receipt,OperatingSystem.IsWindows()).ShowDialog(this);
                 return;
             }
-            if (decision.InspectProject)
-            {
-                // Leave the export flow. The existing inspection owns safe, explicit navigation and repair previews.
-                await ShowProjectInspectionAsync();
-                return;
-            }
-            if (decision.OpenCSharpEditor)
-            {
-                // Leave the failed export. A deliberate physical-location choice is revalidated by
-                // the code editor; the ordinary list action never guesses a source.
-                await new ProjectCodeWindow(project, listNotice: decision.CodeLocation is null ? "BoundExportCodeList" : null,
-                    exportLocation: decision.CodeLocation).ShowDialog(this);
-                return;
-            }
-            if (decision.Entry is not Guid entry) return;
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = EditorLocalization.Get("ExportGame"), AllowMultiple = false
-            });
-            if (folders.FirstOrDefault() is not { } target) return;
-            var parent = target.Path.LocalPath;
-            if (!ReferenceEquals(_currentProject, project) || !ReferenceEquals(_currentScene, scene) || (decision.CSharpPlan is not null && HasChanges)) return;
-            SetStatus(EditorLocalization.Get("ExportBusy"));
-            GameExportCompletionReceipt? receipt=null;
-            string output = await Task.Run(() => ProjectService.ExportGameAsync(root, parent, project, scene, entry, decision.CSharpPlan,
-                completion:completed=>receipt=completed));
-            Log(output);
-            SetStatus(EditorLocalization.Format("ExportDone", output));
-            if(receipt is not null)await new GameExportSuccessWindow(receipt,OperatingSystem.IsWindows()).ShowDialog(this);
         }
         catch (Exception ex) { ReportError(EditorLocalization.Get("ExportGame"), ex); }
-        finally { RefreshFirstProjectGuideContext(); }
+        finally { _exportFlowActive=false;RefreshFirstProjectGuideContext(); }
     }
 }
 
