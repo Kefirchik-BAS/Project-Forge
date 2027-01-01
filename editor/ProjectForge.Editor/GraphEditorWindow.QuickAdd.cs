@@ -69,9 +69,37 @@ internal sealed partial class GraphEditorWindow
         public override string ToString() => Caption;
     }
 
+    /// <summary>Start a connected edit from the exact output without first arming the canvas.</summary>
+    private void InstallOutputMenu(Button button,GraphNode node,string port,double width)
+    {
+        var document=_draft.Document;
+        var edge=document.Connections.FirstOrDefault(e=>e.FromNodeId==node.Id&&e.FromPortId==port);
+        var menu=new ContextMenu();
+        string operation=T(edge is null?"GraphQuickConnectFree":"GraphQuickInsertLinked");
+        void Offer(StudioGraphCardRole role)
+        {
+            string caption=StudioCardGlyph(role)+"  "+T("StudioGraphCard"+role);
+            var item=new MenuItem{Name="GraphPortAdd"+role,Header=caption};
+            ToolTip.SetTip(item,operation+" · "+PortLabel(port));
+            item.Click+=async (_,_)=>{
+                if(!ReferenceEquals(document,_draft.Document)||_groupDisconnectPending||_variablePastePending)
+                {_status.Text=T("GraphQuickConnectStale");return;}
+                await ShowQuickAddAsync(node.Position.X+width+60,node.Position.Y+(port=="false"?200:0),
+                    (node.Id,port),edge,portRole:role);
+            };
+            menu.Items.Add(item);
+        }
+        Offer(StudioGraphCardRole.Action);
+        if(edge is null)Offer(StudioGraphCardRole.Condition);
+        Offer(StudioGraphCardRole.Function);
+        if(edge is null&&_draft.CanAppendOnOutput(node.Id,port,GraphNodeTypes.End))Offer(StudioGraphCardRole.End);
+        button.ContextMenu=menu;
+        ToolTip.SetTip(button,ToolTip.GetTip(button)+"\n"+operation+" · "+PortLabel(port));
+    }
+
     /// <summary>Search without writing, then insert exactly the chosen type or named function near the clicked point.
     /// A delayed input event cannot insert an unreviewed result, and cancel leaves the graph untouched.</summary>
-    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null, bool fromRule = false, bool eventsOnly = false)
+    private async Task ShowQuickAddAsync(double x, double y, (Guid Id, string Port)? dragOutput = null, GraphConnection? wireEdge = null, bool fromRule = false, bool eventsOnly = false, StudioGraphCardRole? portRole = null)
     {
         if (_quickAddPending || _saving || _groupDeletePending || _canvasPointerBusy || !IsVisible ||
             !double.IsFinite(x) || !double.IsFinite(y)) return;
@@ -83,12 +111,16 @@ internal sealed partial class GraphEditorWindow
             { _status.Text = T("GraphQuickConnectStale"); return; }
             (Guid Id, string Port)? output=eventsOnly ? null : wireEdge is not null ? (wireEdge.FromNodeId, wireEdge.FromPortId) : dragOutput??_armed;
             bool linked=output is { } armed&&original.Connections.Any(e=>e.FromNodeId==armed.Id&&e.FromPortId==armed.Port);
-            bool Connectable(PaletteChoice item)=>output is { } source&&(linked?
+            bool Connectable(PaletteChoice item)=>output is { } source&&
+                (!portRole.HasValue||item.Type!=GraphNodeTypes.CallFunction||item.Function is { } function&&
+                    (item.Ready is { } package?_draft.CanInsertReadyFunction(package,source.Id,source.Port):
+                        _draft.CanInsertLocalFunction(function.Id,source.Id,source.Port)))&&(linked?
                 _draft.CanInsertOnConnection(source.Id,source.Port,item.Type):_draft.CanAppendOnOutput(source.Id,source.Port,item.Type));
             bool offer=output is { } available&&(linked?
                 _draft.CanInsertOnConnection(available.Id,available.Port,GraphNodeTypes.Message):_draft.CanAppendOnOutput(available.Id,available.Port,GraphNodeTypes.Message));
             if ((dragOutput is not null || fromRule) && !offer) { _status.Text = T("GraphConnectionInvalid"); return; }
-            var ready=fromRule&&output is { } route?ReadyFunctionChoices(route.Id,route.Port):[];
+            bool routed=fromRule||portRole.HasValue;
+            var ready=routed&&output is { } route?ReadyFunctionChoices(route.Id,route.Port):[];
             int readyCategory=PaletteCategories.Length;
             string[] categories=eventsOnly ? [T("GraphPaletteEvents")] : PaletteCategories.Select(T).Concat(ready.Length>0?[T("GraphFunctionLibraryBuiltIn")]:Array.Empty<string>()).ToArray();
             PaletteChoice[] Choices(int index,string? query)
@@ -108,17 +140,20 @@ internal sealed partial class GraphEditorWindow
                 SelectedIndex = 0, IsEnabled=!eventsOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
                 T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+NodeLabel(_draft.Find(from.Id)!.NodeTypeId)+" / "+PortLabel(from.Port):""};
-            connect.IsEnabled = !fromRule;
+            connect.IsEnabled = !routed;
             if (wireEdge is not null && _draft.Find(wireEdge.ToNodeId) is { } destination)
             {
                 connect.Content += " → " + NodeLabel(destination.NodeTypeId) + " / " + PortLabel(wireEdge.ToPortId);
                 ToolTip.SetTip(connect, wireEdge.FromNodeId.ToString("D") + " → " + wireEdge.ToNodeId.ToString("D"));
             }
             var roles = Enum.GetValues<StudioGraphCardRole>();
+            if(portRole.HasValue)
+                roles=roles.Where(role=>role!=StudioGraphCardRole.Event&&
+                    (!linked||role is StudioGraphCardRole.Action or StudioGraphCardRole.Function)).ToArray();
             var roleFilter = new ComboBox { Name="StudioQuickRole", SelectedIndex=0, HorizontalAlignment=HorizontalAlignment.Stretch,
                 ItemsSource=new[]{T("StudioEveryRole")}.Concat(roles.Select(role=>StudioCardGlyph(role)+"  "+T("StudioGraphCard"+role))).ToArray(),
                 IsVisible=!eventsOnly };
-            roleFilter.SelectedIndex=0;
+            roleFilter.SelectedIndex=portRole is { } requested?Array.IndexOf(roles,requested)+1:0;
             var portPreview = new WrapPanel { Name="StudioQuickPorts", Orientation=Orientation.Horizontal };
             var list = new ListBox { Name = "GraphQuickAddResults" };
             bool IsFavorite(PaletteChoice choice)=>choice.Ready is not null?ReadyFunctionFavorite(choice.ReadyKey):
@@ -151,7 +186,7 @@ internal sealed partial class GraphEditorWindow
             var add = new Button { Name = "GraphQuickAddConfirm", Content = T("GraphAddNode"), IsEnabled = false };add.Classes.Add("primary");
             var cancel = new Button { Name = "GraphQuickAddCancel", Content = T("GraphClose"), IsCancel = true };
             // Direct wire editing has an explicit, reversible removal action even if the graph is at node capacity.
-            var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null && !fromRule,
+            var disconnect = new Button { Name = "GraphQuickWireDisconnect", Content = T("GraphDisconnect"), IsVisible = wireEdge is not null && !routed,
                 IsEnabled = wireEdge is not null && original.Connections.Count(e => e.FromNodeId == wireEdge.FromNodeId && e.FromPortId == wireEdge.FromPortId) == 1 };
             bool disconnectRequested = false;
             disconnect.Click += (_, _) => { if (disconnect.IsVisible && disconnect.IsEnabled) { disconnectRequested = true; dialog.Close(null); } };
@@ -178,7 +213,7 @@ internal sealed partial class GraphEditorWindow
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 add.IsEnabled = selected is not null && CurrentResults();
-                add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
+                add.Content = selected?.Ready is not null || routed&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
                 favorite.IsEnabled=CurrentResults()&&CanFavorite(selected);
                 bool isFavorite=selected is not null&&IsFavorite(selected);
@@ -300,11 +335,11 @@ internal sealed partial class GraphEditorWindow
             if (!ReferenceEquals(original, _draft.Document) || !Choices(shownCategory, shownQuery).Any(item =>
                 item.Type == chosen.Type && item.Function?.Id == chosen.Function?.Id))
             { _status.Text = T("GraphQuickAddStale"); return; }
-            if(shownConnect || fromRule)
+            if(shownConnect || routed)
             {
                 if(output is not { } target||(dragOutput is null&&wireEdge is null&&_armed!=output)||!Connectable(chosen))
                 {_status.Text=T("GraphQuickConnectStale");return;}
-                if(chosen.Function is { } function&&(chosen.Ready is not null||fromRule))
+                if(chosen.Function is { } function&&(chosen.Ready is not null||routed))
                 {
                     var package=chosen.Ready;
                     bool CanInsert()=>package is not null?_draft.CanInsertReadyFunction(package,target.Id,target.Port):

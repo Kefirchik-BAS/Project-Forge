@@ -1394,6 +1394,7 @@ internal sealed partial class GraphEditorWindow : Window
             };
             PlaceControl(button, layout.Ports[port.Id]);
             ToolTip.SetTip(button, PortLabel(port.Id) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
+            if(outgoing&&port.DataType=="Flow")InstallOutputMenu(button,node,port.Id,width);
             button.Click += (_, _) =>
             {
                 _groupNodes.Clear(); _selected = node.Id;
