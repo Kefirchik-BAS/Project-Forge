@@ -31,6 +31,7 @@ internal static class CommandPaletteGuide
         "GroupFormationTitle"=>"PaletteGuideGroupFormationTitle",
         "GroupBoundsLayoutTitle"=>"PaletteGuideGroupBoundsLayoutTitle",
         "GroupTransformTitle"=>"PaletteGuideGroupTransformTitle",
+        "GroupDrawOrderTitle"=>"PaletteGuideGroupDrawOrderTitle",
         "GroupSpriteSizeTitle"=>"PaletteGuideGroupSpriteSizeTitle",
         "GroupColliderTitle"=>"PaletteGuideGroupColliderTitle",
         "GroupAnimationTitle"=>"PaletteGuideGroupAnimationTitle",

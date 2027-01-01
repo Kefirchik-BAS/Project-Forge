@@ -335,6 +335,12 @@ internal sealed class ResourceBrowserView : UserControl
         if (!_favorites.TrySave()) _count.Text = EditorLocalization.Get("DockFavoriteSession");
     }
 
+    /// <summary>Repaint local bookmarks changed by the visual prefab catalog without scanning files.</summary>
+    internal void RefreshFavorites()
+    {
+        if(!_busy&&!_closed)ApplyFilter(refreshUsageRows:true);
+    }
+
     /// <summary>Explicitly locate a selected object's source even when filters would hide it.</summary>
     internal async Task LocateAsync(ProjectResourceKind kind, string path)
     {

@@ -10,10 +10,10 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Review actual saved branch visuals, reject stale source/dependency revisions, then place through the existing tool.</summary>
-    private async Task VerifyPrefabCatalogAsync(DirectoryInfo root)
+    private async Task VerifyPrefabCatalogAsync(DirectoryInfo root,bool favoritesOnly=false)
     {
         const string asset="Assets/Sprites/catalog-sprite.png";
-        var project=await _projectService.CreateAsync(root.FullName,"Prefab catalog");
+        var project=await _projectService.CreateAsync(root.FullName,favoritesOnly?"Prefab favorites catalog":"Prefab catalog");
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         string assetPath=Path.Combine(directory,asset);
         using(var input=Avalonia.Platform.AssetLoader.Open(new Uri("avares://ProjectForge.Editor/Assets/project-forge-icon.png")))
@@ -23,8 +23,10 @@ public partial class MainWindow
             new ForgeTransform2D(10,20,12,1,1)),asset);
         var child=ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Child",ParentId=parent.Id},
             new ForgeTransform2D(110,40,25,1.3,1)),asset);
-        string branch=await _projectService.CreateBranchPrefabAsync(project,"Catalog branch",[parent,child],parent.Id);
-        string single=await _projectService.CreatePrefabAsync(project,"Catalog single",parent);
+        if(favoritesOnly)child=SceneBox2D.Write(child,new SceneBox2D(24,16));
+        string branchName=favoritesOnly?"Catalog Z branch":"Catalog branch",singleName=favoritesOnly?"Catalog A single":"Catalog single";
+        string branch=await _projectService.CreateBranchPrefabAsync(project,branchName,[parent,child],parent.Id);
+        string single=await _projectService.CreatePrefabAsync(project,singleName,parent);
         string path=Path.Combine(directory,"Prefabs",branch);byte[] source=File.ReadAllBytes(path);
         await ShowProjectAsync(project);project=_currentProject!;var baseline=_currentScene!;
         byte[] saved=File.ReadAllBytes(baseline.SceneFilePath);ResetHistory();RefreshPrefabs(single);
@@ -67,6 +69,45 @@ public partial class MainWindow
             new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
 
         var catalog=await Open();
+        if(favoritesOnly)
+        {
+            var branchEntry=new ProjectResourceEntry(ProjectResourceKind.Prefab,"Catalog branch","Prefabs/"+branch);
+            var singleEntry=new ProjectResourceEntry(ProjectResourceKind.Prefab,"Catalog single","Prefabs/"+single);
+            Click(catalog,"PrefabCatalogFavorite");
+            await Until(()=>_resourceFavorites?.Contains(branchEntry)==true&&Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,
+                "Prefab favorite did not preserve the exact review.");
+            Find<ComboBox>(catalog,"PrefabCatalogKind").SelectedIndex=0;
+            Find<TextBox>(catalog,"PrefabCatalogSearch").Text="";
+            var sorted=Find<ListBox>(catalog,"PrefabCatalogRows");
+            await Until(()=>sorted.Items.OfType<PrefabCatalogRow>().Select(row=>row.File).SequenceEqual(new[]{single,branch})&&
+                Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,"Default file order did not present both templates.");
+            Find<ComboBox>(catalog,"PrefabCatalogSort").SelectedIndex=2;
+            await Until(()=>sorted.Items.OfType<PrefabCatalogRow>().Select(row=>row.File).SequenceEqual(new[]{branch,single})&&
+                sorted.SelectedItem is PrefabCatalogRow selected&&selected.File==branch&&Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,
+                "Largest-first template sorting did not use authored object counts.");
+            var component=Find<ComboBox>(catalog,"PrefabCatalogComponent");
+            component.SelectedIndex=Array.IndexOf(PrefabComponentCoverage.Types,"forge.collider2d.box")+1;
+            var filtered=Find<ListBox>(catalog,"PrefabCatalogRows");
+            await Until(()=>filtered.Items.OfType<PrefabCatalogRow>().Count()==1&&filtered.Items.OfType<PrefabCatalogRow>().First().File==branch&&
+                filtered.Items.OfType<PrefabCatalogRow>().First().Coverage?.Single(c=>c.Type=="forge.collider2d.box").Count==1&&
+                Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,"Component filter did not use authored object coverage.");
+            component.SelectedIndex=0;
+            await Until(()=>filtered.Items.OfType<PrefabCatalogRow>().Select(row=>row.File).SequenceEqual(new[]{branch,single})&&
+                Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,"Clearing component filter did not restore both rows.");
+            Find<CheckBox>(catalog,"PrefabCatalogFavoriteOnly").IsChecked=true;
+            var rows=Find<ListBox>(catalog,"PrefabCatalogRows");
+            await Until(()=>rows.Items.OfType<PrefabCatalogRow>().Count()==1&&rows.Items.OfType<PrefabCatalogRow>().First().File==branch&&Find<Button>(catalog,"PrefabCatalogPlace").IsEnabled,
+                "Favorite-only filter did not use resource-bookmark identity.");
+            await Until(()=>rows.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&
+                x.Text?.Contains("★  "+branchName)==true),"Bookmarked template row did not render.");
+            await Task.Delay(150);CaptureTestWindow(catalog,"studio-group-dashboard-prefab-favorites");
+            await CloseCatalog(catalog);Unchanged();
+            catalog=await Open();
+            if(Find<Button>(catalog,"PrefabCatalogFavorite").Content as string!=EditorLocalization.Get("DockUnstar")||
+                _resourceFavorites?.Contains(singleEntry)==true)throw new Exception("Bookmarks leaked or were lost on cancel.");
+            Click(catalog,"PrefabCatalogFavorite");await Until(()=>_resourceFavorites?.Contains(branchEntry)==false,"Could not remove favorite.");
+            await CloseCatalog(catalog);Unchanged();return;
+        }
         await Until(()=>Find<Canvas>(catalog,"PrefabCatalogPreview").Children.Count==2,"Saved branch preview missing markers");
         if(Find<Canvas>(catalog,"PrefabCatalogPreview").GetVisualDescendants().OfType<Image>().Count()!=2||
             !Find<ListBox>(catalog,"PrefabCatalogDependencies").Items.OfType<string>().Any(t=>t.Contains(asset))||
