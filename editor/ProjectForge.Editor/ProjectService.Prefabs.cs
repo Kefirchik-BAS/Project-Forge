@@ -160,7 +160,7 @@ public sealed partial class ProjectService
     internal async Task<ForgeSceneEntity[]> InstantiatePrefabEntitiesAsync(ForgeProjectManifest project, string fileName)
     {
         var result = SceneMaterials.ResolvePrefabEntities(
-            RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false)), project.Materials);
+            RemapPrefabEntities(await ReadPrefabEntitiesAsync(project, fileName).ConfigureAwait(false)).Select(EncounterCopyPolicy.IndependentCopy).ToArray(), project.Materials);
         ValidateSceneEntities(result);
         return result;
     }
@@ -170,7 +170,7 @@ public sealed partial class ProjectService
     {
         var prefab = await LoadPrefabAsync(project, fileName).ConfigureAwait(false);
         RequireSinglePrefab(prefab);
-        return SceneMaterials.ResolvePrefabEntity(prefab.Root with { Id = Guid.NewGuid(), ParentId = null }, project.Materials);
+        return SceneMaterials.ResolvePrefabEntity(EncounterCopyPolicy.IndependentCopy(prefab.Root with { Id = Guid.NewGuid(), ParentId = null }), project.Materials);
     }
 
     /// <summary>Version-two branches are independent copies; single-object linked APIs cannot consume them.</summary>

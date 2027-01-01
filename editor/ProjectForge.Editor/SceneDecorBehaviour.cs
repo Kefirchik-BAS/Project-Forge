@@ -6,16 +6,16 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Versioned allowlist of built-in decoration behaviours; no paths or external code.</summary>
-internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude, int TargetCellX=0,int TargetCellY=0,int Padding=8,bool RoundTrip=false,string SpeedKey="",string AngleKey="",double ApproachSpeed=0,double DetectionRadius=0,double StopDistance=0,string ActivationKey="",string StateKey="")
+internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, double Amplitude, int TargetCellX=0,int TargetCellY=0,int Padding=8,bool RoundTrip=false,string SpeedKey="",string AngleKey="",double ApproachSpeed=0,double DetectionRadius=0,double StopDistance=0,string ActivationKey="",string StateKey="",string Route="",bool RoutePingPong=false)
 {
     internal const string TypeId = "forge.decor_behaviour2d";
-    internal bool IsValid => (Mode=="tile_route"||TargetCellX==0&&TargetCellY==0&&Padding==8&&!RoundTrip) && (Mode=="session_rotate"||SpeedKey==""&&AngleKey=="") && (Mode=="encounter"||ApproachSpeed==0&&DetectionRadius==0&&StopDistance==0&&ActivationKey==""&&StateKey=="") && (Mode switch
+    internal bool IsValid => (Mode=="tile_route"||TargetCellX==0&&TargetCellY==0&&Padding==8&&!RoundTrip) && (Mode=="session_rotate"||SpeedKey==""&&AngleKey=="") && (Mode=="encounter"||ApproachSpeed==0&&DetectionRadius==0&&StopDistance==0&&ActivationKey==""&&StateKey==""&&Route==""&&!RoutePingPong) && (Mode switch
     {
         "encounter" => double.IsFinite(Rate)&&Rate is >=1 and <=1000&&double.IsFinite(Amplitude)&&Amplitude is >=1 and <=500&&
             double.IsFinite(ApproachSpeed)&&ApproachSpeed is >=1 and <=1000&&double.IsFinite(DetectionRadius)&&DetectionRadius is >=1 and <=500&&
             double.IsFinite(StopDistance)&&StopDistance>=0&&StopDistance<DetectionRadius&&
             (ActivationKey==""||GraphNodeTypes.IsSessionWatchKey(ActivationKey))&&(StateKey==""||GraphNodeTypes.IsSessionWatchKey(StateKey))&&
-            (StateKey==""||StateKey!=ActivationKey),
+            (StateKey==""||StateKey!=ActivationKey)&&EncounterPatrolRoute.TryParse(Route,out _)&&(Route.Length!=0||!RoutePingPong),
         "session_rotate" => Rate==0 && Amplitude==0 && GraphSessionState.IsValidKey(SpeedKey) &&
             GraphSessionState.IsValidKey(AngleKey) && !string.Equals(SpeedKey,AngleKey,StringComparison.Ordinal),
         "rotate" => double.IsFinite(Rate) && Math.Abs(Rate) <= 720 && Amplitude == 0,
@@ -33,7 +33,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     {
         var component = entity.Components.FirstOrDefault(c => c.TypeId == TypeId);
         if (component is null) return null;
-        if (component.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7) || component.Data.Count != (component.SchemaVersion==5?7:component.SchemaVersion==6?5:component.SchemaVersion==7?8:3) ||
+        if (component.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8) || component.Data.Count != (component.SchemaVersion==5?7:component.SchemaVersion==6?5:component.SchemaVersion==8?10:component.SchemaVersion==7?8:3) ||
             !component.Data.TryGetValue("mode", out var raw) ||
             !component.Data.TryGetValue("rate", out var rate) ||
             !component.Data.TryGetValue("amplitude", out var amplitude))
@@ -63,7 +63,7 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             settings=settings with {SpeedKey=speedKey,AngleKey=angleKey};
         }
 
-        if(component.SchemaVersion==7)
+        if(component.SchemaVersion is 7 or 8)
         {
             if(!component.Data.TryGetValue("approach_speed",out var speed)||!component.Data.TryGetValue("detection_radius",out var radius)||
                 !component.Data.TryGetValue("stop_distance",out var stop)||!component.Data.TryGetValue("activation_key",out var activation)||
@@ -72,12 +72,19 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
             settings=settings with{ApproachSpeed=Number(speed),DetectionRadius=Number(radius),StopDistance=Number(stop),ActivationKey=activationKey,StateKey=stateKey};
         }
 
+        if(component.SchemaVersion==8)
+        {
+            if(!component.Data.TryGetValue("route_points",out var route)||!component.Data.TryGetValue("route_ping_pong",out var ping)||
+                !TryBoolean(ping,out bool pingPong))throw new InvalidDataException("Invalid encounter patrol fields.");
+            settings=settings with{Route=EncounterPatrolRoute.ReadJson(route),RoutePingPong=pingPong};
+        }
+
         if (!settings.IsValid || component.SchemaVersion != settings.Version) throw new InvalidDataException("Invalid decoration behaviour settings.");
         return settings;
     }
 
     /// <summary>Only the newly introduced modes use independent schema versions.</summary>
-    private int Version => Mode switch { "encounter" => 7, "session_rotate" => 6, "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, "tile_route" => 5, _ => 1 };
+    private int Version => Mode switch { "encounter" => Route.Length==0?7:8, "session_rotate" => 6, "orbit" => 2, "input_move" => 3, "patrol" or "chase" => 4, "tile_route" => 5, _ => 1 };
 
     /// <summary>Reads an exact literal string from authored data or JSON, never coerces numbers.</summary>
     private static string? ReadString(object? raw) => raw switch
@@ -131,6 +138,11 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
         {
             component.Data["approach_speed"]=ApproachSpeed;component.Data["detection_radius"]=DetectionRadius;component.Data["stop_distance"]=StopDistance;
             component.Data["activation_key"]=ActivationKey;component.Data["state_key"]=StateKey;
+            if(Route.Length!=0)
+            {
+                component.Data["route_points"]=EncounterPatrolRoute.WriteJson(Route);
+                component.Data["route_ping_pong"]=RoutePingPong;
+            }
         }
         return entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).Append(component).ToArray() };
     }
@@ -139,10 +151,12 @@ internal readonly record struct SceneDecorBehaviour(string Mode, double Rate, do
     internal static ForgeSceneEntity Remove(ForgeSceneEntity entity) =>
         entity with { Components = entity.Components.Where(c => c.TypeId != TypeId).ToArray() };
 
+    private EncounterPatrolPoint[]? PatrolPoints()=>EncounterPatrolRoute.TryParse(Route,out var points)&&points.Length>0?points:null;
+
     /// <summary>Creates only an explicitly allowed engine-provided behaviour.</summary>
     internal GameBehaviour? Create(Guid? center,int cellSize=32) => Mode switch
     {
-        "encounter" when IsValid => center is Guid actor&&actor!=Guid.Empty?new EncounterDecoration(new EntityId(actor),Rate,Amplitude,ApproachSpeed,DetectionRadius,StopDistance,ActivationKey,StateKey):null,
+        "encounter" when IsValid => center is Guid actor&&actor!=Guid.Empty?new EncounterDecoration(new EntityId(actor),Rate,Amplitude,ApproachSpeed,DetectionRadius,StopDistance,ActivationKey,StateKey,PatrolPoints(),RoutePingPong):null,
         "session_rotate" when IsValid => new SessionRotateDecoration(SpeedKey,AngleKey),
         "tile_route" when IsValid => new TileRouteDecoration(new(TargetCellX,TargetCellY),cellSize,Padding,Rate,RoundTrip),
         "patrol" when IsValid => new PatrolDecoration(Rate, Amplitude),

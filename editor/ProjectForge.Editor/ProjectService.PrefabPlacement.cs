@@ -17,7 +17,7 @@ public sealed partial class ProjectService
             if (!resolved.Bytes.AsSpan().SequenceEqual(source.Bytes)) throw new InvalidDataException(EditorLocalization.Get("PrefabPlacementStale"));
             copies = [SceneMaterials.ResolvePrefabEntity(PrefabInstanceRules.Instantiate(source.Manifest), project.Materials)];
         }
-        else copies = SceneMaterials.ResolvePrefabEntities(RemapPrefabEntities(source.Manifest.OrderedEntities()), project.Materials);
+        else copies = SceneMaterials.ResolvePrefabEntities(RemapPrefabEntities(source.Manifest.OrderedEntities()).Select(EncounterCopyPolicy.IndependentCopy).ToArray(), project.Materials);
         ValidateSceneEntities(copies);
         return new(file, source.Manifest.PrefabId, linked, source.Bytes, copies);
     }

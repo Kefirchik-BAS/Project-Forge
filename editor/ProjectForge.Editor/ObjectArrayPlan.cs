@@ -42,7 +42,11 @@ internal static class ObjectArrayPlan
         foreach (var source in sources)
         {
             if (source.ParentId is Guid parent && !selected.Contains(parent)) return "ObjectArrayBranch";
-            if (source.PrefabInstance is not null || source.Components.Any(component => component.TypeId is not
+            // Only independent non-physical encounter behaviour is copyable; other behaviours retain the existing safe rejection.
+            bool encounter;
+            try{encounter=SceneDecorBehaviour.Read(source) is {Mode:"encounter"}&&SceneBox2D.Read(source) is null;}
+            catch(InvalidDataException){return "ObjectArrayUnsupported";}
+            if (source.PrefabInstance is not null || source.Components.Any(component => !(encounter&&component.TypeId==SceneDecorBehaviour.TypeId)&&component.TypeId is not
                 ("forge.transform2d" or "forge.sprite2d" or SceneSpriteRegion.TypeId or SceneSpritePresentation.TypeId or
                  SceneSpriteAnimation.TypeId or SceneMaterials.TypeId or SceneBox2D.TypeId or SceneDistanceJoint2D.TypeId or
                  SceneLighting2D.TypeId or SceneShadow2D.TypeId or SceneParticleEmitter.TypeId)))
@@ -184,7 +188,7 @@ internal static class ObjectArrayPlan
                     Id = ids[source.Id], Name = row.Name,
                     ParentId = source.ParentId is Guid parent ? ids[parent] : null
                 }, row.Pose);
-                result.Add(SceneDistanceJoint2D.RemapCopy(copy, ids));
+                result.Add(EncounterCopyPolicy.IndependentCopy(SceneDistanceJoint2D.RemapCopy(copy, ids)));
             }
         }
         return result.ToArray();

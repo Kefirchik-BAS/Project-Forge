@@ -425,6 +425,9 @@ public sealed class CompiledGraph
     /// <summary>Enabled entity identities whose shared material sound is requested by an explicit action.</summary>
     public Guid[] MaterialAudioTargets => Instructions.Where(i => i.Code == Op.PlayMaterialAudio)
         .Select(i => i.Target).Distinct().Order().ToArray();
+    /// <summary>Exact known shared-key writers in the compiled graph; reads and watchers do not write.</summary>
+    public string[] SessionWriteKeys => Instructions.Where(i=>i.Code is Op.CommandSessionInt or Op.StoreSessionInt)
+        .Select(i=>i.Message!).Distinct(StringComparer.Ordinal).ToArray();
     internal bool HasSessionCommands { get; }
     internal Instruction[] Instructions { get; }
     internal Dictionary<Guid, int> VariableSlots { get; }

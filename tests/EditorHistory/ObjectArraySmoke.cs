@@ -6,6 +6,83 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise independent materialization and the exact known-writer policy without creating native windows.</summary>
+    internal static async Task<ForgeSceneEntity> VerifyEncounterCopyPolicyCoreForSmoke(ProjectService service,
+        ForgeProjectManifest project, ForgeSceneManifest scene)
+    {
+        // Independent materialization retains motion/activation but must not reuse the original NPC's output.
+        var encounter=new SceneDecorBehaviour("encounter",70,120,ApproachSpeed:100,DetectionRadius:180,StopDistance:24,
+            ActivationKey:"Npc.Active",StateKey:"Npc.State",Route:"100,0;-80,60",RoutePingPong:true);
+        var npc=encounter.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="NPC",Enabled=true},
+            new ForgeTransform2D(100,0,0,1,1)));
+        var expected=encounter with{StateKey=""};
+        var singleCopy=CopyObjects([npc]).Single();
+        var movedCopy=CopyObjects([npc],(0d,0d),preserveEncounterOutput:true).Single();
+        var npcFixture=scene with{Entities=[npc]};
+        var npcSelection=new HashSet<Guid>{npc.Id};
+        var sourceCheck=ObjectArrayPlan.CheckSources(npcFixture,npcSelection,new HashSet<Guid>());
+        if(sourceCheck is not null)throw new Exception("NPC array source rejected: "+sourceCheck);
+        var npcArray=ObjectArrayPlan.Create(ObjectArrayPlan.Review(npcFixture,npcSelection,new("1","3","40","0",ObjectArrayPattern.Line),sourceCheck));
+        if(singleCopy.Id==npc.Id||SceneDecorBehaviour.Read(singleCopy)!=expected||SceneDecorBehaviour.Read(movedCopy)!=encounter||npcArray.Length!=2||
+            npcArray.Any(c=>c.Id==npc.Id||SceneDecorBehaviour.Read(c)!=expected)||SceneDecorBehaviour.Read(npc)!=encounter)
+            throw new Exception("Encounter copy did not isolate its output while preserving movement and activation.");
+        string npcPrefab=await service.CreatePrefabAsync(project,"NPC output source",npc);
+        var independent=await service.PreparePrefabPlacementAsync(project,npcPrefab,false);
+        var linked=await service.PreparePrefabPlacementAsync(project,npcPrefab,true);
+        var legacyNpc=await service.InstantiatePrefabAsync(project,npcPrefab);
+        if(SceneDecorBehaviour.Read(independent.Copies.Single())!=expected||
+            SceneDecorBehaviour.Read((await service.InstantiatePrefabEntitiesAsync(project,npcPrefab)).Single())!=expected||
+            SceneDecorBehaviour.Read(legacyNpc)!=expected||SceneDecorBehaviour.Read(linked.Copies.Single())!=encounter||
+            linked.Copies.Single().PrefabInstance is null||SceneDecorBehaviour.Read((await service.ReadPrefabEntitiesAsync(project,npcPrefab)).Single())!=encounter)
+            throw new Exception("Encounter prefab policy changed the source/link or shared an independent output.");
+        if(!EncounterCopyPolicy.CanPreserveCutOutput([npc],[])||EncounterCopyPolicy.CanPreserveCutOutput([npc],[npc])||
+            !EncounterCopyPolicy.ConflictingOutputs([encounter,encounter]).SetEquals(new[]{"Npc.State"})||
+            !EncounterCopyPolicy.ConflictingOutputs([encounter],new[]{"Npc.State"}).Contains("Npc.State")||
+            EncounterCopyPolicy.ConflictingOutputs([encounter,expected]).Count!=0)
+            throw new Exception("Encounter exact known writer census incorrect.");
+        // The compiled key census distinguishes reads and event subscriptions from actual writes.
+        var graph=SceneGraphDraft.Create("NPC output census",[]);
+        var message=graph.Document.Nodes.Single(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.Message).Id;
+        var end=graph.Document.Nodes.Single(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.End).Id;
+        if(graph.Compile().SessionWriteKeys.Length!=0)throw new Exception("Read-only graph reports a writer.");
+        var write=graph.AddNode(ProjectForge.VisualLogic.GraphNodeTypes.CommandSessionInt,500,130);
+        graph.SetProperties(write,"Npc.State",null,9,sessionOperation:"set");
+        graph.Connect(message,"out",write);
+        graph.Connect(write,"out",end);
+        if(!graph.Compile().SessionWriteKeys.SequenceEqual(new[]{"Npc.State"})||
+            !EncounterCopyPolicy.ConflictingOutputs([encounter],graph.Compile().SessionWriteKeys).Contains("Npc.State"))
+            throw new Exception("Actual compiled writer is absent from conflict protection.");
+        return npc;
+    }
+
+    /// <summary>Verify actual native runtime output conflict protection, independently of the array dialog.</summary>
+    private static void VerifyEncounterCopyRuntimeForSmoke(DirectoryInfo root,ForgeSceneEntity npc)
+    {
+        // Start a real world from two authored entities with the same output. Both follow their own routes.
+        var actor=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player",Enabled=true},new ForgeTransform2D(-500,0,0,1,1)),new SceneBox2D(4,4,Dynamic:true));
+        var oldDuplicate=ForgeSceneTransform2D.Write(npc with{Id=Guid.NewGuid()},new ForgeTransform2D(300,0,0,1,1));
+        using(var world=EngineRuntimeService.StartScene(root.FullName,[actor,npc,oldDuplicate],actor,60,"WASD",
+            session:ProjectForge.VisualLogic.GraphSessionState.FromValues([new("Npc.Active",1),new("Npc.State",77)])))
+        {
+            world.SetPaused(true);world.Step();
+            var warnings=world.DrainBehaviourDiagnostics().Where(d=>d.Callback=="Configuration").ToArray();
+            if(world.SessionState.Read("Npc.State")!=77||warnings.Length!=2||
+                warnings.Select(d=>d.Entity.Value).ToHashSet().SetEquals(new[]{npc.Id,oldDuplicate.Id})==false||
+                world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Transform.PositionX<=100||
+                world.CaptureSnapshot().Single(e=>e.Id==oldDuplicate.Id).Transform.PositionX<=300)
+                throw new Exception("Ambiguous encounter outputs were not suppressed independently of real NPC movement.");
+        }
+    }
+
+    /// <summary>Run only the changed NPC authoring and native paths in the focused Windows profile.</summary>
+    private async Task VerifyEncounterCopyAndRuntimeAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"NPC independent routes");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var npc=await VerifyEncounterCopyPolicyCoreForSmoke(_projectService,project,scene);
+        VerifyEncounterCopyRuntimeForSmoke(root,npc);
+    }
+
     /// <summary>Exercise the actual edit-menu array dialog, complete branch remapping and single history operation.</summary>
     private async Task VerifyObjectArrayAsync(DirectoryInfo root)
     {
@@ -66,6 +143,8 @@ public partial class MainWindow
         if(!circleReview.CanApply||circleCopies.Length!=6||circleCopies.Select(e=>e.Id).Distinct().Count()!=6||
             circleCopies.Chunk(2).Any(pair=>pair[1].ParentId!=pair[0].Id||SceneDistanceJoint2D.Read(pair[0])?.Target!=pair[1].Id))
             throw new Exception("Ring placement lost independent branch identities.");
+        var npc=await VerifyEncounterCopyPolicyCoreForSmoke(_projectService,project,before);
+        VerifyEncounterCopyRuntimeForSmoke(root,npc);
         void Budget(ForgeSceneEntity source, string error)
         {
             var fixture = before with { Entities = [source] };

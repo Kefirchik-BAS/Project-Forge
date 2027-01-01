@@ -457,18 +457,24 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Attaches only authored, eligible built-in decorations after player assignment.</summary>
-    private void InitializeDecorBehaviours(IEnumerable<ForgeSceneEntity> entities, Guid? player, bool deferSignals = false)
+    private void InitializeDecorBehaviours(IEnumerable<ForgeSceneEntity> entities, Guid? player, bool deferSignals = false, IReadOnlyList<string>? graphWriters = null)
     {
-        foreach (var entity in entities)
+        // Complete the eligible writer census before attaching any instance: no arbitrary first owner wins.
+        var candidates=entities.Where(entity=>entity.Enabled&&entity.Id!=player&&entity.Id!=_controlledId&&!_boxes.ContainsKey(entity.Id))
+            .Select(entity=>(Entity:entity,Settings:SceneDecorBehaviour.Read(entity)))
+            .Where(item=>item.Settings.HasValue&&!(item.Settings.Value.Mode=="encounter"&&_controlledId==Guid.Empty)).ToArray();
+        var conflicts=EncounterCopyPolicy.ConflictingOutputs(candidates.Select(item=>item.Settings!.Value),graphWriters);
+        foreach(var item in candidates)
         {
-            // Even when movement setup fails, an authored player is not a decoration.
-            if (!entity.Enabled || entity.Id == player || entity.Id == _controlledId || _boxes.ContainsKey(entity.Id))
-                continue;
-            if (SceneDecorBehaviour.Read(entity) is { } settings && settings.Create(_controlledId,TileMap.CellSize) is { } behaviour)
-            {
-                var binding=AttachTrustedBehaviour(entity.Id, behaviour);
-                if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))_authoredSignalBindings.Add(entity.Id,(binding,settings.Mode));
-            }
+            var settings=item.Settings!.Value;
+            string? suppressed=settings.Mode=="encounter"&&conflicts.Contains(settings.StateKey)?settings.StateKey:null;
+            if(suppressed is not null)settings=settings with{StateKey=""};
+            if(settings.Create(_controlledId,TileMap.CellSize) is not {} behaviour)continue;
+            var binding=AttachTrustedBehaviour(item.Entity.Id,behaviour);
+            if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))
+                _authoredSignalBindings.Add(item.Entity.Id,(binding,settings.Mode));
+            if(suppressed is not null)
+                _behaviourRuntime!.RecordConfigurationWarning(binding,EditorLocalization.Format("EncounterOutputConflict",suppressed));
         }
         if (!deferSignals) CompleteBehaviourAttachment();
     }

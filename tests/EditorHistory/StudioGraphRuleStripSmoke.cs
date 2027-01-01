@@ -1100,8 +1100,15 @@ public partial class MainWindow
                 var menu=Card(timer).ContextMenu!;
                 menu.Items.OfType<MenuItem>().Single(item=>Equals(item.Header,EditorLocalization.Get("GraphSessionLiteralEdit")))
                     .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                await Task.Delay(80);
-                return Find<TextBox>(Card(timer),"InlineNodeLiteral");
+                // The card menu posts its editor creation to the dispatcher. Wait for the actual
+                // control instead of assuming it appears within one fixed wall-clock delay.
+                for(int i=0;i<200;i++)
+                {
+                    var field=Card(timer).GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x=>x.Name=="InlineNodeLiteral");
+                    if(field is { IsEffectivelyVisible:true })return field;
+                    await Task.Delay(25);
+                }
+                throw new Exception("Timer inline editor did not appear after the card menu action.");
             }
             static void PressNumber(TextBox field,Key key,KeyModifiers modifiers=KeyModifiers.None)=>
                 field.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=key,KeyModifiers=modifiers});

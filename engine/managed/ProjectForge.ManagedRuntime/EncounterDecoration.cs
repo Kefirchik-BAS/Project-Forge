@@ -9,6 +9,12 @@ public sealed class EncounterDecoration:GameBehaviour
     private readonly EntityId _target;
     private readonly double _patrolSpeed,_patrolDistance,_approachSpeed,_radius,_stopDistance;
     private readonly string _activationKey,_stateKey;
+    private readonly EncounterPatrolPoint[]? _route;
+    private readonly bool _routePingPong;
+    private readonly double _patrolRadius;
+    private (double X,double Y)[] _cycle=[];
+    private double _cycleLength;
+    private int _routeIndex;
     private double _originX,_originY;
     private bool _initialized,_outbound=true;
     private int _mode,_lastPublished=-1;
@@ -17,14 +23,17 @@ public sealed class EncounterDecoration:GameBehaviour
     /// Optional activation key: zero or unavailable means paused; missing key means always enabled.
     /// Optional state key reports 0 patrol, 1 approach, 2 return, 3 paused.</summary>
     public EncounterDecoration(EntityId target,double patrolSpeed,double patrolDistance,double approachSpeed,double radius,double stopDistance,
-        string activationKey="",string stateKey="")
+        string activationKey="",string stateKey="",EncounterPatrolPoint[]? route=null,bool routePingPong=false)
     {
         if(target.Value==Guid.Empty||!Range(patrolSpeed,1,1000)||!Range(patrolDistance,1,500)||
             !Range(approachSpeed,1,1000)||!Range(radius,1,500)||!Range(stopDistance,0,500)||stopDistance>=radius||
-            !Key(activationKey)||!Key(stateKey)||activationKey.Length!=0&&activationKey==stateKey)
+            !Key(activationKey)||!Key(stateKey)||activationKey.Length!=0&&activationKey==stateKey||
+            (route is null?routePingPong:!EncounterPatrolPoint.IsValidRoute(route)))
             throw new ArgumentOutOfRangeException(nameof(target),"Invalid patrol/approach settings or shared keys.");
         _target=target;_patrolSpeed=patrolSpeed;_patrolDistance=patrolDistance;_approachSpeed=approachSpeed;
         _radius=radius;_stopDistance=stopDistance;_activationKey=activationKey;_stateKey=stateKey;
+        _route=route?.ToArray();_routePingPong=routePingPong;
+        _patrolRadius=_route is null?patrolDistance:_route.Max(p=>Math.Sqrt(p.X*p.X+p.Y*p.Y));
     }
 
     private static bool Range(double value,double min,double max)=>double.IsFinite(value)&&value>=min&&value<=max;
@@ -39,6 +48,7 @@ public sealed class EncounterDecoration:GameBehaviour
     {
         if(!Entity.TryGet<Transform2D>(out var pose)||!ValidPose(pose))return;
         _originX=pose.X;_originY=pose.Y;_initialized=true;
+        if(_route is not null)BuildCycle(_route);
         Publish(Enabled()?0:3);
     }
 
@@ -50,7 +60,7 @@ public sealed class EncounterDecoration:GameBehaviour
         if(!Enabled()){Publish(3);return;}
         double dt=Math.Min((double)seconds,.25);
         bool inRange=false;Transform2D destination=default;
-        double leash=_patrolDistance+_radius;
+        double leash=_patrolRadius+_radius;
         if(_target!=Entity.Id&&World.TryGetEntity(_target,out var target)&&target.TryGet(out destination)&&ValidPose(destination))
         {
             // Both the target and current NPC must remain within the fixed origin leash.
@@ -64,6 +74,7 @@ public sealed class EncounterDecoration:GameBehaviour
         else if(next==0&&inRange)next=1;
 
         Transform2D moved=pose;
+        bool outbound=_outbound;int routeIndex=_routeIndex;
         if(next==1)
         {
             double separation=Distance(pose.X,pose.Y,destination.X,destination.Y);
@@ -73,29 +84,74 @@ public sealed class EncounterDecoration:GameBehaviour
         else if(next==2)
         {
             moved=MoveTowards(pose,_originX,_originY,_approachSpeed*dt);
-            if(moved.X==_originX&&moved.Y==_originY){next=0;_outbound=true;}
+            if(moved.X==_originX&&moved.Y==_originY){next=0;outbound=true;routeIndex=_cycle.Length>1?1:0;}
+        }
+        else if(_route is not null)
+        {
+            moved=FollowRoute(pose,_patrolSpeed*dt,ref routeIndex);
         }
         else
         {
             double farX=Math.Min(10000,_originX+_patrolDistance);
-            double endpoint=_outbound?farX:_originX;
+            double endpoint=outbound?farX:_originX;
             double remaining=_patrolSpeed*dt,first=Distance(pose.X,pose.Y,endpoint,_originY);
             moved=MoveTowards(pose,endpoint,_originY,remaining);
             // Reflect at exact endpoints. A bounded loop handles unusually high speeds / short patrols.
             if(moved.X==endpoint&&moved.Y==_originY)
             {
-                remaining=Math.Max(0,remaining-first);_outbound=!_outbound;
+                remaining=Math.Max(0,remaining-first);outbound=!outbound;
                 double length=farX-_originX;
                 if(length>0&&remaining>0)
                 {
                     remaining%=2*length;
-                    if(remaining>=length){moved=moved with{X=_outbound?farX:_originX,Y=_originY};remaining-=length;_outbound=!_outbound;}
-                    moved=MoveTowards(moved,_outbound?farX:_originX,_originY,remaining);
+                    if(remaining>=length){moved=moved with{X=outbound?farX:_originX,Y=_originY};remaining-=length;outbound=!outbound;}
+                    moved=MoveTowards(moved,outbound?farX:_originX,_originY,remaining);
                 }
             }
         }
         if(moved!=pose&&!Entity.TrySet(moved))return;
-        _mode=next;Publish(_mode);
+        _outbound=outbound;_routeIndex=routeIndex;_mode=next;Publish(_mode);
+    }
+
+    /// <summary>Materialize the bounded world route once. Clipping can collapse consecutive
+    /// waypoints; remove those zero-length segments without changing authored data.</summary>
+    private void BuildCycle(EncounterPatrolPoint[] route)
+    {
+        var points=new List<(double X,double Y)>{(_originX,_originY)};
+        void Add(EncounterPatrolPoint p)
+        {
+            var next=(Math.Clamp(_originX+p.X,-10000,10000),Math.Clamp(_originY+p.Y,-10000,10000));
+            if(points[^1]!=next)points.Add(next);
+        }
+        foreach(var point in route)Add(point);
+        if(_routePingPong)for(int i=route.Length-2;i>=0;i--)Add(route[i]);
+        if(points.Count>1&&points[^1]==points[0])points.RemoveAt(points.Count-1);
+        _cycle=points.ToArray();_routeIndex=_cycle.Length>1?1:0;
+        _cycleLength=0;
+        for(int i=0;i<_cycle.Length;i++)
+        {
+            var a=_cycle[i];var b=_cycle[(i+1)%_cycle.Length];
+            _cycleLength+=Distance(a.X,a.Y,b.X,b.Y);
+        }
+    }
+
+    /// <summary>Consume a bounded distance along the route, carrying unused distance across corners.
+    /// Whole cycles are skipped arithmetically only after reaching a waypoint; work is bounded by the authored route size.</summary>
+    private Transform2D FollowRoute(Transform2D pose,double remaining,ref int index)
+    {
+        if(_cycle.Length<2||_cycleLength<=0)return MoveTowards(pose,_originX,_originY,remaining);
+        var moved=pose;
+        for(int i=0;i<=_cycle.Length&&remaining>0;i++)
+        {
+            var point=_cycle[index];
+            double distance=Distance(moved.X,moved.Y,point.X,point.Y);
+            moved=MoveTowards(moved,point.X,point.Y,remaining);
+            if(moved.X!=point.X||moved.Y!=point.Y)break;
+            remaining=Math.Max(0,remaining-distance);
+            index=(index+1)%_cycle.Length;
+            if(remaining>=_cycleLength)remaining%=_cycleLength;
+        }
+        return moved;
     }
 
     /// <summary>Move no farther than the requested distance, returning the destination exactly when reachable.</summary>

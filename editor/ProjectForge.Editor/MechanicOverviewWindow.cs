@@ -69,6 +69,8 @@ internal static class MechanicOverview
             string detail = F("PresetOverviewParameter", T(preset.Primary!.Label), Number(decor.Rate));
             if (decor.Mode == "tile_route")
                 detail += " · " + F("PresetOverviewRouteGoal", decor.TargetCellX, decor.TargetCellY, decor.Padding);
+            else if(decor.Mode=="encounter"&&EncounterPatrolRoute.TryParse(decor.Route,out var patrolPoints)&&patrolPoints.Length>0)
+                detail+=" · "+F("DecorRouteSummary",patrolPoints.Length,T(decor.RoutePingPong?"DecorRoutePingPong":"DecorRouteLoop"));
             else if (preset.Secondary is { } secondary)
                 detail += " · " + F("PresetOverviewParameter", T(secondary.Label), Number(decor.Amplitude));
             if(decor.Mode=="encounter")

@@ -6,6 +6,9 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    // Inspector-only route draft; selecting a different object reloads its authored route.
+    private string _encounterRoute="";
+    private bool _encounterRoutePingPong;
     /// <summary>Synchronizes the selected object's decoration controls, including read-only conflicts.</summary>
     private void RefreshDecorBehaviour(ForgeSceneEntity? entity)
     {
@@ -44,6 +47,9 @@ public partial class MainWindow
         DecorSessionAngle.Text = settings is {Mode:"session_rotate"} result ? result.AngleKey : "Demo.Angle";
         DecorEncounterFields.IsEnabled=eligible;
         DecorEncounterDistance.Text=(settings is {Mode:"encounter"} encounter?encounter.Amplitude:120).ToString("G",CultureInfo.CurrentCulture);
+        _encounterRoute=settings is {Mode:"encounter"} routeSettings?routeSettings.Route:"";
+        _encounterRoutePingPong=settings is {Mode:"encounter"} routeMode&&routeMode.RoutePingPong;
+        RefreshEncounterRouteDraft();
         DecorEncounterSpeed.Text=(settings is {Mode:"encounter"} approach?approach.ApproachSpeed:100).ToString("G",CultureInfo.CurrentCulture);
         DecorEncounterRadius.Text=(settings is {Mode:"encounter"} range?range.DetectionRadius:180).ToString("G",CultureInfo.CurrentCulture);
         DecorEncounterStop.Text=(settings is {Mode:"encounter"} stop?stop.StopDistance:24).ToString("G",CultureInfo.CurrentCulture);
@@ -75,6 +81,39 @@ public partial class MainWindow
         DecorTileRouteFields.IsVisible = route;
         DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
         DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit || npc;
+    }
+
+    /// <summary>Show the actual draft route without silently changing the existing patrol distance.</summary>
+    private void RefreshEncounterRouteDraft()
+    {
+        bool custom=EncounterPatrolRoute.TryParse(_encounterRoute,out var waypoints)&&waypoints.Length>0;
+        DecorEncounterDistanceLabel.IsVisible=DecorEncounterDistance.IsVisible=!custom;
+        DecorEncounterRouteSummary.Text=custom?EditorLocalization.Format("DecorRouteSummary",waypoints.Length,
+            EditorLocalization.Get(_encounterRoutePingPong?"DecorRoutePingPong":"DecorRouteLoop")):EditorLocalization.Get("DecorRouteLegacy");
+    }
+
+    /// <summary>Choose and preview a route locally. The inspector's Apply button commits all parameters in one Undo.</summary>
+    private async void OnDecorEncounterRouteClick(object? sender,RoutedEventArgs args)
+    {
+        if(_currentScene is not {} scene||_currentProject is not {} project||_dragEntityId.HasValue||
+            _switching||_saving||_confirming||DecorMode.SelectedIndex!=8||ProtectedSelection())return;
+        var entity=scene.Entities.SingleOrDefault(e=>e.Id==_selectedEntityId);
+        if(entity is null||SceneBox2D.Read(entity) is not null||ScenePlayer.Read(scene).Id==entity.Id)return;
+        if(!TryDecorNumber(DecorEncounterDistance.Text,out double fallback)||fallback is <1 or >500)
+        {SetStatus(EditorLocalization.Get("DecorInvalid"));return;}
+        string originalRoute=_encounterRoute;bool originalMode=_encounterRoutePingPong;
+        try
+        {
+            var window=new EncounterRouteWindow(ForgeSceneTransform2D.Read(entity),originalRoute,originalMode,fallback);
+            var choice=await window.ShowDialog<EncounterRouteChoice?>(this);
+            if(choice is null||!ReferenceEquals(scene,_currentScene)||!ReferenceEquals(project,_currentProject)||
+                _selectedEntityId!=entity.Id||DecorMode.SelectedIndex!=8||_switching||_saving||_confirming||
+                ProtectedSelection()||_encounterRoute!=originalRoute||_encounterRoutePingPong!=originalMode)return;
+            _encounterRoute=choice.Route;_encounterRoutePingPong=choice.PingPong;
+            RefreshEncounterRouteDraft();SetStatus(EditorLocalization.Get("DecorRouteDraft"));
+        }
+        catch(Exception error)when(error is InvalidDataException or ArgumentException)
+        {SetStatus(error.Message);}
     }
 
     /// <summary>Accepts a single localized decimal separator and rejects non-finite fields.</summary>
@@ -187,7 +226,8 @@ public partial class MainWindow
                 TryDecorNumber(DecorEncounterDistance.Text,out var patrolDistance)&&TryDecorNumber(DecorEncounterSpeed.Text,out var approachSpeed)&&
                 TryDecorNumber(DecorEncounterRadius.Text,out var detectRadius)&&TryDecorNumber(DecorEncounterStop.Text,out var stopDistance))
                 after=new("encounter",patrolSpeed,patrolDistance,ApproachSpeed:approachSpeed,DetectionRadius:detectRadius,StopDistance:stopDistance,
-                    ActivationKey:DecorEncounterActivation.Text??"",StateKey:DecorEncounterState.Text??"");
+                    ActivationKey:DecorEncounterActivation.Text??"",StateKey:DecorEncounterState.Text??"",
+                    Route:_encounterRoute,RoutePingPong:_encounterRoutePingPong);
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }

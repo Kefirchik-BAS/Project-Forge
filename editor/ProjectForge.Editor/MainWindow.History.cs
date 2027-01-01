@@ -74,20 +74,24 @@ public partial class MainWindow
     }
 
     /// <summary>Copies in layer order and remaps only parents inside the copied set.</summary>
-    private static ForgeSceneEntity[] CopyObjects(ForgeSceneEntity[] sources, (double X, double Y)? translation = null)
+    private static ForgeSceneEntity[] CopyObjects(ForgeSceneEntity[] sources, (double X, double Y)? translation = null, bool preserveEncounterOutput = false)
     {
         var ids = sources.ToDictionary(e => e.Id, _ => Guid.NewGuid());
         var transforms = sources.Select(e => ForgeSceneTransform2D.Read(e)).ToArray();
         var dx = CopyOffset(transforms.Min(t => t.PositionX), transforms.Max(t => t.PositionX));
         var dy = CopyOffset(transforms.Min(t => t.PositionY), transforms.Max(t => t.PositionY));
         if (translation.HasValue) (dx, dy) = translation.Value;
-        return sources.Select((source, i) => SceneDistanceJoint2D.RemapCopy(ForgeSceneTransform2D.Write(source with
+        return sources.Select((source, i) =>
         {
-            Id = ids[source.Id],
-            ParentId = source.ParentId is Guid parent && ids.TryGetValue(parent, out var mapped)
-                ? mapped : source.ParentId,
-            Name = translation.HasValue ? source.Name : source.Name + EditorLocalization.Get("CopySuffix")
-        }, GroupTranslation(transforms[i], dx, dy)), ids)).ToArray();
+            var copy=SceneDistanceJoint2D.RemapCopy(ForgeSceneTransform2D.Write(source with
+            {
+                Id = ids[source.Id],
+                ParentId = source.ParentId is Guid parent && ids.TryGetValue(parent, out var mapped)
+                    ? mapped : source.ParentId,
+                Name = translation.HasValue ? source.Name : source.Name + EditorLocalization.Get("CopySuffix")
+            }, GroupTranslation(transforms[i], dx, dy)), ids);
+            return preserveEncounterOutput?copy:EncounterCopyPolicy.IndependentCopy(copy);
+        }).ToArray();
     }
 
     /// <summary>Records the whole duplicate operation as one undoable edit.</summary>
@@ -101,8 +105,9 @@ public partial class MainWindow
         RememberScene();
         _currentScene = _currentScene with { Entities = _currentScene.Entities.Concat(copies).ToArray() };
         RefreshHierarchy(selectionIds: copies.Select(e => e.Id).ToArray());
-        SetStatus(copies.Length == 1 ? EditorLocalization.Get("Duplicated") :
-            EditorLocalization.Format("GroupCopied", copies.Length));
+        var message=copies.Length==1?EditorLocalization.Get("Duplicated"):EditorLocalization.Format("GroupCopied",copies.Length);
+        if(sources.Any(e=>e.PrefabInstance is null&&EncounterCopyPolicy.HasOutput(e)))message+=" "+EditorLocalization.Get("EncounterCopyOutputCleared");
+        SetStatus(message);
     }
 
     /// <summary>Aligns object origins on the first selected layer or evenly spaces them along one axis.</summary>
