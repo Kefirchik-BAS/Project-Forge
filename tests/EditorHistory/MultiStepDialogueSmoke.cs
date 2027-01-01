@@ -30,7 +30,7 @@ public partial class MainWindow
         var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing scene"),null);
         var before=saved.Bytes.ToArray();var sceneBefore=File.ReadAllBytes(scene.SceneFilePath);
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
-        var window=new GraphEditorWindow(project,scene,saved,catalog);
+        var window=new GraphEditorWindow(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),catalog);
         var opening=window.ShowDialog<bool>(this);
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
@@ -99,7 +99,8 @@ public partial class MainWindow
             await Configure(true);
             await Until(()=>Find<Button>(window,"GraphUndoButton").IsEnabled,"Dialogue insertion failed.");
             authored=window.ObjectScriptDocumentForSmoke;
-            if(authored.Nodes.Length<=saved.Document.Nodes.Length||!before.SequenceEqual((await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes))
+            var sourceAfterInsert=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(authored.Nodes.Length<=saved.Document.Nodes.Length||sourceAfterInsert is null||!before.SequenceEqual(sourceAfterInsert.Bytes))
                 throw new Exception("Dialogue was missing or auto-saved.");
             Click(Find<Button>(window,"GraphUndoButton"));
             if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>(window,"GraphUndoButton").IsEnabled)

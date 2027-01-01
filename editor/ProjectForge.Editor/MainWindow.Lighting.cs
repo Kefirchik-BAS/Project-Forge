@@ -21,12 +21,14 @@ public partial class MainWindow
         LightColorInput.Text = light.Rgb.ToString("X6", CultureInfo.InvariantCulture);
         LightTintInput.Text = light.Tint.ToString(CultureInfo.InvariantCulture);
         LightConeInput.Text = light.ConeDegrees.ToString(CultureInfo.InvariantCulture);
-        LightRadiusInput.IsEnabled = LightIntensityInput.IsEnabled = LightColorInput.IsEnabled =
+        LightQualityInput.SelectedIndex=light.Quality;
+        LightRadiusInput.IsEnabled = LightQualityInput.IsEnabled = LightIntensityInput.IsEnabled = LightColorInput.IsEnabled =
             LightTintInput.IsEnabled = LightConeInput.IsEnabled = ApplyPointLight.IsEnabled = entity is not null;
         ReadyPointLightButton.IsEnabled=entity is not null&&_groupSelection.Length<=1&&!ProtectedSelection();
         RemovePointLight.IsEnabled = value.HasValue;
         LightStatus.Text = value.HasValue ? EditorLocalization.Get("LightConfigured") : EditorLocalization.Get("LightNone");
         RefreshShadowBox(entity);
+        RefreshSpriteLightFit(entity);
     }
 
     /// <summary>Applies an ambient-only scene change as one undoable operation.</summary>
@@ -57,6 +59,7 @@ public partial class MainWindow
         LightColorInput.Text=light.Rgb.ToString("X6",CultureInfo.InvariantCulture);
         LightTintInput.Text=light.Tint.ToString(CultureInfo.InvariantCulture);
         LightConeInput.Text=light.ConeDegrees.ToString(CultureInfo.InvariantCulture);
+        LightQualityInput.SelectedIndex=SceneLighting2D.Read(entity)?.Quality??light.Quality;
         OnPointLightClick(ApplyPointLight,new RoutedEventArgs());
     }
 
@@ -75,7 +78,7 @@ public partial class MainWindow
                 !int.TryParse(LightTintInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int tint) ||
                 !int.TryParse(LightConeInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int cone) ||
                 !int.TryParse(LightColorInput.Text?.Trim().TrimStart('#'), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int rgb) ||
-                !(next = new PointLight2D(radius, intensity, rgb, tint, cone)).Value.IsValid)
+                !(next = new PointLight2D(radius, intensity, rgb, tint, cone, LightQualityInput.SelectedIndex)).Value.IsValid)
             { SetStatus(EditorLocalization.Get("LightInvalid")); return; }
         }
         if (SceneLighting2D.Read(entity) == next) return;
@@ -109,7 +112,7 @@ public partial class MainWindow
                 StrokeDashArray = new Avalonia.Collections.AvaloniaList<double>(5, 3), IsHitTestVisible = false, Opacity = .8
             });
             Point last = Edge(start); Segment(center, last);
-            const int segments = 24;
+            int segments = 24 * (light.Quality + 1);
             for (int i = 1; i <= segments; i++)
             {
                 Point next = Edge(start + light.ConeDegrees * i / (double)segments);

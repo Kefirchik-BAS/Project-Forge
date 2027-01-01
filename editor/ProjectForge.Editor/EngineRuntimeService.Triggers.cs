@@ -7,7 +7,13 @@ internal readonly record struct PreviewTriggerEvent(Guid Other, bool Entered);
 
 internal sealed partial class EngineRuntimeService
 {
-    private (Guid Id, CollisionIndex Index)[] _triggerZones = [];
+    // Independent zones are never registered in _boxes or in the native rigid-body solver.
+    private readonly Dictionary<Guid,SceneTriggerZone2D> _separateTriggerZones=new();
+    private readonly HashSet<Guid> _triggerZoneOnlyEntities=new();
+    private sealed record RuntimeTriggerZone(Guid Id,CollisionIndex Index,int Action,int Amount,Guid? TargetScene,
+        SceneTriggerZone2D? Separate=null,ForgeTransform2D? Pose=null);
+    private RuntimeTriggerZone[] _triggerZones=[];
+
     private readonly HashSet<Guid> _insideTriggers = new();
     // Only the restored checkpoint needs boundary tolerance: its saved swept contact may
     // be exactly touching rather than positively overlapping. 0.002 covers native float
@@ -73,28 +79,58 @@ internal sealed partial class EngineRuntimeService
         _triggerEvents.Clear();
         _discardedTriggerEvents = 0;
         _triggerZones = _movingBox.Length == 0 ? [] : _boxes
-            .Where(pair => pair.Key != player && (shape.IsTrigger || pair.Value.Shape.IsTrigger) &&
-                shape.CanCollide(pair.Value.Shape))
-            .OrderBy(pair => pair.Value.Shape.TriggerAction == 3 ? 8 : pair.Value.Shape.TriggerAction).ThenBy(pair => pair.Key)
-            .Select(pair => (pair.Key, new CollisionIndex(pair.Value.Parts))).ToArray();
+            .Where(pair => pair.Key != player && !_separateTriggerZones.ContainsKey(pair.Key) &&
+                (shape.IsTrigger || pair.Value.Shape.IsTrigger) && shape.CanCollide(pair.Value.Shape))
+            .Select(pair=>new RuntimeTriggerZone(pair.Key,new CollisionIndex(pair.Value.Parts),
+                pair.Value.Shape.TriggerAction,pair.Value.Shape.TriggerAmount,pair.Value.Shape.TargetScene))
+            .Concat(_separateTriggerZones.Where(pair=>pair.Key!=player&&shape.CanCollide(pair.Value.SensorShape()))
+                .Select(pair=>
+                {
+                    var pose=ReadSeparateTriggerPose(pair.Key);
+                    return new RuntimeTriggerZone(pair.Key,new CollisionIndex(pair.Value.Parts(pose)),0,0,null,pair.Value,pose);
+                }))
+            .OrderBy(zone=>zone.Action==3?8:zone.Action).ThenBy(zone=>zone.Id).ToArray();
         // Spawn inside a portal without immediately bouncing back. Leave and re-enter to activate.
         foreach (var zone in _triggerZones)
-            if (_boxes[zone.Id].Shape.TriggerAction == 7 && HasTriggerOverlap(zone.Index, origin))
+            if (zone.Action == 7 && HasTriggerOverlap(zone.Index, origin))
                 _insideTriggers.Add(zone.Id);
-        _goalCount = _triggerZones.Count(zone => _boxes[zone.Id].Shape.TriggerAction == 1);
-        _hasHealthZones = _triggerZones.Any(zone => _boxes[zone.Id].Shape.TriggerAction is 4 or 5);
+        _goalCount = _triggerZones.Count(zone => zone.Action == 1);
+        _hasHealthZones = _triggerZones.Any(zone => zone.Action is 4 or 5);
+    }
+
+    /// <summary>Reads the exact live owner's native transform; no sprite or collision body is required.</summary>
+    private ForgeTransform2D ReadSeparateTriggerPose(Guid id)
+    {
+        if(!_entityIndex.TryGetHandle(id,out ulong handle))throw new InvalidDataException("Trigger zone owner is missing.");
+        var transform=new ForgeAbiTransform2D{StructSize=Transform2DSize};
+        ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine,_world,handle,ref transform),"Forge_GetEntityTransform2D");
+        return new(transform.PositionX,transform.PositionY,transform.RotationDegrees,transform.ScaleX,transform.ScaleY);
+    }
+
+    /// <summary>Sample the moving zone at each executed simulation slice and rebuild only changed indexes.</summary>
+    private void RefreshSeparateTriggerZones()
+    {
+        if(_separateTriggerZones.Count==0)return;
+        for(int i=0;i<_triggerZones.Length;i++)
+        {
+            var zone=_triggerZones[i];
+            if(zone.Separate is not {} settings)continue;
+            var pose=ReadSeparateTriggerPose(zone.Id);
+            if(zone.Pose==pose)continue;
+            _triggerZones[i]=zone with{Index=new CollisionIndex(settings.Parts(pose)),Pose=pose};
+        }
     }
 
     /// <summary>Keeps the latest 256 transitions per drain, without unbounded event allocation.</summary>
-    private void QueueTrigger(Guid other, bool entered, Vector position)
+    private void QueueTrigger(RuntimeTriggerZone zone, bool entered, Vector position)
     {
+        Guid other=zone.Id;
         // Apply actions before log truncation. A collected item disappears only in this session.
         if (!GameEnded && PendingScene is null) ObserveLogicTrigger(other, entered);
         if (entered && !GameEnded && PendingScene is null)
         {
-            var shape = _boxes[other].Shape;
             // A graph terminal outcome suppresses this trigger's preset action.
-            switch (shape.TriggerAction)
+            switch (zone.Action)
             {
                 case 1:
                     _collected.Add(other);
@@ -102,19 +138,19 @@ internal sealed partial class EngineRuntimeService
                     break;
                 case 2: PlayerHealth = 0; GameLost = true; break;
                 case 4:
-                    PlayerHealth = Math.Max(0, PlayerHealth - shape.TriggerAmount);
+                    PlayerHealth = Math.Max(0, PlayerHealth - zone.Amount);
                     GameLost = PlayerHealth == 0;
                     break;
                 case 5:
                     if (PlayerHealth < 100 && _consumedHealing.Add(other))
-                        PlayerHealth = Math.Min(100, PlayerHealth + shape.TriggerAmount);
+                        PlayerHealth = Math.Min(100, PlayerHealth + zone.Amount);
                     break;
                 case 6:
                     _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
                     CheckpointRevision++;
                     break;
                 case 7:
-                    PendingScene = shape.TargetScene;
+                    PendingScene = zone.TargetScene;
                     break;
                 case 3:
                     GameWon = _collected.Count == _goalCount;
@@ -167,9 +203,9 @@ internal sealed partial class EngineRuntimeService
     {
         // Resolve entries in swept path order rather than applying a later pickup before damage.
         // Equal-time entries retain the deterministic zone order from ConfigureTriggers.
-        List<(double Time, Guid Id, bool Entered)>? transitions = null;
-        void Record(double time, Guid id, bool entered) =>
-            (transitions ??= new()).Add((time, id, entered));
+        List<(double Time, RuntimeTriggerZone Zone, bool Entered)>? transitions = null;
+        void Record(double time, RuntimeTriggerZone zone, bool entered) =>
+            (transitions ??= new()).Add((time, zone, entered));
 
         foreach (var zone in _triggerZones)
         {
@@ -188,7 +224,7 @@ internal sealed partial class EngineRuntimeService
                 if (!after)
                 {
                     _insideTriggers.Remove(zone.Id);
-                    Record(1, zone.Id, false);
+                    Record(1, zone, false);
                 }
                 continue;
             }
@@ -204,17 +240,17 @@ internal sealed partial class EngineRuntimeService
             if (after)
             {
                 _insideTriggers.Add(zone.Id);
-                Record(time, zone.Id, true);
+                Record(time, zone, true);
             }
             else if (time < 1)
             {
-                Record(time, zone.Id, true);
-                Record(1, zone.Id, false);
+                Record(time, zone, true);
+                Record(1, zone, false);
             }
         }
         if (transitions is null) return;
         // OrderBy is stable. Exits at the endpoint keep the existing enter/exit contract.
         foreach (var transition in transitions.OrderBy(t => t.Time))
-            QueueTrigger(transition.Id, transition.Entered, from + (to - from) * transition.Time);
+            QueueTrigger(transition.Zone, transition.Entered, from + (to - from) * transition.Time);
     }
 }

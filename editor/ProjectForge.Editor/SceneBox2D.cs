@@ -182,6 +182,8 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         var components = entity.Components.Where(c => c.TypeId != TypeId).ToList();
         if (box is { } b)
         {
+            if(b.IsTrigger&&entity.Components.Any(c=>c.TypeId==SceneTriggerZone2D.TypeId))
+                throw new InvalidDataException(EditorLocalization.Get("TriggerZoneConflict"));
             bool variable = b.Mask != null && b.Mask.Length != Side * Side;
             if (b.HasMotionSettings && !b.Dynamic) throw new InvalidDataException("Motion settings require a dynamic body.");
             if (b.Dynamic && b.IsTrigger) throw new InvalidDataException("A dynamic collider cannot be a trigger.");

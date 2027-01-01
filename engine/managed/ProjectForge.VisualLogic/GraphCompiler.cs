@@ -505,7 +505,7 @@ public static class GraphCompiler
     private const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, IReadOnlySet<Guid>? sceneNativeSensors = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -1430,7 +1430,7 @@ public static class GraphCompiler
                 if (first == second || (sceneEntities is not null && (!sceneEntities.Contains(first) || !sceneEntities.Contains(second))) ||
                     (dynamicBodies is not null && !dynamicBodies.Contains(sensor ? second : first)) ||
                     (solidBodies is not null && (!solidBodies.Contains(second) || (!sensor && !solidBodies.Contains(first)))) ||
-                    (sensor && sceneTriggers is not null && !sceneTriggers.Contains(first)))
+                    (sensor && (sceneNativeSensors ?? sceneTriggers) is { } sensors && !sensors.Contains(first)))
                     throw Error("GRAPH_REFERENCE", node.Id, sensor
                         ? "Sensor event needs an enabled sensor and a different dynamic visitor."
                         : "Contact event needs a dynamic body and a different enabled solid body.");

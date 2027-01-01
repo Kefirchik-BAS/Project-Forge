@@ -14,7 +14,7 @@ public partial class MainWindow
         var existing = entity is null ? null : SceneShadow2D.Read(entity);
         SetShadowFields(existing ?? ShadowBox2D.Default);
         bool enabled = entity is not null;
-        ShadowWidthInput.IsEnabled = ShadowHeightInput.IsEnabled = ShadowOffsetXInput.IsEnabled =
+        ShadowQualityInput.IsEnabled = ShadowWidthInput.IsEnabled = ShadowHeightInput.IsEnabled = ShadowOffsetXInput.IsEnabled =
             ShadowOffsetYInput.IsEnabled = ApplyShadowBox.IsEnabled = enabled;
         RemoveShadowBox.IsEnabled = existing.HasValue;
         ShadowFromCollider.IsEnabled = entity is not null && SceneBox2D.Read(entity).HasValue;
@@ -24,6 +24,7 @@ public partial class MainWindow
     /// <summary>Writes invariant integer draft fields; the caller explicitly applies changes separately.</summary>
     private void SetShadowFields(ShadowBox2D box)
     {
+        ShadowQualityInput.SelectedIndex=box.Quality;
         ShadowWidthInput.Text = box.Width.ToString(CultureInfo.InvariantCulture);
         ShadowHeightInput.Text = box.Height.ToString(CultureInfo.InvariantCulture);
         ShadowOffsetXInput.Text = box.OffsetX.ToString(CultureInfo.InvariantCulture);
@@ -36,7 +37,7 @@ public partial class MainWindow
         var entity = _currentScene?.Entities.FirstOrDefault(e => e.Id == _selectedEntityId);
         if (entity is null || SceneBox2D.Read(entity) is not { } box) return;
         var draft = new ShadowBox2D((int)Math.Round(box.Width), (int)Math.Round(box.Height),
-            (int)Math.Round(box.OffsetX), (int)Math.Round(box.OffsetY));
+            (int)Math.Round(box.OffsetX), (int)Math.Round(box.OffsetY), Math.Max(0,ShadowQualityInput.SelectedIndex));
         if (!draft.IsValid) { SetStatus(EditorLocalization.Get("ShadowInvalid")); return; }
         SetShadowFields(draft);
         SetStatus(EditorLocalization.Get("ShadowDraftCopied"));
@@ -56,7 +57,7 @@ public partial class MainWindow
                 !int.TryParse(ShadowHeightInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int height) ||
                 !int.TryParse(ShadowOffsetXInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int x) ||
                 !int.TryParse(ShadowOffsetYInput.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int y) ||
-                !(next = new ShadowBox2D(width, height, x, y)).Value.IsValid)
+                !(next = new ShadowBox2D(width, height, x, y, ShadowQualityInput.SelectedIndex)).Value.IsValid)
             { SetStatus(EditorLocalization.Get("ShadowInvalid")); return; }
         }
         if (SceneShadow2D.Read(entity) == next) return;

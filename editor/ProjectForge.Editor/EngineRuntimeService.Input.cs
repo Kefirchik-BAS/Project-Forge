@@ -68,6 +68,7 @@ internal sealed partial class EngineRuntimeService
             ConfigureTriggers(selected.Id, box.Shape, offset);
             RestoreCheckpoint(checkpoint);
             StartLogic();
+            RefreshSeparateTriggerZones();
             ObserveTriggers(offset, offset);
             ControlledName = selected.Name;
             return;
@@ -140,6 +141,7 @@ internal sealed partial class EngineRuntimeService
     private bool MovePreviewObject(uint steps)
     {
         if (_controlledEntity == 0 || steps == 0) return false;
+        RefreshSeparateTriggerZones();
         if (_physicsEnabled) return ObserveBody();
         int x = _hasFocus ? Held(4) - Held(2) : 0;
         int y = _hasFocus ? Held(3) - Held(1) : 0;

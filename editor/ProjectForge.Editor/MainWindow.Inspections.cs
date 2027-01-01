@@ -13,7 +13,7 @@ public partial class MainWindow
         if (!CanUseResources() || _currentProject is not { } project) return;
         var active = _currentScene;
         var target = await new ProjectInspectionWindow(token => _projectService.InspectProjectAsync(project, active, token),
-            allowGraphNavigation: !HasChanges,
+            allowGraphNavigation: true,
             repairablePortals: active?.Entities.Where(entity => entity.Enabled && entity.PrefabInstance is null && !_fixedObjects.Contains(entity.Id))
                 .Select(entity => entity.Id).ToHashSet(), allowCrossSceneNavigation: !HasChanges)
             .ShowDialog<ProjectInspectionTarget?>(this);

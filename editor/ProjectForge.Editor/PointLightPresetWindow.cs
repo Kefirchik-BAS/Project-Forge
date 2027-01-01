@@ -122,11 +122,11 @@ internal sealed class PointLightPresetWindow : Window
     internal static SKBitmap RenderSample(LightMap2D map,PointLight2D light,int ambient,double rotation)
     {
         var mask=map.Get(new Rect(-600,-375,1200,750),ambient,[new(0,0,light,rotation)]);
-        var image=new SKBitmap(LightMap2D.Width,LightMap2D.Height);
+        var image=new SKBitmap(map.PixelWidth,map.PixelHeight);
         for(int y=0;y<image.Height;y++)
         for(int x=0;x<image.Width;x++)
         {
-            byte ground=(byte)(((x/10+y/10)%2==0)?138:159);
+            byte ground=(byte)(((x*LightMap2D.Width/image.Width/10+y*LightMap2D.Height/image.Height/10)%2==0)?138:159);
             int i=(y*image.Width+x)*4;
             int a=mask?[i+3]??0;
             byte Mix(int offset)=>(byte)(((mask?[i+offset]??0)*a+ground*(255-a)+127)/255);
