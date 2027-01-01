@@ -253,7 +253,7 @@ internal sealed partial class GraphEditorWindow : Window
         var physicalBodies3D = ProjectService.GraphPhysicalBodies3D(scene);
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
         var restored = session?.Find(scene.SceneId);
-        _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds, explicitEnd:false) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds));
+        _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds, explicitEnd:false,nativeSensors:colliders.NativeSensors) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds,colliders.NativeSensors));
         // An unopened graph starts clean; recipe insertion below is an authored draft change.
         _baseline = restored?.Baseline ?? _draft.Document;
         Title = T("GraphEditor") + " · " + scene.Name;
@@ -2650,7 +2650,7 @@ internal sealed partial class GraphEditorWindow : Window
             Choice[] SelectChoices(HashSet<Guid> ids) => _scene.Entities.Where(e => ids.Contains(e.Id))
                 .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
-            var first = SelectChoices(sensor ? ProjectService.GraphTriggers(_scene).Intersect(ProjectService.GraphEntities(_scene)).ToHashSet() : dynamicBodies);
+            var first = SelectChoices(sensor ? ProjectService.GraphNativeSensors(_scene).Intersect(ProjectService.GraphEntities(_scene)).ToHashSet() : dynamicBodies);
             var second = SelectChoices(sensor ? dynamicBodies : solids);
             var targetChoices = second.Where(c => c.Id != SceneGraphDraft.ReadId(node, "entity_id")).ToArray();
             reference = new ComboBox { Name = "ContactBodyInput", ItemsSource = first,

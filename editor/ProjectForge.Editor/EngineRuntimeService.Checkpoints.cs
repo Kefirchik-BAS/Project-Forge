@@ -68,13 +68,13 @@ internal sealed partial class EngineRuntimeService
     private void RestoreCheckpoint(PreviewCheckpoint? checkpoint)
     {
         if (checkpoint is not { } saved || saved.Player != _controlledId ||
-            !_triggerZones.Any(zone => zone.Id == saved.Zone)) return;
+            !_triggerZones.Any(zone => zone.Id == saved.Zone && zone.Action == 6)) return;
 
         var pickups = saved.Collected.ToHashSet();
         var healing = saved.UsedHealing.ToHashSet();
         foreach (var zone in _triggerZones)
         {
-            int mode = _boxes[zone.Id].Shape.TriggerAction;
+            int mode = zone.Action;
             if (mode == 1 && pickups.Contains(zone.Id)) _collected.Add(zone.Id);
             if (mode == 5 && healing.Contains(zone.Id)) _consumedHealing.Add(zone.Id);
         }

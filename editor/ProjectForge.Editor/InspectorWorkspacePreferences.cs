@@ -17,13 +17,13 @@ internal sealed class InspectorWorkspacePreferences
     private static readonly HashSet<string> OptionalCards = new(StringComparer.Ordinal)
     {
         "HeadingSpriteAssets", "SpritePresentationHeading", "DecorHeading", "PlayerHeading",
-        "CameraHeading", "ColliderHeader", "LightHeading", "ParticleHeading", "HeadingAnimation"
+        "CameraHeading", "ColliderHeader", "TriggerZoneHeading", "LightHeading", "ParticleHeading", "HeadingAnimation"
     };
     // Stable identifiers, independent of language and project; only tagged inspector sections are allowed.
     internal static IReadOnlyList<string> FavoriteSections { get; } = Array.AsReadOnly(new[]
     {
         "HeadingObject", "SpritePresentationHeading", "DecorHeading", "PlayerHeading", "CameraHeading",
-        "ColliderHeader", "HeadingTransform", "HeadingSpriteAssets", "LightHeading",
+        "ColliderHeader", "TriggerZoneHeading", "HeadingTransform", "HeadingSpriteAssets", "LightHeading",
         "ParticleHeading", "HeadingAnimation"
     });
     private readonly HashSet<string> _favorites = new(StringComparer.Ordinal);

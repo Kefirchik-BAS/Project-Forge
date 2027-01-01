@@ -121,6 +121,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
             var allEntities = sceneEntities.ToArray();
             SceneDistanceJoint2D.ValidateScene(allEntities);
             SceneParticleEmitter.ValidateScene(allEntities);
+            SceneTriggerZone2D.ValidateScene(allEntities);
             var startupAnimations=UseStartupAnimationProjection(allEntities)?
                 new Dictionary<ForgeSceneEntity,SceneAnimationLibrary>(ReferenceEqualityComparer.Instance):null;
             SceneSpriteRegion.ValidateAssets(root,allEntities,startupAnimations);
@@ -152,6 +153,12 @@ internal sealed partial class EngineRuntimeService : IDisposable
                 var sceneEntity=enabledEntities[i];
                 if((startupBodies is null?SceneBox2D.Read(sceneEntity):startupBodies[i]) is { } box)
                     _boxes[sceneEntity.Id] = (box, box.Parts(ForgeSceneTransform2D.Read(sceneEntity)));
+                if(SceneTriggerZone2D.Read(sceneEntity) is {} zone)
+                {
+                    _separateTriggerZones.Add(sceneEntity.Id,zone);
+                    if(sceneEntity.Components.All(c=>c.TypeId is "forge.transform2d" or SceneTriggerZone2D.TypeId or SceneParticleEmitter.TypeId or SceneLighting2D.TypeId or SceneShadow2D.TypeId))
+                        _triggerZoneOnlyEntities.Add(sceneEntity.Id);
+                }
                 var uuidBytes = Convert.FromHexString(sceneEntity.Id.ToString("N"));
                 var uuidPointer = Marshal.AllocHGlobal(16);
                 ulong entityHandle;
@@ -263,7 +270,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         ThrowIfDisposed();
         // Split platform and timer worlds to preserve event ordering within the native five-step catch-up budget.
         ResetLogicBudget();
-        if ((!LogicBreakpointArmed && _behaviourRuntime is null && _particleHandles.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasAnimationMarkerBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
+        if ((!LogicBreakpointArmed && _behaviourRuntime is null && _particleHandles.Count == 0 && _separateTriggerZones.Count == 0 && _platforms.Count == 0 && !PlatformControls && !HasAutomaticMotionClip && !_hasCompletionTransitions && _logic?.HasAnimationCompletionBindings != true && _logic?.HasAnimationMarkerBindings != true && _logic?.HasTimers != true && _logic?.HasKeyBindings != true && _logic?.HasUiBindings != true && _logic?.HasMovementBindings != true && !HasGraphContactBindings && !HasGraphContactBindings3D && !HasScene3DCharacter) ||
             frameDeltaSeconds <= 1.0 / 60 || !double.IsFinite(frameDeltaSeconds))
             return UpdateSlice(frameDeltaSeconds);
         double remaining = Math.Min(frameDeltaSeconds, 5.0 / 60);

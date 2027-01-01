@@ -1424,6 +1424,51 @@
               <Button x:Name="DistanceJointButton" Content="{DynamicResource JointHeader}" Click="OnDistanceJointClick" HorizontalAlignment="Stretch"/>
             </StackPanel>
           </StackPanel></Expander></Border>
+          <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="TriggerZoneHeading" ToolTip.Tip="{DynamicResource HelpTriggerZoneHeading}"><Expander.Header>
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
+                <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.5" Data="M4,4 L20,4 20,20 4,20 Z M8,12 H16 M12,8 V16"/>
+                <TextBlock Grid.Column="1" Text="{DynamicResource TriggerZoneHeading}" VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <Button Grid.Column="2" Content="?" Padding="4,1" MinWidth="21" MinHeight="22" Tag="TriggerZoneHeading" Click="OnInspectorHelpClick" ToolTip.Tip="{DynamicResource HelpTriggerZoneHeading}"/>
+              </Grid>
+            </Expander.Header>
+            <StackPanel Spacing="6">
+              <TextBlock Text="{DynamicResource HelpTriggerZoneHeading}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBlock x:Name="ZoneStatus" Text="{DynamicResource TriggerZoneNone}" TextWrapping="Wrap" FontSize="11"/>
+              <StackPanel x:Name="TriggerZoneFields" Spacing="6" IsEnabled="False">
+                <Button x:Name="ZoneFitSprite" Content="{DynamicResource SpriteBoundsFit}" IsVisible="False" IsEnabled="False" Click="OnFitTriggerZoneClick" HorizontalAlignment="Stretch"/>
+                <TextBlock Text="{DynamicResource BoxSize}" FontSize="11"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="5"><TextBox x:Name="ZoneWidthInput" Text="64"/><TextBox Grid.Column="1" x:Name="ZoneHeightInput" Text="64"/></Grid>
+                <TextBlock Text="{DynamicResource ColliderOffset}" FontSize="11"/>
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="5"><TextBox x:Name="ZoneOffsetXInput" Text="0"/><TextBox Grid.Column="1" x:Name="ZoneOffsetYInput" Text="0"/></Grid>
+                <TextBlock Text="{DynamicResource ColliderLayer}" FontSize="11"/>
+                <ComboBox x:Name="ZoneLayerChoice" SelectedIndex="0" HorizontalAlignment="Stretch">
+                  <ComboBoxItem Content="1"/>
+                  <ComboBoxItem Content="2"/>
+                  <ComboBoxItem Content="3"/>
+                  <ComboBoxItem Content="4"/>
+                  <ComboBoxItem Content="5"/>
+                  <ComboBoxItem Content="6"/>
+                  <ComboBoxItem Content="7"/>
+                  <ComboBoxItem Content="8"/>
+                </ComboBox>
+                <TextBlock Text="{DynamicResource ColliderFilter}" FontSize="11"/><WrapPanel>
+                  <CheckBox x:Name="ZoneFilter1" Content="1" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter2" Content="2" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter3" Content="3" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter4" Content="4" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter5" Content="5" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter6" Content="6" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter7" Content="7" IsChecked="True" Margin="2"/>
+                  <CheckBox x:Name="ZoneFilter8" Content="8" IsChecked="True" Margin="2"/>
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                  <Button x:Name="ZoneApply" Content="{DynamicResource TriggerZoneApply}" Click="OnTriggerZoneApplyClick"/>
+                  <Button Grid.Column="1" x:Name="ZoneRemove" Content="{DynamicResource ButtonDelete}" Click="OnTriggerZoneApplyClick" IsEnabled="False"/>
+                </Grid>
+              </StackPanel>
+              <Button x:Name="ZoneOpenGraph" Content="{DynamicResource GraphEditor}" IsEnabled="False" Click="OnTriggerZoneGraphClick"/>
+            </StackPanel>
+          </Expander></Border>
           <Border Classes="property-section"><Expander IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Tag="LightHeading" ToolTip.Tip="{DynamicResource HelpLightHeading}"><Expander.Header>
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5" Margin="0,0,3,0">
                 <Path Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.5" Data="M12,3 L12,6 M3,12 L6,12 M18,12 L21,12 M12,8 A4,4 0 1 1 12,16 A4,4 0 1 1 12,8"/>

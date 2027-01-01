@@ -27,9 +27,10 @@ public partial class MainWindow
         if (ForgeSceneTransform2D.Read(updated) == ForgeSceneTransform2D.Read(entity) &&
             SceneBox2D.Read(updated) == SceneBox2D.Read(entity) &&
             SceneLighting2D.Read(updated) == SceneLighting2D.Read(entity) &&
-            SceneShadow2D.Read(updated) == SceneShadow2D.Read(entity)) return;
+            SceneShadow2D.Read(updated) == SceneShadow2D.Read(entity) &&
+            SceneTriggerZone2D.Read(updated)==SceneTriggerZone2D.Read(entity)) return;
         var entities=scene.Entities.Select(e=>e.Id==id?updated:e).ToArray();
-        try { ProjectService.ValidateLinkedPrefabScene(entities);SceneLighting2D.Validate(entities);SceneShadow2D.Validate(entities); }
+        try { ProjectService.ValidateLinkedPrefabScene(entities);SceneLighting2D.Validate(entities);SceneShadow2D.Validate(entities);SceneTriggerZone2D.ValidateScene(entities); }
         catch(InvalidDataException error){SetStatus(error.Message,warning:true);return;}
         RememberScene();
         _currentScene = scene with { Entities = entities };

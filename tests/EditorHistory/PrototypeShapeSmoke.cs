@@ -1351,6 +1351,30 @@ public partial class MainWindow
             SceneShadow2D.Read(layerEdit.Entity)!=(oldShadow with{Width=64,Height=128,OffsetX=0,OffsetY=0})||
             !ReferenceEquals(lightingBaseline,_currentScene))throw new Exception("Object layer fit lost draft or mutated scene before save.");
         MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Lighting fixture undo.");
+        // Reveal an independent zone on a sprite which already has a solid body.
+        RefreshHierarchy(square.Id);
+        if(InspectorIdentity(square.Id) is not {} zoneIdentity)throw new Exception("No inspector identity.");
+        _openedParameters.Reveal(zoneIdentity,"TriggerZoneHeading");RefreshHierarchy(square.Id);
+        var zoneSection=InspectorScrollViewer.GetLogicalDescendants().OfType<Expander>().Single(section=>Equals(section.Tag,"TriggerZoneHeading"));
+        zoneSection.IsExpanded=true;
+        await Until(()=>ZoneFitSprite.IsEffectivelyVisible&&ZoneFitSprite.IsEnabled,"Independent zone fit unavailable.");
+        Click(ZoneFitSprite);
+        var zoneBaseline=_currentScene!;
+        var fittedZone=new SceneTriggerZone2D(64,128);
+        if(SceneTriggerZone2D.Read(Square())!=fittedZone||SceneBox2D.Read(Square())!=rectangular)
+            throw new Exception("Zone fit replaced or modified the collider.");
+        var zoneWindow=new ObjectLayerEditorWindow(Square(),GetSpriteBitmap(ForgeSceneSprite2D.ReadAssetPath(Square())!),new Size(64,128));
+        var zoneResult=zoneWindow.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);
+        await Until(()=>zoneWindow.IsVisible,"Zone editor did not open.");
+        zoneWindow.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ObjectLayerPicker").SelectedIndex=3;
+        zoneWindow.GetVisualDescendants().OfType<TextBox>().Single(c=>c.Name=="ObjectLayerValue2").Text="36";
+        Click(zoneWindow.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="ObjectLayerFitSprite"));
+        Click(zoneWindow.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="ObjectLayerSave"));
+        var zoneEdit=await zoneResult;
+        if(zoneEdit is not {} editedZone||SceneTriggerZone2D.Read(editedZone.Entity)!=fittedZone||editedZone.Box!=rectangular||
+            !ReferenceEquals(zoneBaseline,_currentScene))throw new Exception("Zone layer fit damaged other settings or scene draft.");
+        MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Zone fit should be one Undo.");
+
         await Task.Delay(120);CaptureEditorView("prototype-collider-fit");
         var expectedSquareBox=SceneBox2D.Read(Square());var expectedCircleBox=SceneBox2D.Read(Circle());
         if(!File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes)||

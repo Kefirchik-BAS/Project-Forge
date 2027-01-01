@@ -393,6 +393,7 @@ public sealed partial class ProjectService
         SceneParticleEmitter.ValidateScene(entities);
         SceneLighting2D.Validate(entities);
         SceneShadow2D.Validate(entities);
+        SceneTriggerZone2D.ValidateScene(entities);
         _ = SceneHierarchy2D.Validate(entities);
 #if FORGE_EDITOR_TEST
         if(MeasureJointSceneValidationForSmoke)

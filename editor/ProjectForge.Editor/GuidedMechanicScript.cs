@@ -48,10 +48,10 @@ internal static class GuidedMechanicScript
         var physical3D=ProjectService.GraphPhysicalBodies3D(scene);var position3D=ProjectService.GraphPositionTargets3D(scene);
         var draft=source is null?SceneGraphDraft.Create(scene.Name,colliders.Triggers,targetIds,entities,buttons,hud,animation.Animations,
             animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
-            animation.Markers,hudTexts,behaviours,explicitEnd:false):
+            animation.Markers,hudTexts,behaviours,explicitEnd:false,nativeSensors:colliders.NativeSensors):
             new SceneGraphDraft(source.Document,colliders.Triggers,targetIds,entities,buttons,hud,animation.Animations,
             animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
-            animation.Markers,hudTexts,behaviours);
+            animation.Markers,hudTexts,behaviours,nativeSensors:colliders.NativeSensors);
         var baseline=draft.Document;
         Guid entry=selection.Recipe switch
         {
