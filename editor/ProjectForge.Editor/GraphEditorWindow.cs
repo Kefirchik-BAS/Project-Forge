@@ -3201,7 +3201,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Stage integer changes on the card. Only Enter commits the draft, in one undo step.</summary>
     private void EditCardInteger(Canvas content,double width,double height,string name,string initial,string label,Action<int> commit)
     {
-        if(content.Children.OfType<TextBox>().Any() || content.GetVisualRoot() is null)return;
+        if(content.Children.OfType<TextBox>().Any() || TopLevel.GetTopLevel(content) is null)return;
         var source=_draft.Document;
         var culture=System.Globalization.CultureInfo.InvariantCulture;
         double span=Math.Clamp(width-12,96,220),left=(width-span)/2,top=Math.Max(0,(height-32)/2);
