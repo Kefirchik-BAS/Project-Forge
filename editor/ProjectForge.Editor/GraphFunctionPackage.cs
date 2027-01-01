@@ -4,7 +4,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>A detached, self-contained copy of a function and its transitive local dependencies.
-/// Only parameter-local arithmetic, branches and text messages are portable in this first project-library slice.</summary>
+/// Parameter-local arithmetic, branches, shared session operations and text messages are portable in this first project-library slice.</summary>
 internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Functions,GraphNode[] Nodes,
     GraphConnection[] Connections,Dictionary<Guid,string> Notes)
 {
@@ -59,10 +59,11 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
         return package;
     }
 
-    /// <summary>Reject all scene entities, game state, session keys, assets, and external variables at the portability boundary.</summary>
+    /// <summary>Reject scene entities, direct world operations, assets, and external variables at the portability boundary.</summary>
     private static bool PortableNode(string type)=>GraphNodeTypes.IsInteger(type)||
         type is GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.CallFunction or
-            GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage;
+            GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage or
+            GraphNodeTypes.BranchSessionInt or GraphNodeTypes.CommandSessionInt;
 
     /// <summary>Compile the closed package with an artificial entry/call/exit and no graph variables or scene dependencies.</summary>
     internal void Validate() => CompileIsolated(null);

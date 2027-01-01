@@ -79,13 +79,14 @@ internal sealed partial class GraphEditorWindow
             action.Click+=(_,_)=>{_selected=node.Id;Avalonia.Threading.Dispatcher.UIThread.Post(()=>Edit(item.Parameter,item.Binding));};
             menu.Items.Add(action);
         }
-        if(literals.Length==1)summary.DoubleTapped+=(_,e)=>{Edit(literals[0].Parameter,literals[0].Binding);e.Handled=true;};
+        if(function.Inputs.Length==1&&function.Outputs.Length==0&&literals.Length==1)summary.DoubleTapped+=(_,e)=>{Edit(literals[0].Parameter,literals[0].Binding);e.Handled=true;};
     }
 
     /// <summary>Show caller-local variable, literal or default input bindings and explicit output destinations.</summary>
-    private void BuildCallParameterEditor(GraphNode node,ComboBox target,GraphFunction[] functions)
+    private void BuildCallParameterEditor(GraphNode node,ComboBox target,GraphFunction[] functions,StackPanel? inline=null,Action? finished=null)
     {
         var panel=new StackPanel{Spacing=5};
+        var initialDocument=_draft.Document;
         var inputEditors=new List<(Guid Id,ComboBox Source,TextBox Literal)>();
         var outputEditors=new List<(Guid Id,ComboBox Target)>();
         var variables=_draft.VariablesForNode(node.Id);
@@ -137,14 +138,15 @@ internal sealed partial class GraphEditorWindow
             }
         }
         target.SelectionChanged+=(_,_)=>Rebuild();Rebuild();
-        if(functions.Any(f=>f.Id==original))
+        if(inline is null&&functions.Any(f=>f.Id==original))
         {
             var configure=MakeButton("GraphEditCall",async()=>await ConfigureExistingCallAsync(node.Id));
             configure.Name="GraphCallConfigure";_inspector.Children.Add(configure);
         }
-        _inspector.Children.Add(panel);
+        (inline??_inspector).Children.Add(panel);
         var apply=MakeButton("GraphApply",()=>TryEdit(()=>
         {
+            if(inline is not null&&!ReferenceEquals(initialDocument,_draft.Document))throw new InvalidOperationException(T("GraphVariableDropStale"));
             if(target.SelectedItem is not Choice selected)throw new InvalidOperationException(T("GraphFunctionMissing"));
             var inputs=new Dictionary<Guid,JsonElement>();var outputs=new Dictionary<Guid,Guid>();
             foreach(var row in inputEditors)
@@ -159,8 +161,8 @@ internal sealed partial class GraphEditorWindow
             }
             foreach(var row in outputEditors)
                 if(row.Target.SelectedItem is Choice choice&&choice.Id!=Guid.Empty)outputs[row.Id]=choice.Id;
-            _draft.SetFunctionCall(node.Id,selected.Id,inputs,outputs);Refresh();
+            _draft.SetFunctionCall(node.Id,selected.Id,inputs,outputs);finished?.Invoke();Refresh();
         }));
-        apply.Name="GraphFunctionApply";_inspector.Children.Add(apply);
+        apply.Name="GraphFunctionApply";(inline??_inspector).Children.Add(apply);
     }
 }

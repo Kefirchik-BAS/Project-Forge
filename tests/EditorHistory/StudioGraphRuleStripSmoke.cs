@@ -16,6 +16,20 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Studio variable focus");
         var scene=await _projectService.LoadMainSceneAsync(project);
+        // Save, reopen and run the actual shared branch with distinct call values and independent session state.
+        {
+            var spend=GraphEventCatalog.Build(MessageGraph("Source"),"Trade","subtract","Inventory.Count");
+            await GraphEventCatalog.SaveAsync(project,spend);
+            var saved=(await GraphEventCatalog.ReadAsync(project)).Rows.Single().Package!;
+            var wallet=new GraphSessionState();
+            wallet.TryWrite("Inventory.Count",5);
+            foreach(int price in new[]{-1,8,3})
+            {
+                var graph=saved.CreateIsolatedDocument(new Dictionary<Guid,int>{{saved.Root.Inputs.Single().Id,price}});
+                GraphCompiler.Compile(graph).Instantiate(session:wallet).Start();
+                if(wallet.Read("Inventory.Count")!=(price==3?2:5))throw new Exception("Invalid user event branch result");
+            }
+        }
         // Exercise the same conversation compiler used by the board, including session gating and one-step undo.
         var talk=new SceneGraphDraft(MessageGraph("Conversation"),[]);
         var originalTalk=GraphJson.Serialize(talk.Document);
@@ -136,6 +150,16 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            Click(Find<Button>("UserEventCatalog"));
+            for(int wait=0;wait<100&&!window.OwnedWindows.Any(w=>w.Name=="EventShelfWindow");wait++)await Task.Delay(30);
+            var shelf=window.OwnedWindows.Single(w=>w.Name=="EventShelfWindow");
+            await Task.Delay(100);
+            var searchEvent=shelf.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="EventSearch");
+            searchEvent.Text="Trade";
+            await Task.Delay(100);
+            var savedEvents=shelf.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="EventCatalogList");
+            if(savedEvents.ItemCount!=1)throw new Exception("Saved event search did not isolate the project script");
+            CaptureTestWindow(shelf,"studio-graph-user-events");shelf.Close();await Task.Delay(80);
             string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
             string Constant(int v)=>EditorLocalization.Format("GraphIntConstant",v.ToString(System.Globalization.CultureInfo.InvariantCulture));
             string setSummary="Int32 · "+Constant(5)+" → "+Variable("Очки");
