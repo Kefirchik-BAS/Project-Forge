@@ -14,6 +14,8 @@ public partial class MainWindow
     /// <summary>Exercise the actual compact group inspector and exact component presence/absence filters.</summary>
     private async Task VerifyStudioGroupDashboardAsync(DirectoryInfo root)
     {
+        await VerifyGroupSpriteSizeAsync(root);
+        await VerifyGroupBoundsLayoutAsync(root);
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var project=await _projectService.CreateAsync(root.FullName,"Группа объектов");
         var scene=await _projectService.LoadMainSceneAsync(project);

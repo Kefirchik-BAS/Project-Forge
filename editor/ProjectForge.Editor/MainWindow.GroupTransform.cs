@@ -18,9 +18,11 @@ public partial class MainWindow
             editable;
         GroupPhysicsButton.IsVisible = group;
         var groupIds = _groupSelection.ToHashSet();
+        RefreshGroupSpriteSizeActions(group,editable,groupIds);
         bool hasCollider = group && _currentScene is { } scene &&
             scene.Entities.Any(entity => groupIds.Contains(entity.Id) && entity.Components.Any(c => c.TypeId == SceneBox2D.TypeId));
         GroupPhysicsButton.IsEnabled = GroupPhysicsMenu.IsEnabled = editable && hasCollider;
+        RefreshGroupBoundsLayoutActions(group,editable,groupIds);
         RefreshGroupColliderActions(group, editable);
         RefreshGroupColliderCopyActions(group, editable, hasCollider);
         RefreshGroupEffectActions(group,editable,groupIds);

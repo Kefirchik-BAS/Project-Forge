@@ -81,9 +81,11 @@ public partial class MainWindow
                 ("HierarchyGroupTitle",HierarchyGroupMenu,OnHierarchyGroupClick),
                 ("GroupRenameTitle",GroupRenameMenu,OnGroupRenameClick),
                 ("GroupTransformTitle",GroupTransformMenu,OnGroupTransformClick),
+                ("GroupSpriteSizeTitle",GroupSpriteSizeMenu,OnGroupSpriteSizeClick),
                 ("GroupPivotTitle",GroupPivotMenu,OnGroupPivotClick),
                 ("GroupVariationTitle",GroupVariationMenu,OnGroupVariationClick),
-                ("GroupFormationTitle",GroupFormationMenu,OnGroupFormationClick));
+                ("GroupFormationTitle",GroupFormationMenu,OnGroupFormationClick),
+                ("GroupBoundsLayoutTitle",GroupBoundsLayoutMenu,OnGroupBoundsLayoutClick));
             Category("StudioSelectionAppearance",
                 ("GroupAppearanceTitle",GroupAppearanceMenu,OnGroupAppearanceClick),
                 ("GroupMaterialsTitle",GroupMaterialsMenu,OnGroupMaterialsClick),
