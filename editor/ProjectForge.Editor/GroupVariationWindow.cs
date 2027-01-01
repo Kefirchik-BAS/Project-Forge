@@ -115,11 +115,21 @@ internal sealed class GroupVariationWindow:Window
             catch(Exception error)
             {review=null;listbox.ItemsSource=Array.Empty<GroupVariationRow>();chart.Children.Clear();apply.IsEnabled=false;status.Text=error.Message;}
         }
-        foreach(var field in new[]{x,y,angle,scale,seed})field.TextChanged+=(_,_)=>Refresh();
+        // Keep the displayed rows and the accepted preview on the same input revision.
+        bool changingPreset=false;
+        foreach(var field in new[]{x,y,angle,scale,seed})
+            field.PropertyChanged+=(_,change)=>{if(!changingPreset&&change.Property==TextBox.TextProperty)Refresh();};
+        void Preset(string distance,string rotation,string size)
+        {
+            changingPreset=true;
+            try{x.Text=y.Text=distance;angle.Text=rotation;scale.Text=size;}
+            finally{changingPreset=false;}
+            Refresh();
+        }
         next.Click+=(_,_)=>seed.Text=uint.TryParse(seed.Text,out uint v)?unchecked(v+1u).ToString(CultureInfo.InvariantCulture):"1";
-        ((Button)presets.Children[0]).Click+=(_,_)=>{x.Text=y.Text="0";angle.Text="15";scale.Text="15";Refresh();};
-        ((Button)presets.Children[1]).Click+=(_,_)=>{x.Text=y.Text="12";angle.Text="8";scale.Text="10";Refresh();};
-        ((Button)presets.Children[2]).Click+=(_,_)=>{x.Text=y.Text=angle.Text=scale.Text="0";Refresh();};
+        ((Button)presets.Children[0]).Click+=(_,_)=>Preset("0","15","15");
+        ((Button)presets.Children[1]).Click+=(_,_)=>Preset("12","8","10");
+        ((Button)presets.Children[2]).Click+=(_,_)=>Preset("0","0","0");
         search.TextChanged+=(_,_)=>Filter();
         apply.Click+=(_,_)=>{if(review is {Changes.Count:>0})Close(review.Changes);};
         cancel.Click+=(_,_)=>Close(null);Refresh();
