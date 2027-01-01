@@ -85,10 +85,12 @@ internal sealed partial class GraphEditorWindow
         apply.Classes.Add("primary");
         var cancel=new Button{Name="GraphTargetPickerCancel",Content=T("Cancel"),MinWidth=96,IsCancel=true};
         var result=Label("");result.FontSize=11;
+        string shownQuery="";Choice[] shown=[];bool filtering=false;
+        bool Current()=>shownQuery==(search.Text??"").Trim();
         void Preview()
         {
             details.Children.Clear();
-            if(list.SelectedItem is Choice choice&&entities.TryGetValue(choice.Id,out var entity))
+            if(Current()&&list.SelectedItem is Choice choice&&shown.Contains(choice)&&entities.TryGetValue(choice.Id,out var entity))
             {
                 var card=ObjectCard(entity);card.Name="GraphTargetPickerCard";
                 details.Children.Add(card);
@@ -104,25 +106,32 @@ internal sealed partial class GraphEditorWindow
         void Filter()
         {
             var prior=(list.SelectedItem as Choice)?.Id??(input.SelectedItem as Choice)?.Id;
-            var query=(search.Text??"").Trim();
+            var query=(search.Text??"").Trim();shownQuery=query;
             var matches=choices.Where(c=>
             {
                 var entity=entities[c.Id];
                 return ContainsPaletteTerm(entity.Name,query)||ContainsPaletteTerm(c.Id.ToString("D"),query)||
                     ContainsPaletteTerm(ForgeSceneSprite2D.ReadAssetPath(entity)??"",query)||ContainsPaletteTerm(c.Label,query);
             }).ToArray();
-            list.ItemsSource=matches;
-            list.SelectedIndex=matches.Length==0?-1:Math.Max(0,Array.FindIndex(matches,c=>c.Id==prior));
+            shown=matches;filtering=true;
+            try
+            {
+                list.ItemsSource=matches;
+                list.SelectedIndex=matches.Length==0?-1:Math.Max(0,Array.FindIndex(matches,c=>c.Id==prior));
+            }
+            finally{filtering=false;}
             result.Text=EditorLocalization.Format("GraphTargetMatchCount",matches.Length,choices.Length);
             Preview();
         }
         void Choose()
         {
-            if(list.SelectedItem is Choice selected&&input.Items.OfType<Choice>().Any(c=>c.Id==selected.Id))
+            if(!Current()){Filter();return;}
+            if(apply.IsEnabled&&list.SelectedItem is Choice selected&&shown.Contains(selected)&&input.Items.OfType<Choice>().Any(c=>c.Id==selected.Id))
                 dialog.Close(selected.Id);
         }
         apply.Click+=(_,_)=>Choose();cancel.Click+=(_,_)=>dialog.Close(null);
-        list.SelectionChanged+=(_,_)=>Preview();search.TextChanged+=(_,_)=>Filter();
+        list.SelectionChanged+=(_,_)=>{if(!filtering)Preview();};
+        search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Filter();};
         list.DoubleTapped+=(_,_)=>Choose();
         dialog.KeyDown+=(_,key)=>{if(key.Key==Key.Escape){dialog.Close(null);key.Handled=true;}};
         var head=new StackPanel{Spacing=4,Children={Label(T("GraphTargetSearchHelp")),search,result}};
