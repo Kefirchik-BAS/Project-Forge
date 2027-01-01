@@ -23844,6 +23844,7 @@ public partial class MainWindow
         var a = ScreenCenter(new ForgeTransform2D(640, 640, 0, 1, 1));
         var b = ScreenCenter(new ForgeTransform2D(512, 576, 0, 1, 1));
         if (!StampSpriteButton.IsEnabled || !StampColliderInput.IsEnabled) throw new Exception("Stamp tool unavailable");
+        StampShapeInput.SelectedIndex = (int)SceneStampShape.Rectangle;
         StampColliderInput.IsChecked = true;
         OnStampSpriteClick(this, new RoutedEventArgs());
         if (!TryPlaceSprite(a, false) || !_stampMode || _stampStart is null ||
@@ -23855,7 +23856,7 @@ public partial class MainWindow
             throw new Exception("Stamp rectangle preview");
         var over = ScreenCenter(new ForgeTransform2D(-3200, -3200, 0, 1, 1));
         if (!TryPlaceSprite(over, false) || !ReferenceEquals(before, _currentScene) || !_stampMode)
-            throw new Exception("Stamp size limit");
+            throw new Exception($"Stamp size limit: {_stampShape}, step {_gridStep}, start {_stampStart}, end {StampCell(over)}, active {_stampMode}");
         if (!TryPlaceSprite(b, false) || _stampMode || _stampStart is not null || _ghost is not null)
             throw new Exception("Stamp commit");
         var stamped = _currentScene!.Entities.Skip(before.Entities.Length).ToArray();
