@@ -986,6 +986,48 @@ public partial class MainWindow
             if(SceneGraphDraft.ReadId(ReadCard(tintNode),"entity_id")!=crate.Id||ReadCard(tintNode).Properties["rgb"].GetInt32()!=0x112233)
                 throw new Exception("Card target picker changed the original tint.");
             UndoCard();
+            // Open a port directly, without arming another output or invoking the rule view.
+            async Task<Window> OpenPort(Guid id,string role,string query)
+            {
+                var nodeCard=Find<ScrollViewer>(targetWindow,"GraphCanvasScroll").GetVisualDescendants()
+                    .OfType<Border>().Single(c=>Equals(c.Tag,id));
+                var commands=nodeCard.GetVisualDescendants().OfType<Button>()
+                    .Where(c=>c.ContextMenu is not null).SelectMany(c=>c.ContextMenu!.Items.OfType<MenuItem>()).ToArray();
+                if(id==start&&commands.Any(m=>m.Name=="GraphPortAddCondition"))
+                    throw new Exception("A connected output offered a destructive branch insertion.");
+                commands.Single(m=>m.Name=="GraphPortAdd"+role).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                for(int attempt=0;attempt<100;attempt++)
+                {
+                    if(targetWindow.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow") is { } palette)
+                    {
+                        await Task.Delay(60);
+                        var connection=Find<CheckBox>(palette,"GraphQuickAddConnect");
+                        if(connection.IsEnabled||connection.IsChecked!=true)throw new Exception("Port context was not locked.");
+                        Find<TextBox>(palette,"GraphQuickAddSearch").Text=query;
+                        await Task.Delay(60);
+                        if(!Find<Button>(palette,"GraphQuickAddConfirm").IsEnabled)
+                            throw new Exception("No compatible result for "+query);
+                        return palette;
+                    }
+                    await Task.Delay(20);
+                }
+                throw new Exception("Port palette did not open.");
+            }
+            var freePort=await OpenPort(loose,"Condition",GraphNodeTypes.BranchIntGe);
+            Find<Button>(freePort,"GraphQuickAddCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Cancelled port search changed the graph.");
+            var linkedPort=await OpenPort(start,"Action",GraphNodeTypes.Message);
+            Find<Button>(linkedPort,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            var insertedGraph=targetWindow.ObjectScriptDocumentForSmoke;
+            var insertedNode=insertedGraph.Nodes.Single(n=>!visualDraft.Document.Nodes.Any(old=>old.Id==n.Id));
+            if(insertedNode.NodeTypeId!=GraphNodeTypes.Message||
+                !insertedGraph.Connections.Any(e=>e.FromNodeId==start&&e.ToNodeId==insertedNode.Id)||
+                !insertedGraph.Connections.Any(e=>e.FromNodeId==insertedNode.Id&&e.ToNodeId==branch))
+                throw new Exception("Insertion failed to preserve the original continuation.");
+            UndoCard();
         }
         finally
         {
