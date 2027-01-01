@@ -1,6 +1,9 @@
 name: Сборка и проверка аудиобэкенда
 run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audio-dependency.yml']
   pull_request:
     branches: [main]
     paths:
@@ -22,11 +25,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   audio:
+    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == '439e4f92d816bd54023fd4e354fd690b90c0a30d')
     name: Аудио / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name != 'pull_request' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -78,7 +82,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == '439e4f92d816bd54023fd4e354fd690b90c0a30d')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -99,11 +103,38 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          state=$(gh run list --workflow ci-windows.yml --event workflow_dispatch --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
+          for attempt in {1..100}; do
+            state=$(gh run list --workflow ci-windows.yml --event "$GITHUB_EVENT_NAME" --branch main --commit "$GITHUB_SHA" --json conclusion --jq '.[0].conclusion // ""')
+            if [[ -n "$state" ]]; then break; fi
+            sleep 15
+          done
           echo "Полная проверка текущего коммита main — $state"
           [[ "$state" == success ]]
           (cd package && zip -qr ../Project-Forge-win-x64.zip .)
+          unzip -tq Project-Forge-win-x64.zip
           [[ "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 0
           gh release create "forge-win-$GITHUB_RUN_NUMBER" Project-Forge-win-x64.zip \
             --target "$GITHUB_SHA" --latest --title "Project Forge · Windows x64 · $GITHUB_RUN_NUMBER" \
             --notes "Распакуйте архив целиком и запустите Project Forge.exe. Для последующих обновлений используйте кнопку на стартовом экране. Удерживайте Shift при запуске для возврата к исходной сборке."
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then exit 0; fi
+          tag="forge-win-$GITHUB_RUN_NUMBER"
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          [[ "$latest" == "$tag" ]]
+          mkdir verified
+          gh release download "$tag" -p Project-Forge-win-x64.zip -D verified
+          cmp Project-Forge-win-x64.zip verified/Project-Forge-win-x64.zip
+          sha256sum verified/Project-Forge-win-x64.zip
+          list_versions() {
+            gh api --paginate "repos/$GH_REPO/releases?per_page=100" --slurp | jq -r 'add | map(select(.draft == false and .prerelease == false and (.tag_name|test("^forge-win-[0-9]+$")))) | sort_by(.published_at,.id) | reverse | .[].tag_name'
+          }
+          list_versions > versions
+          [[ "$(head -1 versions)" == "$tag" ]]
+          echo "До очистки $(wc -l < versions)"
+          tail -n +3 versions | while read -r old; do
+            gh release delete "$old" --yes
+            sleep 1
+          done
+          list_versions > remaining
+          echo "Остались релизы"
+          cat remaining
+          diff -u <(head -2 versions) remaining
