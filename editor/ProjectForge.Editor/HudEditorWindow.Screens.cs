@@ -17,8 +17,8 @@ internal sealed partial class HudEditorWindow
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var names=Items.Select(x=>x.Screen).OfType<string>().Distinct().ToArray();
         var list=new ListBox{ItemsSource=names,Height=120};
-        var name=new TextBox{Watermark=L("Имя экрана","Screen name"),MaxLength=60};
-        var key=new TextBox{Watermark=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
+        var name=new TextBox{PlaceholderText=L("Имя экрана","Screen name"),MaxLength=60};
+        var key=new TextBox{PlaceholderText=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
         var value=new TextBox{Text="1",Width=96};
         var mode=new ComboBox{ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
         var note=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap};

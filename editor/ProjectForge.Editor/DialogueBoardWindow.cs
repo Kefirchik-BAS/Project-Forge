@@ -12,6 +12,7 @@ namespace ProjectForge.Editor;
 internal sealed class DialoguePlan
 {
     public string Key {get;set;}="E";
+    public string ReplyKeys {get;set;}="123456789";
     public string Condition {get;set;}="";
     public int Required {get;set;}=1;
     public List<Page> Pages {get;set;}=[new()];
@@ -20,8 +21,8 @@ internal sealed class DialoguePlan
         public string Speaker {get;set;}="";
         public string Line {get;set;}="";
         public List<Answer> Answers {get;set;}=[new()];
-        public string Caption()=>(Speaker.Length>0?Speaker+" · ":"")+Line+"\n"+
-            string.Join("\n",Answers.Select((a,i)=>(i+1)+". "+a.Text));
+        public string Caption(string keys)=>(Speaker.Length>0?Speaker+" · ":"")+Line+"\n"+
+            string.Join("\n",Answers.Select((a,i)=>keys[i]+". "+a.Text));
     }
     internal sealed class Answer
     {
@@ -39,13 +40,13 @@ internal sealed class DialoguePlan
     /// <summary>Bound imported documents before constructing controls. Partial drafts may still be saved.</summary>
     internal void Check(bool draft=false)
     {
-        if(Pages.Count is <1 or >24 || Key.Length>8 || Condition.Length>48 ||
-           !draft && (!GraphInputKeys.IsSupported(Key)||Key.Any(char.IsDigit)||Condition.Length>0&&!GraphSessionState.IsValidKey(Condition)))
+        if(Pages.Count is <1 or >24 || ReplyKeys.Length>9 || Key.Length>8 || Condition.Length>48 ||
+           !draft && (!GraphInputKeys.IsSupported(Key)||ReplyKeys.Length<Pages.Max(p=>p.Answers.Count)||ReplyKeys.Length>9||ReplyKeys.Distinct().Count()!=ReplyKeys.Length||ReplyKeys.Any(c=>!GraphInputKeys.IsSupported(c.ToString()))||ReplyKeys.Take(Pages.Max(p=>p.Answers.Count)).Any(c=>c.ToString()==Key)||Condition.Length>0&&!GraphSessionState.IsValidKey(Condition)))
             throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
         foreach(var p in Pages)
         {
             if(p.Answers.Count is <1 or >9 || p.Speaker.Length>64 || p.Line.Length>300 ||
-               !draft&&(string.IsNullOrWhiteSpace(p.Line)||p.Caption().Length>300))
+               !draft&&(string.IsNullOrWhiteSpace(p.Line)||p.Caption(ReplyKeys).Length>300))
                 throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
             foreach(var a in p.Answers)
             {
@@ -67,7 +68,7 @@ internal sealed class DialogueBoardWindow : Window
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
     /// <summary>Keep editing and file operations separate from graph insertion.</summary>
-    internal DialogueBoardWindow()
+    internal DialogueBoardWindow(Action<DialoguePlan> apply)
     {
         Title=EditorLocalization.Get("DialogueBoard");Width=1160;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -88,7 +89,7 @@ internal sealed class DialogueBoardWindow : Window
     }
     private static TextBox Field(string text,string hint,int width,int max,Action<string> edit)
     {
-        var box=new TextBox{Text=text,Watermark=hint,Width=width,MaxLength=max,HorizontalAlignment=HorizontalAlignment.Left};
+        var box=new TextBox{Text=text,PlaceholderText=hint,Width=width,MaxLength=max,HorizontalAlignment=HorizontalAlignment.Left};
         ToolTip.SetTip(box,hint);box.TextChanged+=(_,_)=>edit(box.Text??"");return box;
     }
     private static NumericUpDown Number(int value,Action<int> change)
@@ -104,12 +105,14 @@ internal sealed class DialogueBoardWindow : Window
         _bar.Children.Add(Cmd(L("Открыть","Open"),async()=>await FileAsync(false)));
         _bar.Children.Add(Cmd(L("Сохранить…","Save as…"),async()=>await FileAsync(true)));
         _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim()));
+        _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim().Length==1?s.Trim().ToUpperInvariant():s.Trim()));
+        _bar.Children.Add(Field(_plan.ReplyKeys,L("Клавиши ответов по порядку","Reply keys in order"),108,9,s=>_plan.ReplyKeys=s.Trim().ToUpperInvariant()));
         _bar.Children.Add(Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,s=>_plan.Condition=s.Trim()));
         _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
         _bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
-        var insert=Cmd(L("Добавить в граф","Insert into graph"),()=>{_plan.Check();Close(_plan);});
+        _bar.Children.Add(Cmd(L("Проверить","Preview"),async()=>await PreviewAsync()));
+        var insert=Cmd(L("Добавить в граф","Insert into graph"),()=>{_plan.Check();apply(_plan);Close(_plan);});
         insert.Classes.Add("primary");_bar.Children.Add(insert);
         var links=new List<(int From,int To,Control Row)>();
         var cards=new List<Border>();
@@ -157,6 +160,45 @@ internal sealed class DialogueBoardWindow : Window
             cards.Add(card);_board.Children.Add(card);
         }
         ArrangeBoard(cards,links);
+    }
+
+    /// <summary>Walk replies with a private copy of the consequences, without touching the live scene.</summary>
+    private async Task PreviewAsync()
+    {
+        try
+        {
+            _plan.Check();
+            var dialog=new Window{Title=Title,Width=500,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new StackPanel{Spacing=10,Margin=new Thickness(18)};
+            dialog.Content=new ScrollViewer{Content=panel};
+            var state=new Dictionary<string,int>();
+            if(_plan.Condition.Length!=0)state[_plan.Condition]=_plan.Required;
+            void ShowPage(int id)
+            {
+                panel.Children.Clear();
+                if(id>0)
+                {
+                    var p=_plan.Pages[id-1];
+                    panel.Children.Add(new TextBlock{Text=p.Speaker,Foreground=Brushes.Gold});
+                    panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
+                    foreach(var answer in p.Answers)
+                        panel.Children.Add(Cmd(answer.Text,()=>{
+                            var copy=new Dictionary<string,int>(state);
+                            foreach(var effect in answer.Actions)
+                            {
+                                int v=copy.GetValueOrDefault(effect.Key);
+                                copy[effect.Key]=effect.Operation switch{"set"=>effect.Amount,"add"=>checked(v+effect.Amount),_=>checked(v-effect.Amount)};
+                            }
+                            state=copy;ShowPage(answer.Next);
+                        }));
+                }
+                else panel.Children.Add(Cmd(L("Сначала","Restart"),()=>{state.Clear();if(_plan.Condition.Length!=0)state[_plan.Condition]=_plan.Required;ShowPage(1);}));
+                panel.Children.Add(new TextBlock{Text=L("Пробные значения · остальные равны нулю","Preview values · others start at zero"),Opacity=0.7});
+                foreach(var pair in state)panel.Children.Add(new TextBlock{Text=pair.Key+" = "+pair.Value});
+            }
+            ShowPage(1);await dialog.ShowDialog(this);
+        }
+        catch(Exception ex){_status.Text=ex.Message;}
     }
 
     private void Append(DialoguePlan.Answer? answer)

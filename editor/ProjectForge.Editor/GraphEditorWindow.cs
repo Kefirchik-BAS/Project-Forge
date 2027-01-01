@@ -381,9 +381,13 @@ internal sealed partial class GraphEditorWindow : Window
         toolbar.Children.Add(MakeButton("DialogueBoard", async () =>
         {
             var original=_draft.Document;
-            var board=new DialogueBoardWindow();
-            if(await board.ShowDialog<DialoguePlan?>(this) is not {} plan || !ReferenceEquals(original,_draft.Document))return;
-            TryEdit(()=>{var entry=_draft.InsertDialogue(plan);_selected=entry;_groupNodes.Clear();Refresh();FocusNode(entry);});
+            Guid entry=default;
+            var board=new DialogueBoardWindow(plan=>{
+                if(!ReferenceEquals(original,_draft.Document))throw new InvalidOperationException(T("GraphVariableDropStale"));
+                entry=_draft.InsertDialogue(plan);
+            });
+            if(await board.ShowDialog<DialoguePlan?>(this) is null)return;
+            _selected=entry;_groupNodes.Clear();Refresh();FocusNode(entry);
         }));
         toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
         {

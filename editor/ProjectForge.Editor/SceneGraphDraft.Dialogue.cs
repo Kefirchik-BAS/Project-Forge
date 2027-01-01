@@ -8,6 +8,9 @@ internal sealed partial class SceneGraphDraft
     internal Guid InsertDialogue(DialoguePlan plan)
     {
         plan.Check();
+        var available=FreeInputKeys(null,GraphNodeTypes.KeyDown).ToHashSet();
+        foreach(var key in plan.ReplyKeys.Take(plan.Pages.Max(p=>p.Answers.Count)).Select(c=>c.ToString()).Append(plan.Key))
+            if(!available.Contains(key))throw new InvalidOperationException(EditorLocalization.Get("GraphKeyInvalid")+" · "+key);
         var next=new SceneGraphDraft(Document,_triggers,_sceneTargets,_sceneEntities,_sceneButtons,_hudElements,_sceneAnimations,
             _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
             _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
@@ -28,7 +31,7 @@ internal sealed partial class SceneGraphDraft
             var p=plan.Pages[i];
             var set=Node(GraphNodeTypes.SetInt,10,y+320*i,"",state,i+1);
             targets.Add(set);
-            var say=Node(GraphNodeTypes.Message,11,y+320*i,p.Caption());
+            var say=Node(GraphNodeTypes.Message,11,y+320*i,p.Caption(plan.ReplyKeys));
             next.Connect(set,"out",say);next.Connect(say,"out",end);
         }
         var entry=Node(GraphNodeTypes.KeyDown,0,y,plan.Key);
@@ -42,7 +45,7 @@ internal sealed partial class SceneGraphDraft
         int count=plan.Pages.Max(p=>p.Answers.Count);
         for(int j=0;j<count;j++)
         {
-            var previous=Node(GraphNodeTypes.KeyDown,0,y,(j+1).ToString());
+            var previous=Node(GraphNodeTypes.KeyDown,0,y,plan.ReplyKeys[j].ToString());
             string port="out";
             for(int i=0;i<plan.Pages.Count;i++)
             {
