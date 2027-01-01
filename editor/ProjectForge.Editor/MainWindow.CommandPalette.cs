@@ -14,7 +14,8 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    private sealed record PaletteEntry(string Label, string Keywords, Action Execute,string Category="PaletteCategoryProject")
+    private sealed record PaletteEntry(string Label, string Keywords, Action Execute,string Category="PaletteCategoryProject",
+        string? Key=null,bool Available=true,string? Requirement=null)
     {
         public override string ToString() => Label;
     }
@@ -43,14 +44,14 @@ public partial class MainWindow
     };
 
     /// <summary>Expose existing tools and local profiles without duplicating their behavior.</summary>
-    private IEnumerable<PaletteEntry> PaletteCommands()
+    private IEnumerable<PaletteEntry> PaletteCommands(bool includeUnavailable=false)
     {
-        PaletteEntry Tool(string key, string aliases, Action<object?, RoutedEventArgs> handler) =>
-            new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key));
+        PaletteEntry Tool(string key, string aliases, Action<object?, RoutedEventArgs> handler,bool available=true,string? requirement=null) =>
+            new(EditorLocalization.Get(key), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key),key,available,requirement);
 
         var keys = _workspaceShortcuts.Bindings;
         PaletteEntry Bound(string key, string chord, string aliases, Action<object?, RoutedEventArgs> handler) =>
-            new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key));
+            new(ShortcutLabel(key, chord), aliases, () => handler(this, new RoutedEventArgs()),PaletteCategory(key),key);
         // The first rows cover the ordinary create → edit → test → inspect → export workflow.
         // Every command uses its existing UI handler, including dirty-source and export-readiness checks.
         if (_layoutOpen && _currentProject is not null && _currentScene is not null)
@@ -75,9 +76,9 @@ public partial class MainWindow
             }
             yield return Bound("ButtonFitView", keys.FitScene, "вписать всё сцена вид fit all viewport scene", OnFitViewClick);
         }
-        if(CanOpenSceneOverview()) yield return Tool("SceneOverviewTitle","миникарта найти координаты перейти сцена map overview navigate",OnSceneOverviewClick);
-        if(CanOpenViewportSpriteBatch()) yield return Tool("BatchSpriteTitle","набор спрайтов расстановка повтор кольцо сетка batch sprite arrange pattern repeat",OnViewportSpriteBatchClick);
-        if(CanCreatePrototypeShape()) yield return Tool("RoomLayoutTitle","комната сетка помещения стены пол проёмы room layout connected floor walls",OnRoomLayoutClick);
+        if(includeUnavailable||CanOpenSceneOverview()) yield return Tool("SceneOverviewTitle","миникарта найти координаты перейти сцена map overview navigate",OnSceneOverviewClick,CanOpenSceneOverview(),"PaletteNeedsScene");
+        if(includeUnavailable||CanOpenViewportSpriteBatch()) yield return Tool("BatchSpriteTitle","набор спрайтов расстановка повтор кольцо сетка batch sprite arrange pattern repeat",OnViewportSpriteBatchClick,CanOpenViewportSpriteBatch(),"PaletteNeedsScene2D");
+        if(includeUnavailable||CanCreatePrototypeShape()) yield return Tool("RoomLayoutTitle","комната сетка помещения стены пол проёмы room layout connected floor walls",OnRoomLayoutClick,CanCreatePrototypeShape(),"PaletteNeedsScene2D");
         if(CanOpenViewportAuthoringTools()&&StudioSpriteTools.IsEffectivelyVisible) yield return new PaletteEntry(EditorLocalization.Get("StudioSpriteToolsHint"),
             "инструменты спрайтов кисть штамп пипетка ластик sprite tools brush stamp picker eraser",
             ()=>OnStudioSpriteTools(StudioSpriteTools,new RoutedEventArgs()),"PaletteCategoryScene");
@@ -103,7 +104,7 @@ public partial class MainWindow
         yield return Tool("DependencyTitle", "зависимости ссылки ресурсы поиск dependencies references usage", OnDependencySearchClick);
         yield return Bound("MaterialsTitle", keys.Materials, "материалы materials", OnMaterialsClick);
         if (_layoutOpen) yield return Tool("PrefabCatalog", "каталог шаблоны префаб поиск предпросмотр prefab visual catalog preview", OnPrefabCatalogClick);
-        if (SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick);
+        if (includeUnavailable||SaveBranchPrefabButton.IsEnabled) yield return Tool("SaveBranchPrefab", "сохранить ветвь шаблон префаб branch prefab save", OnSaveBranchPrefabClick,SaveBranchPrefabButton.IsEnabled,"PaletteNeedsObject");
         if (_layoutOpen) yield return Tool("SceneObjectFindMenu", "найти объект сцены поиск переход find scene object navigate", OnSceneObjectFinderClick);
         if (_layoutOpen) yield return Tool("SceneHistoryTitle", "история сцены отмена возврат snapshots scene history undo redo", OnSceneHistoryReviewClick);
         if (_layoutOpen) yield return Tool("SceneSelectionSetsManage", "наборы выделения сохранить группу uuid saved selection sets", OnSceneSelectionSetsManageClick);
@@ -132,27 +133,27 @@ public partial class MainWindow
         if (ClearPinnedInspectorMenu.IsEnabled) yield return Tool("ClearPinnedInspector", "снять закрепление unpin inspector", OnClearPinnedInspectorClick);
         if (HierarchyGroupMenu.IsEnabled) yield return Tool("HierarchyGroupTitle", "иерархия группа новый родитель hierarchy group new parent siblings", OnHierarchyGroupClick);
         if (ObjectArrayMenu.IsEnabled) yield return Tool("ObjectArrayTitle", "массив копий сетка ряд столбец array duplicate grid", OnObjectArrayClick);
-        if (GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick);
-        if (GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick);
+        if (includeUnavailable||GroupRenameMenu.IsEnabled) yield return Tool("GroupRenameTitle", "массовое переименование имена префикс суффикс нумерация group batch rename prefix suffix number", OnGroupRenameClick,GroupRenameMenu.IsEnabled,"PaletteNeedsGroup");
+        if (includeUnavailable||GroupTransformMenu.IsEnabled) yield return Tool("GroupTransformTitle", "группа множественная правка transform group edit", OnGroupTransformClick,GroupTransformMenu.IsEnabled,"PaletteNeedsGroup");
         if (GroupPivotMenu.IsEnabled) yield return Tool("GroupPivotTitle", "группа центр поворот масштаб group pivot rotate scale", OnGroupPivotClick);
-        if (GroupFormationMenu.IsEnabled) yield return Tool("GroupFormationTitle","группа форма ряд сетка кольцо дуга group formation row grid ring arc",OnGroupFormationClick);
+        if (includeUnavailable||GroupFormationMenu.IsEnabled) yield return Tool("GroupFormationTitle","группа форма ряд сетка кольцо дуга group formation row grid ring arc",OnGroupFormationClick,GroupFormationMenu.IsEnabled,"PaletteNeedsGroup");
         if (GroupAnimationRemoveMenu.IsEnabled) yield return Tool("GroupAnimationRemoveTitle","группа удалить снять анимацию закрепить кадр group remove animation",OnGroupAnimationRemoveClick);
         if (GroupColliderRemoveMenu.IsEnabled) yield return Tool("GroupColliderRemoveTitle","группа удалить коллайдеры group remove colliders",OnGroupColliderRemoveClick);
         if (GroupBindingRemoveMenu.IsEnabled) yield return Tool("GroupBindingRemoveTitle","группа снять привязку C# group remove script binding",OnGroupBindingRemoveClick);
         if (GroupVariationMenu.IsEnabled) yield return Tool("GroupVariationTitle", "разброс декор разнообразие случайный масштаб поворот variation random scatter transform", OnGroupVariationClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
-        if (CanUseSceneSelectionSets()) yield return Tool("ComponentQueryTitle", "найти выделить компоненты без коллайдера фильтр component missing select", OnComponentQueryClick);
+        if (includeUnavailable||CanUseSceneSelectionSets()) yield return Tool("ComponentQueryTitle", "найти выделить компоненты без коллайдера фильтр component missing select", OnComponentQueryClick,CanUseSceneSelectionSets(),"PaletteNeedsScene2D");
         if (CanSelectSimilarSceneObjects()) yield return Tool("SimilarSceneTitle", "выделить похожие спрайт компоненты атлас select similar sprite component crop", OnSceneSimilarSelectionClick);
         if (MatchingMaterialIds().Length > 0) yield return Tool("MaterialSelectMatching", "выделить по материалам одинаковый материал выбрать все same material select matching", OnSelectMatchingMaterialClick);
         if (GroupMaterialsMenu.IsEnabled) yield return Tool("GroupMaterialsTitle", "группа назначение отвязка материалы group assign detach material", OnGroupMaterialsClick);
-        if (AnimationReuseButton.IsEnabled) yield return Tool("AnimationReuseTitle", "перенос импорт анимаций из сцены reuse animation import library scene", OnAnimationReuseClick);
-        if (NewAnimationClipButton.IsEnabled) yield return Tool("NewAnimationClipTitle", "новый клип анимация кадры атлас new animation clip frames atlas", OnNewAnimationClipClick);
-        if (GroupAnimationMenu.IsEnabled) yield return Tool("GroupAnimationTitle", "группа копировать анимация клип кадры group copy animation clip frames", OnGroupAnimationClick);
+        if (includeUnavailable||AnimationReuseButton.IsEnabled) yield return Tool("AnimationReuseTitle", "перенос импорт анимаций из сцены reuse animation import library scene", OnAnimationReuseClick,AnimationReuseButton.IsEnabled,"PaletteNeedsAnimation");
+        if (includeUnavailable||NewAnimationClipButton.IsEnabled) yield return Tool("NewAnimationClipTitle", "новый клип анимация кадры атлас new animation clip frames atlas", OnNewAnimationClipClick,NewAnimationClipButton.IsEnabled,"PaletteNeedsAnimation");
+        if (includeUnavailable||GroupAnimationMenu.IsEnabled) yield return Tool("GroupAnimationTitle", "группа копировать анимация клип кадры group copy animation clip frames", OnGroupAnimationClick,GroupAnimationMenu.IsEnabled,"PaletteNeedsAnimationGroup");
         if (GroupAnimationPlaybackMenu.IsEnabled) yield return Tool("GroupPlaybackTitle", "группа анимация темп скорость fps повтор обратное воспроизведение group animation playback speed loop", OnGroupAnimationPlaybackClick);
-        if (GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick);
-        if (GroupBindingMenu.IsEnabled) yield return Tool("GroupBindingTitle", "назначить скрипт C# группе объектов group assign script class", OnGroupBindingClick);
+        if (includeUnavailable||GroupColliderMenu.IsEnabled) yield return Tool("GroupColliderTitle", "группа создать добавить статический коллайдер препятствие group create add static box collider", OnGroupColliderClick,GroupColliderMenu.IsEnabled,"PaletteNeedsGroup");
+        if (includeUnavailable||GroupBindingMenu.IsEnabled) yield return Tool("GroupBindingTitle", "назначить скрипт C# группе объектов group assign script class", OnGroupBindingClick,GroupBindingMenu.IsEnabled,"PaletteNeedsGroup");
         if (GroupParameterMenu.IsEnabled) yield return Tool("GroupParameterTitle", "группа копировать параметры C# настройка экземпляров group copy C# parameters instances", OnGroupParameterClick);
-        if (GroupEffectEditMenu.IsEnabled) yield return Tool("GroupEffectEditTitle", "группа создать настроить компоненты свет тень частицы group configure add effects shadow light particle", OnGroupEffectEditClick);
+        if (includeUnavailable||GroupEffectEditMenu.IsEnabled) yield return Tool("GroupEffectEditTitle", "группа создать настроить компоненты свет тень частицы group configure add effects shadow light particle", OnGroupEffectEditClick,GroupEffectEditMenu.IsEnabled,"PaletteNeedsGroup");
         if (GroupEffectMenu.IsEnabled) yield return Tool("GroupEffectTitle", "группа копировать свет частицы эффекты group copy light particles effect", OnGroupEffectClick);
         if (GroupColliderCopyMenu.IsEnabled) yield return Tool("GroupColliderCopyTitle", "группа копировать форма коллайдер маска смещение group copy collider geometry mask offset", OnGroupColliderCopyClick);
         if (GroupColliderGeometryMenu.IsEnabled) yield return Tool("GroupGeometryTitle", "группа размеры коллизий ширина высота смещения collider geometry resize offset", OnGroupColliderGeometryClick);
@@ -222,7 +223,7 @@ public partial class MainWindow
         var selectedLead = _selectedEntityId;
         var runtime = _runtimeService;
         var paused = _runtimePaused;
-        var commands = PaletteCommands().ToArray();
+        var commands = PaletteCommands(includeUnavailable:true).ToArray();
         var search = new TextBox { Name = "CommandPaletteSearch", PlaceholderText = EditorLocalization.Get("PaletteHint"), MaxLength = 200 };
         var category=new ComboBox{Name="CommandPaletteCategory",HorizontalAlignment=HorizontalAlignment.Stretch};
         category.ItemsSource=PaletteCategories.Select(key=>EditorLocalization.Get(key)).ToArray();
@@ -233,55 +234,87 @@ public partial class MainWindow
         results.ItemTemplate=new FuncDataTemplate<PaletteEntry>((entry,_)=>
             entry is null?null:new StackPanel{Spacing=2,Margin=new Thickness(3),Children={
                 new TextBlock{Text=entry.Label,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-                new TextBlock{Text=EditorLocalization.Get(entry.Category),FontSize=11,Opacity=.75,TextWrapping=TextWrapping.Wrap}}});
-        var empty = new TextBlock { Name = "CommandPaletteEmpty", Text = EditorLocalization.Get("PaletteEmpty"), Margin = new Thickness(10), TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+                new TextBlock{Text=EditorLocalization.Get(entry.Category)+(entry.Available?"":" · "+EditorLocalization.Get("PaletteNotAvailable")),FontSize=11,Opacity=entry.Available ? .75 : .65,TextWrapping=TextWrapping.Wrap}}});
+        var empty = new TextBlock { Name = "CommandPaletteEmpty", Text = EditorLocalization.Get("PaletteDiscoverEmpty"), Margin = new Thickness(10), TextWrapping = TextWrapping.Wrap };
+        var unavailable=new CheckBox{Name="CommandPaletteShowUnavailable",Content=EditorLocalization.Get("PaletteShowUnavailable")};
         var filter=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=8,Children={category}};
         Grid.SetColumn(resultCount,1);filter.Children.Add(resultCount);
-        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),RowSpacing=6 };
+        var body = new Grid { Margin = new Thickness(12), RowDefinitions = new RowDefinitions("Auto,Auto,Auto,*,Auto"),RowSpacing=6 };
         body.Children.Add(search);Grid.SetRow(filter,1);body.Children.Add(filter);
-        Grid.SetRow(results, 2);
-        body.Children.Add(results);
-        Grid.SetRow(empty, 2);
-        body.Children.Add(empty);
+        Grid.SetRow(unavailable,2);body.Children.Add(unavailable);
+        var area=new Grid{ColumnDefinitions=new("1.2*,6,*"),ColumnSpacing=6};
+        area.ColumnDefinitions[0].MinWidth=215;area.ColumnDefinitions[2].MinWidth=190;
+        var listPanel=new Grid{Children={results,empty}};
+        area.Children.Add(StudioDialog.Section(EditorLocalization.Get("PaletteResults"),listPanel));
+        StudioDialog.Divider(area,1,0,"CommandPaletteDivider");
+        var selectedTitle=new TextBlock{Name="CommandPaletteSelectedTitle",FontSize=16,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+        var selectedCategory=new TextBlock{FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap};
+        var selectedHelp=new TextBlock{Name="CommandPaletteSelectedHelp",TextWrapping=TextWrapping.Wrap};
+        var selectedState=new TextBlock{Name="CommandPaletteSelectionState",Foreground=Brush.Parse("#FFC070"),FontSize=12,TextWrapping=TextWrapping.Wrap};
+        var detail=new StackPanel{Spacing=8,Children={selectedTitle,selectedCategory,selectedHelp,selectedState}};
+        var detailPanel=StudioDialog.Section(EditorLocalization.Get("PaletteAbout"),new ScrollViewer{Content=detail,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
+        Grid.SetColumn(detailPanel,2);area.Children.Add(detailPanel);
+        Grid.SetRow(area,3);body.Children.Add(area);
         var hint = new TextBlock { Text = EditorLocalization.Get("PaletteKeys"), TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center };
         var open=new Button{Name="CommandPaletteOpen",Content=EditorLocalization.Get("PaletteOpen"),IsEnabled=false};
         open.Classes.Add("primary");
         var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={hint}};
-        Grid.SetColumn(open,1);footer.Children.Add(open);Grid.SetRow(footer,3);body.Children.Add(footer);
+        Grid.SetColumn(open,1);footer.Children.Add(open);Grid.SetRow(footer,4);body.Children.Add(footer);
         var window = new Window
         {
             Name = "CommandPaletteWindow", Title = EditorLocalization.Get("PaletteTitle"), Content = body,
-            Width = 650, Height = 510, MinWidth = 400, MinHeight = 320,
+            Width = 820, Height = 535, MinWidth = 555, MinHeight = 370,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
 
-        string shownQuery = "";int shownCategory=0;
-        bool CurrentResults() => shownQuery == (search.Text ?? "")&&shownCategory==category.SelectedIndex;
+        string shownQuery = "";int shownCategory=0;bool shownUnavailable=false,refreshing=false;
+        bool CurrentResults() => shownQuery == (search.Text ?? "")&&shownCategory==category.SelectedIndex&&shownUnavailable==(unavailable.IsChecked==true);
+        void SelectionChanged()
+        {
+            var selected=results.SelectedItem as PaletteEntry;
+            if(selected is null||!CurrentResults()||!results.Items.Contains(selected))
+            {
+                selectedTitle.Text=EditorLocalization.Get("PaletteChoose");selectedCategory.Text="";
+                selectedHelp.Text=EditorLocalization.Get("PaletteDiscoverHelp");selectedState.Text="";open.IsEnabled=false;return;
+            }
+            selectedTitle.Text=selected.Label;selectedCategory.Text=EditorLocalization.Get(selected.Category);
+            selectedHelp.Text=EditorLocalization.Get(CommandPaletteGuide.HelpKey(selected.Key,selected.Category));
+            selectedState.Text=selected.Available?EditorLocalization.Get("PaletteAvailable"):
+                EditorLocalization.Get(selected.Requirement??"PaletteContextChanged");
+            open.IsEnabled=selected.Available;
+        }
         void Refresh()
         {
-            shownQuery = search.Text ?? "";
-            shownCategory=category.SelectedIndex;
-            var scoped=shownCategory>0&&shownCategory<PaletteCategories.Length?commands.Where(c=>c.Category==PaletteCategories[shownCategory]):commands.AsEnumerable();
-            var matches = FilterPalette(scoped, shownQuery);
-            results.ItemsSource = matches;
-            resultCount.Text=EditorLocalization.Format("PaletteResultCount",matches.Length,commands.Length);
-            results.SelectedIndex = matches.Length > 0 ? 0 : -1;
-            empty.IsVisible = matches.Length == 0;
-            results.IsVisible = !empty.IsVisible;
-            open.IsEnabled=results.SelectedItem is PaletteEntry;
+            if(refreshing)return;
+            refreshing=true;
+            try
+            {
+                shownQuery = search.Text ?? "";shownCategory=category.SelectedIndex;shownUnavailable=unavailable.IsChecked==true;
+                var visible=shownUnavailable?commands.AsEnumerable():commands.Where(c=>c.Available);
+                var scoped=shownCategory>0&&shownCategory<PaletteCategories.Length?visible.Where(c=>c.Category==PaletteCategories[shownCategory]):visible;
+                var matches = FilterPalette(scoped, shownQuery);
+                results.ItemsSource = matches;
+                resultCount.Text=EditorLocalization.Format("PaletteResultCount",matches.Length,commands.Count(c=>shownUnavailable||c.Available));
+                results.SelectedIndex = matches.Length > 0 ? 0 : -1;
+                empty.IsVisible = matches.Length == 0;
+                results.IsVisible = !empty.IsVisible;
+            }
+            finally{refreshing=false;}
+            SelectionChanged();
         }
 
         void Accept()
         {
             // A typed query may change before Avalonia delivers its TextChanged event.
-            // Never execute the highlighted row of the previous result set.
+            // Never execute the highlighted row of the previous result set or an unavailable tool.
             if (!CurrentResults()) { Refresh(); return; }
-            if (results.SelectedItem is PaletteEntry selected && results.Items.Contains(selected)) window.Close(selected);
+            if (results.SelectedItem is PaletteEntry {Available:true} selected && results.Items.Contains(selected)) window.Close(selected);
         }
 
-        search.TextChanged += (_, _) => Refresh();
+        search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Refresh();};
         category.SelectionChanged+=(_,_)=>Refresh();
-        results.SelectionChanged+=(_,_)=>open.IsEnabled=results.SelectedItem is PaletteEntry;
+        unavailable.IsCheckedChanged+=(_,_)=>Refresh();
+        results.SelectionChanged+=(_,_)=>{if(!refreshing)SelectionChanged();};
         open.Click+=(_,_)=>Accept();
         search.KeyDown += (_, e) =>
         {
@@ -311,7 +344,7 @@ public partial class MainWindow
         if (!CanUseResources() || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
             selectedLead != _selectedEntityId || !selectedIds.SetEquals(SelectedIds()) ||
             !ReferenceEquals(runtime, _runtimeService) || paused != _runtimePaused ||
-            !PaletteCommands().Any(command => command.Label == chosen.Label && command.Keywords == chosen.Keywords&&command.Category==chosen.Category))
+            !PaletteCommands().Any(command => command.Label == chosen.Label && command.Keywords == chosen.Keywords&&command.Category==chosen.Category&&command.Key==chosen.Key&&command.Available))
         { SetStatus(EditorLocalization.Get("PaletteContextChanged"), warning: true); return; }
         chosen.Execute();
     }

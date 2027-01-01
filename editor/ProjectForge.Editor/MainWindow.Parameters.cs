@@ -125,28 +125,30 @@ public partial class MainWindow
         foreach (var card in InspectorScrollViewer.GetLogicalDescendants().OfType<Border>())
         {
             if (card.Child is not Expander { Tag: string key } section) continue;
-            bool used = entity is not null && key switch
+            // Distinguish authored components from editor-only visibility and from default settings on a compatible object.
+            bool configured = entity is not null && key switch
             {
                 "HeadingObject" or "HeadingTransform" => true,
                 "HeadingSpriteAssets" => ForgeSceneSprite2D.ReadAssetPath(entity) is not null,
-                // A plain sprite already has editable default appearance; don't make the author first
-                // reveal a fictitious missing component merely to choose its color.
-                "SpritePresentationHeading" => SceneSpritePresentation.Read(entity) is not null ||
-                    (entity.PrefabInstance is null && ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))),
+                "SpritePresentationHeading" => SceneSpritePresentation.Read(entity) is not null,
                 "DecorHeading" => SceneDecorBehaviour.Read(entity) is not null,
-                // First player setup is an authoring action on a normal sprite, even before assignment.
-                "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id || StaticSizeCandidate(entity, out _),
+                "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id,
                 "CameraHeading" => SceneCamera.Read(_currentScene).Target == entity.Id,
-                "ColliderHeader" => SceneBox2D.Read(entity) is not null || StaticSizeCandidate(entity, out _),
+                "ColliderHeader" => SceneBox2D.Read(entity) is not null,
                 "LightHeading" => SceneLighting2D.Read(entity) is not null,
                 "ParticleHeading" => SceneParticleEmitter.Read(entity) is not null,
-                // First-clip creation and set import are authoring actions on an ordinary sprite,
-                // even before an animation component exists. Keep their containing card discoverable.
-                "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null ||
-                    (entity.PrefabInstance is null && ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity))),
+                "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null,
                 _ => true
             };
-            used |= identity is { } objectKey && _openedParameters.IsRevealed(objectKey, key);
+            bool baseVisible=configured||(entity is not null&&(key switch
+            {
+                // A plain sprite already has editable defaults; first setup is possible even before its component exists.
+                "SpritePresentationHeading" or "HeadingAnimation" => entity.PrefabInstance is null&&ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity)),
+                "PlayerHeading" or "ColliderHeader" => StaticSizeCandidate(entity,out _),
+                _ => false
+            }));
+            bool revealed=identity is { } objectKey&&_openedParameters.IsRevealed(objectKey,key);
+            bool used=baseVisible||revealed;
             bool matches = (!favoritesOnly || _openedParameters.IsFavorite(key)) && InspectorSectionMatches(section, key, terms);
             card.IsVisible = used && matches;
             if (card.IsVisible) visibleMatches++;
@@ -155,14 +157,24 @@ public partial class MainWindow
                 _inspectorSearchExpansions.TryAdd(section, section.IsExpanded);
                 if (card.IsVisible && newSearch) section.IsExpanded = true;
             }
-            if (used || entity is null || !matches) continue;
+            if(entity is null||identity is null)continue;
             var option = new MenuItem { Header = EditorLocalization.Get(key),Tag=key };
             ToolTip.SetTip(option,EditorLocalization.Get("Help"+key));
-            choices.Add(new(key,EditorLocalization.Get(key),"Help"+key,option));
+            var state=key is "HeadingObject" or "HeadingTransform"?InspectorComponentState.Core:
+                configured?InspectorComponentState.Configured:InspectorComponentState.NotConfigured;
+            choices.Add(new(key,EditorLocalization.Get(key),"Help"+key,option,state,baseVisible||revealed));
             option.Click += (_, _) =>
             {
                 if (identity is not { } target || InspectorIdentity(_selectedEntityId) != target) return;
-                if (_openedParameters.Reveal(target, key)) SaveInspectorWorkspace();
+                // Opening an existing section is navigation only. Reveal only an optional card that was not visible.
+                if (!used&&_openedParameters.Reveal(target, key)) SaveInspectorWorkspace();
+                string[] currentTerms=(InspectorSearch.Text??"").Trim().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+                bool currentlyMatches=(InspectorFavoritesOnly.IsChecked!=true||_openedParameters.IsFavorite(key))&&InspectorSectionMatches(section,key,currentTerms);
+                if(!currentlyMatches)
+                {
+                    // The explicit catalog destination takes precedence over an unrelated sidebar filter.
+                    InspectorSearch.Text="";InspectorFavoritesOnly.IsChecked=false;
+                }
                 card.IsVisible = section.IsExpanded = true;
                 if (_inspectorSearchExpansions.ContainsKey(section)) _inspectorSearchExpansions[section] = true;
                 option.IsEnabled = false;
@@ -171,15 +183,13 @@ public partial class MainWindow
                 {
                     if (InspectorIdentity(_selectedEntityId) != target) return;
                     RefreshParameterMenu(_currentScene?.Entities.FirstOrDefault(e => e.Id == target.Entity));
-                    section.BringIntoView();
+                    if(card.IsVisible){section.IsExpanded=true;section.BringIntoView();}
                 }, DispatcherPriority.Loaded);
             };
-            menu.Items.Add(option);
+            if(!used&&matches)menu.Items.Add(option);
         }
         // Route parameter editing through the graph session so revision checks and undo remain shared.
-        if(identity is {} targetKey && !favoritesOnly && _groupSelection.Length<=1 &&
-            !_fixedObjects.Contains(targetKey.Entity) &&
-            (!searching || terms.All(term=>EditorLocalization.Get("OwnParameters").Contains(term,StringComparison.OrdinalIgnoreCase))))
+        if(identity is {} targetKey && _groupSelection.Length<=1 && !_fixedObjects.Contains(targetKey.Entity))
         {
             var parameters=new MenuItem { Header=EditorLocalization.Get("OwnParameters"),Name="InspectorOwnedParameters" };
             ToolTip.SetTip(parameters,EditorLocalization.Get("OwnHint"));
@@ -187,8 +197,9 @@ public partial class MainWindow
                 if(InspectorIdentity(_selectedEntityId)!=targetKey || _fixedObjects.Contains(targetKey.Entity))return;
                 await ShowSceneGraphAsync(initialObject:targetKey.Entity);
             };
-            menu.Items.Add(parameters);
-            choices.Add(new("OwnParameters",EditorLocalization.Get("OwnParameters"),"OwnHint",parameters));
+            if(!favoritesOnly&&(!searching||terms.All(term=>EditorLocalization.Get("OwnParameters").Contains(term,StringComparison.OrdinalIgnoreCase))))
+                menu.Items.Add(parameters);
+            choices.Add(new("OwnParameters",EditorLocalization.Get("OwnParameters"),"OwnHint",parameters,InspectorComponentState.Tool,true));
         }
         var canAdd = menu.Items.Count > 0;
         if(identity is {} catalogIdentity&&choices.Count>0)
@@ -201,11 +212,25 @@ public partial class MainWindow
                 if(!TryInspectorHeaderTarget(out var originalScene,out var originalEntity)||
                     InspectorIdentity(originalEntity.Id)!=catalogIdentity||!ReferenceEquals(InspectorScrollViewer.ContextMenu,menu))return;
                 menu.Close();
-                var choice=await new InspectorComponentCatalogWindow(originalEntity.Name,available).ShowDialog<InspectorComponentChoice?>(this);
-                if(choice is null||!available.Contains(choice)||!ReferenceEquals(originalScene,_currentScene)||
-                    !TryInspectorHeaderTarget(out _,out var actual)||InspectorIdentity(actual.Id)!=catalogIdentity||
-                    !ReferenceEquals(InspectorScrollViewer.ContextMenu,menu)||!choice.Command.IsEnabled)return;
-                choice.Command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                bool favoritesChanged=false;
+                bool ToggleFavorite(string key)
+                {
+                    if(!InspectorWorkspacePreferences.FavoriteSections.Contains(key,StringComparer.Ordinal)||
+                        InspectorIdentity(_selectedEntityId)!=catalogIdentity)return false;
+                    var favorites=InspectorWorkspacePreferences.FavoriteSections.Where(_openedParameters.IsFavorite).ToHashSet(StringComparer.Ordinal);
+                    if(!favorites.Add(key))favorites.Remove(key);
+                    if(!_openedParameters.SetFavorites(favorites))return true;
+                    favoritesChanged=true;
+                    bool saved=_openedParameters.TrySave();
+                    if(!saved)Log(EditorLocalization.Get("InspectorWorkspaceSaveFailed"));
+                    return saved;
+                }
+                var choice=await new InspectorComponentCatalogWindow(originalEntity.Name,available,_openedParameters.IsFavorite,ToggleFavorite).ShowDialog<InspectorComponentChoice?>(this);
+                if(!ReferenceEquals(originalScene,_currentScene)||!TryInspectorHeaderTarget(out _,out var actual)||
+                    InspectorIdentity(actual.Id)!=catalogIdentity)return;
+                if(choice is not null&&available.Contains(choice)&&ReferenceEquals(InspectorScrollViewer.ContextMenu,menu)&&choice.Command.IsEnabled)
+                    choice.Command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if(favoritesChanged)RefreshParameterMenu(actual);
             };
             menu.Items.Insert(0,new Separator());menu.Items.Insert(0,catalog);
         }
