@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -16,6 +17,7 @@ public partial class MainWindow
             for(int i=0;i<350&&!done();i++)await Task.Delay(20);
             if(!done())throw new Exception(error);
         }
+        VerifyIndependentTriggerZoneRuntime(root.FullName);
         var project=await _projectService.CreateAsync(root.FullName,"Game zones");
         var first=await _projectService.CreateSceneAsync(project,"Level A");
         var second=await _projectService.CreateSceneAsync(project,"Level B");
@@ -297,5 +299,59 @@ public partial class MainWindow
         MoveHistory(false);
         if(!ReferenceEquals(newLevel,_currentScene)||HasChanges)throw new Exception("Startup assignment disturbed scene undo.");
 
+    }
+
+    /// <summary>A moving independent zone emits graph events without replacing solid physics or legacy trigger behavior.</summary>
+    private static void VerifyIndependentTriggerZoneRuntime(string directory)
+    {
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
+        var actor=SceneBox2D.Write(Object("Player",0),new SceneBox2D(4,4,CollidesWith:1));
+        var body=new SceneBox2D(4,4);
+        var settings=new SceneTriggerZone2D(20,20,OffsetX:-20);
+        var solid=SceneTriggerZone2D.Write(SceneBox2D.Write(Object("Solid owner",40),body),settings);
+        var moving=SceneTriggerZone2D.Write(Object("Moving zone",100),new SceneTriggerZone2D(12,12));
+        var denied=SceneTriggerZone2D.Write(Object("Layer denied",20),new SceneTriggerZone2D(20,20,Layer:2));
+        var legacy=SceneBox2D.Write(Object("Legacy collectible",34),new SceneBox2D(3,10,IsTrigger:true,TriggerAction:1));
+        if(SceneBox2D.Read(solid)!=body||SceneTriggerZone2D.Read(solid)!=settings||SceneBox2D.Read(moving).HasValue)
+            throw new Exception("Independent trigger changed physical body.");
+        try{SceneTriggerZone2D.Write(legacy,settings);throw new Exception("Legacy sensor conflict accepted.");}catch(InvalidDataException){}
+        var entities=new[]{actor,solid,moving,denied,legacy};
+        SceneTriggerZone2D.ValidateScene(entities);
+        var draft=SceneGraphDraft.Create("Independent zones",[solid.Id,moving.Id,denied.Id,legacy.Id],sceneEntities:entities.Select(e=>e.Id).ToHashSet(),transformTargets:[moving.Id],nativeSensors:[legacy.Id]);
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        void Event(string type,Guid owner,string message)
+        {
+            var entry=draft.AddNode(type,40,360);draft.SetProperties(entry,"",owner,0);
+            var text=draft.AddNode(GraphNodeTypes.Message,360,360);draft.SetProperties(text,message,null,0);
+            draft.Connect(entry,"out",text);draft.Connect(text,"out",end);
+        }
+        Event(GraphNodeTypes.TriggerEnter,moving.Id,"Moving entered");Event(GraphNodeTypes.TriggerExit,moving.Id,"Moving exited");
+        void MoveOn(string key,int x)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,40,720);draft.SetProperties(entry,key,null,0);
+            var move=draft.AddNode(GraphNodeTypes.SetPosition2D,360,720);draft.SetProperties(move,"",moving.Id,x,secondaryValue:0);
+            draft.Connect(entry,"out",move);draft.Connect(move,"out",end);
+        }
+        MoveOn("E",0);MoveOn("R",100);
+        using var world=EngineRuntimeService.StartScene(directory,entities,actor,60,"WASD",graph:draft.Compile());
+        world.SetPaused(true);world.SetPreviewFocus(true);world.Step();
+        if(world.DrainTriggerEvents().Events.Length!=0)throw new Exception("Initial independent zone overlap was incorrect.");
+        void Press(string key)
+        {
+            if(!world.SetGraphKey(key,true))throw new Exception("Graph key rejected.");
+            world.Step();world.SetGraphKey(key,false);world.Step();
+        }
+        Press("E");
+        if(!world.DrainTriggerEvents().Events.SequenceEqual(new[]{new PreviewTriggerEvent(moving.Id,true)})||world.LogicStatus!="Moving entered")
+            throw new Exception("Moving zone did not emit a graph entry.");
+        world.Step();if(world.DrainTriggerEvents().Events.Length!=0)throw new Exception("Zone repeated its entry.");
+        Press("R");
+        if(!world.DrainTriggerEvents().Events.SequenceEqual(new[]{new PreviewTriggerEvent(moving.Id,false)})||world.LogicStatus!="Moving exited")
+            throw new Exception("Moving zone did not emit a graph exit.");
+        world.SetMovementKey(4,true);for(int step=0;step<60;step++)world.Step();world.SetMovementKey(4,false);
+        var events=world.DrainTriggerEvents().Events;
+        if(!events.Where(e=>e.Other==solid.Id).SequenceEqual(new[]{new PreviewTriggerEvent(solid.Id,true),new PreviewTriggerEvent(solid.Id,false)})||
+            events.Any(e=>e.Other==denied.Id)||world.CollectedCount!=1)
+            throw new Exception("Independent zone did not preserve reciprocal filters and legacy events.");
     }
 }

@@ -46,12 +46,16 @@ public sealed partial class ProjectService
 
     /// <summary>Only authored trigger UUIDs in this scene may bind trigger-entry graph events; disabled triggers remain dormant.</summary>
     internal static HashSet<Guid> GraphTriggers(ForgeSceneManifest scene) =>
-        scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true })
+        scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true } || SceneTriggerZone2D.Read(entity).HasValue)
             .Select(entity => entity.Id).ToHashSet();
 
-    /// <summary>Four independently validated 2D reference families from one scene-local collider traversal.</summary>
+    /// <summary>Native pair sensor events require the actual native collider, not a separate controlled-player zone.</summary>
+    internal static HashSet<Guid> GraphNativeSensors(ForgeSceneManifest scene) =>
+        scene.Entities.Where(entity=>SceneBox2D.Read(entity) is {IsTrigger:true}).Select(entity=>entity.Id).ToHashSet();
+
+    /// <summary>Independently validated 2D reference families from one scene-local collider traversal.</summary>
     internal sealed record GraphColliderTargetSets(HashSet<Guid> Triggers, HashSet<Guid> Dynamic,
-        HashSet<Guid> Solid, HashSet<Guid> Angular);
+        HashSet<Guid> Solid, HashSet<Guid> Angular, HashSet<Guid> NativeSensors);
 
     /// <summary>Decode each collider once for combined graph authoring/compilation, retaining legacy disabled trigger membership.</summary>
     internal static GraphColliderTargetSets GraphColliderTargets(ForgeSceneManifest scene)
@@ -60,17 +64,19 @@ public sealed partial class ProjectService
         var dynamicBodies = new HashSet<Guid>();
         var solid = new HashSet<Guid>();
         var angular = new HashSet<Guid>();
+        var nativeSensors=new HashSet<Guid>();
         foreach (var entity in scene.Entities)
         {
+            if(SceneTriggerZone2D.Read(entity).HasValue)triggers.Add(entity.Id);
             if (SceneBox2D.Read(entity) is not { } box) continue;
-            if (box.IsTrigger) triggers.Add(entity.Id);
+            if (box.IsTrigger){triggers.Add(entity.Id);nativeSensors.Add(entity.Id);}
             if (!entity.Enabled || box.IsTrigger) continue;
             solid.Add(entity.Id);
             if (!box.Dynamic || box.Moving) continue;
             dynamicBodies.Add(entity.Id);
             if (!box.FixedRotation) angular.Add(entity.Id);
         }
-        return new(triggers, dynamicBodies, solid, angular);
+        return new(triggers, dynamicBodies, solid, angular,nativeSensors);
     }
 
     /// <summary>Visual graph commands target entities that actually exist in the runtime world.</summary>
@@ -240,7 +246,7 @@ public sealed partial class ProjectService
             animation.Clips, colliders.Dynamic, colliders.Solid, colliders.Angular,
             GraphTransformTargets(scene), GraphLights(scene), GraphEmitters(scene), GraphObjects3D(scene),
             GraphDynamicBodies3D(scene), GraphPhysicalBodies3D(scene), GraphPositionTargets3D(scene),
-            animation.Markers, GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene));
+            animation.Markers, GraphHudTexts(scene), behaviourKinds:GraphBehaviourKinds(scene),sceneNativeSensors:colliders.NativeSensors);
     }
 
     /// <summary>Graph UI events reference buttons belonging to the same scene HUD.</summary>

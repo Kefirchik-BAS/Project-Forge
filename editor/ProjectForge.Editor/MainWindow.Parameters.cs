@@ -135,6 +135,7 @@ public partial class MainWindow
                 "PlayerHeading" => ScenePlayer.Read(_currentScene).Id == entity.Id,
                 "CameraHeading" => SceneCamera.Read(_currentScene).Target == entity.Id,
                 "ColliderHeader" => SceneBox2D.Read(entity) is not null,
+                "TriggerZoneHeading" => SceneTriggerZone2D.Read(entity).HasValue,
                 "LightHeading" => SceneLighting2D.Read(entity) is not null,
                 "ParticleHeading" => SceneParticleEmitter.Read(entity) is not null,
                 "HeadingAnimation" => SceneAnimationLibrary.Read(entity) is not null,

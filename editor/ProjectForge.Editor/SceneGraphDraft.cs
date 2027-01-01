@@ -16,7 +16,7 @@ internal sealed partial class SceneGraphDraft
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.SessionIntChanged, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.SetHudText, GraphNodeTypes.SetHudButtonText, GraphNodeTypes.SetHudButtonEnabled, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.CommandSessionInt, GraphNodeTypes.BranchSessionInt, GraphNodeTypes.SendBehaviourInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
         GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.FunctionEntry, GraphNodeTypes.CallFunction, GraphNodeTypes.ReturnFunction
     ];
-    private readonly HashSet<Guid> _triggers;
+    private readonly HashSet<Guid> _triggers, _nativeSensors;
     private readonly HashSet<Guid> _sceneTargets;
     private readonly HashSet<Guid> _sceneEntities;
     private readonly HashSet<Guid> _sceneButtons;
@@ -72,7 +72,7 @@ internal sealed partial class SceneGraphDraft
     internal bool CanRedo => _history.CanRedo;
 
     /// <summary>Rejects unsupported source versions without changing their files. Known incomplete graphs can be repaired.</summary>
-    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null, HashSet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, HashSet<Guid>? hudTexts = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null)
+    internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null, HashSet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, HashSet<Guid>? hudTexts = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, HashSet<Guid>? nativeSensors = null)
     {
         if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
             document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
@@ -90,6 +90,7 @@ internal sealed partial class SceneGraphDraft
             throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
         Document = document;
         _triggers = triggers;
+        _nativeSensors=nativeSensors??triggers;
         _sceneTargets = sceneTargets ?? [];
         _sceneEntities = sceneEntities ?? [];
         _sceneButtons = sceneButtons ?? [];
@@ -187,14 +188,14 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Creates a complete, runnable first draft with a start event and a visible message.</summary>
-    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null, HashSet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, HashSet<Guid>? hudTexts = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, bool explicitEnd = true)
+    internal static SceneGraphDraft Create(string name, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null, HashSet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, HashSet<Guid>? hudTexts = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, bool explicitEnd = true, HashSet<Guid>? nativeSensors = null)
     {
         var label = string.IsNullOrWhiteSpace(name) ? "Logic" : name[..Math.Min(name.Length, 120)];
         var draft = new SceneGraphDraft(new GraphDocument
         {
             Format = "forge-graph", SchemaVersion = 1, GraphId = Guid.NewGuid(), Name = label,
             Variables = [], Functions = [], Events = [], Nodes = [], Connections = [], ExposedParameters = []
-        }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements, sceneAnimations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds);
+        }, triggers, sceneTargets, sceneEntities, sceneButtons, hudElements, sceneAnimations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds,nativeSensors);
         var start = draft.AddNode(GraphNodeTypes.Start, 40, 50);
         var message = draft.AddNode(GraphNodeTypes.Message, 360, 50);
         draft.Connect(start, "out", message);
@@ -207,7 +208,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Share all scene capabilities while isolating speculative changes and undo history.</summary>
     private SceneGraphDraft CreateIsolatedDraft(GraphDocument? candidate=null) => new SceneGraphDraft(candidate??Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips,
         _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters,
-        _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds);
+        _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds,_nativeSensors);
 
     /// <summary>Records a complete undoable document edit, never mutating an existing snapshot.</summary>
     private void Change(GraphDocument next)
@@ -219,7 +220,7 @@ internal sealed partial class SceneGraphDraft
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
     internal CompiledGraph Compile() => CompileDocument(Document);
-    private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, behaviourKinds:_behaviourKinds);
+    private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, behaviourKinds:_behaviourKinds,sceneNativeSensors:_nativeSensors);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value) => AddVariableWithIdentity(name,value,Guid.NewGuid());
@@ -548,7 +549,7 @@ internal sealed partial class SceneGraphDraft
         else if (IsContactEvent(type))
         {
             bool sensor = GraphNodeTypes.IsSensorEvent(type);
-            var firstIds = sensor ? _triggers.Where(_sceneEntities.Contains) : _dynamicBodies.Where(_solidBodies.Contains);
+            var firstIds = sensor ? _nativeSensors.Where(_sceneEntities.Contains) : _dynamicBodies.Where(_solidBodies.Contains);
             var secondIds = sensor ? _dynamicBodies.Where(_solidBodies.Contains) : _solidBodies;
             var candidate = (from first in firstIds.OrderBy(id => id)
                              from second in secondIds.OrderBy(id => id)
@@ -1073,7 +1074,7 @@ internal sealed partial class SceneGraphDraft
             bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
             if (reference is not Guid first || otherEntity is not Guid second || first == second ||
                 !_dynamicBodies.Contains(sensor ? second : first) || !_solidBodies.Contains(second) ||
-                (sensor ? !_triggers.Contains(first) || !_sceneEntities.Contains(first) : !_solidBodies.Contains(first)) ||
+                (sensor ? !_nativeSensors.Contains(first) || !_sceneEntities.Contains(first) : !_solidBodies.Contains(first)) ||
                 ContactPairUsed(node.NodeTypeId, first, second, id))
                 throw new InvalidOperationException(EditorLocalization.Get(sensor ? "GraphSensorInvalid" : "GraphContactInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(first);

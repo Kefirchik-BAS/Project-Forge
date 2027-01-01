@@ -19,13 +19,15 @@ internal sealed class ObjectLayerEditorWindow : Window
     private readonly TextBox[] _fields=Enumerable.Range(0,4).Select(i=>new TextBox{Name="ObjectLayerValue"+i,MaxLength=32}).ToArray();
     private readonly Button _save=new(){Name="ObjectLayerSave"};
     private readonly SceneBox2D? _originalBox;
+    private readonly SceneTriggerZone2D? _originalZone;
+    private SceneTriggerZone2D? _zone, _startZone;
     private readonly PointLight2D? _originalLight;
     private readonly ShadowBox2D? _originalShadow;
     private PointLight2D? _light;
     private ShadowBox2D? _shadow;
     private readonly Size? _fitBasis;
     private readonly Button _fitComponent = new() { Name = "ObjectLayerFitSprite", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly int _lightIndex, _shadowIndex;
+    private readonly int _lightIndex, _shadowIndex, _zoneIndex;
     private readonly TextBlock _qualityLabel = new(){TextWrapping=TextWrapping.Wrap};
     private readonly ComboBox _quality = new(){Name="ObjectLayerLightQuality",HorizontalAlignment=HorizontalAlignment.Stretch};
     private ShadowBox2D? _startShadow;
@@ -61,6 +63,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         _fitBasis = fitBasis is { } exact && SpriteComponentBounds.Valid(exact) ? exact : null;
         _light = _originalLight = SceneLighting2D.Read(entity);
         _shadow = _originalShadow = SceneShadow2D.Read(entity);
+        _zone = _originalZone = SceneTriggerZone2D.Read(entity);
         var labels = new List<string> { EditorLocalization.Get("ObjectLayerTransform") };
         if (ForgeSceneSprite2D.ReadAssetPath(entity) is not null) labels.Add(EditorLocalization.Get("ObjectLayerSprite"));
         _colliderIndex = _box.HasValue ? labels.Count : -1;
@@ -69,6 +72,8 @@ internal sealed class ObjectLayerEditorWindow : Window
         if (_light.HasValue) labels.Add(EditorLocalization.Get("LightHeading"));
         _shadowIndex = _shadow.HasValue ? labels.Count : -1;
         if (_shadow.HasValue) labels.Add(EditorLocalization.Get("ShadowHeading"));
+        _zoneIndex = _zone.HasValue ? labels.Count : -1;
+        if (_zone.HasValue) labels.Add(EditorLocalization.Get("TriggerZoneHeading"));
         _layers.ItemsSource = labels;
         var grid=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("*,6,260"),RowSpacing=8,ColumnSpacing=5};
         var header=StudioAssetCatalog.Surface(new StackPanel{Spacing=4,Children={
@@ -99,6 +104,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             var draft = ForgeSceneTransform2D.Write(entity,_pose.Value);
             if(_light != _originalLight) draft=SceneLighting2D.Write(draft,_light);
             if(_shadow != _originalShadow) draft=SceneShadow2D.Write(draft,_shadow);
+            if(_zone != _originalZone) draft=SceneTriggerZone2D.Write(draft,_zone);
             Close((draft,_box));
         };
         cancel.Click+=(_,_)=>Close();
@@ -108,6 +114,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             if(Layer==_colliderIndex)_box=_originalBox;
             else if(Layer==_lightIndex)_light=_originalLight;
             else if(Layer==_shadowIndex)_shadow=_originalShadow;
+            else if(Layer==_zoneIndex)_zone=_originalZone;
             else _pose=new(_original);
             SyncFields();Fit();
         };
@@ -116,6 +123,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             if(Layer==_colliderIndex&&_box is {} box)_box=SpriteComponentBounds.Collider(box,basis);
             else if(Layer==_lightIndex&&_light is {} light)_light=SpriteComponentBounds.Light(light,basis,_pose.Value);
             else if(Layer==_shadowIndex&&_shadow is {} shadow)_shadow=SpriteComponentBounds.Shadow(shadow,basis);
+            else if(Layer==_zoneIndex&&_zone is {} zone)_zone=zone with{Width=basis.Width,Height=basis.Height,OffsetX=0,OffsetY=0};
             else return;
             SyncFields();Fit();
         };
@@ -144,11 +152,13 @@ internal sealed class ObjectLayerEditorWindow : Window
             bool collider=Layer==_colliderIndex&&_box.HasValue;
             bool light=Layer==_lightIndex&&_light.HasValue;
             bool shadow=Layer==_shadowIndex&&_shadow.HasValue;
-            string[] keys=collider?["ObjectLayerOffsetX","ObjectLayerOffsetY","GroupColliderWidthLabel","GroupColliderHeightLabel"]:
+            bool zone=Layer==_zoneIndex&&_zone.HasValue;
+            string[] keys=collider||zone?["ObjectLayerOffsetX","ObjectLayerOffsetY","GroupColliderWidthLabel","GroupColliderHeightLabel"]:
                 shadow?["ShadowOffsetXLabel","ShadowOffsetYLabel","ShadowWidthLabel","ShadowHeightLabel"]:
                 light?["LightRadiusLabel"]:["LabelX","LabelY","LabelScaleX","LabelScaleY"];
             var t=_pose.Value;
             double[] values=collider&&_box is {} b?[b.OffsetX,b.OffsetY,b.Width,b.Height]:
+                zone&&_zone is {} z?[z.OffsetX,z.OffsetY,z.Width,z.Height]:
                 shadow&&_shadow is {} sh?[sh.OffsetX,sh.OffsetY,sh.Width,sh.Height]:
                 light&&_light is {} li?[li.Radius]:[t.PositionX,t.PositionY,t.ScaleX,t.ScaleY];
             for(int i=0;i<4;i++){
@@ -159,11 +169,11 @@ internal sealed class ObjectLayerEditorWindow : Window
             _qualityLabel.Text=EditorLocalization.Get(light?"LightQualityLabel":"ShadowQualityLabel");
             _quality.SelectedIndex=light?_light!.Value.Quality:shadow?_shadow!.Value.Quality:0;
             ToolTip.SetTip(_quality,EditorLocalization.Get(light?"LightQualityHelp":"ShadowQualityHelp"));
-            _fitComponent.IsVisible=collider||light||shadow;
+            _fitComponent.IsVisible=collider||light||shadow||zone;
             _fitComponent.IsEnabled=_fitBasis.HasValue&&_fitComponent.IsVisible;
             ToolTip.SetTip(_fitComponent,EditorLocalization.Get(light?"SpriteBoundsLightHelp":shadow?"SpriteBoundsShadowHelp":"ColliderFitHelp"));
             _values.Text=collider?EditorLocalization.Get("ObjectLayerColliderExact"):
-                light?EditorLocalization.Get("LightHelp"):shadow?EditorLocalization.Get("ShadowHelp"):
+                light?EditorLocalization.Get("LightHelp"):shadow?EditorLocalization.Get("ShadowHelp"):zone?EditorLocalization.Get("HelpTriggerZoneHeading"):
                 EditorLocalization.Format("ObjectLayerSharedPose",t.RotationDegrees);
         }
         finally{_syncing=false;}
@@ -181,6 +191,11 @@ internal sealed class ObjectLayerEditorWindow : Window
             ok=Math.Abs(numbers[0])<=10000&&Math.Abs(numbers[1])<=10000&&numbers[2] is >=.1 and <=20000&&numbers[3] is >=.1 and <=20000;
             if(ok)_box=b with{OffsetX=numbers[0],OffsetY=numbers[1],Width=numbers[2],Height=numbers[3]};
         }
+        else if(ok&&Layer==_zoneIndex&&_zone is {} zone)
+        {
+            var next=zone with{OffsetX=numbers[0],OffsetY=numbers[1],Width=numbers[2],Height=numbers[3]};
+            ok=next.IsValid;if(ok)_zone=next;
+        }
         else if(ok&&Layer==_lightIndex&&_light is {} light)
         {
             ok=numbers[0] is >=16 and <=2000 && numbers[0]==Math.Truncate(numbers[0]);
@@ -197,7 +212,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             ok=InspectorTransformRules.IsValid(next);
             if(ok)_pose=new(next);
         }
-        _valid=ok;_save.IsEnabled=ok;_warning.Text=ok?"":EditorLocalization.Get(Layer==_colliderIndex?"ObjectLayerColliderInvalid":Layer==_lightIndex?"LightInvalid":Layer==_shadowIndex?"ShadowInvalid":"InspectorTransformInvalid");
+        _valid=ok;_save.IsEnabled=ok;_warning.Text=ok?"":EditorLocalization.Get(Layer==_colliderIndex?"ObjectLayerColliderInvalid":Layer==_zoneIndex?"TriggerZoneInvalid":Layer==_lightIndex?"LightInvalid":Layer==_shadowIndex?"ShadowInvalid":"InspectorTransformInvalid");
         return ok;
     }
 
@@ -211,6 +226,11 @@ internal sealed class ObjectLayerEditorWindow : Window
         {
             x=Math.Max(x,(Math.Abs(b.OffsetX)+b.Width/2)*t.ScaleX);
             y=Math.Max(y,(Math.Abs(b.OffsetY)+b.Height/2)*t.ScaleY);
+        }
+        if(_zone is {} z)
+        {
+            x=Math.Max(x,(Math.Abs(z.OffsetX)+z.Width/2)*t.ScaleX);
+            y=Math.Max(y,(Math.Abs(z.OffsetY)+z.Height/2)*t.ScaleY);
         }
         if(_shadow is {} sh)
         {
@@ -236,6 +256,11 @@ internal sealed class ObjectLayerEditorWindow : Window
         {
             x += b.OffsetX * t.ScaleX * _scale; y += b.OffsetY * t.ScaleY * _scale;
             w = b.Width * t.ScaleX * _scale; h = b.Height * t.ScaleY * _scale;
+        }
+        if (layer==_zoneIndex&&_zone is {} zone)
+        {
+            x+=zone.OffsetX*t.ScaleX*_scale;y+=zone.OffsetY*t.ScaleY*_scale;
+            w=zone.Width*t.ScaleX*_scale;h=zone.Height*t.ScaleY*_scale;
         }
         if (layer==_shadowIndex&&_shadow is {} shadow)
         {
@@ -266,6 +291,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             }
             Outline(bounds, Brushes.Orange, false);
         }
+        if(_zone.HasValue) Outline(BoundsFor(_zoneIndex),Brushes.MediumSpringGreen,false);
         if(_shadow.HasValue) Outline(BoundsFor(_shadowIndex),Brushes.MediumPurple,false);
         if(_light.HasValue) LightOutline(BoundsFor(_lightIndex),Brushes.Gold,false);
         var rect = BoundsFor(Layer);
@@ -315,7 +341,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         int index = Array.FindIndex(Handles(r), h => (h.X - p.X) * (h.X - p.X) + (h.Y - p.Y) * (h.Y - p.Y) <= 100);
         if (Layer==_lightIndex && index is not (1 or 3 or 5 or 7))return;
         if (index < 0 && !r.Contains(p)) return;
-        _handle = index; _start = p; _startRect = r; _startPose = _pose; _startBox = _box; _startShadow=_shadow;_startLight=_light;
+        _handle = index; _start = p; _startRect = r; _startPose = _pose; _startBox = _box; _startShadow=_shadow;_startLight=_light;_startZone=_zone;
         _drag = true; e.Pointer.Capture(_view); e.Handled = true;
     }
 
@@ -337,6 +363,8 @@ internal sealed class ObjectLayerEditorWindow : Window
             if (Layer == _colliderIndex && _startBox is { } b)
                 _box = b with { OffsetX = Math.Clamp(b.OffsetX + delta.X / (_scale * t.ScaleX), -10000, 10000),
                     OffsetY = Math.Clamp(b.OffsetY + delta.Y / (_scale * t.ScaleY), -10000, 10000) };
+            else if(Layer==_zoneIndex&&_startZone is {} zone)
+                _zone=zone with{OffsetX=Math.Clamp(zone.OffsetX+delta.X/(_scale*t.ScaleX),-10000,10000),OffsetY=Math.Clamp(zone.OffsetY+delta.Y/(_scale*t.ScaleY),-10000,10000)};
             else if(Layer==_shadowIndex&&_startShadow is {} shadow)
                 _shadow=shadow with{OffsetX=(int)Math.Clamp(Math.Round(shadow.OffsetX+delta.X/(_scale*t.ScaleX)),-2000,2000),
                     OffsetY=(int)Math.Clamp(Math.Round(shadow.OffsetY+delta.Y/(_scale*t.ScaleY)),-2000,2000)};
@@ -355,6 +383,13 @@ internal sealed class ObjectLayerEditorWindow : Window
                 _box = b with { Width = width, Height = height,
                     OffsetX = Math.Clamp(b.OffsetX + (west ? -1 : east ? 1 : 0) * (width - b.Width) / 2, -10000, 10000),
                     OffsetY = Math.Clamp(b.OffsetY + (north ? -1 : south ? 1 : 0) * (height - b.Height) / 2, -10000, 10000) };
+            }
+            else if(Layer==_zoneIndex&&_startZone is {} zone)
+            {
+                double width=Math.Clamp(w/(_scale*t.ScaleX),.1,20000),height=Math.Clamp(h/(_scale*t.ScaleY),.1,20000);
+                _zone=zone with{Width=width,Height=height,
+                    OffsetX=Math.Clamp(zone.OffsetX+(west?-1:east?1:0)*(width-zone.Width)/2,-10000,10000),
+                    OffsetY=Math.Clamp(zone.OffsetY+(north?-1:south?1:0)*(height-zone.Height)/2,-10000,10000)};
             }
             else if(Layer==_shadowIndex&&_startShadow is {} shadow)
             {

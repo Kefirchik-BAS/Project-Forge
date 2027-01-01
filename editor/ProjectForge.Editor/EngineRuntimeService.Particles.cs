@@ -23,7 +23,7 @@ internal sealed partial class EngineRuntimeService
 
     /// <summary>Emitter-only objects have no artificial sprite in the game; their editor marker remains available.</summary>
     internal bool ShouldDrawRuntimeSprite(RuntimeEntitySnapshot entity) =>
-        entity.Visible && (entity.SpriteAssetPath is not null || (!_particleOnlyEntities.Contains(entity.Id) && !_lightOnlyEntities.Contains(entity.Id)));
+        entity.Visible && (entity.SpriteAssetPath is not null || (!_particleOnlyEntities.Contains(entity.Id) && !_lightOnlyEntities.Contains(entity.Id) && !_triggerZoneOnlyEntities.Contains(entity.Id)));
 
     /// <summary>Reads the current world pose, once per emitter and executed fixed tick, without querying sprite data.</summary>
     private ParticleOrigin? ReadParticleOrigin(Guid id)

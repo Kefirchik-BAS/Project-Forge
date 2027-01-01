@@ -1018,6 +1018,7 @@ public partial class MainWindow : Window
         RefreshDecorBehaviour(entity);
         RefreshSpritePresentation(entity);
         RefreshParticleEmitter(entity);
+        RefreshTriggerZone(entity);
         RefreshLighting(entity);
         UpdatePrefabInspector(entity);
         RefreshPlayer();
@@ -1044,6 +1045,7 @@ public partial class MainWindow : Window
         RefreshDecorBehaviour(null);
         RefreshSpritePresentation(null);
         RefreshParticleEmitter(null);
+        RefreshTriggerZone(null);
         RefreshLighting(null);
         UpdatePrefabInspector(null);
         RefreshPlayer();
@@ -1918,6 +1920,7 @@ public partial class MainWindow : Window
             DrawTileRouteGuide(active, tiles);
             DrawLightGuide(active);
             DrawShadowGuide(active);
+            DrawTriggerZoneGuide(active);
             DrawHandles(active);
         }
         return true;
@@ -2024,6 +2027,7 @@ public partial class MainWindow : Window
             {
                 DrawLightGuide(active);
                 DrawShadowGuide(active);
+                DrawTriggerZoneGuide(active);
                 DrawHandles(active);
             }
         }
@@ -2128,6 +2132,7 @@ public partial class MainWindow : Window
         {
             DrawLightGuide(active);
             DrawShadowGuide(active);
+            DrawTriggerZoneGuide(active);
             DrawHandles(active, spriteFrame);
         }
     }

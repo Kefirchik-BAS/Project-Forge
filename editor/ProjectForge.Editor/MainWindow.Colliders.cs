@@ -250,6 +250,8 @@ public partial class MainWindow
                 dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target, linearDamping, angularDamping, velocityX, velocityY, angularVelocity);
         }
         if (ProtectedSelection() || SceneBox2D.Read(entity) == next) return;
+        if(next is {IsTrigger:true}&&SceneTriggerZone2D.Read(entity).HasValue)
+        {SetStatus(EditorLocalization.Get("TriggerZoneConflict"),warning:true);return;}
         RememberScene();
         var updated = SceneDistanceJoint2D.Prune(scene.Entities.Select(e => e.Id == id ? SceneBox2D.Write(e, next) : e).ToArray());
         var retired = scene.Entities.Count(e => SceneDistanceJoint2D.Read(e).HasValue) -
