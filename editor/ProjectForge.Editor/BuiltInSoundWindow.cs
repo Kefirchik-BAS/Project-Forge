@@ -19,6 +19,11 @@ internal sealed class BuiltInSoundWindow : Window
         public override string ToString()=>T(BuiltInSoundCatalog.NameKey(Entry));
     }
     private readonly ComboBox _category=new(){Name="ReadySoundCategory",MinWidth=155};
+    private readonly ReadyMediaBookmarks _bookmarks=ReadyMediaBookmarks.Sound;
+    private readonly ComboBox _durationFilter=new(){Name="ReadySoundDurationFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly ComboBox _sort=new(){Name="ReadySoundSort",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly CheckBox _favoriteOnly=new(){Name="ReadySoundFavoritesOnly",Content=T("DockFavorites")};
+    private readonly Button _favorite=new(){Name="ReadySoundFavorite",IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly TextBox _search=new(){Name="ReadySoundSearch",MaxLength=128};
     private readonly ListBox _list=new(){Name="ReadySoundList"};
     private readonly TextBlock _count=new(){Name="StudioReadySoundCount",Opacity=.8};
@@ -39,22 +44,28 @@ internal sealed class BuiltInSoundWindow : Window
 
     internal BuiltInSoundWindow()
     {
-        Name="BuiltInSoundWindow";Title=T("ReadySoundTitle");Width=800;Height=510;MinWidth=580;MinHeight=375;
+        Name="BuiltInSoundWindow";Title=T("ReadySoundTitle");Width=800;Height=585;MinWidth=580;MinHeight=470;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         _category.ItemsSource=new[]{new CategoryRow(null,T("PrototypeGalleryAll"))}.Concat(
             Enum.GetValues<BuiltInSoundCatalog.Category>().Select(c=>new CategoryRow(c,T(BuiltInSoundCatalog.CategoryKey(c))))).ToArray();
         _category.SelectedIndex=0;
+        _durationFilter.ItemsSource=new[]{T("ReadyMediaAllDurations"),T("ReadySoundDurationBrief"),T("ReadySoundDurationMedium"),T("ReadySoundDurationLong")};
+        _durationFilter.SelectedIndex=0;
+        _sort.ItemsSource=new[]{T("ReadyMediaDefaultOrder"),T("ReadyMediaNameOrder"),T("ReadyMediaDurationAsc"),T("ReadyMediaDurationDesc")};
+        _sort.SelectedIndex=0;_favorite.Content=T("DockStar");
+        ToolTip.SetTip(_favorite,T("ReadyMediaFavoriteHelp"));ToolTip.SetTip(_favoriteOnly,T("ReadyMediaFavoriteHelp"));
         _search.PlaceholderText=T("ReadySoundSearch");
         _import.Classes.Add("primary");
         _list.ItemTemplate=new FuncDataTemplate<SoundRow>((row,_)=>row is null?null:new StackPanel
         {
             Name="StudioReadySoundRow",Tag=row.Entry.Id,Spacing=2,Margin=new Thickness(3),
-            Children={new TextBlock{Text=T(BuiltInSoundCatalog.NameKey(row.Entry)),FontWeight=FontWeight.SemiBold,
+            Children={new TextBlock{Text=(_bookmarks.Contains(row.Entry.Id)?"★ ":"")+T(BuiltInSoundCatalog.NameKey(row.Entry)),FontWeight=FontWeight.SemiBold,
                 TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis},
                 new TextBlock{Text=T(BuiltInSoundCatalog.CategoryKey(row.Entry.Group))+" · "+EditorLocalization.Format("StudioReadySoundDuration",row.Entry.Milliseconds),
                     FontSize=11,Foreground=Brush.Parse("#B4C1D3")}}
         });
-        var filters=new StackPanel{Spacing=6,Children={_search,_category}};
+        var filters=new StackPanel{Spacing=6,Children={_search,_category,_durationFilter,_sort,
+            new WrapPanel{Children={_favoriteOnly,_favorite}}}};
         var preview=StudioAssetCatalog.Surface(_waveform);
         var detail=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_details),preview,
             new WrapPanel{Children={_play,_stop}},_status}};
@@ -64,6 +75,8 @@ internal sealed class BuiltInSoundWindow : Window
             _search,filters,_list,_count,_title,detail,footer,"StudioReadySound");
         _category.SelectionChanged+=(_,_)=>Refresh();
         _search.TextChanged+=(_,_)=>Refresh();
+        _durationFilter.SelectionChanged+=(_,_)=>Refresh();_sort.SelectionChanged+=(_,_)=>Refresh();
+        _favoriteOnly.IsCheckedChanged+=(_,_)=>Refresh();_favorite.Click+=(_,_)=>ToggleFavorite();
         _list.SelectionChanged+=(_,_)=>{if(!_refreshing)ShowSelection();};
         _play.Click+=(_,_)=>Play();
         _stop.Click+=(_,_)=>ReleasePlayback();
@@ -79,7 +92,9 @@ internal sealed class BuiltInSoundWindow : Window
     {
         var category=(_category.SelectedItem as CategoryRow)?.Value;
         var words=(_search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        return (category is null||entry.Group==category)&&words.All(word=>
+        bool duration=_durationFilter.SelectedIndex switch{1=>entry.Milliseconds<=250,2=>entry.Milliseconds is >250 and <=600,
+            3=>entry.Milliseconds>600,_=>true};
+        return (category is null||entry.Group==category)&&duration&&(_favoriteOnly.IsChecked!=true||_bookmarks.Contains(entry.Id))&&words.All(word=>
             T(BuiltInSoundCatalog.NameKey(entry)).Contains(word,StringComparison.OrdinalIgnoreCase)||entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase)||
             T(BuiltInSoundCatalog.CategoryKey(entry.Group)).Contains(word,StringComparison.OrdinalIgnoreCase));
     }
@@ -92,21 +107,36 @@ internal sealed class BuiltInSoundWindow : Window
     }
 
     /// <summary>Filter localized and stable names, retaining the exact selected effect when possible.</summary>
-    private void Refresh()
+    private void Refresh(BuiltInSoundCatalog.Entry? preferred=null,bool redraw=false)
     {
-        var selected=(_list.SelectedItem as SoundRow)?.Entry;
-        var rows=BuiltInSoundCatalog.Entries.Where(Matches).Select(e=>new SoundRow(e)).ToArray();
+        var selected=preferred??(_list.SelectedItem as SoundRow)?.Entry;
+        var entries=BuiltInSoundCatalog.Entries.Where(Matches);
+        entries=_sort.SelectedIndex switch
+        {1=>entries.OrderBy(e=>T(BuiltInSoundCatalog.NameKey(e))).ThenBy(e=>e.Id,StringComparer.Ordinal),
+            2=>entries.OrderBy(e=>e.Milliseconds).ThenBy(e=>e.Id,StringComparer.Ordinal),
+            3=>entries.OrderByDescending(e=>e.Milliseconds).ThenBy(e=>e.Id,StringComparer.Ordinal),_=>entries};
+        var rows=entries.Select(e=>new SoundRow(e)).ToArray();
         _refreshing=true;
-        try{_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();}
+        try{if(redraw)_list.ItemsSource=Array.Empty<SoundRow>();_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Entry==selected)??rows.FirstOrDefault();}
         finally{_refreshing=false;}
         _count.Text=EditorLocalization.Format("StudioReadySoundCount",rows.Length,BuiltInSoundCatalog.Entries.Count);
         ShowSelection();
+    }
+
+    /// <summary>Change only the local preference; a hidden or stale row cannot be bookmarked.</summary>
+    private void ToggleFavorite()
+    {
+        if(_list.SelectedItem is not SoundRow row||!Matches(row.Entry))return;
+        bool saved=_bookmarks.Toggle(row.Entry.Id);Refresh(row.Entry,true);
+        if(!saved)_status.Text=T("ReadyMediaFavoriteSaveFailed");
     }
 
     /// <summary>Render the exact PCM peak envelope; no device opens merely because a row is selected.</summary>
     private void ShowSelection()
     {
         var selected=(_list.SelectedItem as SoundRow)?.Entry;
+        _favorite.IsEnabled=selected is not null&&Matches(selected);
+        _favorite.Content=T(selected is not null&&_bookmarks.Contains(selected.Id)?"DockUnstar":"DockStar");
         if(selected is not null&&selected==_shown&&_pcm is not null){_play.IsEnabled=_import.IsEnabled=Matches(selected);return;}
         ReleasePlayback();_pcm=null;_shown=null;_waveform.Children.Clear();_status.Text="";
         if(_list.SelectedItem is not SoundRow row)

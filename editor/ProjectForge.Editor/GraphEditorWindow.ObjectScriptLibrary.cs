@@ -126,7 +126,7 @@ internal sealed partial class GraphEditorWindow
             AvailableAnimationBindingChoices(entity,slot,targetLibrary,targetCaptions);
         bool ForGenre(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn&&suggested.Contains(entry.File);
         var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
-            Width=850,Height=590,MinWidth=570,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            Width=900,Height=680,MinWidth=570,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var layout=new Grid {Margin=new Thickness(14),RowDefinitions=new RowDefinitions("Auto,*,Auto"),RowSpacing=8};
         var heading=new StackPanel{Spacing=5};
         heading.Children.Add(Label(T(readyOnly?"ObjScriptReadyDirectHelp":entity is null?"ObjScriptLibraryUpdateHelp":"ObjScriptLibraryHelp"),true));

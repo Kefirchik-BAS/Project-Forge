@@ -14,6 +14,11 @@ public partial class MainWindow
     /// <summary>Exercise the combined graph/rule view on actual branch connections, shared nodes and a disconnected node.</summary>
     private async Task VerifyStudioGraphRuleStripAsync(DirectoryInfo root)
     {
+        if(Environment.GetEnvironmentVariable("FORGE_STUDIO_GRAPH")=="false")
+        {
+            if(Environment.GetEnvironmentVariable("FORGE_STUDIO_HUD")=="true")await VerifyHudStudioLayoutAsync(root);
+            return;
+        }
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x => x.Name == name) ??
                 throw new Exception($"Missing visual control {name} ({typeof(T).Name}).");
@@ -745,7 +750,7 @@ public partial class MainWindow
         }
 
         // Reuse the existing interface smoke: these read-only previews require no resource import or extra CI job.
-        async Task Catalog(Window catalog,string prefix,string searchName,string listName,string applyName,string query,string screenshot)
+        async Task Catalog(Window catalog,string prefix,string searchName,string listName,string applyName,string query,string screenshot,Func<Window,Task>? verify=null)
         {
             var show=catalog.ShowDialog<object?>(this);
             try
@@ -764,16 +769,79 @@ public partial class MainWindow
                 for(int i=0;i<100&&!Ready();i++)await Task.Delay(20);
                 if(!Ready()||!apply.Classes.Contains("primary"))throw new Exception("Studio asset catalog layout missing: "+prefix);
                 await Task.Delay(80);CaptureTestWindow(catalog,screenshot);
+                if(verify is not null)await verify(catalog);
             }
             finally{catalog.Close();await show;}
         }
         await Catalog(new PrototypeSpriteGalleryWindow(),"StudioReadySprite","PrototypeGallerySearch","PrototypeGalleryList",
             "PrototypeGalleryPlace","coin","studio-ready-sprite");
+        async Task AwaitMedia(Func<bool> done,string error)
+        {
+            for(int i=0;i<200;i++){if(done())return;await Task.Delay(20);}
+            throw new Exception(error);
+        }
+        static void MediaClick(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Catalog(new BuiltInSoundWindow(),"StudioReadySound","ReadySoundSearch","ReadySoundList",
-            "ReadySoundImport",BuiltInSoundCatalog.Entries.First().Id,"studio-ready-sound");
+            "ReadySoundImport",BuiltInSoundCatalog.Entries.First().Id,"studio-ready-sound",async catalog=>
+        {
+            var list=Find<ListBox>(catalog,"ReadySoundList");var query=Find<TextBox>(catalog,"ReadySoundSearch");
+            var duration=Find<ComboBox>(catalog,"ReadySoundDurationFilter");var sort=Find<ComboBox>(catalog,"ReadySoundSort");
+            var favorite=Find<Button>(catalog,"ReadySoundFavorite");var only=Find<CheckBox>(catalog,"ReadySoundFavoritesOnly");
+            var store=ReadyMediaBookmarks.Sound;bool prior=store.Contains("Rain");if(prior)store.Toggle("Rain");
+            query.Text="";sort.SelectedIndex=2;
+            string shortest=EditorLocalization.Get(BuiltInSoundCatalog.NameKey(BuiltInSoundCatalog.Entries.OrderBy(e=>e.Milliseconds).First()));
+            await AwaitMedia(()=>list.Items.Count==BuiltInSoundCatalog.Entries.Count&&list.Items.Cast<object>().First().ToString()==shortest,
+                "Sound duration sorting did not use authored milliseconds.");
+            duration.SelectedIndex=3;query.Text="Click";
+            await AwaitMedia(()=>list.Items.Count==0&&!Find<Button>(catalog,"ReadySoundImport").IsEnabled,
+                "Short sound passed the long-duration filter.");
+            query.Text="Rain";string title=EditorLocalization.Get("ReadySoundRain");
+            await AwaitMedia(()=>list.Items.Count==1&&Find<TextBlock>(catalog,"StudioReadySoundTitle").Text==title,
+                "Duration filtering did not return the exact weather effect.");
+            MediaClick(favorite);only.IsChecked=true;
+            await AwaitMedia(()=>store.Contains("Rain")&&list.GetVisualDescendants().OfType<TextBlock>().Any(x=>
+                x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Text=="★ "+title),"Sound favorite row was not rendered.");
+            CaptureTestWindow(catalog,"studio-graph-ready-sound-favorites");
+            MediaClick(favorite);
+            await AwaitMedia(()=>!store.Contains("Rain")&&list.Items.Count==0&&!Find<Button>(catalog,"ReadySoundImport").IsEnabled,
+                "Removed sound remained in the favorite shelf.");
+            if(prior)store.Toggle("Rain");
+        });
         await Catalog(new ReadyAnimationClipWindow(64,[],"Дверь 01"),"StudioReadyAnimation","ReadyAnimationSearch","ReadyAnimationList",
-            "ReadyAnimationApply",ReadyAnimationCatalog.Entries.First().Id,"studio-ready-animation");
+            "ReadyAnimationApply",ReadyAnimationCatalog.Entries.First().Id,"studio-ready-animation",async catalog=>
+        {
+            var list=Find<ListBox>(catalog,"ReadyAnimationList");var query=Find<TextBox>(catalog,"ReadyAnimationSearch");
+            var mode=Find<ComboBox>(catalog,"ReadyAnimationModeFilter");var sort=Find<ComboBox>(catalog,"ReadyAnimationSort");
+            var favorite=Find<Button>(catalog,"ReadyAnimationFavorite");var only=Find<CheckBox>(catalog,"ReadyAnimationFavoritesOnly");
+            var store=ReadyMediaBookmarks.Animation;bool prior=store.Contains("CoinSpin");if(prior)store.Toggle("CoinSpin");
+            var name=Find<TextBox>(catalog,"ReadyAnimationName");var fps=Find<TextBox>(catalog,"ReadyAnimationFps");
+            query.Text="CoinSpin";mode.SelectedIndex=1;sort.SelectedIndex=3;
+            await AwaitMedia(()=>list.Items.Count==1&&Find<Image>(catalog,"ReadyAnimationPreview").Source is not null,
+                "Looping coin animation selection failed.");
+            name.Text="Coin preview 05";fps.Text="15";
+            MediaClick(Find<Button>(catalog,"ReadyAnimationFrameStep5"));
+            string frame=EditorLocalization.Format("ReadyAnimationFrame",5,ReadyAnimationCatalog.Frames);
+            await Task.Delay(200);
+            if(Find<TextBlock>(catalog,"ReadyAnimationFrame").Text!=frame||
+                !Find<Button>(catalog,"ReadyAnimationFrameStep5").Classes.Contains("primary")||
+                (Find<Button>(catalog,"ReadyAnimationPausePreview").Content as string)!=EditorLocalization.Get("ReadyAnimationPreviewResume"))
+                throw new Exception("Animation frame inspection did not pause on the exact authored image.");
+            MediaClick(favorite);only.IsChecked=true;
+            string title=EditorLocalization.Get("ReadyAnimationCoinSpin");
+            await AwaitMedia(()=>store.Contains("CoinSpin")&&list.GetVisualDescendants().OfType<TextBlock>().Any(x=>
+                x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Text=="★ "+title),"Animation favorite row was not rendered.");
+            if(name.Text!="Coin preview 05"||fps.Text!="15"||Find<TextBlock>(catalog,"ReadyAnimationFrame").Text!=frame||
+                !Find<Button>(catalog,"ReadyAnimationApply").IsEnabled)
+                throw new Exception("Bookmark or sort changed configured animation or inspected frame.");
+            Find<Button>(catalog,"ReadyAnimationFrameStep5").BringIntoView();await Task.Delay(120);
+            CaptureTestWindow(catalog,"studio-graph-ready-animation-favorites-frame");
+            MediaClick(favorite);
+            await AwaitMedia(()=>!store.Contains("CoinSpin")&&list.Items.Count==0&&!Find<Button>(catalog,"ReadyAnimationApply").IsEnabled&&
+                Find<Image>(catalog,"ReadyAnimationPreview").Source is null,"Removed animation remained confirmable or kept its preview.");
+            if(prior)store.Toggle("CoinSpin");
+        });
         await Catalog(new ReadyHudArtWindow(),"StudioHudArt","ReadyHudArtSearch","ReadyHudArtList",
             "ReadyHudArtAdd",ReadyHudArtCatalog.Entries().First().Id,"studio-ready-hud-art");
+        if(Environment.GetEnvironmentVariable("FORGE_STUDIO_HUD")=="true")await VerifyHudStudioLayoutAsync(root);
     }
 }

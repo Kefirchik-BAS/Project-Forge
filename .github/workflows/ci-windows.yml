@@ -42,6 +42,7 @@ jobs:
     outputs:
       studio_group: ${{ steps.scope.outputs.studio_group }}
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
+      studio_hud: ${{ steps.scope.outputs.studio_hud }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +79,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -119,10 +120,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Реальное окно графа и контекстные связи
+      - name: Реальные окна графа и HUD по затронутым модулям
         id: studio_graph
-        if: needs.quick.outputs.studio_graph == 'true'
+        if: needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true'
         shell: pwsh
+        env:
+          FORGE_STUDIO_GRAPH: ${{ needs.quick.outputs.studio_graph }}
+          FORGE_STUDIO_HUD: ${{ needs.quick.outputs.studio_hud }}
         run: |
           $env:FORGE_WINDOW_PART = 'studio-graph'
           $env:FORGE_CAPTURE_WINDOWS = '1'
@@ -137,8 +141,8 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/studio-graph.out" -Tail 40
           Get-Content "$env:RUNNER_TEMP/studio-graph.err"
           if ($p.ExitCode -ne 0) { throw "Сбой проверки окна графа ($($p.ExitCode))" }
-      - name: Снимки графа Studio
-        if: always() && needs.quick.outputs.studio_graph == 'true' && steps.studio_graph.outcome != 'skipped'
+      - name: Снимки графа и HUD Studio
+        if: always() && (needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true') && steps.studio_graph.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: project-forge-studio-graph-${{ github.run_number }}
@@ -147,6 +151,7 @@ jobs:
             out/editor-views/studio-structure-*.png
             out/editor-views/studio-object-*.png
             out/editor-views/studio-function*.png
+            out/editor-views/hud-ready-configurable-toolbar.png
           if-no-files-found: warn
           retention-days: 7
 

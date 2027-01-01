@@ -200,22 +200,64 @@ public partial class MainWindow
                     "HUD ready controls did not open.");
                 var readyWindow=ready!;
                 var templatePicker=Find<ComboBox>(readyWindow,"HudReadyControlsTemplate");
-                templatePicker.SelectedIndex=25;
+                var shelf=Find<ListBox>(readyWindow,"HudReadyControlsShelf");
+                var searchReady=Find<TextBox>(readyWindow,"HudReadyControlsSearch");
+                var kindReady=Find<ComboBox>(readyWindow,"HudReadyControlsKind");
+                var favoritesOnly=Find<CheckBox>(readyWindow,"HudReadyControlsFavoritesOnly");
+                var favorite=Find<Button>(readyWindow,"HudReadyControlsFavorite");
+                bool ExactTemplate(string key)=>templatePicker.SelectedItem is ReadyHudControlsCatalog.TemplateRow selected&&selected.Template.NameKey==key&&
+                    shelf.SelectedItem is ReadyHudControlsCatalog.TemplateRow shown&&shown.Template.NameKey==key;
+                await Until(()=>shelf.Items.OfType<ReadyHudControlsCatalog.TemplateRow>().Count()==26&&templatePicker.Items.Count()==26,
+                    "HUD ready shelf did not retain all 26 layouts.");
+                searchReady.Text="HudReadyQuests";
+                await Until(()=>shelf.Items.Count()==1&&ExactTemplate("HudReadyGameToolsMenu"),"HUD search ignored a caption contained inside the template.");
+                searchReady.Text="";
+                await Until(()=>shelf.Items.Count()==26,"HUD search reset did not restore the full catalog.");
+                kindReady.SelectedIndex=(int)ReadyHudControlsCatalog.ShelfFilter.Danger;
+                await Until(()=>shelf.Items.OfType<ReadyHudControlsCatalog.TemplateRow>().Any()&&shelf.Items.Count()<26&&
+                    shelf.Items.OfType<ReadyHudControlsCatalog.TemplateRow>().All(row=>row.Template.Buttons.Any(spec=>spec.Kind==ReadyHudControlsCatalog.Role.Danger)),
+                    "HUD role filter ignored actual danger buttons.");
+                kindReady.SelectedIndex=(int)ReadyHudControlsCatalog.ShelfFilter.All;
+                searchReady.Text="HudReadyQuests";
+                await Until(()=>shelf.Items.Count()==1&&ExactTemplate("HudReadyGameToolsMenu"),"HUD template selection did not restore a valid shelf item.");
+                favorite.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>shelf.Items.Count()==1&&shelf.Items.OfType<ReadyHudControlsCatalog.TemplateRow>().Single().Favorite&&
+                    Equals(favorite.Content,"★"),"HUD bookmark did not follow exact template identity.");
+                searchReady.Text="";
+                await Until(()=>shelf.Items.Count()==26&&ExactTemplate("HudReadyGameToolsMenu"),"HUD bookmark changed the selected template.");
+                favoritesOnly.IsChecked=true;
+                await Until(()=>shelf.Items.Count()==1&&ExactTemplate("HudReadyGameToolsMenu"),"HUD favorite shelf did not filter by the stable template key.");
+                favoritesOnly.IsChecked=false;
+                await Until(()=>shelf.Items.Count()==26&&templatePicker.SelectedIndex==25&&ExactTemplate("HudReadyGameToolsMenu"),
+                    "HUD favorite reset changed the stable catalog order.");
                 var rowPicker=Find<ComboBox>(readyWindow,"HudReadyArrangement");
                 rowPicker.SelectedIndex=(int)ReadyHudControlsCatalog.Arrangement.Row;
                 var widthField=Find<NumericUpDown>(readyWindow,"HudReadyWidth");
                 var confirmReady=Find<Button>(readyWindow,"HudReadyControlsConfirm");
                 widthField.Value=480;
-                if(confirmReady.IsEnabled)throw new Exception("HUD ready controls enabled an oversized row.");
+                await Until(()=>!confirmReady.IsEnabled,"HUD ready controls enabled an oversized row.");
                 widthField.Value=180;
                 Find<NumericUpDown>(readyWindow,"HudReadyGap").Value=12;
                 var preview=Find<HudPreviewCanvas>(readyWindow,"HudReadyControlsPreview");
-                await Until(()=>confirmReady.IsEnabled&&preview.Bounds.Width>200&&
-                    preview.Children.OfType<Button>().Count()==5&&preview.Children.OfType<Button>().All(v=>v.Bounds.Width>20),
-                    "HUD ready toolbar was not rendered at its reviewed layout.");
+                var composition=Find<ListBox>(readyWindow,"HudReadyControlsComposition");
+                bool ExactPreview()=>confirmReady.IsEnabled&&preview.Bounds.Width>200&&
+                    preview.Children.OfType<Button>().Count()==5&&preview.Children.OfType<Button>().All(v=>v.Bounds.Width>20)&&
+                    composition.Items.OfType<ReadyHudControlsCatalog.CompositionRow>().Count()==4&&
+                    composition.Items.OfType<ReadyHudControlsCatalog.CompositionRow>().All(row=>row.Button is {Width:180,Height:46});
+                await Until(ExactPreview,"HUD ready toolbar was not rendered at its exact reviewed layout.");
+                // An invalid raw NumericUpDown.Text can retain its previous Value. It must not confirm an old plan.
+                widthField.Text="__invalid_width__";
+                confirmReady.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!readyWindow.IsVisible)throw new Exception("Invalid raw HUD width accepted an earlier plan.");
+                await Until(()=>!confirmReady.IsEnabled,"Invalid raw HUD number kept confirmation enabled.");
+                widthField.Text="180";
+                await Until(ExactPreview,"HUD ready composition did not recover after correcting the raw text.");
                 var buttons=preview.Children.OfType<Button>().Where(v=>!Equals(v.Tag,b.Id)).ToArray();
                 if(buttons.Length!=4||!buttons.Select(v=>v.Content?.ToString()).SequenceEqual(
                     new[]{"HudReadyInventory","HudReadyMap","HudReadyQuests","HudReadyPause"}.Select(EditorLocalization.Get))||
+                    !composition.Items.OfType<ReadyHudControlsCatalog.CompositionRow>().Select(row=>(object?)row.Button?.Id)
+                        .SequenceEqual(buttons.Select(button=>button.Tag))||
+                    composition.Items.OfType<ReadyHudControlsCatalog.CompositionRow>().Any(row=>row.Role!=ReadyHudControlsCatalog.Role.Normal)||
                     buttons.Zip(buttons.Skip(1)).Any(pair=>Canvas.GetLeft(pair.Second)<=Canvas.GetLeft(pair.First)||
                         Math.Abs(Canvas.GetTop(pair.Second)-Canvas.GetTop(pair.First))>1e-6))
                     throw new Exception("HUD ready toolbar preview lost its configured horizontal order.");
@@ -226,11 +268,33 @@ public partial class MainWindow
                 format.SelectedIndex=1;
                 await Until(()=>Math.Abs(preview.Bounds.Width/preview.Bounds.Height-16d/9)<.03,
                     "HUD ready controls did not return to the real 16:9 preview.");
-                CaptureTestWindow(readyWindow,"hud-ready-configurable-toolbar");
+                await Until(()=>composition.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&
+                    x.Bounds.Width>0&&x.Bounds.Height>0&&x.Text?.Contains(buttons[0].Tag!.ToString()!,StringComparison.OrdinalIgnoreCase)==true)&&
+                    shelf.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&
+                        x.Text?.Contains("★ "+EditorLocalization.Get("HudReadyGameToolsMenu"))==true),
+                    "HUD exact composition or bookmarked shelf row did not render.");
+                await Task.Delay(150);CaptureTestWindow(readyWindow,"hud-ready-configurable-toolbar");
                 Find<Button>(readyWindow,"HudReadyControlsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await Until(()=>!readyWindow.IsVisible,"HUD ready toolbar did not close on cancel.");
                 if(!beforeReady.SequenceEqual(Elements(layer.Document!()))||!source.SequenceEqual(File.ReadAllBytes(baseline.SceneFilePath)))
                     throw new Exception("HUD ready toolbar cancellation changed the authored scene.");
+                ready=null;
+                Find<Button>(editor,"HudAddReadyControls").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>(ready=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="HudReadyControlsWindow")) is not null,
+                    "HUD favorite review did not reopen.");
+                var again=ready!;
+                var againShelf=Find<ListBox>(again,"HudReadyControlsShelf");
+                await Until(()=>againShelf.Items.Count()==26,"HUD shelf was not restored after cancellation.");
+                Find<CheckBox>(again,"HudReadyControlsFavoritesOnly").IsChecked=true;
+                await Until(()=>againShelf.Items.Count()==1&&againShelf.Items.OfType<ReadyHudControlsCatalog.TemplateRow>().Single() is {Favorite:true} row&&
+                    row.Template.NameKey=="HudReadyGameToolsMenu","HUD bookmark was lost when the review was cancelled.");
+                Find<Button>(again,"HudReadyControlsFavorite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>againShelf.Items.Count()==0&&!Find<Button>(again,"HudReadyControlsConfirm").IsEnabled,
+                    "An empty favorite shelf retained an applicable plan.");
+                Find<Button>(again,"HudReadyControlsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!again.IsVisible,"HUD bookmark review did not cancel.");
+                if(!beforeReady.SequenceEqual(Elements(layer.Document!()))||!source.SequenceEqual(File.ReadAllBytes(baseline.SceneFilePath)))
+                    throw new Exception("HUD bookmark changes affected authored data.");
             }
             finally{if(ready?.IsVisible==true)ready.Close(null);}
             // The chosen 6B workspace opens a bounded geometry review and jumps to an exact element and screen aspect.
@@ -389,6 +453,12 @@ public partial class MainWindow
             movedMenu.Added.Intersect(menu.Added).Any())
             throw new Exception("Ready HUD menu altered existing buttons.");
         var allTemplates=ReadyHudControlsCatalog.Templates();
+        var fittingOne=allTemplates.Where(template=>ReadyHudControlsCatalog.Matches(template,"",ReadyHudControlsCatalog.ShelfFilter.All,1,true)).ToArray();
+        if(fittingOne.Length!=allTemplates.Count(template=>template.Buttons.Length==1)||fittingOne.Length==0||
+            fittingOne.Any(template=>template.Buttons.Length!=1)||
+            !allTemplates.Any(template=>ReadyHudControlsCatalog.Matches(template,"HudReadyQuests",ReadyHudControlsCatalog.ShelfFilter.Groups,4,true)&&
+                template.NameKey=="HudReadyGameToolsMenu"))
+            throw new Exception("Ready HUD shelf quota or actual button-caption matching is incorrect.");
         if(allTemplates.Length!=26||allTemplates.Select(t=>t.NameKey).Distinct().Count()!=26||
             allTemplates.Any(t=>t.Buttons.Length is <1 or >4))
             throw new Exception("HUD ready sets lost unique names or valid button counts.");
