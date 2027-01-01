@@ -46,6 +46,19 @@ public partial class MainWindow
             throw new Exception("Scaled rotated offset shadow geometry");
         var tangent = caster.ForLight(light with { Y = -35 })!.Value;
         if (tangent.Blocks(100, -35)) throw new Exception("Tangent-only contact blocked light");
+        var softCaster=caster with{Quality=3};
+        var softRay=softCaster.ForLight(light)!.Value;
+        if(!softRay.Blocks(100,85)||softRay.Transmission(100,85) is <=0 or >=1||
+            softRay.Transmission(100,0)!=0||softRay.Transmission(100,100)!=1)
+            throw new Exception("Shadow quality feather or exact opaque center");
+        var high=map.Get(visible,20,[light],[softCaster])!;
+        if(map.PixelWidth!=480||map.PixelHeight!=300||high.Length!=480*300*4||
+            !ReferenceEquals(high,map.Get(visible,20,[light],[softCaster]))||
+            !shadow.SequenceEqual(map.Get(visible,20,[light],[caster])!)||map.PixelWidth!=160||map.PixelHeight!=100)
+            throw new Exception("Shadow quality raster size, cache or legacy restoration");
+        var highLight=light with{Settings=light.Settings with{Quality=2}};
+        if(map.Get(visible,20,[highLight])!.Length!=320*200*4||map.PixelWidth!=320||map.PixelHeight!=200)
+            throw new Exception("Light quality raster size");
         try { map.Get(visible, 20, [light], Enumerable.Repeat(caster, 33).ToArray()); throw new Exception("Invalid shadow budget"); }
         catch (ArgumentOutOfRangeException) { }
 
@@ -76,6 +89,22 @@ public partial class MainWindow
         if (SceneShadow2D.Read(Current()).HasValue) throw new Exception("Shadow undo");
         MoveHistory(true);
         if (SceneShadow2D.Read(Current()) != authored || !RemoveShadowBox.IsEnabled) throw new Exception("Shadow redo");
+        ShadowQualityInput.SelectedIndex=3;
+        OnShadowBoxClick(ApplyShadowBox,new RoutedEventArgs());
+        var qualityShadow=authored with{Quality=3};
+        var shadowComponent=Current().Components.Single(c=>c.TypeId==SceneShadow2D.TypeId);
+        if(SceneShadow2D.Read(Current())!=qualityShadow||shadowComponent.SchemaVersion!=2||shadowComponent.Data.Count!=5||
+            SceneShadow2D.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(Current()))!)!=qualityShadow)
+            throw new Exception("Shadow quality serialized component");
+        var qualityLight=light.Settings with{Quality=3};
+        var qualityEntity=SceneLighting2D.Write(Current(),qualityLight);
+        var lightComponent=qualityEntity.Components.Single(c=>c.TypeId==SceneLighting2D.TypeId);
+        if(lightComponent.SchemaVersion!=3||lightComponent.Data.Count!=6||
+            SceneLighting2D.Read(JsonSerializer.Deserialize<ForgeSceneEntity>(JsonSerializer.SerializeToUtf8Bytes(qualityEntity))!)!=qualityLight)
+            throw new Exception("Light quality serialized component");
+        MoveHistory(false);
+        if(SceneShadow2D.Read(Current())!=authored||ShadowQualityInput.SelectedIndex!=0)
+            throw new Exception("Undo quality returned wrong settings");
         _fixedObjects.Add(source.Id);
         OnShadowBoxClick(RemoveShadowBox, new RoutedEventArgs());
         _fixedObjects.Remove(source.Id);

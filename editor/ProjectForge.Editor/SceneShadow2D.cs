@@ -3,11 +3,11 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>Local oriented rectangle for blocking point light, independent of sprite and physical collision.</summary>
-internal readonly record struct ShadowBox2D(int Width, int Height, int OffsetX = 0, int OffsetY = 0)
+internal readonly record struct ShadowBox2D(int Width, int Height, int OffsetX = 0, int OffsetY = 0, int Quality = 0)
 {
     internal static ShadowBox2D Default => new(64, 64);
     internal bool IsValid => Width is >= 4 and <= 2000 && Height is >= 4 and <= 2000 &&
-        OffsetX is >= -2000 and <= 2000 && OffsetY is >= -2000 and <= 2000;
+        OffsetX is >= -2000 and <= 2000 && OffsetY is >= -2000 and <= 2000 && Quality is >= 0 and <= 3;
 
     /// <summary>Applies authored local offset, nonuniform ECS scale and rotation to get world geometry.</summary>
     internal ShadowCaster2D ToWorld(ForgeTransform2D pose)
@@ -16,7 +16,7 @@ internal readonly record struct ShadowBox2D(int Width, int Height, int OffsetX =
         double cos = Math.Cos(angle), sin = Math.Sin(angle);
         double x = OffsetX * pose.ScaleX, y = OffsetY * pose.ScaleY;
         return new(pose.PositionX + x * cos - y * sin, pose.PositionY + x * sin + y * cos,
-            Width * pose.ScaleX / 2, Height * pose.ScaleY / 2, cos, sin);
+            Width * pose.ScaleX / 2, Height * pose.ScaleY / 2, cos, sin, Quality);
     }
 }
 
@@ -31,10 +31,11 @@ internal static class SceneShadow2D
     {
         var c = entity.Components.FirstOrDefault(component => component.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion != 1 || c.Data.Count != 4) throw Invalid();
+        if (c.SchemaVersion is not (1 or 2) || c.Data.Count != c.SchemaVersion + 3) throw Invalid();
         var box = new ShadowBox2D(Integer(c.Data.GetValueOrDefault("width")), Integer(c.Data.GetValueOrDefault("height")),
-            Integer(c.Data.GetValueOrDefault("offset_x")), Integer(c.Data.GetValueOrDefault("offset_y")));
-        if (!box.IsValid) throw Invalid();
+            Integer(c.Data.GetValueOrDefault("offset_x")), Integer(c.Data.GetValueOrDefault("offset_y")),
+            c.SchemaVersion == 2 ? Integer(c.Data.GetValueOrDefault("quality")) : 0);
+        if (!box.IsValid || (c.SchemaVersion == 2 && box.Quality == 0)) throw Invalid();
         return box;
     }
 
@@ -44,13 +45,14 @@ internal static class SceneShadow2D
         var components = entity.Components.Where(c => c.TypeId != TypeId);
         if (box is not { } settings) return entity with { Components = components.ToArray() };
         if (!settings.IsValid) throw Invalid();
-        return entity with { Components = components.Append(new ForgeSceneComponent
+        var data=new Dictionary<string,object?>
         {
-            TypeId = TypeId, SchemaVersion = 1, Data = new()
-            {
-                ["width"] = settings.Width, ["height"] = settings.Height,
-                ["offset_x"] = settings.OffsetX, ["offset_y"] = settings.OffsetY
-            }
+            ["width"]=settings.Width,["height"]=settings.Height,
+            ["offset_x"]=settings.OffsetX,["offset_y"]=settings.OffsetY
+        };
+        if(settings.Quality>0)data["quality"]=settings.Quality;
+        return entity with { Components=components.Append(new ForgeSceneComponent {
+            TypeId=TypeId,SchemaVersion=settings.Quality>0?2:1,Data=data
         }).ToArray() };
     }
 
