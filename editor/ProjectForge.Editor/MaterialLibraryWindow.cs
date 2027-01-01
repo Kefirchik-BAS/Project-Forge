@@ -9,7 +9,7 @@ using ProjectForge.Audio;
 namespace ProjectForge.Editor;
 
 /// <summary>Edits a private copy of the project material library and previews its 2D appearance.</summary>
-internal sealed class MaterialLibraryWindow : Window
+internal sealed partial class MaterialLibraryWindow : Window
 {
     internal sealed record Result(ForgeMaterial[] Materials, Guid? Assign, bool Detach, Guid? ApplyPhysics = null);
     private sealed record SoundRow(string? Path, string Label)
@@ -93,7 +93,9 @@ internal sealed class MaterialLibraryWindow : Window
         _references.Content = T("MaterialReferences");
         _references.HorizontalAlignment = HorizontalAlignment.Stretch;
         _references.Click += async (_, _) => await ShowReferencesAsync();
-        var actions = new StackPanel { Spacing = 5, Children = { _add, _duplicate, _references } };
+        _readyMaterial.Content = T("ReadyMaterialShelfOpen");
+        _readyMaterial.Click += async (_, _) => await ShowReadyMaterialShelfAsync();
+        var actions = new StackPanel { Spacing = 5, Children = { _readyMaterial, _add, _duplicate, _references } };
         Grid.SetRow(actions, 4); left.Children.Add(actions); grid.Children.Add(left);
         var right = new StackPanel { Spacing = 6 };
         void Field(string key, Control control)
@@ -178,6 +180,7 @@ internal sealed class MaterialLibraryWindow : Window
         _assign.IsEnabled = _canAssign && selected;
         _duplicate.IsEnabled = selected && _materials.Count < SceneMaterials.Limit;
         _add.IsEnabled = _materials.Count < SceneMaterials.Limit;
+        _readyMaterial.IsEnabled = !_closed && !_readyMaterialBusy && _materials.Count < SceneMaterials.Limit;
         if (selected)
         {
             var material = _materials[_index];

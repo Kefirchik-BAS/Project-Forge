@@ -2128,6 +2128,7 @@ public partial class MainWindow
         ClickMaskTool("RedoStroke");
         if (button.IsEnabled) throw new Exception("Redo mask edit");
         ClickMaskTool("UndoStroke");
+        await VerifyReadyMaskPresetsAsync(window,union);
         var inspector=window.GetVisualDescendants().OfType<ScrollViewer>().Single(c=>c.Name=="StudioMaskInspector");
         ClickMaskTool("StudioMaskFocus");if(inspector.IsVisible)throw new Exception("Mask focus did not hide inspector");
         ClickMaskTool("StudioMaskFocus");if(!inspector.IsVisible)throw new Exception("Mask focus did not restore inspector");
@@ -17113,6 +17114,53 @@ public partial class MainWindow
                         x.ToString()!.Contains(empty.Id.ToString("N")[..8])||x.ToString()!.Contains(source.ToString("N")[..8])))
                         throw new Exception("Incompatible target exposed");
                 }
+                if(change&&!existing&&!cancel)
+                {
+                    if(ReadyJointProfiles.All.Count!=12||ReadyJointProfiles.Compatible(false).Count()!=3||
+                        ReadyJointProfiles.Compatible(true).Count()!=9||ReadyJointProfiles.All.Any(p=>p.LengthAt(140) is not double)||
+                        ReadyJointProfiles.All.Any(p=>p.LengthAt(0).HasValue||p.LengthAt(100000).HasValue))
+                        throw new Exception("Ready joint profiles or range");
+                    var ready=Control<Button>(window,"JointReadyProfiles");
+                    var len=Control<TextBox>(window,"JointLength");
+                    len.Text="invalid length";
+                    var oldTarget=targets.SelectedItem;var oldAnchor=Control<TextBox>(window,"JointAnchorX").Text;
+                    var collide=Control<CheckBox>(window,"JointCollide");var wasCollide=collide.IsChecked;
+                    string id=isSpring?"balanced":"rigid-fit";
+                    async Task<ReadyJointShelfWindow> OpenReady()
+                    {
+                        Click(ready);
+                        await Until(()=>window.OwnedWindows.OfType<ReadyJointShelfWindow>().Any(w=>w.IsVisible&&
+                            w.GetVisualDescendants().OfType<ListBox>().Any(b=>b.Name=="ReadyJointList")),
+                            "Ready joint shelf missing");
+                        var shelf=window.OwnedWindows.OfType<ReadyJointShelfWindow>().Single(w=>w.IsVisible);
+                        var rows=Control<ListBox>(shelf,"ReadyJointList");
+                        if(rows.ItemCount!=(isSpring?9:3)||Control<ComboBox>(shelf,"ReadyJointKind").IsEnabled)
+                            throw new Exception("Ready joint lock");
+                        Control<TextBox>(shelf,"ReadyJointSearch").Text=id;
+                        await Until(()=>rows.ItemCount==1&&rows.SelectedItem is ReadyJointProfiles.Entry p&&p.Id==id&&
+                            Control<Button>(shelf,"ReadyJointUse").IsEnabled,"Ready joint exact selection");
+                        return shelf;
+                    }
+                    var shelf=await OpenReady();
+                    try{Click(Control<Button>(shelf,"ReadyJointCancel"));}
+                    finally{if(shelf.IsVisible)shelf.Close(null);}
+                    await Until(()=>!shelf.IsVisible&&ready.IsEnabled,"Ready joint cancel did not return");
+                    if(len.Text!="invalid length"||!ReferenceEquals(before,_currentScene))
+                        throw new Exception("Ready joint cancelled draft changed");
+                    shelf=await OpenReady();
+                    try
+                    {
+                        await Task.Delay(60);CaptureTestWindow(shelf,isSpring?"studio-ready-joint-spring":"studio-ready-joint-rigid");
+                        Click(Control<Button>(shelf,"ReadyJointUse"));
+                        await Until(()=>!shelf.IsVisible&&ready.IsEnabled&&len.Text=="140","Ready joint did not fill draft");
+                    }
+                    finally{if(shelf.IsVisible)shelf.Close(null);}
+                    if(isSpring&&(Control<TextBox>(window,"JointHertz").Text!="4"||Control<TextBox>(window,"JointDamping").Text!="0.7"))
+                        throw new Exception("Ready spring profile tuning not applied");
+                    if(!Equals(oldTarget,targets.SelectedItem)||Control<TextBox>(window,"JointAnchorX").Text!=oldAnchor||
+                        collide.IsChecked!=wasCollide||type.IsChecked!=isSpring||!ReferenceEquals(before,_currentScene))
+                        throw new Exception("Ready joint changed protected fields or committed");
+                }
                 if(change)
                 {
                     Control<TextBox>(window,"JointLength").Text="0"; Click(apply);
@@ -25197,6 +25245,24 @@ public partial class MainWindow
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-graph")
             {
                 await TraceSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync),()=>VerifyStudioGraphRuleStripAsync(root));
+                result=0;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-joint")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyJointMechanicCatalogAsync),()=>VerifyJointMechanicCatalogAsync(root));
+                result=0;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-mask")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyStudioMaskEditorAsync),()=>VerifyStudioMaskEditorAsync(root));
+                result=0;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-material")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyReadyMaterialShelfAsync),VerifyReadyMaterialShelfAsync);
                 result=0;
                 return;
             }

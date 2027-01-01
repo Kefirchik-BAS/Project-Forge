@@ -75,6 +75,37 @@ internal sealed class DistanceJointWindow : Window
             field.TextChanged += (_, _) => RefreshStatus();
         spring.IsCheckedChanged += (_, _) => RefreshStatus();
         collision.IsCheckedChanged += (_, _) => RefreshStatus();
+        var ready=new Button{Name="JointReadyProfiles",Content=T("ReadyJointOpen"),HorizontalAlignment=HorizontalAlignment.Stretch};
+        bool readyBusy=false;
+        ReadyJointShelfWindow.Draft Draft()=>new(selector.SelectedItem is Choice target?$"{target.Name} · {target.Id:D}":"",ax.Text,ay.Text,bx.Text,by.Text,length.Text,
+            presetSpring??(spring.IsChecked==true),hertz.Text,damping.Text,collision.IsChecked==true);
+        ready.Click+=async (_,_)=>{
+            if(readyBusy||!IsVisible||selector.SelectedItem is not Choice target)return;
+            if(!Read(ax,out var x)||!Read(ay,out var y)||!Read(bx,out var tx)||!Read(by,out var ty)||
+                Math.Abs(x)>50000||Math.Abs(y)>50000||Math.Abs(tx)>50000||Math.Abs(ty)>50000)
+            {status.Text=T("ReadyJointInvalidAnchors");return;}
+            var a=Anchor(ForgeSceneTransform2D.Read(source),x,y);
+            var b=Anchor(ForgeSceneTransform2D.Read(entities.Single(e=>e.Id==target.Id)),tx,ty);
+            double distance=Math.Sqrt((b.X-a.X)*(b.X-a.X)+(b.Y-a.Y)*(b.Y-a.Y));
+            if(!double.IsFinite(distance)){status.Text=T("ReadyJointInvalidAnchors");return;}
+            var before=Draft();readyBusy=true;ready.IsEnabled=false;
+            try
+            {
+                var chosen=await new ReadyJointShelfWindow(before,presetSpring,distance).ShowDialog<ReadyJointProfiles.Entry?>(this);
+                if(chosen is null||!IsVisible||selector.SelectedItem is not Choice now||now.Id!=target.Id||Draft()!=before||
+                    presetSpring.HasValue&&chosen.Spring!=presetSpring.Value||chosen.LengthAt(distance) is not double rest)return;
+                // Only disclosed draft fields change. Rigid profiles preserve dormant tuning and existing explicit parent Apply owns the transaction.
+                if(presetSpring is null)spring.IsChecked=chosen.Spring;
+                length.Text=ReadyJointProfiles.Number(rest);
+                if(chosen.Hertz is double hz)hertz.Text=ReadyJointProfiles.Number(hz);
+                if(chosen.Damping is double damp)damping.Text=ReadyJointProfiles.Number(damp);
+                RefreshStatus();
+            }
+            finally{readyBusy=false;ready.IsEnabled=selector.SelectedItem is Choice;}
+        };
+        ready.IsEnabled=selector.SelectedItem is Choice;
+        selector.SelectionChanged+=(_,_)=>ready.IsEnabled=!readyBusy&&selector.SelectedItem is Choice;
+        settings.Children.Add(ready);
         apply.Click += (_, _) =>
         {
             if (selector.SelectedItem is not Choice target || !Read(ax,out var x) || !Read(ay,out var y) ||
