@@ -29,6 +29,20 @@ public partial class MainWindow
         draft.SetProperties(read,"",score,0);
         draft.Move(start,30,30);draft.Move(message,1070,30);draft.Move(end,1330,30);
         draft.Connect(start,"out",set);draft.Connect(set,"out",add);draft.Connect(add,"out",read);draft.Connect(read,"out",message);
+        (Guid Function,Guid Entry,Guid Parameter,Guid Body) AddLocal(string name,double y)
+        {
+            Guid entry=draft.AddFunction(name,30,y,550);
+            var definition=draft.LocalFunctions().Single(f=>f.EntryNodeId==entry);
+            Guid fn=definition.Id;
+            Guid parameter=draft.AddFunctionParameter(fn,false,"Очки",3);
+            Guid result=draft.Document.Connections.Single(e=>e.FromNodeId==definition.EntryNodeId).ToNodeId;
+            Guid body=draft.AddNode(GraphNodeTypes.MessageInt,290,y);
+            draft.Connect(definition.EntryNodeId,"out",body);draft.Connect(body,"out",result);
+            draft.SetProperties(body,"",parameter,0);
+            return (fn,definition.EntryNodeId,parameter,body);
+        }
+        var local=AddLocal("Расчёт",300);
+        var otherLocal=AddLocal("Другая функция",570);
         _=draft.Compile();
         var rows=StudioVariableUsage.Read(draft.Document,score);
         var bonusRows=StudioVariableUsage.Read(draft.Document,bonus);
@@ -79,6 +93,34 @@ public partial class MainWindow
             if(info.IsEffectivelyVisible||draft.Document.Nodes.Any(node=>Card(node.Id).Opacity!=1||!HasColor(node.Id,"#232A35"))||
                 !before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>("GraphUndoButton").IsEnabled)
                 throw new Exception("Variable focus modified authored graph/undo or failed to restore normal visuals.");
+            // Use the ordinary search, definition inspector and body-reference link in the same actual window.
+            async Task FindNode(Guid id)
+            {
+                Click(Find<ToggleButton>("GraphSidebarNavigationTab"));
+                await Task.Delay(50);
+                Find<TextBox>("FindGraphNodeText").Text=id.ToString("D");
+                await Task.Delay(80);
+                Click(window.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("GraphFindGo"))));
+                Click(Find<ToggleButton>("GraphSidebarPropertiesTab"));await Task.Delay(80);
+            }
+            await FindNode(local.Entry);
+            Click(Find<Button>("GraphParameterFocusInput0"));
+            if(info.Text?.Contains("Расчёт · "+EditorLocalization.Get("GraphFunctionInput"),StringComparison.Ordinal)!=true||
+                !HasColor(local.Body,StudioVariableUsage.Color(StudioVariableAccess.Read))||
+                Card(otherLocal.Body).Opacity!=.39||Card(read).Opacity!=.39)
+                throw new Exception("Private parameter focus mixed function scopes or the equally named global variable.");
+            Click(Find<Button>("GraphDataFocusFit"));await Task.Delay(120);
+            CaptureTestWindow(window,"studio-graph-private-variable-focus");
+            Click(Find<Button>("GraphDataFocusClear"));
+            await FindNode(otherLocal.Body);
+            var scopedLink=window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="StudioVariableLink"&&Equals(b.Tag,otherLocal.Parameter));
+            Click(scopedLink);
+            if(info.Text?.Contains("Другая функция",StringComparison.Ordinal)!=true||
+                !HasColor(otherLocal.Body,StudioVariableUsage.Color(StudioVariableAccess.Read))||Card(local.Body).Opacity!=.39)
+                throw new Exception("Private body reference link selected another declaration.");
+            Click(Find<Button>("GraphDataFocusClear"));
+            if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>("GraphUndoButton").IsEnabled)
+                throw new Exception("Private parameter navigation created an authored edit.");
         }
         finally{window.Close();await opened;}
     }
@@ -828,6 +870,71 @@ public partial class MainWindow
                 !isolatedOperation.Document.Connections.Any(e=>e.FromNodeId==insertedOperation&&e.ToNodeId==branch))
                 throw new Exception("Variable insertion lost operand or downstream connection.");
 
+            // The card menu uses the same slot review as dropping a variable onto the existing node.
+            Window? bindingWindow=null;
+            async Task<Window> OpenVariableBinding()
+            {
+                Card(branch).ContextMenu!.Items.OfType<MenuItem>().Single(item=>item.Name=="GraphVariableBindCard")
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                for(int i=0;i<180;i++)
+                {
+                    bindingWindow=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphVariableBindingWindow");
+                    if(bindingWindow is not null)return bindingWindow;await Task.Delay(20);
+                }
+                throw new Exception("Variable binding review did not open.");
+            }
+            try
+            {
+                var review=await OpenVariableBinding();
+                Find<ComboBox>(review,"GraphVariableBindingVariable").SelectedItem=Find<ComboBox>(review,"GraphVariableBindingVariable").Items.Cast<object>()
+                    .Single(item=>item.ToString()!.EndsWith("["+counter.ToString("N")[..8]+"]",StringComparison.Ordinal));
+                var slots=Find<ListBox>(review,"GraphVariableBindingSlots");
+                slots.SelectedItem=slots.Items.OfType<SceneGraphDraft.VariableDropSlot>().Single(slot=>slot.Field=="operand_variable_id");
+                Click(Find<Button>(review,"GraphVariableBindingCancel"));
+                for(int i=0;i<180&&review.IsVisible;i++)await Task.Delay(20);
+                if(review.IsVisible||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                    throw new Exception("Cancelled variable binding mutated the draft.");
+                await Task.Delay(50); // Allow the cancelled modal continuation to release its pending guard.
+                review=await OpenVariableBinding();
+                Find<ComboBox>(review,"GraphVariableBindingVariable").SelectedItem=Find<ComboBox>(review,"GraphVariableBindingVariable").Items.Cast<object>()
+                    .Single(item=>item.ToString()!.EndsWith("["+counter.ToString("N")[..8]+"]",StringComparison.Ordinal));
+                slots=Find<ListBox>(review,"GraphVariableBindingSlots");
+                slots.SelectedItem=slots.Items.OfType<SceneGraphDraft.VariableDropSlot>().Single(slot=>slot.Field=="operand_variable_id");
+                var confirmBinding=Find<Button>(review,"GraphVariableBindingApply");
+                if(!confirmBinding.IsEnabled)throw new Exception("Operand slot was not available.");
+                var beforeBinding=window.ObjectScriptDocumentForSmoke;
+                Click(confirmBinding);
+                for(int i=0;i<180&&ReferenceEquals(beforeBinding,window.ObjectScriptDocumentForSmoke);i++)await Task.Delay(20);
+                var afterBinding=window.ObjectScriptDocumentForSmoke;
+                var updatedBranch=afterBinding.Nodes.Single(n=>n.Id==branch);
+                if(review.IsVisible||SceneGraphDraft.ReadId(updatedBranch,"operand_variable_id")!=counter||
+                    SceneGraphDraft.ReadId(updatedBranch,"variable_id")!=counter||updatedBranch.Properties.ContainsKey("value")||
+                    !ReferenceEquals(beforeBinding.Connections,afterBinding.Connections)||
+                    beforeBinding.Nodes.Length!=afterBinding.Nodes.Length||
+                    beforeBinding.Nodes.Where(n=>n.Id!=branch).Any(n=>!ReferenceEquals(n,afterBinding.Nodes.Single(v=>v.Id==n.Id))))
+                    throw new Exception("Variable binding changed node identity, unrelated data or execution flow.");
+                Click(Find<Button>(window,"GraphUndoButton"));
+                if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                    throw new Exception("Variable binding was not a single undo.");
+            }
+            finally{if(bindingWindow?.IsVisible==true)bindingWindow.Close();}
+            // Existing function mappings remain independent when changing only one reviewed input.
+            var dropRecipes=GraphFunctionRecipeCatalog.CreateSnapshot(GraphFunctionRecipeCatalog.Group.Basic);
+            var dropDraft=new SceneGraphDraft(dropRecipes.Document,[]);
+            var dropFunction=dropDraft.LocalFunctions().Single(f=>dropRecipes.Keys[f.Id]=="GraphRecipeWrap");
+            Guid dropVariable=dropDraft.AddVariable("Drop variable",3),dropResult=dropDraft.AddVariable("Drop result",0);
+            Guid dropCall=dropDraft.AddNode(GraphNodeTypes.CallFunction,3000,3000,dropFunction.Id);
+            dropDraft.SetFunctionCall(dropCall,dropFunction.Id,new Dictionary<Guid,System.Text.Json.JsonElement>{
+                {dropFunction.Inputs[0].Id,System.Text.Json.JsonSerializer.SerializeToElement(4)},
+                {dropFunction.Inputs[1].Id,System.Text.Json.JsonSerializer.SerializeToElement(11)}},
+                new Dictionary<Guid,Guid>{{dropFunction.Outputs[0].Id,dropResult}});
+            var dropBefore=dropDraft.Document;
+            var dropSlot=dropDraft.VariableDropSlots(dropCall,dropVariable).Single(slot=>slot.Parameter==dropFunction.Inputs[0].Id);
+            if(!dropDraft.BindVariableDrop(dropBefore,dropCall,dropVariable,dropSlot)||
+                SceneGraphDraft.ReadCallBinding(dropDraft.Find(dropCall)!,"inputs",dropFunction.Inputs[0].Id).GetGuid()!=dropVariable||
+                SceneGraphDraft.ReadCallBinding(dropDraft.Find(dropCall)!,"inputs",dropFunction.Inputs[1].Id).GetInt32()!=11||
+                SceneGraphDraft.ReadCallBinding(dropDraft.Find(dropCall)!,"outputs",dropFunction.Outputs[0].Id).GetGuid()!=dropResult)
+                throw new Exception("Variable binding rewrote another function mapping.");
             // Exercise the real card menu, staged changes, saturation, cancellation and history.
             async Task<TextBox> TimerField()
             {

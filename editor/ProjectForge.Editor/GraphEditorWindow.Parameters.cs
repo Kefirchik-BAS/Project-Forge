@@ -43,6 +43,11 @@ internal sealed partial class GraphEditorWindow
                     _draft.UpdateFunctionParameter(function.Id,p.Id,name.Text??"",value);Refresh();
                 }));
                 apply.Name="GraphParameterApply"+suffix;row.Children.Add(apply);
+                var pin=MakeButton("GraphDataFocusPin",()=>PinFunctionVariableFocus(p.Id,function.Id));
+                pin.IsEnabled=ResolveVariableFocus(p.Id,function.Id) is not null;
+                pin.Name="GraphParameterFocus"+suffix;
+                ToolTip.SetTip(pin,function.Name+" · "+p.Name+"\n"+p.Id.ToString("D"));
+                row.Children.Add(pin);
                 var remove=MakeButton("GraphFunctionParameterRemove",()=>TryEdit(()=>{_draft.RemoveFunctionParameter(function.Id,p.Id);Refresh();}));
                 remove.Name="GraphParameterRemove"+suffix;row.Children.Add(remove);panel.Children.Add(row);
             }

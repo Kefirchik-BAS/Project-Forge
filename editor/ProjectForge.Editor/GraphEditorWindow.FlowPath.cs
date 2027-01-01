@@ -94,7 +94,7 @@ internal sealed partial class GraphEditorWindow
     {
         if(root.HasValue)
         {
-            _variableFocusId=null;_variableFocusSource=null;_variableFocusRows.Clear();
+            _variableFocusId=null;_variableFocusOwner=null;_variableFocusSource=null;_variableFocusRows.Clear();
         }
         _flowRoot=root;
         _flowDirection=direction;

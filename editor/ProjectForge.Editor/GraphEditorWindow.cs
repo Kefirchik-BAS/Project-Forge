@@ -1462,6 +1462,11 @@ internal sealed partial class GraphEditorWindow : Window
         if (SceneGraphDraft.VariableReferences(node).Any(pair => _draft.Document.Variables.Any(v => v.Id == pair.Id)))
             Item("GraphUses", async () => await ShowVariableUsesAsync(SceneGraphDraft.VariableReferences(node)
                 .First(pair => _draft.Document.Variables.Any(v => v.Id == pair.Id)).Id));
+        if(SceneGraphDraft.SupportsVariableDrop(node.NodeTypeId))
+        {
+            var bind=new MenuItem{Header=T("GraphVariableDropTitle"),Name="GraphVariableBindCard"};
+            bind.Click+=async(_,_)=>await ShowVariableBindingAsync(node.Id);menu.Items.Add(bind);
+        }
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
@@ -3203,7 +3208,7 @@ internal sealed partial class GraphEditorWindow : Window
         var grip=new Border{Name="GraphVariableGrip",Padding=new Thickness(5),Background=Brush.Parse("#353B47"),
             Cursor=new Cursor(StandardCursorType.SizeAll),Child=new TextBlock{Text="⠿",VerticalAlignment=VerticalAlignment.Center}};
         var add=new Button{Name="GraphVariableOperation",Content="+",MinWidth=28,Padding=new Thickness(5)};
-        ToolTip.SetTip(grip,"⠿  "+T("GraphVariables")+" → "+T("GraphAddNode"));
+        ToolTip.SetTip(grip,T("GraphVariableDropGrip"));
         ToolTip.SetTip(add,T("GraphAddNode"));
         Avalonia.Automation.AutomationProperties.SetName(add,T("GraphAddNode"));
         void Update()=>grip.IsEnabled=add.IsEnabled=_variablePicker.SelectedItem is Choice;
@@ -3229,7 +3234,8 @@ internal sealed partial class GraphEditorWindow : Window
             drag=null;e.Pointer.Capture(null);e.Handled=true;
             if(!ReferenceEquals(pending.Source,_draft.Document)||!new Rect(_scroll.Bounds.Size).Contains(view)||
                 !new Rect(_canvas.Bounds.Size).Contains(point)||!_canvas.IsEffectivelyVisible)return;
-            await ShowVariableOperationAsync(pending.Id,point.X-_originX,point.Y-_originY);
+            if(VariableDropTarget(point) is Guid target)await ShowVariableBindingAsync(target,pending.Id);
+            else await ShowVariableOperationAsync(pending.Id,point.X-_originX,point.Y-_originY);
         };
         var row=new Grid{ColumnDefinitions=new("Auto,*,Auto"),ColumnSpacing=4};
         Grid.SetColumn(_variablePicker,1);Grid.SetColumn(add,2);
