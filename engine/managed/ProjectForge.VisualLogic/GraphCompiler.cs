@@ -425,6 +425,8 @@ public sealed class CompiledGraph
     internal Dictionary<Guid, string> VariableNames { get; }
     internal Dictionary<int, (Guid Id, string Name)> DebugSlots { get; }
     internal Dictionary<Guid, string> NodeTypes { get; }
+    internal Dictionary<Guid, Guid> EventOwners { get; }
+    internal bool EventOwnershipKnown { get; }
     internal int[] InitialValues { get; }
     internal int Start { get; }
     internal int[] MovementStart { get; }
@@ -448,7 +450,7 @@ public sealed class CompiledGraph
         Dictionary<GraphContactPair, int> contactEntries, Dictionary<GraphContactPair, int> contactExits,
         Dictionary<GraphContactPair, int> contactEntries3D, Dictionary<GraphContactPair, int> contactExits3D,
         Dictionary<Guid, string> variableNames, Dictionary<int, (Guid Id, string Name)> debugSlots, Dictionary<Guid, string> nodeTypes, TimerEntry[] timers,
-        Dictionary<string, int[]> keyDowns, Dictionary<string, int[]> keyUps, Dictionary<Guid, int> uiClicks, int[] movementStart, int[] movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents)
+        Dictionary<string, int[]> keyDowns, Dictionary<string, int[]> keyUps, Dictionary<Guid, int> uiClicks, int[] movementStart, int[] movementStop, Dictionary<(Guid Entity, Guid Clip), int> animationCompletions, Dictionary<(Guid Entity, Guid Marker), int> animationMarkers,Dictionary<(Guid Source,string Name),int> behaviourEvents, Dictionary<Guid,Guid> eventOwners, bool eventOwnershipKnown)
     {
         GraphId = graphId; Instructions = instructions; VariableSlots = slots; InitialValues = values;
         Start = start; TriggerEntries = triggers; TriggerExits = exits;
@@ -460,6 +462,7 @@ public sealed class CompiledGraph
         AnimationCompletionEntries = animationCompletions;
         AnimationMarkerEntries = animationMarkers;
         BehaviourEventEntries=behaviourEvents;
+        EventOwners=eventOwners; EventOwnershipKnown=eventOwnershipKnown;
         HasSessionCommands = instructions.Any(i => i.Code is Op.StoreSessionInt or Op.LoadSessionInt or Op.CommandSessionInt or Op.BranchSessionInt);
     }
 
@@ -1435,7 +1438,8 @@ public static class GraphCompiler
         var keyUps = new Dictionary<string, List<int>>(StringComparer.Ordinal);
         // Legacy unowned handlers retain their global reservation. An explicit distinct owner can
         // share an existing owned binding; event order is the authored GraphDocument.Events order.
-        if(!GraphEventOwnership.TryRead(graph,out var inputOwners))inputOwners.Clear();
+        bool inputOwnersValid=GraphEventOwnership.TryRead(graph,out var inputOwners);
+        if(!inputOwnersValid)inputOwners.Clear();
         bool AddInput(List<int> listeners,int index)
         {
             Guid? owner=inputOwners.TryGetValue(graph.Nodes[index].Id,out var id)?id:null;
@@ -1545,6 +1549,6 @@ public static class GraphCompiler
             functions.Values.SelectMany(function => function.Inputs.Concat(function.Outputs)).Select(p => (p.Id, p.Name)))
             .ToDictionary(v => slots[v.Id], v => v);
         return new(graph.GraphId, instructions, graph.Variables.ToDictionary(v=>v.Id,v=>slots[v.Id]), values.ToArray(), start, triggers, exits, contactEntries, contactExits, contactEntries3D, contactExits3D,
-            graph.Variables.ToDictionary(v => v.Id, v => v.Name), debugSlots, graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), FreezeKeys(keyDowns), FreezeKeys(keyUps), uiClicks, movementStart.ToArray(), movementStop.ToArray(), animationCompletions, markerEntries,behaviourEntries);
+            graph.Variables.ToDictionary(v => v.Id, v => v.Name), debugSlots, graph.Nodes.ToDictionary(n => n.Id, n => n.NodeTypeId), timers.ToArray(), FreezeKeys(keyDowns), FreezeKeys(keyUps), uiClicks, movementStart.ToArray(), movementStop.ToArray(), animationCompletions, markerEntries,behaviourEntries,inputOwners,inputOwnersValid);
     }
 }

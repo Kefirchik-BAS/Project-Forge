@@ -34,7 +34,17 @@ public readonly record struct GraphVariableValue(Guid Id, string Name, int Value
 
 /// <summary>Actual integer state observed at one successfully dispatched node, not an end-of-event reconstruction.</summary>
 public readonly record struct GraphNodeValueTrace(int Step, Guid NodeId, Guid? VariableId, string Subject,
-    bool IsSession, int Before, int? Operand, int After, bool? Condition);
+    bool IsSession, int Before, int? Operand, int After, bool? Condition)
+{
+    /// <summary>The actual entry (also for a function reached by successive input listeners).</summary>
+    public Guid EventEntryId { get; init; }
+    public Guid? EventOwnerId { get; init; }
+    public bool EventOwnershipKnown { get; init; }
+    /// <summary>Exact resolved operand source, not a reconstruction from post-event variables.</summary>
+    public bool OperandFromVariable { get; init; }
+    public Guid? OperandVariableId { get; init; }
+    public string? OperandVariableName { get; init; }
+}
 
 /// <summary>One completed invocation in entry order; arguments are copied before its body runs, results before returning.</summary>
 public sealed record GraphFunctionCallTrace(Guid CallNodeId, Guid FunctionId, string Name, int Depth,
@@ -557,21 +567,31 @@ public sealed class GraphInstance
 
     /// <summary>Copy a record with its exact variable identity, including function-local parameters.</summary>
     private void RecordLocalValue(ref List<GraphNodeValueTrace>? records, ref int omitted, int step,
-        Instruction instruction, int before, int? operand, int after, bool? condition = null)
+        Instruction instruction, Guid entry, int before, int? operand, int after, bool? condition = null)
     {
         // A compiler-internal slot is not an authored variable; do not invent a name or value identity.
         if (!_graph.DebugSlots.TryGetValue(instruction.Slot, out var slot)) return;
         if ((records?.Count ?? 0) >= MaxNodeValueTrace) { omitted++; return; }
-        (records ??= new()).Add(new(step, instruction.Node, slot.Id, slot.Name, false, before, operand, after, condition));
+        (records ??= new()).Add(WithValueContext(new(step, instruction.Node, slot.Id, slot.Name, false, before, operand, after, condition), entry, instruction.OperandSlot));
     }
 
     /// <summary>Session keys are distinct from graph-local variables and use the same bounded record queue.</summary>
-    private static void RecordSessionValue(ref List<GraphNodeValueTrace>? records, ref int omitted, int step,
-        Instruction instruction, int before, int? operand, int after, bool? condition = null)
+    private void RecordSessionValue(ref List<GraphNodeValueTrace>? records, ref int omitted, int step,
+        Instruction instruction, Guid entry, int before, int? operand, int after, bool? condition = null)
     {
         if ((records?.Count ?? 0) >= MaxNodeValueTrace) { omitted++; return; }
-        (records ??= new()).Add(new(step, instruction.Node, null, instruction.Message!, true,
-            before, operand, after, condition));
+        (records ??= new()).Add(WithValueContext(new(step, instruction.Node, null, instruction.Message!, true,
+            before, operand, after, condition), entry, instruction.Code == Op.StoreSessionInt ? instruction.Slot : instruction.OperandSlot));
+    }
+
+    /// <summary>Attach the listener's explicitly authored owner and the actual operand binding only when recording is enabled.</summary>
+    private GraphNodeValueTrace WithValueContext(GraphNodeValueTrace value, Guid entry, int sourceSlot)
+    {
+        bool fromVariable = value.Operand.HasValue && sourceSlot >= 0;
+        var source = fromVariable && _graph.DebugSlots.TryGetValue(sourceSlot, out var slot) ? slot : default;
+        return value with { EventEntryId=entry, EventOwnershipKnown=_graph.EventOwnershipKnown, EventOwnerId=_graph.EventOwners.TryGetValue(entry,out var owner)?owner:null,
+            OperandFromVariable=fromVariable, OperandVariableId=source.Id==Guid.Empty?null:source.Id,
+            OperandVariableName=source.Name };
     }
 
     /// <summary>Executes a bounded acyclic chain; state commits only after a successful event.</summary>
@@ -602,12 +622,14 @@ public sealed class GraphInstance
         List<GraphFunctionCallTrace>? functionTrace = null;
         int omittedCalls = 0, depth = 0;
         int listener=0;
+        Guid currentEntry = captureValues ? _graph.Instructions[index].Node : Guid.Empty;
         while (index >= 0||listener<following.Length)
         {
             if(index<0)
             {
                 if(depth!=0)throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE",_graph.GraphId,null,"Function ended without returning.");
                 index=following[listener++];
+                if(captureValues)currentEntry=_graph.Instructions[index].Node;
             }
             var instruction = _graph.Instructions[index];
             if (traceCount >= budget)
@@ -767,7 +789,7 @@ public sealed class GraphInstance
                         sessionValues[instruction.Message!] = instruction.Code == Op.StoreSessionInt ? values[instruction.Slot] :
                             instruction.SecondaryValue switch { 0 => operand, 1 => checked(old+operand), 2 => checked(old-operand), _ => throw new InvalidOperationException() };
                         if (captureValues)
-                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, old,
+                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, currentEntry, old,
                                 instruction.Code == Op.StoreSessionInt ? values[instruction.Slot] : operand,
                                 sessionValues[instruction.Message!]);
                         break;
@@ -781,7 +803,7 @@ public sealed class GraphInstance
                             3 => current <= operand, 4 => current > operand, 5 => current >= operand, _ => false
                         };
                         if (captureValues)
-                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, current, operand, current, matches);
+                            RecordSessionValue(ref nodeValues, ref omittedValues, traceCount, instruction, currentEntry, current, operand, current, matches);
                         index = matches ? instruction.Next : instruction.FalseNext;
                         continue;
                     }
@@ -989,12 +1011,12 @@ public sealed class GraphInstance
                             _ => false
                         };
                         if (captureValues)
-                            RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, left, right, left, condition);
+                            RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, currentEntry, left, right, left, condition);
                         index = condition ? instruction.Next : instruction.FalseNext;
                         continue;
                 }
                 if (observeWrite)
-                    RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, beforeWrite,
+                    RecordLocalValue(ref nodeValues, ref omittedValues, traceCount, instruction, currentEntry, beforeWrite,
                         HasObservedMathOperand(instruction.Code) ? operand : null, values[instruction.Slot]);
             }
             catch (DivideByZeroException)

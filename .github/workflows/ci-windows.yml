@@ -44,6 +44,7 @@ jobs:
       studio_authoring: ${{ steps.scope.outputs.studio_authoring }}
       studio_platform_authoring: ${{ steps.scope.outputs.studio_platform_authoring }}
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
+      studio_graph_values: ${{ steps.scope.outputs.studio_graph_values }}
       studio_hud: ${{ steps.scope.outputs.studio_hud }}
       studio_presets: ${{ steps.scope.outputs.studio_presets }}
       studio_camera: ${{ steps.scope.outputs.studio_camera }}
@@ -87,7 +88,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true' || needs.quick.outputs.studio_authoring == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_graph_values == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true' || needs.quick.outputs.studio_authoring == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -169,10 +170,11 @@ jobs:
 
       - name: Реальные окна графа и HUD по затронутым модулям
         id: studio_graph
-        if: needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true'
+        if: needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_graph_values == 'true' || needs.quick.outputs.studio_hud == 'true'
         shell: pwsh
         env:
           FORGE_STUDIO_GRAPH: ${{ needs.quick.outputs.studio_graph }}
+          FORGE_STUDIO_GRAPH_VALUES: ${{ needs.quick.outputs.studio_graph_values }}
           FORGE_STUDIO_HUD: ${{ needs.quick.outputs.studio_hud }}
         run: |
           $env:FORGE_WINDOW_PART = 'studio-graph'
@@ -189,12 +191,13 @@ jobs:
           Get-Content "$env:RUNNER_TEMP/studio-graph.err"
           if ($p.ExitCode -ne 0) { throw "Сбой проверки окна графа ($($p.ExitCode))" }
       - name: Снимки графа и HUD Studio
-        if: always() && (needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true') && steps.studio_graph.outcome != 'skipped'
+        if: always() && (needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_graph_values == 'true' || needs.quick.outputs.studio_hud == 'true') && steps.studio_graph.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
           name: project-forge-studio-graph-${{ github.run_number }}
           path: |
             out/editor-views/studio-graph-*.png
+            out/editor-views/graph-node-values-*.png
             out/editor-views/studio-structure-*.png
             out/editor-views/studio-object-*.png
             out/editor-views/studio-function*.png
