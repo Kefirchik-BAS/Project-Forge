@@ -21500,7 +21500,8 @@ public partial class MainWindow
                 throw new Exception("Favorites do not filter configured and optional sections");
             InspectorSearch.Text = "HeadingObject";
             await Task.Delay(60);
-            if (!InspectorSearchStatus.IsVisible || Card("HeadingObject").IsVisible || Card("HeadingTransform").IsVisible || AddParameter.IsEnabled)
+            if (!InspectorSearchStatus.IsVisible || Card("HeadingObject").IsVisible || Card("HeadingTransform").IsVisible || !AddParameter.IsEnabled ||
+                InspectorScrollViewer.ContextMenu?.Items.OfType<MenuItem>().Select(item=>item.Name).SequenceEqual(["InspectorComponentCatalog"])!=true)
                 throw new Exception("Favorites/search intersection");
             InspectorSearch.Text = "LightHeading";
             await Task.Delay(60);
@@ -25572,7 +25573,8 @@ public partial class MainWindow
                 throw new Exception("Inspector search did not offer optional matching section");
             InspectorSearch.Text = "zz-no-such-property-012345";
             await Task.Delay(60);
-            if (!InspectorSearchStatus.IsVisible || AddParameter.IsEnabled || !StudioInspectorFilterHost.IsVisible)
+            if (!InspectorSearchStatus.IsVisible || !AddParameter.IsEnabled || !StudioInspectorFilterHost.IsVisible ||
+                InspectorScrollViewer.ContextMenu?.Items.OfType<MenuItem>().Select(item=>item.Name).SequenceEqual(["InspectorComponentCatalog"])!=true)
                 throw new Exception("Inspector zero-result state");
             StudioInspectorFilterToggle.IsChecked = false;
             OnStudioInspectorFilterClick(this, new RoutedEventArgs());

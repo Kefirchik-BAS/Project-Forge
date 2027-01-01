@@ -202,7 +202,7 @@ public partial class MainWindow
             choices.Add(new("OwnParameters",EditorLocalization.Get("OwnParameters"),"OwnHint",parameters,InspectorComponentState.Tool,true));
         }
         var canAdd = menu.Items.Count > 0;
-        if(identity is {} catalogIdentity&&choices.Count>0&&(!searching||canAdd))
+        if(identity is {} catalogIdentity&&choices.Count>0)
         {
             var catalog=new MenuItem{Name="InspectorComponentCatalog",Header=EditorLocalization.Get("InspectorComponentCatalogTitle")};
             ToolTip.SetTip(catalog,EditorLocalization.Get("InspectorComponentCatalogHelp"));
