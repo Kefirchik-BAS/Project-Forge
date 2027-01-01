@@ -1,6 +1,8 @@
 name: Сборка и проверка аудиобэкенда
 run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
     paths:
@@ -22,11 +24,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   audio:
+    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == '1eb20ed5cd24f571edaad1e454e3e4a8ac212358')
     name: Аудио / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name != 'pull_request' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -78,7 +81,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == '1eb20ed5cd24f571edaad1e454e3e4a8ac212358')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -111,7 +114,7 @@ jobs:
           [[ "$(gh api "repos/$GH_REPO/branches/main" --jq .commit.sha)" == "$GITHUB_SHA" ]] || exit 0
           gh release create "forge-win-$GITHUB_RUN_NUMBER" Project-Forge-win-x64.zip \
             --target "$GITHUB_SHA" --latest --title "Project Forge · Windows x64 · $GITHUB_RUN_NUMBER" \
-            --notes "Распакуйте архив целиком и запустите Project Forge.exe. Для последующих обновлений используйте кнопку на стартовом экране. Удерживайте Shift при запуске для возврата к исходной сборке."
+            --notes "Новые возможности графов, игровые зоны, переходы и стартовые ресурсы новой игры. Распакуйте архив целиком и запустите Project Forge.exe. Для последующих обновлений используйте кнопку на стартовом экране. Удерживайте Shift при запуске для возврата к исходной сборке."
 
           mkdir verified
           gh release download "forge-win-$GITHUB_RUN_NUMBER" -p Project-Forge-win-x64.zip -D verified
