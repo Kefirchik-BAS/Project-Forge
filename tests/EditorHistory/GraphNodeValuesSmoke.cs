@@ -1142,8 +1142,8 @@ public partial class MainWindow
             if(!pairUpdate.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("N")[..8])==true&&
                 x.Text.Contains(EditorLocalization.Get("ObjPairTrackingParticipants"))))
                 throw new Exception("Tracked update did not display exact instance counterpart.");
-            Click(pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
-            var applyPair=pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            Click(Find<Button>(pairUpdate,"ObjectScriptUpdateSafeVisible"));
+            var applyPair=Find<Button>(pairUpdate,"ObjectScriptUpdateApply");
             await Until(()=>applyPair.IsEnabled,"Pair update not selectable.");Click(applyPair);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair update not applied.");
             var respected=editor.ObjectScriptDocumentForSmoke;
@@ -1709,8 +1709,8 @@ public partial class MainWindow
             Click(libraryConfirm);
             await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview"),"Tracked library update review unavailable.");
             var updateReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview");
-            Click(updateReview.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
-            var applyUpdate=updateReview.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            Click(Find<Button>(updateReview,"ObjectScriptUpdateSafeVisible"));
+            var applyUpdate=Find<Button>(updateReview,"ObjectScriptUpdateApply");
             await Until(()=>applyUpdate.IsEnabled,"Exact tracked change not selectable.");
             Click(applyUpdate);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(after,editor.ObjectScriptDocumentForSmoke),"Tracked update not applied.");
