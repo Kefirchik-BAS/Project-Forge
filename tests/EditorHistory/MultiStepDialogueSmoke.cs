@@ -236,10 +236,17 @@ public partial class MainWindow
         var player=Entity("Игрок",0,new(20,20));var zone=SceneTriggerZone2D.Write(Entity("Задания",100,new(20,20,OffsetY:100)),new(70,80));
         scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,zone]});
         var hud=new HudText{Id=Guid.NewGuid(),Text="Статус заданий",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,Width=320,Height=50,FontSize=18,Color="#FFFFFF"};
-        scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[hud]});
+        var counter=new HudText{Id=Guid.NewGuid(),Text="Запас: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=68,Width=320,Height=40,FontSize=18,Color="#FFFFFF",
+            Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=a}};
+        HudButton Control(string title,double x,double y,bool hidden=false)=>new(){Id=Guid.NewGuid(),Text=title,Anchor=HudAnchor.TopLeft,OffsetX=x,OffsetY=y,Width=140,Height=42,FontSize=16,Color="#FFFFFF",Background="#323B48",HiddenAtStart=hidden};
+        var opener=Control("Открыть",740,10);var closer=Control("Закрыть",190,120,true);var use=Control("Использовать",12,120);
+        scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[hud,counter],Buttons=[opener,closer,use]});
         await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
-        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing quest scene"),null);
+        var seed=new SceneGraphDraft(MessageGraph("Existing quest scene"),ProjectService.GraphTriggers(scene),
+            sceneEntities:ProjectService.GraphEntities(scene),sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        Guid useEntry=seed.CreateHudButtonEvent(use.Id,40,300,600,action:HudButtonAction.Message,text:"Existing use",actionX:320);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,seed.Document,null);
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
         var before=saved.Bytes.ToArray();var window=new GraphEditorWindow(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),catalog);
         var opening=window.ShowDialog<bool>(this);GraphDocument authored;
@@ -338,6 +345,11 @@ public partial class MainWindow
                 var ready=Find<Button>(stageHud,"StageHudApply");
                 if(!Equals(Find<ComboBox>(stageHud,"StageHudKey").SelectedItem,progress)||!Equals(Find<ComboBox>(stageHud,"StageHudCount").SelectedItem,3))
                     throw new Exception("Quest state was not suggested.");
+                Click(Find<Button>(stageHud,"StageHudUseQuest"));
+                var originalShape=new SceneGraphDraft(authored,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene),
+                    ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene)).StagedQuestEdits(scene).Single();
+                if(!Find<TextBox>(stageHud,"StageHudCaption1").Text!.Contains("Задание 1")||Find<TextBox>(stageHud,"StageHudCaption3").Text!=originalShape.Initial.CompletionText)
+                    throw new Exception("Stage HUD did not reuse authored quest titles.");
                 Find<TextBox>(stageHud,"StageHudCaption2").Text="Два этапа";
                 Find<ComboBox>(stageHud,"StageHudPreviewValue").SelectedIndex=2;
                 await Until(()=>ready.IsEnabled&&Find<TextBlock>(stageHud,"StageHudPreview").Text=="Два этапа","Stage HUD preview mismatch.");
@@ -348,10 +360,59 @@ public partial class MainWindow
             finally{if(stageHud.IsVisible)stageHud.Close();}
             var hudGraph=window.ObjectScriptDocumentForSmoke;
             var compiledHud=new SceneGraphDraft(hudGraph,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
-                ProjectService.GraphEntities(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene)).Compile();
+                ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene)).Compile();
             var hudSession=GraphSessionState.FromValues([new(progress,2)]);
             var live=compiledHud.Instantiate(session:hudSession);
             if(live.Start().Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="Два этапа")throw new Exception("Stage HUD ignored carried state.");
+
+            Click(Find<Button>(window,"GraphHudPanelButton"));
+            await Until(()=>window.OwnedWindows.OfType<HudPanelWindow>().Any(w=>w.IsVisible),"HUD panel wizard missing.");
+            var panel=window.OwnedWindows.OfType<HudPanelWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var ready=Find<Button>(panel,"HudPanelApply");
+                if(ready.IsEnabled)throw new Exception("HUD panel accepted an empty group.");
+                CheckBox Pick(Guid id)=>Find<CheckBox>(panel,"HudPanelElement_"+id.ToString("N"));
+                foreach(var id in new[]{hud.Id,counter.Id,closer.Id,use.Id})Pick(id).IsChecked=true;
+                var key=Find<ComboBox>(panel,"HudPanelKey");key.SelectedItem=key.Items.Cast<object>().Single(x=>x.ToString()=="I");
+                var openChoice=Find<ComboBox>(panel,"HudPanelOpen");openChoice.SelectedItem=openChoice.Items.Cast<object>().Single(x=>x.ToString()!.Contains(opener.Id.ToString("D")));
+                var closeChoice=Find<ComboBox>(panel,"HudPanelClose");closeChoice.SelectedItem=closeChoice.Items.Cast<object>().Single(x=>x.ToString()!.Contains(closer.Id.ToString("D")));
+                if(openChoice.Items.Cast<object>().Any(x=>x.ToString()!.Contains(use.Id.ToString("D"))))throw new Exception("Existing button handler offered as panel controller.");
+                Pick(opener.Id).IsChecked=true;await Until(()=>!ready.IsEnabled,"HUD panel accepted its own opener.");
+                Pick(opener.Id).IsChecked=false;
+                await Until(()=>ready.IsEnabled,"Valid HUD panel rejected.");
+                Click(Find<Button>(panel,"HudPanelPreviewToggle"));
+                if(Find<TextBlock>(panel,"HudPanelPreviewState").Text!=EditorLocalization.Get("HudPanelPreviewOpened"))throw new Exception("HUD preview did not open.");
+                Find<TextBox>(panel,"HudPanelSearch").Text="no-match";if(!ready.IsEnabled)throw new Exception("HUD search lost checked items.");
+                Find<TextBox>(panel,"HudPanelSearch").Text="";
+                CaptureTestWindow(panel,"studio-graph-hud-panel");Click(ready);
+                await Until(()=>!panel.IsVisible,"HUD panel wizard did not close.");
+                await Until(()=>window.ObjectScriptDocumentForSmoke.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible),"HUD panel not added.");
+            }
+            finally{if(panel.IsVisible)panel.Close();}
+            var panelGraph=window.ObjectScriptDocumentForSmoke;
+            if(!panelGraph.Nodes.Any(n=>n.Id==useEntry))throw new Exception("HUD panel replaced existing click.");
+            var panelCompiled=new SceneGraphDraft(panelGraph,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+                ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene)).Compile();
+            var panelSession=GraphSessionState.FromValues([new(progress,2),new(a,25)]);
+            var panelLive=panelCompiled.Instantiate(session:panelSession);
+            var expected=new[]{hud.Id,counter.Id,closer.Id,use.Id}.ToHashSet();
+            void VerifyVisibility(GraphDispatchResult result,bool visible)
+            {
+                var commands=result.Commands.Where(c=>c.Kind==GraphGameCommandKind.SetHudVisible).ToArray();
+                if(commands.Length!=expected.Count||commands.Any(c=>c.Visible!=visible||c.HudElementId is not Guid id||!expected.Contains(id)))
+                    throw new Exception("HUD panel did not update its exact group.");
+            }
+            var started=panelLive.Start();VerifyVisibility(started,false);
+            if(started.Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="Два этапа"||started.Message!="Existing quest scene")throw new Exception("HUD panel lost caption or existing Start.");
+            VerifyVisibility(panelLive.ClickUi(opener.Id,256),true);
+            if(panelLive.ClickUi(use.Id,256).Message!="Existing use")throw new Exception("HUD panel changed existing button action.");
+            VerifyVisibility(panelLive.ClickUi(closer.Id,256),false);
+            VerifyVisibility(panelLive.KeyChanged("I",true,256),true);panelLive.KeyChanged("I",false,256);
+            VerifyVisibility(panelLive.KeyChanged("I",true,256),false);
+            if(panelSession.Read(progress)!=2||panelSession.Read(a)!=25)throw new Exception("HUD panel modified shared progress.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(hudGraph).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("HUD panel was not one Undo.");
             Click(Find<Button>(window,"GraphUndoButton"));
             if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Stage HUD was not one Undo.");
             var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
@@ -359,7 +420,7 @@ public partial class MainWindow
         }
         finally{window.Close(false);await opening;}
         var reopened=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(authored)),ProjectService.GraphTriggers(scene),
-            ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene));
+            ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
         VerifyStagedQuestRuntime(reopened.Compile(),zone.Id,destination.SceneId);
     }
 
@@ -412,6 +473,54 @@ public partial class MainWindow
         try{draft.ApplyStagedQuestEdit(scene,shape,changed);throw new Exception("Stale quest shape accepted.");}
         catch(InvalidOperationException){}
         VerifyStageHudCoreForSmoke();
+        VerifyHudPanelCoreForSmoke();
+    }
+
+    /// <summary>Exercise the generated panel with both input modes, preserving existing click and independent captions.</summary>
+    internal static void VerifyHudPanelCoreForSmoke()
+    {
+        const string key="Quest.Stage";
+        var text=new HudText{Id=Guid.NewGuid(),Text="Status",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,Width=320,Height=50,FontSize=18,Color="#FFFFFF",HiddenAtStart=true};
+        HudButton Button(string label,double x,bool hidden=false)=>new(){Id=Guid.NewGuid(),Text=label,Anchor=HudAnchor.TopLeft,OffsetX=x,OffsetY=70,Width=120,Height=40,FontSize=16,Color="#FFFFFF",Background="#303030",HiddenAtStart=hidden};
+        var open=Button("Open",400);var close=Button("Close",220,true);var use=Button("Use",12);
+        var scene=SceneHud.Write(new ForgeSceneManifest{SceneId=Guid.NewGuid()},new HudDocument{Version=1,Texts=[text],Buttons=[open,close,use]});
+        SceneGraphDraft New(GraphDocument document)=>new(document,[],[],[],ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var draft=New(MessageGraph("Existing start"));
+        draft.CreateHudButtonEvent(use.Id,40,400,600,HudButtonAction.Message,text:"Use",actionX:320);
+        var original=draft.Document;
+        var options=new HudPanelSettings([text.Id,close.Id,use.Id],"I",open.Id,close.Id,false);
+        foreach(var invalid in new[]{options with{Elements=[text.Id,open.Id]},options with{Elements=[text.Id,text.Id]},options with{OpenButton=use.Id},options with{CloseButton=open.Id},options with{Elements=[text.Id,use.Id]},options with{ToggleKey=null,OpenButton=null}})
+        {
+            try{draft.InsertHudPanel(scene,invalid);throw new Exception("Invalid panel accepted.");}catch(InvalidOperationException){}
+            if(!ReferenceEquals(draft.Document,original))throw new Exception("Invalid panel altered graph.");
+        }
+        draft.InsertHudPanel(scene,options);var authored=draft.Document;
+        try{draft.InsertHudPanel(scene,options);throw new Exception("Duplicate panel owners accepted.");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(authored,draft.Document))throw new Exception("Duplicate panel changed draft.");
+        draft.InsertStageHud(scene,new(key,text.Id,["Zero","One","Two"],"Unknown"));
+        var session=GraphSessionState.FromValues([new(key,2)]);var live=draft.Compile().Instantiate(session:session);
+        void Visible(GraphDispatchResult result,bool visible)
+        {
+            var commands=result.Commands.Where(c=>c.Kind==GraphGameCommandKind.SetHudVisible).ToArray();
+            if(commands.Length!=3||commands.Any(c=>c.Visible!=visible||c.HudElementId is not Guid id||!options.Elements.Contains(id)))
+                throw new Exception("Panel visibility failed.");
+        }
+        var result=live.Start();Visible(result,false);
+        if(result.Message!="Existing start"||result.Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="Two")
+            throw new Exception("Closed panel lost independent caption or Start.");
+        session.TryWrite(key,1);
+        var due=live.AdvanceTimerTick();if(due.Length!=1||live.FireTimer(due[0],256).Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="One")
+            throw new Exception("Hidden caption did not update.");
+        Visible(live.ClickUi(open.Id,256),true);
+        if(live.ClickUi(use.Id,256).Message!="Use")throw new Exception("Existing input lost.");
+        Visible(live.ClickUi(close.Id,256),false);
+        Visible(live.KeyChanged("I",true,256),true);live.KeyChanged("I",false,256);Visible(live.KeyChanged("I",true,256),false);
+        if(session.Read(key)!=1)throw new Exception("Local panel state changed shared data.");
+        draft.Undo(false);if(!ReferenceEquals(authored,draft.Document))throw new Exception("Caption Undo lost panel.");
+        draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Panel was not one Undo.");
+        var reopened=New(GraphJson.Parse(GraphJson.Serialize(authored))).Compile().Instantiate(session:session.Clone());Visible(reopened.Start(),false);
+        var buttonsOnly=New(original);buttonsOnly.InsertHudPanel(scene,options with{ToggleKey=null,InitiallyVisible=true});
+        Visible(buttonsOnly.Compile().Instantiate().Start(),true);
     }
 
     /// <summary>Exercise the actual shared watcher, carried values, unknown values and unchanged state.</summary>
