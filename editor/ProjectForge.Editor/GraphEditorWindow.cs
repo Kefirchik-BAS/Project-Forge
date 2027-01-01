@@ -1413,7 +1413,8 @@ internal sealed partial class GraphEditorWindow : Window
             item.Click += (_, _) => { _groupNodes.Clear(); _selected = node.Id; action(); };
             menu.Items.Add(item);
         }
-        bool nodeLiteral = SceneGraphDraft.TryReadInlineLiteral(node, out _);
+        InstallCardVisualActions(node, summary, menu);
+        bool nodeLiteral = !node.Properties.ContainsKey("change_direction") && SceneGraphDraft.TryReadInlineLiteral(node, out _);
         // Shared initial value remains distinct from this node's runtime operand.
         if (SceneGraphDraft.ReadId(node, "variable_id") is Guid variableId &&
             _draft.Document.Variables.FirstOrDefault(v => v.Id == variableId) is { } variable)
@@ -2777,13 +2778,7 @@ internal sealed partial class GraphEditorWindow : Window
         {
             if (node.NodeTypeId != GraphNodeTypes.SetAmbientLight)
             {
-                var choices = _scene.Entities.Where(e => e.Enabled &&
-                    (node.NodeTypeId is not (GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint) || SceneLighting2D.Read(e).HasValue) &&
-                    (node.NodeTypeId != GraphNodeTypes.ParticleBurst || SceneParticleEmitter.Read(e).HasValue))
-                    .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
-                var active = SceneGraphDraft.ReadId(node, "entity_id");
-                reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
-                    HorizontalAlignment = HorizontalAlignment.Stretch };
+                reference = VisualTargetChoices(node);
                 _inspector.Children.Add(Label(T(node.NodeTypeId == GraphNodeTypes.FollowCamera ? "GraphCameraTarget" :
                     node.NodeTypeId is GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint ? "GraphLightTarget" : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? "GraphParticleTarget" : "GraphVisualTarget")));
                 _inspector.Children.Add(reference);
@@ -3197,6 +3192,91 @@ internal sealed partial class GraphEditorWindow : Window
     private static string TintHex(GraphNode node) =>
         int.TryParse(SceneGraphDraft.ReadValue(node, "rgb"), out int rgb) && rgb is >= 0 and <= GraphNodeTypes.MaxSpriteTint
             ? rgb.ToString("X6", System.Globalization.CultureInfo.InvariantCulture) : "FFFFFF";
+
+    /// <summary>Both surfaces use the same component eligibility rules and exact entity IDs.</summary>
+    private ComboBox VisualTargetChoices(GraphNode node)
+    {
+        var choices = _scene.Entities.Where(e => e.Enabled &&
+            (node.NodeTypeId is not (GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint) || SceneLighting2D.Read(e).HasValue) &&
+            (node.NodeTypeId != GraphNodeTypes.ParticleBurst || SceneParticleEmitter.Read(e).HasValue))
+            .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
+        var active = SceneGraphDraft.ReadId(node, "entity_id");
+        return new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+    }
+
+    /// <summary>Only edit a literal when it exists. Retargeting keeps a bound variable intact.</summary>
+    private void InstallCardVisualActions(GraphNode node, TextBlock summary, ContextMenu menu)
+    {
+        var type=node.NodeTypeId;
+        bool timer=type==GraphNodeTypes.Timer&&!node.Properties.ContainsKey("change_direction");
+        if(!timer && type is not (GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror
+            or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity
+            or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor
+            or GraphNodeTypes.SetLightTint or GraphNodeTypes.FollowCamera))return;
+        var target=SceneGraphDraft.ReadId(node,"entity_id");
+        var operand=SceneGraphDraft.ReadId(node,"operand_variable_id");
+        bool Flag(string key)=>node.Properties.TryGetValue(key,out var value)&&value.ValueKind==System.Text.Json.JsonValueKind.True;
+        bool visible=Flag("visible"),repeat=Flag("repeat");
+        string property=type switch
+        {
+            GraphNodeTypes.Timer=>"interval_ticks",GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor=>"rgb",
+            GraphNodeTypes.SetMirror=>"mode",GraphNodeTypes.ParticleBurst=>"count",GraphNodeTypes.SetLightCone=>"degrees",
+            GraphNodeTypes.SetLightRadius=>"radius",_=>"percent"
+        };
+        bool numeric=int.TryParse(SceneGraphDraft.ReadValue(node,property),out int current);
+        if(!numeric && operand is null && type is not (GraphNodeTypes.SetVisible or GraphNodeTypes.FollowCamera))return;
+
+        void Apply(Guid? id,int number,bool show,bool loop)
+        {
+            if(!ReferenceEquals(_draft.Find(node.Id),node)||_saving)return;
+            TryEdit(()=>{
+                _draft.SetProperties(node.Id,"",id,number,repeat:loop,operandVariable:operand,visible:show);
+                _groupNodes.Clear();_selected=node.Id;Refresh();
+            });
+        }
+        void Command(string name,string title,Func<Task> run,bool direct)
+        {
+            async Task Invoke()
+            {
+                if(_saving||!ReferenceEquals(_draft.Find(node.Id),node))return;
+                try{await run();}
+                catch(Exception error){_status.Text=error.Message;}
+            }
+            var item=new MenuItem{Name=name,Header=title};
+            item.Click+=async (_,_)=>await Invoke();
+            menu.Items.Add(item);
+            if(!direct)return;
+            ToolTip.SetTip(summary,title+" · ×2");
+            summary.DoubleTapped+=async (_,e)=>{e.Handled=true;await Invoke();};
+        }
+        if(timer||type==GraphNodeTypes.SetVisible)
+        {
+            string label=timer?T(repeat?"GraphTimerOnce":"GraphTimerRepeat"):T(visible?"GraphInvisible":"GraphVisible");
+            Command("CardToggleFlag","↔  "+label,()=>{
+                Apply(target,current,timer?visible:!visible,timer?!repeat:repeat);
+                return Task.CompletedTask;
+            },!timer);
+        }
+        if(timer)return;
+        bool palette=property=="rgb"&&operand is null&&numeric;
+        if(palette)
+            Command("CardChooseColor",T("ForgePalette")+" · #"+TintHex(node),async ()=>{
+                var source=_draft.Document;
+                var result=await ForgeColorPicker.Build(current).ShowDialog<string?>(this);
+                if(result is not null&&ReferenceEquals(source,_draft.Document)&&
+                    SceneSpritePresentation.TryParseTint(result,out int rgb)&&rgb!=current)
+                    Apply(target,rgb,visible,repeat);
+            },true);
+        Command("CardChooseTarget",T("GraphTargetSearch"),async ()=>{
+            var source=_draft.Document;
+            var choices=VisualTargetChoices(node);
+            if(choices.Items.Count==0){_status.Text=T("GraphTargetNoSelection");return;}
+            if(await PickGraphTargetAsync(choices,"GraphInspectorLinkPrimary") is Guid id&&id!=target&&
+                ReferenceEquals(source,_draft.Document)&&choices.Items.OfType<Choice>().Any(c=>c.Id==id))
+                Apply(id,current,visible,repeat);
+        },!palette&&type!=GraphNodeTypes.SetVisible);
+    }
 
     /// <summary>Stage integer changes on the card. Only Enter commits the draft, in one undo step.</summary>
     private void EditCardInteger(Canvas content,double width,double height,string name,string initial,string label,Action<int> commit)

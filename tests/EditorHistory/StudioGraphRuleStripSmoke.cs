@@ -889,7 +889,11 @@ public partial class MainWindow
             }
         }
         // Search and visual selection use the same eligible object field; no graph edit until Apply.
-        var targetWindow=new GraphEditorWindow(project,scene,graph,initialNode:linkedDoor);
+        var visualDraft=new SceneGraphDraft(ownedGraph,[],sceneEntities:[door.Id,crate.Id]);
+        var tintNode=visualDraft.AddNode(GraphNodeTypes.SetTint,3500,2800);
+        visualDraft.SetProperties(tintNode,"",door.Id,0x112233);
+        var visualOriginal=GraphJson.Serialize(visualDraft.Document);
+        var targetWindow=new GraphEditorWindow(project,scene,new SceneGraphSource(visualDraft.Document,visualOriginal),initialNode:linkedDoor);
         var targetOpen=targetWindow.ShowDialog<bool>(this);
         try
         {
@@ -922,7 +926,7 @@ public partial class MainWindow
                 throw new Exception("Object search by exact UUID did not show the requested object.");
             Find<Button>(picker,"GraphTargetPickerCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(80);
-            if(!original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke))||
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke))||
                 Find<StackPanel>(targetWindow,"GraphTargetDraftPrimary").IsVisible)
                 throw new Exception("Cancelling object selection modified the graph or field.");
             picker=await OpenTargetPicker();
@@ -931,7 +935,7 @@ public partial class MainWindow
             await Task.Delay(80);
             var preview=Find<StackPanel>(targetWindow,"GraphTargetDraftPrimary");
             if(!preview.IsEffectivelyVisible||!Equals(Find<Grid>(preview,"GraphTargetDraftCardPrimary").Tag,crate.Id)||
-                !original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                !visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Unapplied target preview did not match the requested object or mutated the graph.");
             preview.BringIntoView();await Task.Delay(60);CaptureTestWindow(targetWindow,"studio-graph-target-draft");
             Find<Button>(targetWindow,"GraphApplyProperties").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -939,8 +943,48 @@ public partial class MainWindow
             if(SceneGraphDraft.ReadId(targetWindow.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==linkedDoor),"entity_id")!=crate.Id)
                 throw new Exception("Apply did not use the exact searched object.");
             Find<Button>(targetWindow,"GraphUndoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(!original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Target change did not undo as one transaction.");
+
+            void CardCommand(Guid id,string name)
+            {
+                var nodeCard=Find<ScrollViewer>(targetWindow,"GraphCanvasScroll").GetVisualDescendants()
+                    .OfType<Border>().Single(c=>Equals(c.Tag,id));
+                nodeCard.ContextMenu!.Items.OfType<MenuItem>().Single(m=>m.Name==name)
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            void UndoCard()
+            {
+                Find<Button>(targetWindow,"GraphUndoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                    throw new Exception("Card action did not undo in one step.");
+            }
+            GraphNode ReadCard(Guid id)=>targetWindow.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==id);
+            CardCommand(linkedDoor,"CardToggleFlag");
+            if(!ReadCard(linkedDoor).Properties["visible"].GetBoolean()||SceneGraphDraft.ReadId(ReadCard(linkedDoor),"entity_id")!=door.Id)
+                throw new Exception("Visibility toggle changed the target.");
+            UndoCard();
+            CardCommand(timer,"CardToggleFlag");
+            if(ReadCard(timer).Properties["repeat"].GetBoolean()||ReadCard(timer).Properties["interval_ticks"].GetInt32()!=2)
+                throw new Exception("Repeat toggle lost timer interval.");
+            UndoCard();
+            CardCommand(tintNode,"CardChooseColor");
+            await Task.Delay(120);
+            var rgbWindow=targetWindow.OwnedWindows.Single(w=>w.IsVisible);
+            Find<TextBox>(rgbWindow,"PaletteHex").Text="42CB8B";
+            Find<Button>(rgbWindow,"PaletteApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(ReadCard(tintNode).Properties["rgb"].GetInt32()!=0x42CB8B)throw new Exception("Card palette did not commit.");
+            UndoCard();
+            CardCommand(tintNode,"CardChooseTarget");
+            await Task.Delay(120);
+            var cardPicker=targetWindow.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphTargetPickerWindow");
+            Find<TextBox>(cardPicker,"GraphTargetPickerSearch").Text=crate.Id.ToString("D");
+            Find<Button>(cardPicker,"GraphTargetPickerChoose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(SceneGraphDraft.ReadId(ReadCard(tintNode),"entity_id")!=crate.Id||ReadCard(tintNode).Properties["rgb"].GetInt32()!=0x112233)
+                throw new Exception("Card target picker changed the original tint.");
+            UndoCard();
         }
         finally
         {
