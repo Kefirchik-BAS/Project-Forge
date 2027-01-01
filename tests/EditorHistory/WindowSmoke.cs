@@ -21881,8 +21881,17 @@ public partial class MainWindow
             await UntilDock(()=>string.IsNullOrWhiteSpace(studioSearch.Text)&&Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible&&
                 Find<TextBox>(studioHub,"StudioProjectWindowWidth").IsEffectivelyVisible,"Project settings parameter destination failed");
             var studioCategories=Find<ListBox>(studioHub,"StudioProjectCategories");
-            studioCategories.SelectedIndex=7;
-            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==19,"Project settings all-section catalog failed");
+            // Follow section identities so inserting a category cannot redirect the all-tools check.
+            studioCategories.SelectedItem=EditorLocalization.Get("SessionDefaultsCategory");
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==1&&
+                studioResults.Items.OfType<ListBoxItem>().Single().Content is StackPanel defaultsRow&&
+                defaultsRow.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("SessionDefaultsTitle"),
+                "Project settings new-game defaults category failed");
+            studioCategories.SelectedItem=EditorLocalization.Get("StudioAll");
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==20&&
+                studioResults.Items.OfType<ListBoxItem>().Any(item=>item.Content is StackPanel allRow&&
+                    allRow.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("SessionDefaultsTitle")),
+                "Project settings all-section catalog failed");
             studioCategories.SelectedIndex=0;
             await UntilDock(()=>Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings general page reset failed");
             studioHub.UpdateLayout();CaptureTestWindow(studioHub,"studio-project-settings");
