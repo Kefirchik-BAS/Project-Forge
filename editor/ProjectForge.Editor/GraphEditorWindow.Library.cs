@@ -15,16 +15,21 @@ internal sealed partial class GraphEditorWindow
     {
         var selection=await SelectProjectFunctionAsync();
         if(selection is not { } selected)return;
-        var package=selected.Package;
+        InsertCatalogPackage(selected.Package,selected.AddCall);
+    }
+
+    /// <summary>Use the same placement and undo transaction for project events and file imports.</summary>
+    private void InsertCatalogPackage(GraphFunctionPackage package,bool addCall)
+    {
         TryEdit(()=>
         {
             double left=package.Nodes.Min(n=>n.Position.X),top=package.Nodes.Min(n=>n.Position.Y);
             double width=package.Nodes.Max(n=>n.Position.X+NodeWidth(n.NodeTypeId))-left;
             double height=package.Nodes.Max(n=>n.Position.Y+Math.Max(260,NodeHeight(n.NodeTypeId)))-top;
-            double callHeight=selected.AddCall?Math.Max(260,NodeHeight(GraphNodeTypes.CallFunction))+40:0;
+            double callHeight=addCall?Math.Max(260,NodeHeight(GraphNodeTypes.CallFunction))+40:0;
             var position=FindFreePosition(_scroll.Offset.X/_zoom-_originX+30,_scroll.Offset.Y/_zoom-_originY+30,
-                selected.AddCall?Math.Max(width,NodeWidth(GraphNodeTypes.CallFunction)):width,height+callHeight);
-            GraphPosition? callPosition=selected.AddCall?new GraphPosition {X=position.X,Y=position.Y+height+40}:null;
+                addCall?Math.Max(width,NodeWidth(GraphNodeTypes.CallFunction)):width,height+callHeight);
+            GraphPosition? callPosition=addCall?new GraphPosition {X=position.X,Y=position.Y+height+40}:null;
             _selected=_draft.ImportFunctionPackage(package,position.X,position.Y,callPosition);
             _armed=null;Refresh();FocusNode(_selected.Value);
         });

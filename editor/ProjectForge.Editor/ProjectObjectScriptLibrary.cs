@@ -37,13 +37,13 @@ internal static class ProjectObjectScriptLibrary
     }
 
     /// <summary>Resolve only the project root and two fixed child folders.</summary>
-    private static string? Folder(ForgeProjectManifest project,bool create)
+    internal static string? Folder(ForgeProjectManifest project,bool create,bool events=false)
     {
         string root=Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
         if(!SafeDirectory(root,false))throw Unsafe();
         string scripts=Path.Combine(root,"Scripts");
         if(!SafeDirectory(scripts,create))return null;
-        string folder=Path.Combine(scripts,"ObjectLibrary");
+        string folder=Path.Combine(scripts,events?"Events":"ObjectLibrary");
         return SafeDirectory(folder,create)?folder:null;
     }
 

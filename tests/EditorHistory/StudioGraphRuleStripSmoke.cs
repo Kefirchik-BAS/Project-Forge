@@ -16,6 +16,20 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Studio variable focus");
         var scene=await _projectService.LoadMainSceneAsync(project);
+        // Save, reopen and run the actual shared branch with distinct call values and independent session state.
+        {
+            var spend=GraphEventCatalog.Build(MessageGraph("Source"),"Trade","subtract","Inventory.Count");
+            await GraphEventCatalog.SaveAsync(project,spend);
+            var saved=(await GraphEventCatalog.ReadAsync(project)).Rows.Single().Package!;
+            var wallet=new GraphSessionState();
+            wallet.TryWrite("Inventory.Count",5);
+            foreach(int price in new[]{-1,8,3})
+            {
+                var graph=saved.CreateIsolatedDocument(new Dictionary<Guid,int>{{saved.Root.Inputs.Single().Id,price}});
+                GraphCompiler.Compile(graph).Instantiate(session:wallet).Start();
+                if(wallet.Read("Inventory.Count")!=(price==3?2:5))throw new Exception("Invalid user event branch result");
+            }
+        }
         // Exercise the same conversation compiler used by the board, including session gating and one-step undo.
         var talk=new SceneGraphDraft(MessageGraph("Conversation"),[]);
         var originalTalk=GraphJson.Serialize(talk.Document);
