@@ -203,7 +203,9 @@ public partial class MainWindow
             {
                 if(!nextPhrase.IsEnabled)break;
                 double beforeOffset=phraseScroll.Offset.X;
-                Click(nextPhrase);await Task.Delay(50);
+                Click(nextPhrase);
+                for(int wait=0;wait<100&&phraseScroll.Offset.X<=beforeOffset;wait++)await Task.Delay(20);
+                await Task.Delay(40);
                 if(phraseScroll.Offset.X<=beforeOffset)throw new Exception("Forward phrase navigation did not advance.");
             }
             if(!PhraseCardVisible(elseStep)||!previousPhrase.IsEnabled||
