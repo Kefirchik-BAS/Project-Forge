@@ -275,7 +275,7 @@ internal sealed partial class HudEditorWindow
             metric.ValueChanged+=(_,_)=>Update();
             metric.PropertyChanged+=(_,args)=>{if(args.Property==NumericUpDown.TextProperty)Update();};
         }
-        dialog.Opened+=(_,_)=>{if(shelf.SelectedItem is {} item)shelf.ScrollIntoView(item);Update();}
+        dialog.Opened+=(_,_)=>{if(shelf.SelectedItem is {} item)shelf.ScrollIntoView(item);Update();};
         Filter();
         if(await dialog.ShowDialog<ReadyHudControlsCatalog.Plan?>(this) is not {Overlap:false} result||!ReferenceEquals(source,_draft))return;
         int first=Items.Length;_draft=result.Candidate;Refresh(first);_status.Text=T("HudReadyButtonNotWired");
