@@ -690,6 +690,7 @@ public partial class MainWindow
         if(_spritePickerMode||HasChanges||!ReferenceEquals(stable,_currentScene))throw new Exception("Viewport picker cancel changed scene.");
         Click(StudioCreateActions);var create=StudioCreateActions.ContextMenu!;
         if(!Command(create,"BatchSpriteTitle").IsEnabled)throw new Exception("Direct sprite placement missing from creation menu.");
+        _spriteBatchTemplatesTestRoot=Path.Combine(root.FullName,"sprite-templates-"+Guid.NewGuid().ToString("N"));
         Invoke(Command(create,"BatchSpriteTitle"));create.Close();
         await Until(()=>OwnedWindows.OfType<SpriteBatchLayoutWindow>().Any(w=>w.IsVisible),"Direct source-free sprite placement missing.");
         var direct=OwnedWindows.OfType<SpriteBatchLayoutWindow>().Single(w=>w.IsVisible);
@@ -716,10 +717,81 @@ public partial class MainWindow
             if(Field<ListBox>(direct,"BatchSpriteRows").Items.OfType<SpriteBatchRow>().Count(r=>r.Asset.Entry.RelativePath==square)!=4)
                 throw new Exception("Direct review lost repeated source identity.");
             CaptureTestWindow(direct,"studio-group-dashboard-sprite-repeat-direct");
+            var centerX=Field<TextBox>(direct,"BatchSpriteX");var centerY=Field<TextBox>(direct,"BatchSpriteY");
+            async Task<SpriteBatchTemplatesWindow> OpenSets()
+            {
+                await Until(()=>Field<Button>(direct,"BatchSpriteMySets").IsEnabled,"Saved-set action not ready.");
+                Click(Field<Button>(direct,"BatchSpriteMySets"));
+                await Until(()=>direct.OwnedWindows.OfType<SpriteBatchTemplatesWindow>().Any(w=>w.IsVisible),"Saved sprite-set window did not open.");
+                return direct.OwnedWindows.OfType<SpriteBatchTemplatesWindow>().Single(w=>w.IsVisible);
+            }
+            var sets=await OpenSets();
+            try
+            {
+                Field<TextBox>(sets,"SpriteBatchTemplateName").Text="Ряд квадратов";
+                await Until(()=>Field<Button>(sets,"SpriteBatchTemplateSave").IsEnabled,"Reviewed sprite set not saveable.");
+                Click(Field<Button>(sets,"SpriteBatchTemplateSave"));
+                var savedList=Field<ListBox>(sets,"SpriteBatchTemplateList");
+                await Until(()=>savedList.SelectedItem is SpriteBatchTemplate,"Saved sprite set not selected.");
+                var savedTemplate=(SpriteBatchTemplate)savedList.SelectedItem!;
+                if(!savedTemplate.Paths.SequenceEqual(new[]{square})||savedTemplate.Mode!=SpriteBatchMode.Row||savedTemplate.Repeat!=4||
+                    savedTemplate.Resolve(Array.Empty<ProjectResourceEntry>()) is not null)
+                    throw new Exception("Saved sprite arrangement lost exact path, count, shape or missing asset guard.");
+                Field<TextBox>(sets,"SpriteBatchTemplateName").Text="ряд квадратов";
+                await Until(()=>!Field<Button>(sets,"SpriteBatchTemplateSave").IsEnabled,"Duplicate set name could overwrite.");
+                await Until(()=>savedList.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==savedTemplate.Name&&x.IsEffectivelyVisible)&&
+                    Field<ListBox>(sets,"SpriteBatchTemplatePaths").GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==square&&x.IsEffectivelyVisible),
+                    "Saved sprite arrangement name or path not rendered.");
+                await Task.Delay(150);
+                CaptureTestWindow(sets,"studio-group-dashboard-sprite-set");
+                Click(Field<Button>(sets,"SpriteBatchTemplateClose"));
+                await Until(()=>!sets.IsVisible,"Saved-set dialog did not close.");
+            }
+            finally{if(sets.IsVisible)sets.Close(null);}
+            if(!Field<Button>(direct,"BatchSpriteApply").IsEnabled)
+                throw new Exception("Saving an editor preset invalidated the reviewed placement.");
+            Click(Field<Button>(direct,"BatchSpriteClear"));
+            centerX.Text="137";centerY.Text="-88";
+            Field<TextBox>(direct,"BatchSpriteRepeat").Text="1";Field<ComboBox>(direct,"BatchSpriteMode").SelectedIndex=(int)SpriteBatchMode.Grid;
+            sets=await OpenSets();
+            try
+            {
+                var savedList=Field<ListBox>(sets,"SpriteBatchTemplateList");
+                savedList.SelectedIndex=0;
+                await Until(()=>Field<Button>(sets,"SpriteBatchTemplateUse").IsEnabled,"Saved set could not be restored.");
+                Click(Field<Button>(sets,"SpriteBatchTemplateUse"));
+                await Until(()=>!sets.IsVisible&&Field<ListBox>(direct,"BatchSpriteBasket").ItemCount==1,"Saved set did not restore the basket.");
+            }
+            finally{if(sets.IsVisible)sets.Close(null);}
+            if(centerX.Text!="137"||centerY.Text!="-88"||Field<TextBox>(direct,"BatchSpriteRepeat").Text!="4"||
+                Field<ComboBox>(direct,"BatchSpriteMode").SelectedIndex!=(int)SpriteBatchMode.Row||Field<Button>(direct,"BatchSpriteApply").IsEnabled||
+                Field<ListBox>(direct,"BatchSpriteBasket").Items.OfType<ProjectResourceEntry>().Single().RelativePath!=square)
+                throw new Exception("Restored template changed centre, lost ordered paths or reused old approval.");
+            await Until(()=>Field<Button>(direct,"BatchSpriteReview").IsEnabled,"Restored set review button disabled.");
+            Click(Field<Button>(direct,"BatchSpriteReview"));
+            try{await Until(()=>Field<Button>(direct,"BatchSpriteApply").IsEnabled,"Restored set not reviewable at new centre.");}
+            catch(Exception error){throw new Exception("Restored set review: "+Field<SelectableTextBlock>(direct,"BatchSpriteReport").Text,error);}
+            var restored=Field<ListBox>(direct,"BatchSpriteRows").Items.OfType<SpriteBatchRow>().ToArray();
+            if(restored.Length!=4||restored.Any(r=>r.Asset.Entry.RelativePath!=square||r.Transform.PositionY!=-88)||
+                Math.Abs(restored.Average(r=>r.Transform.PositionX)-137)>1e-8)
+                throw new Exception("Restored set did not preserve exact formation at new centre.");
+            sets=await OpenSets();
+            try
+            {
+                Field<ListBox>(sets,"SpriteBatchTemplateList").SelectedIndex=0;
+                await Until(()=>Field<Button>(sets,"SpriteBatchTemplateRemove").IsEnabled,"Saved set not removable.");
+                Click(Field<Button>(sets,"SpriteBatchTemplateRemove"));
+                await Until(()=>Field<ListBox>(sets,"SpriteBatchTemplateList").ItemCount==0,"Saved set removal failed.");
+                Click(Field<Button>(sets,"SpriteBatchTemplateClose"));
+                await Until(()=>!sets.IsVisible,"Saved set removal dialog stuck.");
+            }
+            finally{if(sets.IsVisible)sets.Close(null);}
+            if(!Field<Button>(direct,"BatchSpriteApply").IsEnabled||Field<ListBox>(direct,"BatchSpriteRows").Items.OfType<SpriteBatchRow>().Count()!=4)
+                throw new Exception("Removing saved set affected current placement.");
             Click(Field<Button>(direct,"BatchSpriteCancel"));
             await Until(()=>!_confirming&&!direct.IsVisible,"Direct placement cancel did not return.");
         }
-        finally{if(direct.IsVisible)direct.Close(null);}
+        finally{if(direct.IsVisible)direct.Close(null);_spriteBatchTemplatesTestRoot=null;}
         if(!ReferenceEquals(stable,_currentScene)||!File.ReadAllBytes(stable.SceneFilePath).SequenceEqual(stableBytes)||HasChanges)
             throw new Exception("Direct sprite preview changed scene or source before confirmation.");
         RefreshHierarchy();await Task.Delay(45);

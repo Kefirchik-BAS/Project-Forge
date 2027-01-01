@@ -6,6 +6,21 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+#if FORGE_EDITOR_TEST
+    private string? _spriteBatchTemplatesTestRoot;
+#endif
+    /// <summary>Local preferences scoped to the current project, independent of authored scene state.</summary>
+    private SpriteBatchTemplateStore? CurrentSpriteBatchTemplates(Guid projectId)
+    {
+        try
+        {
+#if FORGE_EDITOR_TEST
+            if(_spriteBatchTemplatesTestRoot is not null)return new(_spriteBatchTemplatesTestRoot,projectId);
+#endif
+            return SpriteBatchTemplateStore.ForProject(projectId);
+        }
+        catch(Exception error) when(SpriteBatchTemplatesWindow.StorageError(error)){return null;}
+    }
     /// <summary>Open a separate reviewed creation workflow, without altering the source selection or any existing object.</summary>
     private Task CreateSpriteBatchAsync(ResourceBrowserView view, Func<ForgeProjectManifest?> resolve, ProjectResourceEntry entry)
     {
@@ -89,7 +104,7 @@ public partial class MainWindow
         {
             var entries = await Task.Run(() => ProjectResourceCatalog.Scan(root).Entries.Where(e => e.Kind == ProjectResourceKind.Sprite).ToArray());
             if (!ScopeValid()) return;
-            var review = await new SpriteBatchLayoutWindow(entry,entries,center.Value.PositionX,center.Value.PositionY,(request,token)=>Inspect(request,token,true),InspectSelected)
+            var review = await new SpriteBatchLayoutWindow(entry,entries,center.Value.PositionX,center.Value.PositionY,(request,token)=>Inspect(request,token,true),InspectSelected,CurrentSpriteBatchTemplates(project.ProjectId))
                 .ShowDialog<SpriteBatchReview?>(owner);
             if (review is null) return;
             using var current=await Inspect(review.Request,CancellationToken.None,false);
