@@ -1899,6 +1899,7 @@ public partial class MainWindow
             try
             {
                 var preset=MechanicPreset.All.Single(p=>p.Id==id);
+                Control<ComboBox>(window,"MechanicCategories").SelectedIndex=0;
                 Control<ListBox>(window,"MechanicList").SelectedItem=preset;
                 await Task.Delay(50);
                 var approve=Control<CheckBox>(window,"MechanicReplacementConfirm");

@@ -683,7 +683,7 @@ internal sealed class MechanicsWindow : Window
             guided.IsVisible=current is {Kind:"scripttrigger"} script&&GuidedMechanicScript.Recipe(script.Id).HasValue;
             bool hasGuided=guided.IsVisible&&projectPath is not null;
             // For a new author, attaching the functional script is the primary action, not an inert collider.
-            apply.Content=T(hasGuided?"PresetGuidedColliderOnly":"PresetApply");
+            apply.Content = T(hasGuided ? "PresetGuidedColliderOnly" : current?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", "joint" => "PresetConfigureJoint", "portal" => "PresetConfigurePortal", _ => "PresetApply" });
             if(hasGuided)apply.Classes.Remove("primary");
             else if(!apply.Classes.Contains("primary"))apply.Classes.Add("primary");
             remember.IsEnabled = current is { Primary: not null } candidate &&
@@ -744,7 +744,6 @@ internal sealed class MechanicsWindow : Window
                 LoadDraft(p);
                 origin.IsVisible = p.Primary is not null;
             }
-            apply.Content = T(p?.Kind switch { "particles" => "PresetConfigureParticles", "route" => "PresetConfigureRoute", "joint" => "PresetConfigureJoint", "portal" => "PresetConfigurePortal", _ => "PresetApply" });
             updating = false; RefreshFavorite(); Validate();
         }
 
