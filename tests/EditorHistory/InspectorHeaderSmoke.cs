@@ -2570,7 +2570,7 @@ public partial class MainWindow
             var list=Field<ListBox>(body,"BodyProfileList");
             Field<ComboBox>(body,"BodyProfileFilter").SelectedIndex=2;
             await Task.Delay(100);
-            if(!list.Items.OfType<BodyMotionPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(new[]{"topdown-player","topdown-prop","space"}))
+            if(!list.Items.OfType<BodyMotionPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(BodyMotionPresets.All.Where(p=>p.Gravity==0).Select(p=>p.Id)))
                 throw new Exception("Ready body catalog gravity filter diverged from authored settings.");
             Field<TextBox>(body,"BodyProfileSearch").Text="topdown-player";
             await Task.Delay(100);
@@ -2587,7 +2587,7 @@ public partial class MainWindow
         {
             var list=Field<ListBox>(light,"LightPresetList");
             Field<ComboBox>(light,"LightPresetFilter").SelectedIndex=2;await Task.Delay(100);
-            if(!list.Items.OfType<PointLightPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(new[]{"flashlight","floodlight","spotlight"}))
+            if(!list.Items.OfType<PointLightPresets.Entry>().Select(x=>x.Id).ToHashSet().SetEquals(PointLightPresets.All.Where(p=>p.Settings.ConeDegrees<360).Select(p=>p.Id)))
                 throw new Exception("Directional light filter lost a preset.");
             Field<TextBox>(light,"LightPresetSearch").Text="spotlight";await Task.Delay(100);
             var expected=PointLightPresets.All.Single(x=>x.Id=="spotlight");
