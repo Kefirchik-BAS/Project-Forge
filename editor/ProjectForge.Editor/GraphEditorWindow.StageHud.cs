@@ -57,7 +57,7 @@ internal sealed class StageHudWindow:Window
         string F(string key,params object[] args)=>EditorLocalization.Format(key,args);
         Title=L("StageHudTitle");Name="StageHudWindow";Width=920;Height=690;MinWidth=650;MinHeight=450;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var keys=report.Rows.Where(r=>GraphNodeTypes.IsSessionWatchKey(r.Key)).Select(r=>r.Key).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
-        var targets=MissionHudRecipeSettings.AvailableTexts(scene,source).Where(t=>!t.HiddenAtStart).Select(t=>new Choice(t)).ToArray();
+        var targets=StageHudSettings.AvailableTexts(scene,source).Select(t=>new Choice(t)).ToArray();
         var key=new ComboBox{Name="StageHudKey",ItemsSource=keys,SelectedIndex=keys.Length==1?0:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         var target=new ComboBox{Name="StageHudTarget",ItemsSource=targets,SelectedIndex=targets.Length==1?0:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         var total=new ComboBox{Name="StageHudCount",ItemsSource=new[]{2,3,4,5,6},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -68,6 +68,7 @@ internal sealed class StageHudWindow:Window
         var rows=entries.Select((box,i)=>Field(F("StageHudValue",i),box)).ToArray();
         foreach(var row in rows)fields.Children.Add(row);
         var unknown=Entry("StageHudUnknown",L("StageHudUnknownDefault"));
+        var useQuest=new Button{Name="StageHudUseQuest",Content=L("StageHudUseQuest"),IsVisible=suggested is not null};
         var previewValue=new ComboBox{Name="StageHudPreviewValue",HorizontalAlignment=HorizontalAlignment.Stretch};
         var output=new TextBlock{Name="StageHudPreview",TextWrapping=TextWrapping.Wrap};
         var preview=new StackPanel{Spacing=8,Children={new TextBlock{Text=L("RecipePreviewOnly"),TextWrapping=TextWrapping.Wrap},Field(L("StageHudPreviewValue"),previewValue),
@@ -75,7 +76,7 @@ internal sealed class StageHudWindow:Window
         var status=new TextBlock{Name="StageHudStatus",TextWrapping=TextWrapping.Wrap};
         var apply=new Button{Name="StageHudApply",Content=L("StageHudApply")};apply.Classes.Add("primary");
         var cancel=new Button{Content=L("Cancel")};
-        var left=new StackPanel{Spacing=8,Children={new TextBlock{Text=L("StageHudHelp"),TextWrapping=TextWrapping.Wrap},Field(L("StageHudKey"),key),Field(L("StageHudTarget"),target),Field(L("StageHudCount"),total),fields,Field(L("StageHudUnknown"),unknown)}};
+        var left=new StackPanel{Spacing=8,Children={new TextBlock{Text=L("StageHudHelp"),TextWrapping=TextWrapping.Wrap},Field(L("StageHudKey"),key),Field(L("StageHudTarget"),target),Field(L("StageHudCount"),total),useQuest,fields,Field(L("StageHudUnknown"),unknown)}};
         var grid=new Grid{ColumnDefinitions=new("*,12,*")};grid.Children.Add(new ScrollViewer{Content=left});var right=new ScrollViewer{Content=StudioAssetCatalog.Surface(preview)};Grid.SetColumn(right,2);grid.Children.Add(right);
         var footer=new StackPanel{Spacing=6,Children={status,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
         var dock=new DockPanel{Margin=new Thickness(14),LastChildFill=true};DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(grid);Content=dock;
@@ -95,6 +96,12 @@ internal sealed class StageHudWindow:Window
             previewValue.ItemsSource=Enumerable.Range(0,Count()+1).Select(i=>i.ToString()).Append(L("StageHudUnknown")).ToArray();previewValue.SelectedIndex=0;Refresh();
         }
         total.SelectionChanged+=(_,_)=>UpdateCount();key.SelectionChanged+=(_,_)=>Refresh();target.SelectionChanged+=(_,_)=>Refresh();previewValue.SelectionChanged+=(_,_)=>Refresh();
+        useQuest.Click+=(_,_)=>{
+            if(suggested is null||!keys.Contains(suggested.StateKey,StringComparer.Ordinal))return;
+            key.SelectedItem=suggested.StateKey;total.SelectedItem=suggested.Steps.Length;
+            for(int i=0;i<suggested.Steps.Length;i++)entries[i].Text=F("StageHudQuestCaption",i+1,suggested.Steps.Length,suggested.Steps[i].Title);
+            entries[suggested.Steps.Length].Text=suggested.CompletionText;Refresh();
+        };
         foreach(var box in entries.Append(unknown))box.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
         apply.Click+=(_,_)=>{var values=Values();if(!report.Incomplete&&values.IsValid)Close(values);else Refresh();};cancel.Click+=(_,_)=>Close(null);
         if(suggested is not null&&keys.Contains(suggested.StateKey,StringComparer.Ordinal))

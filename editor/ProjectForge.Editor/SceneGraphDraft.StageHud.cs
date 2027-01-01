@@ -1,5 +1,7 @@
 using ProjectForge.VisualLogic;
 
+using ProjectForge.GameUI;
+
 namespace ProjectForge.Editor;
 
 /// <summary>Independent read-only mapping from a public shared state to one unbound HUD caption.</summary>
@@ -8,6 +10,14 @@ internal sealed record StageHudSettings(string Key,Guid Target,string[] Captions
     internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(Key)&&Target!=Guid.Empty&&Captions is {Length:>=3 and <=7}&&
         Captions.All(GraphNodeTypes.ValidHudText)&&GraphNodeTypes.ValidHudText(Unknown);
     internal string Caption(int value)=>value>=0&&value<Captions.Length?Captions[value]:Unknown;
+
+    /// <summary>Visibility is independent of caption ownership, so an initially closed panel can update its live text.</summary>
+    internal static HudText[] AvailableTexts(ForgeSceneManifest scene,GraphDocument source)
+    {
+        var owned=source.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SetHudText)
+            .Select(n=>SceneGraphDraft.ReadId(n,"element_id")).OfType<Guid>().ToHashSet();
+        return SceneHud.Read(scene).Texts.Where(t=>t.Binding is null&&!owned.Contains(t.Id)).ToArray();
+    }
 }
 
 internal sealed partial class SceneGraphDraft
@@ -16,7 +26,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid InsertStageHud(ForgeSceneManifest scene,StageHudSettings options)
     {
         if(!options.IsValid||!_hudTexts.Contains(options.Target)||
-            !MissionHudRecipeSettings.AvailableTexts(scene,Document).Any(t=>t.Id==options.Target&&!t.HiddenAtStart))
+            !StageHudSettings.AvailableTexts(scene,Document).Any(t=>t.Id==options.Target))
             throw new InvalidOperationException(EditorLocalization.Get("StageHudUnavailable"));
         var next=CreateIsolatedDraft();double y=Document.Nodes.Length==0?50:Math.Max(50,Document.Nodes.Max(n=>n.Position.Y)+360);
         if(y+options.Captions.Length*220+700>100000)throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
