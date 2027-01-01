@@ -16,7 +16,7 @@ internal sealed record SceneConnection(Guid SourceId, string SourceName, string 
 /// <summary>Bounded read-only view of portals and graph scene transitions.</summary>
 internal sealed record SceneMapNode(Guid Id, string Name, string File, bool Startup);
 internal sealed record SceneConnectionsReport(SceneConnection[] Links, string[] UnreadableGraphs, bool Truncated, SceneMapNode[] Scenes);
-internal sealed record SceneMapNavigation(SceneMapNode Node, Guid? ReferenceId = null, bool Graph = false, string? GraphDigest = null);
+internal sealed record SceneMapNavigation(SceneMapNode Node, Guid? ReferenceId = null, bool Graph = false, string? GraphDigest = null, string? CreateName = null, bool SetStartup = false);
 
 public sealed partial class ProjectService
 {
@@ -71,7 +71,7 @@ public sealed partial class ProjectService
     }
 }
 
-/// <summary>All scene identities, focused visual neighborhood and existing direct-link report in one read-only window.</summary>
+/// <summary>All scene identities, direct links and explicit level creation/startup actions in one map.</summary>
 internal sealed class SceneConnectionsWindow : Window
 {
     private sealed record DisplayRow(SceneConnection Link, string Label)
@@ -94,6 +94,10 @@ internal sealed class SceneConnectionsWindow : Window
     private readonly ListBox _links = new() { Name = "ConnectionList" };
     private readonly Button _openScene = new() { Name = "SceneMapOpenScene", Content = T("SceneMapOpenScene"), IsEnabled = false };
     private readonly Button _openSource = new() { Name = "ConnectionOpenSource", Content = T("SceneConnectionsOpen"), IsEnabled = false };
+    private readonly TextBox _newLevel = new() { Name = "SceneMapNewLevelName", PlaceholderText = T("NewSceneName"), MaxLength = 256 };
+    private readonly Button _createLevel = new() { Name = "SceneMapCreateLevel", Content = T("SceneMapCreateLevel"), IsEnabled = false };
+    private readonly Button _setStartup = new() { Name = "SceneMapSetStartup", Content = T("SceneMapSetStartup"), IsEnabled = false };
+    private readonly bool _allowManagement;
     private bool Incomplete => _report.Truncated || _report.UnreadableGraphs.Length > 0;
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record LevelRow(SceneMapNode Node, string Label, string Summary)
@@ -101,9 +105,9 @@ internal sealed class SceneConnectionsWindow : Window
         public override string ToString() => Label + " · " + Summary;
     }
 
-    internal SceneConnectionsWindow(SceneConnectionsReport report, Guid active)
+    internal SceneConnectionsWindow(SceneConnectionsReport report, Guid active, bool allowManagement = false, Guid? preferred = null)
     {
-        _report = report; _active = active; _nodes = report.Scenes.ToDictionary(node => node.Id);
+        _report = report; _active = active; _allowManagement = allowManagement; _nodes = report.Scenes.ToDictionary(node => node.Id);
         Title = T("SceneConnections"); Width = 1040; Height = 680; MinWidth = 680; MinHeight = 475;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         var root = new Grid { Margin = new Thickness(12), RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8 };
@@ -119,7 +123,7 @@ internal sealed class SceneConnectionsWindow : Window
         root.Children.Add(StudioAssetCatalog.Surface(intro));
         var main = new Grid { ColumnDefinitions = new("262,6,*"), ColumnSpacing = 5 };
         main.ColumnDefinitions[0].MinWidth = 180; main.ColumnDefinitions[2].MinWidth = 420;
-        var levels = new Grid { RowDefinitions = new("Auto,*"), RowSpacing = 5, Children = { _sceneSearch } };
+        var levels = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 5, Children = { _sceneSearch } };
         _scenes.ItemTemplate = new FuncDataTemplate<LevelRow>((row, _) =>
         {
             var panel = new StackPanel { Spacing = 2, Margin = new Thickness(2) };
@@ -130,6 +134,19 @@ internal sealed class SceneConnectionsWindow : Window
             return panel;
         });
         Grid.SetRow(_scenes,1); levels.Children.Add(_scenes);
+        if (_allowManagement)
+        {
+            var management = new StackPanel { Spacing = 5, Children = {
+                _setStartup,
+                new TextBlock { Text = T("SceneMapCreateEmptyHelp"), TextWrapping = TextWrapping.Wrap, FontSize = 11 },
+                _newLevel, _createLevel
+            }};
+            _setStartup.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _createLevel.HorizontalAlignment = HorizontalAlignment.Stretch;
+            ToolTip.SetTip(_setStartup,T("SceneSetStartHelp"));
+            Avalonia.Automation.AutomationProperties.SetName(_newLevel,T("NewSceneName"));
+            Grid.SetRow(management,2); levels.Children.Add(management);
+        }
         main.Children.Add(StudioDialog.Section(T("SceneMapAllLevels"), levels));
         StudioDialog.Divider(main,1,0,"SceneMapDivider");
 
@@ -181,7 +198,36 @@ internal sealed class SceneConnectionsWindow : Window
             if (_links.SelectedItem is DisplayRow row && _nodes.TryGetValue(row.Link.SourceId,out var owner))
                 Close(new SceneMapNavigation(owner,row.Link.ReferenceId,row.Link.Graph,row.Link.GraphDigest));
         };
-        RefreshScenes(active);
+        _newLevel.TextChanged += (_, _) => RefreshManagement();
+        _createLevel.Click += (_, _) =>
+        {
+            if (_allowManagement && _report.Scenes.Length < 256 && _nodes.TryGetValue(_active,out var owner) &&
+                _newLevel.Text?.Trim() is { Length: > 0 } name &&
+                !_report.Scenes.Any(node => node.File.Equals(name+".forgeScene",StringComparison.OrdinalIgnoreCase)))
+                Close(new SceneMapNavigation(owner,CreateName:name));
+        };
+        _setStartup.Click += (_, _) =>
+        {
+            if (_allowManagement && _scenes.SelectedItem is LevelRow row && !row.Node.Startup && MatchesScene(row))
+                Close(new SceneMapNavigation(row.Node,SetStartup:true));
+        };
+        RefreshScenes(preferred ?? active);
+    }
+
+    /// <summary>Filter by exact stable level identity or searchable display label.</summary>
+    private bool MatchesScene(LevelRow row)
+    {
+        var query = _sceneSearch.Text?.Trim() ?? "";
+        return row.Label.Contains(query,StringComparison.OrdinalIgnoreCase) || row.Node.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Enable only the explicit valid operation on the current reviewed selection.</summary>
+    private void RefreshManagement()
+    {
+        var name=_newLevel.Text?.Trim()??"";
+        _createLevel.IsEnabled = _allowManagement && _report.Scenes.Length < 256 && name.Length>0 &&
+            !_report.Scenes.Any(node=>node.File.Equals(name+".forgeScene",StringComparison.OrdinalIgnoreCase));
+        _setStartup.IsEnabled = _allowManagement && _scenes.SelectedItem is LevelRow row && !row.Node.Startup && MatchesScene(row);
     }
 
     /// <summary>Keep full UUID and file visible in the level browser; all levels exist even without edges.</summary>
@@ -204,9 +250,8 @@ internal sealed class SceneConnectionsWindow : Window
     private void RefreshScenes(Guid? preferred = null)
     {
         var selected = preferred ?? (_scenes.SelectedItem as LevelRow)?.Node.Id;
-        var query = _sceneSearch.Text?.Trim() ?? "";
         var rows = _report.Scenes.Select(node => new LevelRow(node, Label(node), NodeSummary(node)))
-            .Where(row => row.Label.Contains(query,StringComparison.OrdinalIgnoreCase) || row.Node.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+            .Where(MatchesScene).ToArray();
         _scenes.ItemsSource = rows;
         _scenes.SelectedItem = rows.FirstOrDefault(row => row.Node.Id == selected) ?? rows.FirstOrDefault();
         RefreshSelected();
@@ -254,6 +299,7 @@ internal sealed class SceneConnectionsWindow : Window
     {
         var node = (_scenes.SelectedItem as LevelRow)?.Node;
         _openScene.IsEnabled = node is not null;
+        RefreshManagement();
         _center.Text = node is null ? T("SceneMapChoose") : Label(node) + "\n" + node.Id.ToString("D") + "\n" + NodeSummary(node);
         AddCards(_incoming,node is null ? [] : _report.Links.Where(link => link.TargetId == node.Id),true);
         AddCards(_outgoing,node is null ? [] : _report.Links.Where(link => link.SourceId == node.Id),false);
@@ -295,6 +341,10 @@ public partial class MainWindow
 {
     private bool _sceneMapBusy;
 
+    /// <summary>Do not author levels during ongoing scene edits, preview or binding activity.</summary>
+    private bool CanManageSceneMap() => !_saving && !_switching && !_confirming && !_dragEntityId.HasValue &&
+        _marquee is null && _brushStroke is null && _runtimeService is null && !_boundPreviewBusy && !_bindingBusy;
+
     /// <summary>Inspect all direct scene links and navigate to the selected source without losing unsaved work.</summary>
     private async void OnSceneConnectionsClick(object? sender, RoutedEventArgs args) => await ShowSceneConnectionsAsync();
 
@@ -305,10 +355,31 @@ public partial class MainWindow
         _sceneMapBusy = true;
         try
         {
-            var report = await Task.Run(() => _projectService.ReadSceneConnectionsAsync(project, scene));
-            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
-            var selected = await new SceneConnectionsWindow(report, scene.SceneId).ShowDialog<SceneMapNavigation?>(this);
-            if (selected is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene,_currentScene)) return;
+            Guid? preferred = null;
+            SceneMapNavigation selected;
+            while (true)
+            {
+                var report = await Task.Run(() => _projectService.ReadSceneConnectionsAsync(project, scene));
+                if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene)) return;
+                var choice = await new SceneConnectionsWindow(report, scene.SceneId,CanManageSceneMap(),preferred).ShowDialog<SceneMapNavigation?>(this);
+                if (choice is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene,_currentScene)) return;
+                selected = choice;
+                if (selected.CreateName is string name)
+                {
+                    if (!CanManageSceneMap()) return;
+                    await ProjectService.VerifyProjectRevisionAsync(project);
+                    await SwitchSceneAsync(async () =>
+                    {
+                        await ProjectService.VerifyProjectRevisionAsync(project);
+                        return await _projectService.CreateSceneAsync(project,name);
+                    });
+                    return;
+                }
+                if (!selected.SetStartup) break;
+                if (!CanManageSceneMap() || !await SetStartSceneChoiceAsync(new SceneChoice(selected.Node.File,selected.Node.Name,selected.Node.Id))) return;
+                if (_currentProject is not { } updated || !ReferenceEquals(scene,_currentScene)) return;
+                project = updated; preferred = selected.Node.Id;
+            }
             if (selected.Node.Id != _currentScene?.SceneId &&
                 !await SwitchSceneAsync(async () =>
                 {
