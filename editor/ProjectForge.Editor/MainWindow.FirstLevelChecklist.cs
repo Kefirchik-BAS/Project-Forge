@@ -108,6 +108,7 @@ public partial class MainWindow
         Configure("MechanicsTitle",()=>OnMechanicsClick(this,new RoutedEventArgs()));
         Configure("GraphEditor",()=>OnSceneGraphClick(this,new RoutedEventArgs()));
         Configure("HudEditor",()=>OnSceneHudClick(this,new RoutedEventArgs()));
+        Configure("SessionDefaultsTitle",()=>OnSessionDefaultsClick(this,new RoutedEventArgs()),CanOpenSessionDefaults());
         Configure("ControlMapTitle",()=>OnSceneControlMapClick(this,new RoutedEventArgs()));
         Configure("GameBriefingTitle",()=>OnGameBriefingClick(this,new RoutedEventArgs()),SceneGameBriefingButton.IsEnabled);
         Configure("GameEndingTitle",()=>OnGameEndingClick(this,new RoutedEventArgs()),SceneGameEndingButton.IsEnabled);

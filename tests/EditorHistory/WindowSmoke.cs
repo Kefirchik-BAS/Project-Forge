@@ -25237,6 +25237,8 @@ public partial class MainWindow
             EditorLocalization.Apply("ru");
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-authoring")
             {
+                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_SESSION_DEFAULTS")=="true")
+                    await TraceSmokeStageAsync(nameof(VerifyEditedAdventureExportAsync),()=>VerifyEditedAdventureExportAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyPrototypeShapeCreationAsync),()=>VerifyPrototypeShapeCreationAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync),()=>VerifyExportReadinessAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyGameZoneAuthoringAsync),()=>VerifyGameZoneAuthoringAsync(root));

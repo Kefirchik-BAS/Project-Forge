@@ -296,7 +296,7 @@ public partial class MainWindow
             TriggerScriptSelection selection = new(0, null);
             if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == GraphNodeTypes.TriggerEnter && SceneGraphDraft.ReadId(n, "entity_id") == entity.Id) != true)
             {
-                var keys = SceneSessionKeyCatalog.Collect(source?.Document, SceneHud.Read(scene), scene.Entities)
+                var keys = SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(source?.Document, SceneHud.Read(scene), scene.Entities),project.SessionDefaults)
                     .Select(k => k.Key).ToArray();
                 bool canObjective = ObjectiveGateSettings.SupportsEntity(entity);
                 var destinations = canObjective ? catalog.Where(level => level.SceneId != scene.SceneId)

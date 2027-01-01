@@ -36,7 +36,13 @@ def scopes(paths):
                                       "editor/ProjectForge.Editor/HudEditorWindow.GameData.cs",
                                       "tests/EditorHistory/HudReuseSmoke.cs",
                                       "editor/ProjectForge.Editor/MainWindow.LevelPlayerReuse.cs",
-                                      "tests/EditorHistory/GameZoneAuthoringSmoke.cs") for p in paths),
+                                      "tests/EditorHistory/GameZoneAuthoringSmoke.cs",
+                                      "editor/ProjectForge.Editor/ProjectService.SessionDefaults.cs",
+                                      "editor/ProjectForge.Editor/SessionDefaultsWindow.cs",
+                                      "tests/EditorHistory/AdventureExportSmoke.cs") for p in paths),
+        "studio_session_defaults": any(p in ("editor/ProjectForge.Editor/ProjectService.SessionDefaults.cs",
+                                              "editor/ProjectForge.Editor/SessionDefaultsWindow.cs",
+                                              "tests/EditorHistory/AdventureExportSmoke.cs") for p in paths),
         # Platformer goal changes require the real solver in the same authoring job, not a second Windows build.
         "studio_platform_authoring": "editor/ProjectForge.Editor/MainWindow.PrototypeGoals.cs" in paths,
         "studio_group": any(p in ("editor/ProjectForge.Editor/MainWindow.GroupDashboard.cs",
@@ -78,7 +84,7 @@ def scopes(paths):
                                       "tests/EditorHistory/ParticleEditorSmoke.cs") for p in paths),
         "core": any(p.startswith(("engine/native/abi/", "engine/native/core/", "engine/native/ecs/",
                                   "tests/Unit/Core/")) or p == "CMakeLists.txt" for p in paths),
-        "schemas": any(p.startswith(("schemas/", "tools/validation/", "tests/Contract/")) or p == "requirements-ci.txt" for p in paths),
+        "schemas": any(p.startswith(("schemas/", "docs/DataFormats/schemas/", "tools/validation/", "tests/Contract/")) or p == "requirements-ci.txt" for p in paths),
     }
 
 

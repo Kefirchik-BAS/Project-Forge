@@ -107,7 +107,7 @@ internal sealed partial class HudEditorWindow : Window
             if (binding?.Source != HudValueSource.SessionInt && !choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
         _bindings = choices.ToArray();
         _binding.ItemsSource = _bindings;
-        _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? 0 : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
+        _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? (_reuseContext?.Project.SessionDefaults?.FirstOrDefault(d=>d.Key==binding.SessionKey)?.Value??0) : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
         Title = T("HudEditor");
         Width = 1120; Height = 740; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -461,7 +461,7 @@ internal sealed partial class HudEditorWindow : Window
         _studioHudSession.IsVisible = _sessionKey.IsEnabled;
         _sessionSuggestions.IsVisible=_sessionKey.IsEnabled;
         if(_sessionKey.IsEnabled)
-            _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities));
+            _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities),_reuseContext?.Project.SessionDefaults));
         else _sessionSuggestions.IsEnabled=false;
     }
 

@@ -35,7 +35,7 @@ internal sealed class ProjectSharedKeysWindow:Window
         list.ItemTemplate=new FuncDataTemplate<ProjectSharedKeyRow>((row,_)=>row is null?null:new StackPanel
         {Margin=new Thickness(3),Spacing=3,Children={
             new TextBlock{Text=row.Key,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text=EditorLocalization.Format("StudioSharedKeyScenes",row.References.Count()),FontSize=11,Opacity=.75}}});
+            new TextBlock{Text=EditorLocalization.Format("StudioSharedKeyScenes",row.References.Count())+(row.InitialValue is int value?" · "+EditorLocalization.Format("SessionDefaultValue",value):""),FontSize=11,Opacity=.75}}});
         var apply=new Button{Name="ProjectSharedKeysApply",Content=L("ProjectSharedKeysChoose"),IsEnabled=false,IsVisible=graphScene is null};
         var sites=new ComboBox{Name="ProjectSharedKeysLocalSites",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites")};
         var jump=new Button{Name="ProjectSharedKeysJump",Content=L("ProjectSharedKeysJump"),IsEnabled=false};
@@ -67,7 +67,7 @@ internal sealed class ProjectSharedKeysWindow:Window
                 sites.ItemsSource=currentSites;sites.SelectedIndex=currentSites.Length==1?0:-1;jump.IsEnabled=sites.SelectedItem is SiteChoice;
             }
             details.Text=selected is null?L("ProjectSharedKeysSelect"):
-                selected.Key+"\n\n"+string.Join("\n\n",selected.References.Select(r=>
+                selected.Key+"\n"+(selected.InitialValue is int value?EditorLocalization.Format("SessionDefaultValue",value)+"\n":"")+"\n"+string.Join("\n\n",selected.References.Select(r=>
                     PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+r.SceneId.ToString("D")+"\n"+
                     EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)+
                     "\n"+string.Join("\n",(r.Sites??[]).Select(site=>

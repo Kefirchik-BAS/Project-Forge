@@ -2381,7 +2381,7 @@ internal sealed partial class GraphEditorWindow : Window
             text = new TextBox { Name="GraphSessionKeyInput",Text=SceneGraphDraft.ReadValue(node,"key"),MaxLength=GraphSessionState.MaxKeyLength };
             _inspector.Children.Add(text);
             var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",text);
-            suggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities));
+            suggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities),_project.SessionDefaults));
             _inspector.Children.Add(suggestions);
             string[] operations=node.NodeTypeId==GraphNodeTypes.CommandSessionInt ? ["set","add","subtract"] : ["eq","ne","lt","le","gt","ge"];
             var options=operations.Select(op=>new KeyOption(op,SessionOperationLabel(node.NodeTypeId,op))).ToArray();
@@ -2411,7 +2411,7 @@ internal sealed partial class GraphEditorWindow : Window
             text = new TextBox { Name = "GraphSessionKeyInput", Text = SceneGraphDraft.ReadValue(node, "key"), MaxLength = GraphSessionState.MaxKeyLength };
             _inspector.Children.Add(text);
             var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",text);
-            suggestions.RefreshKeys(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities));
+            suggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities),_project.SessionDefaults));
             _inspector.Children.Add(suggestions);
             _inspector.Children.Add(Label(T("GraphSessionHelp")));
         }

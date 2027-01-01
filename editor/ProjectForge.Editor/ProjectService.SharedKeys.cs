@@ -4,7 +4,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>One authored exact-key reference in a known scene; never a live value.</summary>
 internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false,string? SavedGraphDigest=null);
-internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References)
+internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References,int? InitialValue=null)
 {
     public override string ToString()=>Key+" · "+References.Length;
 }
@@ -76,8 +76,10 @@ public sealed partial class ProjectService
             if(usages.Length>capacity)truncated=true;
             references.AddRange(usages.Take(capacity).Select(u=>new ProjectSharedKeyReference(scene.SceneId,scene.Name,Path.GetFileName(scene.SceneFilePath),u,sites.GetValueOrDefault(u.Key)?.ToArray()??[],clipped.Contains(u.Key),graphDigest)));
         }
-        var rows=references.GroupBy(r=>r.Usage.Key,StringComparer.Ordinal).OrderBy(g=>g.Key,StringComparer.Ordinal)
-            .Select(g=>new ProjectSharedKeyRow(g.Key,g.ToArray())).ToArray();
+        var defaults=(project.SessionDefaults??[]).ToDictionary(d=>d.Key,d=>d.Value,StringComparer.Ordinal);
+        var grouped=references.GroupBy(r=>r.Usage.Key,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.ToArray(),StringComparer.Ordinal);
+        var rows=grouped.Keys.Union(defaults.Keys,StringComparer.Ordinal).OrderBy(key=>key,StringComparer.Ordinal)
+            .Select(key=>new ProjectSharedKeyRow(key,grouped.GetValueOrDefault(key)??[],defaults.TryGetValue(key,out int value)?value:null)).ToArray();
         return new(rows,scanned,catalog.Length,unreadable,truncated);
     }
 }

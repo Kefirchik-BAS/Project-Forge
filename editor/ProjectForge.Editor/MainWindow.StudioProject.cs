@@ -43,7 +43,7 @@ public partial class MainWindow
             _dragEntityId.HasValue||_runtimeService is not null||_boundPreviewBusy)return;
         string L(string key)=>EditorLocalization.Get(key);
         string[] groups=[L("StudioSettingsGeneral"),L("StudioSettingsGraphics"),L("StudioSettingsInput"),
-            L("StudioSettingsPhysics"),L("StudioAudio"),L("StudioRelease"),L("StudioScenes"),L("StudioAll")];
+            L("StudioSettingsPhysics"),L("StudioAudio"),L("StudioRelease"),L("StudioScenes"),L("SessionDefaultsCategory"),L("StudioAll")];
         StudioDestination[] pages=[
             new(0,"StudioProjectName","name project title имя название проект",(_,_)=>{}),
             new(0,"StudioSettingsStartScene","startup start scene default начальная загрузка сцена старт",(_,_)=>{}),
@@ -63,7 +63,8 @@ public partial class MainWindow
             new(5,"GameEndingTitle","ending финал конец",OnGameEndingClick,SceneGameEndingButton),
             new(6,"SceneArchive","scenes сцены архив",OnSceneArchiveClick,SceneArchiveButton),
             new(6,"SceneMapManageLevels","links transitions levels create startup сцены уровни создать старт переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
-            new(6,"SceneEvents","events события триггеры",OnSceneEventsClick)
+            new(6,"SceneEvents","events события триггеры",OnSceneEventsClick),
+            new(7,"SessionDefaultsTitle","inventory currency startup resources parameters quest defaults инвентарь валюта старт ресурсы параметры задания",OnSessionDefaultsClick)
         ];
         bool Available(StudioDestination item)=>(item.Source?.IsEnabled??true)&&
             (item.Group!=5||(_runtimeService is null&&!_boundPreviewBusy));
@@ -209,7 +210,7 @@ public partial class MainWindow
         void RefreshPages()
         {
             var words=(query.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
-            var rows=pages.Where(p=>(words.Length>0||categories.SelectedIndex<=0||categories.SelectedIndex==7||categories.SelectedIndex==p.Group)&&
+            var rows=pages.Where(p=>(words.Length>0||categories.SelectedIndex<=0||categories.SelectedIndex==groups.Length-1||categories.SelectedIndex==p.Group)&&
                 words.All(w=>EditorLocalization.DialogContains(p.Key,w)||groups[p.Group].Contains(w,StringComparison.OrdinalIgnoreCase)||
                     p.Keywords.Contains(w,StringComparison.OrdinalIgnoreCase))).Select(p=>{
                 var label=new TextBlock {Text=L(p.Key),TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold};
