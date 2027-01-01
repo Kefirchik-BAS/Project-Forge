@@ -22,7 +22,7 @@
       <Setter Property="Padding" Value="9,5"/>
       <Setter Property="MinHeight" Value="34"/>
     </Style>
-    <Style Selector="Button#RunPreviewButton:pointerover /template/ ContentPresenter">
+    <Style Selector="Button#RunPreviewButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="#FFD889"/>
       <Setter Property="BorderBrush" Value="#FFF2C7"/>
       <Setter Property="BorderThickness" Value="1"/>

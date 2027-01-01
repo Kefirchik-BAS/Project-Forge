@@ -26,6 +26,17 @@ public partial class MainWindow
         plan.Pages[0].Answers.Add(new(){Text="Нет"});
         plan.Pages.Add(new(){Line="Спасибо"});
         var loadedTalk=System.Text.Json.JsonSerializer.Deserialize<DialoguePlan>(System.Text.Json.JsonSerializer.Serialize(plan))!;
+        var board=new DialogueBoardWindow(_=>{},loadedTalk);
+        var boardTask=board.ShowDialog<DialoguePlan?>(this);
+        try
+        {
+            await Task.Delay(130);board.UpdateLayout();
+            if(!board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any()||
+               !board.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Text=="Привет"))
+                throw new Exception("Dialogue cards or response connections missing.");
+            CaptureTestWindow(board,"studio-dialogue-board");
+        }
+        finally{board.Close();await boardTask;}
         talk.InsertDialogue(loadedTalk);
         var session=new GraphSessionState();
         var runtime=talk.Compile().Instantiate(session:session);
