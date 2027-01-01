@@ -23,6 +23,7 @@ internal sealed partial class GraphEditorWindow
         ToolTip.SetTip(_dialogueInteractionButton,T("DialogueInteractionHelp"));toolbar.Children.Add(_dialogueInteractionButton);
         AddMultiStepDialogueButton(toolbar);
         AddStagedQuestButton(toolbar);
+        AddStageHudButton(toolbar);
         AddStagedConversationTextButton(toolbar);
         AddBranchConversationEditButton(toolbar);
         AddChoicePortalEditButton(toolbar);
