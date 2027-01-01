@@ -1153,11 +1153,15 @@ public partial class MainWindow
             var saveStatus=Find<TextBlock>(mechanics,"MechanicLibraryStatus");
             // Disk persistence can be slower on Windows backend runners. Stop as soon as the reviewed save completes.
             var saveDeadline=System.Diagnostics.Stopwatch.StartNew();
-            while(!install.IsEnabled&&saveDeadline.Elapsed<TimeSpan.FromSeconds(15))await Task.Delay(20);
+            while((!install.IsEnabled||string.IsNullOrWhiteSpace(saveStatus.Text))&&saveDeadline.Elapsed<TimeSpan.FromSeconds(15))await Task.Delay(20);
             if(!install.IsEnabled||saveStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
                 throw new Exception("Prepared mechanic library save failed: "+saveStatus.Text);
             var saved=await ProjectObjectScriptLibrary.ReadCatalogAsync(project);
             var preparedPackage=saved.Entries.Single().Package!;
+            if(saveStatus.Text?.Contains(EditorLocalization.Get("RecipeLibraryNoChange"))!=true)
+                throw new Exception("Deferred field refresh erased a completed mechanic publication status.");
+            Find<TextBox>(mechanics,"MechanicLibraryName").Text="Different library name";
+            await Until(()=>string.IsNullOrEmpty(saveStatus.Text),"Changed mechanic name retained a stale publication result.");
             if(preparedPackage.Name!="Prepared sensor without scene edits"||preparedPackage.Events.Length!=2||
                 GraphObjectScriptPairBindings.Read(preparedPackage).Single().Source!=a.Id||!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))
                 throw new Exception("Prepared v6 library save did not preserve the reviewed pair or source scene.");
