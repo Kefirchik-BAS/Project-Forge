@@ -45,6 +45,9 @@ public partial class MainWindow
         draft.SetProperties(timer, "", null, 2, repeat: true);
         draft.SetNodeNote(timer,"Доступ по таймеру");
         draft.Connect(timer, "out", branch);
+        // Rule preparation compiles the entire graph. Snapshot before adding deliberately
+        // disconnected nodes used only by the navigation checks.
+        var catalogGraph = SceneGraphDraft.WithObjectRuleOwners(draft.Document,[new KeyValuePair<Guid,Guid>(timer,door.Id)]);
         var loose = draft.AddNode(GraphNodeTypes.Message, 3100, 2500);
         draft.SetProperties(loose, "Несвязанный узел", null, 0);
         var linkedDoor = draft.AddNode(GraphNodeTypes.SetVisible,3550,2500);
@@ -480,6 +483,41 @@ public partial class MainWindow
                     Find<TextBlock>(functionCatalog,"GraphFunctionLibraryCount").Text!=EditorLocalization.Format("StudioFunctionCatalogCount",functionList.ItemCount,readyFunctionCount)||
                     !Find<StackPanel>(functionCatalog,"GraphFunctionLibraryFlow").IsEffectivelyVisible)
                     throw new Exception("Studio function catalog did not show the selected ready package and exact preview.");
+                var inputsFilter=Find<ComboBox>(functionCatalog,"GraphFunctionLibraryInputFilter");
+                var resultFilter=Find<ComboBox>(functionCatalog,"GraphFunctionLibraryResultFilter");
+                var fitsFilter=Find<CheckBox>(functionCatalog,"GraphFunctionLibraryFitsOnly");
+                var independentFilter=Find<CheckBox>(functionCatalog,"GraphFunctionLibraryIndependentOnly");
+                async Task UntilFunction(Func<bool> done,string error)
+                {
+                    for(int i=0;i<200;i++){if(done())return;await Task.Delay(20);}
+                    throw new Exception(error);
+                }
+                functionSearch.Text="GraphRecipeWrap";
+                await UntilFunction(()=>functionList.ItemCount==1&&functionImport.IsEnabled&&
+                    functionTitle.Text?.Contains(EditorLocalization.Get("GraphRecipeWrap"))==true,
+                    "Stable ready-function identifier did not select the wrap package.");
+                inputsFilter.SelectedIndex=1;
+                await UntilFunction(()=>functionList.ItemCount==0&&!functionImport.IsEnabled,"No-input filter retained a function with two inputs.");
+                inputsFilter.SelectedIndex=3;resultFilter.SelectedIndex=1;
+                await UntilFunction(()=>functionList.ItemCount==0&&!functionImport.IsEnabled,"No-result filter retained a function with one output.");
+                resultFilter.SelectedIndex=2;fitsFilter.IsChecked=true;independentFilter.IsChecked=true;
+                var ready=GraphFunctionRecipeCatalog.CreateSnapshot(GraphFunctionRecipeCatalog.Group.Basic);
+                var wrap=new SceneGraphDraft(ready.Document,[]).LocalFunctions().Single(f=>f.Name==EditorLocalization.Get("GraphRecipeWrap"));
+                var captured=GraphFunctionPackage.Capture(ready.Document,wrap.Id);
+                var existing=window.ObjectScriptDocumentForSmoke;
+                string expectedQuota=EditorLocalization.Format("GraphFunctionLibraryQuota",
+                    existing.Functions.Length,captured.Functions.Length,GraphFunction.MaxFunctions,
+                    existing.Nodes.Length,captured.Nodes.Length,GraphCompiler.MaxNodes,
+                    existing.Connections.Length,captured.Connections.Length,GraphCompiler.MaxNodes*2);
+                await UntilFunction(()=>functionList.ItemCount==1&&functionImport.IsEnabled&&
+                    Find<TextBlock>(functionCatalog,"GraphFunctionLibraryQuota").Text?.Contains(expectedQuota)==true&&
+                    Find<TextBlock>(functionCatalog,"GraphFunctionLibraryQuota").IsEffectivelyVisible&&
+                    functionList.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&
+                        x.Text?.Contains(EditorLocalization.Format("GraphFunctionLibraryRowSignature",2,1))==true),
+                    "Exact signature, dependencies and import quota did not match the ready wrap package.");
+                await Task.Delay(150);CaptureTestWindow(functionCatalog,"studio-functions-signature-quota");
+                inputsFilter.SelectedIndex=0;resultFilter.SelectedIndex=0;fitsFilter.IsChecked=false;independentFilter.IsChecked=false;
+                await UntilFunction(()=>functionList.ItemCount>0&&functionImport.IsEnabled,"Resetting signature filters did not restore the ready package.");
                 var functionFavorite=Find<Button>(functionCatalog,"GraphFunctionLibraryFavorite");
                 var onlyFavorites=Find<CheckBox>(functionCatalog,"GraphFunctionLibraryFavoritesOnly");
                 var librarySource=Find<ComboBox>(functionCatalog,"GraphFunctionLibrarySource");
@@ -689,6 +727,138 @@ public partial class MainWindow
         }
         finally { window.Close(false); await opened; }
 
+        await CheckReadyRulesAsync();
+
+        // Exercise the same owner workspace on a complete, compilable graph.
+        async Task CheckReadyRulesAsync()
+        {
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var baseline = GraphJson.Serialize(catalogGraph);
+            var editor = new GraphEditorWindow(project,scene,new SceneGraphSource(catalogGraph,baseline),initialNode:timer);
+            var shown = editor.ShowDialog<bool>(this);
+            try
+            {
+                await Task.Delay(150);
+                Click(Find<Button>(editor,"StudioGraphRuleOwner"));
+                Window? workspace=null;
+                for(int i=0;i<100&&workspace is null;i++)
+                {
+                    await Task.Delay(20);
+                    workspace=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                }
+                var objects=workspace??throw new Exception("Rule workspace unavailable.");
+                Find<ListBox>(objects,"ObjectScriptsObjects").SelectedIndex=1;
+                var recipe=Find<Button>(objects,"RuleRecipesButton");
+                // The actual rule catalog combines typed requirements, stable recipe IDs and persistent favorites.
+                var allRuleRecipes=GraphRuleRecipeCatalog.All();
+                void RuleBinding(string id,GraphRuleRecipeCatalog.BindingCategory kind,bool expected=true)
+                {
+                    if(GraphRuleRecipeCatalog.Matches(allRuleRecipes.Single(r=>r.Id==id),kind)!=expected)
+                        throw new Exception("Incorrect rule binding classification: "+id+" / "+kind);
+                }
+                RuleBinding("DelayedHide",GraphRuleRecipeCatalog.BindingCategory.None);
+                RuleBinding("Animation",GraphRuleRecipeCatalog.BindingCategory.None); // animation control has no clip/event slot
+                RuleBinding("Animation",GraphRuleRecipeCatalog.BindingCategory.Animation,false);
+                RuleBinding("Spend",GraphRuleRecipeCatalog.BindingCategory.Parameter);
+                RuleBinding("Spend",GraphRuleRecipeCatalog.BindingCategory.Key);
+                RuleBinding("FinishNext",GraphRuleRecipeCatalog.BindingCategory.Animation);
+                RuleBinding("ContactTint",GraphRuleRecipeCatalog.BindingCategory.OtherObject);
+                RuleBinding("KeyClip",GraphRuleRecipeCatalog.BindingCategory.Key);
+                RuleBinding("KeyClip",GraphRuleRecipeCatalog.BindingCategory.Animation);
+                Window? rulesCatalog=null;
+                async Task UntilRule(Func<bool> done,string error)
+                {
+                    for(int i=0;i<180;i++){if(done())return;await Task.Delay(20);}
+                    throw new Exception(error);
+                }
+                async Task<Window> OpenRules()
+                {
+                    Click(recipe);
+                    await UntilRule(()=>(rulesCatalog=objects.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="RuleRecipesWindow")) is not null,
+                        "Rule recipe catalog did not reopen.");
+                    return rulesCatalog!;
+                }
+                bool restoreRuleFavorite=false;
+                try
+                {
+                    var ruleWindow=await OpenRules();
+                    var ruleSearch=Find<TextBox>(ruleWindow,"RuleRecipeSearch");
+                    var ruleRows=Find<ListBox>(ruleWindow,"RuleRecipeList");
+                    var ruleHeading=Find<TextBlock>(ruleWindow,"StudioRecipeTitle");
+                    var ruleBindingFilter=Find<ComboBox>(ruleWindow,"RuleRecipeBindingFilter");
+                    var ruleFavorite=Find<Button>(ruleWindow,"RuleRecipeFavorite");
+                    var ruleFavoriteOnly=Find<CheckBox>(ruleWindow,"RuleRecipeFavoritesOnly");
+                    var ruleFill=Find<Button>(ruleWindow,"RuleRecipeFill");
+                    var ruleSave=Find<Button>(ruleWindow,"RuleRecipeLibrarySave");
+                    ruleSearch.Text="RuleRecipeRecharge";
+                    bool SelectedRecharge()=>ruleRows.Items.Count==1&&ruleRows.SelectedItem is GraphRuleRecipeCatalog.Recipe {Id:"Recharge"}&&
+                        Equals(ruleHeading.Tag,"Recharge");
+                    await UntilRule(SelectedRecharge,"Recharge not selected by stable ID.");
+                    // Existing parameters precede the explicit creation option.
+                    var ruleParameter=Find<ComboBox>(ruleWindow,"RuleRecipeParameter");
+                    ruleParameter.SelectedItem=ruleParameter.Items.Cast<object>().Single(item=>
+                        item.ToString()==EditorLocalization.Get("RuleRecipeNewParameter"));
+                    bool ExactRecharge()=>SelectedRecharge()&&ruleFill.IsEnabled&&ruleSave.IsEffectivelyVisible;
+                    await UntilRule(()=>SelectedRecharge()&&ruleSave.IsEffectivelyVisible,"Creation fields unavailable for Recharge.");
+                    var parameterName=Find<TextBox>(ruleWindow,"RuleRecipeNewName");
+                    var parameterInitial=Find<TextBox>(ruleWindow,"RuleRecipeNewInitial");
+                    var libraryName=Find<TextBox>(ruleWindow,"RuleRecipeLibraryName");
+                    parameterName.Text="Studio recipe parameter";parameterInitial.Text="7";libraryName.Text="Studio recipe template";
+                    try { await UntilRule(()=>ruleSave.IsEnabled&&ExactRecharge(),"Valid user-edited recipe was not ready."); }
+                    catch(Exception error)
+                    {
+                        throw new Exception(string.Join(" | ",ruleWindow.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(t=>t.IsEffectivelyVisible).Select(t=>t.Text).TakeLast(24)),error);
+                    }
+                    restoreRuleFavorite=!Equals(ruleFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove"));
+                    if(restoreRuleFavorite)Click(ruleFavorite);
+                    ruleFavoriteOnly.IsChecked=true;ruleBindingFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.BindingCategory.Parameter;
+                    await UntilRule(()=>ExactRecharge()&&Equals(ruleFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove"))&&ruleSave.IsEnabled,
+                        "Favorite and parameter requirement did not retain the exact recipe.");
+                    if(parameterName.Text!="Studio recipe parameter"||parameterInitial.Text!="7"||libraryName.Text!="Studio recipe template")
+                        throw new Exception("Changing filters or favoriting discarded configured recipe fields.");
+                    await Task.Delay(150);CaptureTestWindow(ruleWindow,"studio-graph-ready-rule-favorites");
+                    var filesBefore=(await ProjectObjectScriptLibrary.ReadCatalogAsync(project)).Entries.Select(row=>row.File).ToArray();
+                    // Raw filter change and immediate clicks must not fill or publish a stale selected recipe.
+                    ruleBindingFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.BindingCategory.None;
+                    Click(ruleFill);Click(ruleSave);
+                    await UntilRule(()=>ruleWindow.IsVisible&&ruleRows.Items.Count==0&&!ruleFill.IsEnabled&&!ruleSave.IsEnabled,
+                        "Excluding binding filter retained an applicable recipe.");
+                    ruleWindow.Close();
+                    await UntilRule(()=>!ruleWindow.IsVisible,"Rule recipe filter review did not cancel.");
+                    var filesAfter=(await ProjectObjectScriptLibrary.ReadCatalogAsync(project)).Entries.Select(row=>row.File).ToArray();
+                    if(!filesBefore.SequenceEqual(filesAfter))throw new Exception("Stale rule Save published an object script.");
+                    await UntilRule(()=>recipe.IsEnabled,"Rule catalog command did not become available after cancel.");
+                    ruleWindow=await OpenRules();
+                    var reopenedSearch=Find<TextBox>(ruleWindow,"RuleRecipeSearch");
+                    var reopenedList=Find<ListBox>(ruleWindow,"RuleRecipeList");
+                    var reopenedFavorite=Find<Button>(ruleWindow,"RuleRecipeFavorite");
+                    reopenedSearch.Text="RuleRecipeRecharge";
+                    Find<CheckBox>(ruleWindow,"RuleRecipeFavoritesOnly").IsChecked=true;
+                    await UntilRule(()=>reopenedList.Items.Count==1&&reopenedList.SelectedItem is GraphRuleRecipeCatalog.Recipe {Id:"Recharge"}&&
+                        Equals(reopenedFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove")),
+                        "Rule bookmark did not follow the exact stable ID on reopening.");
+                    if(restoreRuleFavorite)
+                    {
+                        Click(reopenedFavorite);
+                        await UntilRule(()=>reopenedList.Items.Count==0&&!Find<Button>(ruleWindow,"RuleRecipeFill").IsEnabled,
+                            "Removing the only favorite left an applicable recipe.");
+                        restoreRuleFavorite=false;
+                    }
+                    ruleWindow.Close();
+                    await UntilRule(()=>!ruleWindow.IsVisible,"Rule recipe favorite review did not cancel.");
+                }
+                finally{if(rulesCatalog?.IsVisible==true)rulesCatalog.Close();}
+                if(!baseline.SequenceEqual(GraphJson.Serialize(editor.ObjectScriptDocumentForSmoke)))
+                    throw new Exception("Ready rule catalog filtering or favorites changed authored logic.");
+            }
+            finally
+            {
+                foreach(var child in editor.OwnedWindows.ToArray())child.Close();
+                editor.Close(false);
+                await shown;
+            }
+        }
         // Search and visual selection use the same eligible object field; no graph edit until Apply.
         var targetWindow=new GraphEditorWindow(project,scene,graph,initialNode:linkedDoor);
         var targetOpen=targetWindow.ShowDialog<bool>(this);

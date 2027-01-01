@@ -27,9 +27,9 @@ internal sealed partial class GraphEditorWindow
             .Select(id=>new Choice(id,animationCaptions[new("clip_id",id)]+" ["+id.ToString("N")[..8]+"]")).ToArray();
         var available=GraphRuleRecipeCatalog.Compatible(_draft,entity.Id,allowNewParameter:true)
             .Where(r=>!r.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Event)||EventChoices(r).Length>0).ToArray();
-        var dialog=new Window{Name="RuleRecipesWindow",Title=T("RuleRecipes"),Width=830,Height=590,
-            MinWidth=570,MinHeight=410,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var search=new TextBox{Name="RuleRecipeSearch",PlaceholderText=T("RuleRecipeSearch"),MaxLength=128};
+        var dialog=new Window{Name="RuleRecipesWindow",Title=T("RuleRecipes"),Width=850,Height=635,
+            MinWidth=570,MinHeight=450,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        var search=new TextBox{Name="RuleRecipeSearch",PlaceholderText=T("RuleRecipeSearchId"),MaxLength=128};
         var filters=new StackPanel{Spacing=5};
         filters.Children.Add(search);
         var categories=Enum.GetValues<GraphRuleRecipeCatalog.Category>();
@@ -38,15 +38,25 @@ internal sealed partial class GraphEditorWindow
             ItemsSource=categories.Select(c=>GraphRuleRecipeCatalog.CategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
         var eventFilter=new ComboBox{Name="RuleRecipeEventCategory",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=eventCategories.Select(c=>GraphRuleRecipeCatalog.EventCategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
-        filters.Children.Add(categoryFilter);filters.Children.Add(eventFilter);
+        var bindingCategories=Enum.GetValues<GraphRuleRecipeCatalog.BindingCategory>();
+        var bindingFilter=new ComboBox{Name="RuleRecipeBindingFilter",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=bindingCategories.Select(c=>GraphRuleRecipeCatalog.BindingCategoryLabel(c)+" ("+available.Count(r=>GraphRuleRecipeCatalog.Matches(r,c))+")").ToArray(),SelectedIndex=0};
+        var favoritesOnly=new CheckBox{Name="RuleRecipeFavoritesOnly",Content=Label(T("RuleRecipeFavoritesOnly"))};
+        ToolTip.SetTip(bindingFilter,T("RuleRecipeBindingHelp"));
+        filters.Children.Add(categoryFilter);filters.Children.Add(eventFilter);filters.Children.Add(bindingFilter);filters.Children.Add(favoritesOnly);
         ConfigureStudioRecipeSearch(dialog,search);
+        bool Favorite(string id)=>_workspace.ReadyRuleFavorites.Contains(id,StringComparer.Ordinal);
         var list=new ListBox{Name="RuleRecipeList"};
-        list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<GraphRuleRecipeCatalog.Recipe>((recipe,_)=>recipe is null?new Border():
-            StudioRecipeRow(recipe.Id,recipe.Title,"⚡ "+(GraphRuleRecipeCatalog.IsWatch(recipe)?T("ParamChanged"):NodeLabel(recipe.Event)),recipe.Description));
+        Avalonia.Controls.Templates.FuncDataTemplate<GraphRuleRecipeCatalog.Recipe> RowTemplate()=>new((recipe,_)=>recipe is null?new Border():
+            StudioRecipeRow(recipe.Id,(Favorite(recipe.Id)?"★ ":"")+recipe.Title,"⚡ "+(GraphRuleRecipeCatalog.IsWatch(recipe)?T("ParamChanged"):NodeLabel(recipe.Event)),recipe.Description));
+        list.ItemTemplate=RowTemplate();
         var right=new StackPanel{Spacing=8};
         var recipeHeading=Label("",true);recipeHeading.Name="StudioRecipeTitle";recipeHeading.FontSize=16;
         var description=Label("");
-        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={recipeHeading,description}}));
+        var favorite=new Button{Name="RuleRecipeFavorite",Content=T("StudioQuickFavoriteAdd"),HorizontalAlignment=HorizontalAlignment.Left,IsEnabled=false};
+        var favoriteStatus=Label("");favoriteStatus.Name="RuleRecipeFavoriteStatus";
+        ToolTip.SetTip(favorite,T("RuleRecipeFavoriteHelp"));
+        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={recipeHeading,description,favorite,favoriteStatus}}));
         var details=new StackPanel{Spacing=8};
         var bindingLabel=Label(T("RuleRecipeParameter"),true);
         var binding=new ComboBox{Name="RuleRecipeParameter",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false};
@@ -132,11 +142,13 @@ internal sealed partial class GraphEditorWindow
         void ShowDetails()
         {
             details.Children.Clear();pairPreview.Children.Clear();filled=null;fill.IsEnabled=save.IsEnabled=false;newFields.IsVisible=save.IsVisible=false;
+            favorite.IsEnabled=false;
             if(busy)return;
             fill.Content=T("RuleRecipeFill");note.Text=T("RuleRecipeReplace");
             if(list.SelectedItem is not GraphRuleRecipeCatalog.Recipe recipe||!ReferenceEquals(snapshot,_draft.Document))
-            {recipeHeading.Text=T("ObjScriptLibrarySelect");description.Text="";return;}
-            recipeHeading.Text=recipe.Title;description.Text=recipe.Description;
+            {recipeHeading.Text=T("ObjScriptLibrarySelect");recipeHeading.Tag=null;description.Text="";favorite.Content=T("StudioQuickFavoriteAdd");return;}
+            recipeHeading.Text=recipe.Title;recipeHeading.Tag=recipe.Id;description.Text=recipe.Description;
+            favorite.IsEnabled=true;favorite.Content=T(Favorite(recipe.Id)?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
             Guid? parameter=(binding.SelectedItem as Choice)?.Id;
             Guid? pairOther=(pairBinding.SelectedItem as Choice)?.Id;
             if(SceneGraphDraft.IsContactEvent(recipe.Event))
@@ -235,7 +247,7 @@ internal sealed partial class GraphEditorWindow
             {
                 if(recipe?.Id!=configuredRecipe)
                 {
-                    configuredRecipe=recipe?.Id;pairSearch.Text="";
+                    configuredRecipe=recipe?.Id;pairSearch.Text="";favoriteStatus.Text="";
                     libraryName.Text=GraphNodeNotes.Preview(recipe?.Title??"",72);publishedInputs=null;libraryStatus.Text="";
                     newName.Text=recipe is null?T("RuleRecipeNewResourceName"):GraphRuleRecipeCatalog.ParameterName(recipe);
                     var defaults=recipe is null?(Minimum:0,Maximum:100,Initial:0):GraphRuleRecipeCatalog.ParameterDefaults(recipe);
@@ -257,18 +269,26 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             ShowDetails();
         }
-        void Filter()
+        // All actions re-read the raw filters instead of trusting a possibly deferred selection notification.
+        GraphRuleRecipeCatalog.Recipe[] CurrentRows()
         {
-            var selected=(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id;
-            var parameter=Selected(binding);var animEvent=Selected(eventBinding);var animClip=Selected(clipBinding);var pair=Selected(pairBinding);
-            var words=(search.Text??"").Split(' ',StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            var category=categories[Math.Max(0,categoryFilter.SelectedIndex)];
-            var eventCategory=eventCategories[Math.Max(0,eventFilter.SelectedIndex)];
-            var results=available.Where(r=>{
-                if(!GraphRuleRecipeCatalog.Matches(r,category)||!GraphRuleRecipeCatalog.Matches(r,eventCategory))return false;
-                var haystack=r.Title+" "+r.Description+" "+(GraphRuleRecipeCatalog.IsWatch(r)?T("ParamChanged"):NodeLabel(r.Event))+" "+string.Join(" ",r.Actions.Select(StepCaption));
+            int c=categoryFilter.SelectedIndex,e=eventFilter.SelectedIndex,b=bindingFilter.SelectedIndex;
+            if(c<0||c>=categories.Length||e<0||e>=eventCategories.Length||b<0||b>=bindingCategories.Length)return [];
+            var words=(search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            var category=categories[c];var eventCategory=eventCategories[e];var bindingCategory=bindingCategories[b];
+            return available.Where(r=>{
+                if(favoritesOnly.IsChecked==true&&!Favorite(r.Id)||!GraphRuleRecipeCatalog.Matches(r,category)||
+                    !GraphRuleRecipeCatalog.Matches(r,eventCategory)||!GraphRuleRecipeCatalog.Matches(r,bindingCategory))return false;
+                var haystack=r.Id+" RuleRecipe"+r.Id+" "+r.Title+" "+r.Description+" "+(GraphRuleRecipeCatalog.IsWatch(r)?T("ParamChanged"):NodeLabel(r.Event))+" "+string.Join(" ",r.Actions.Select(StepCaption));
                 return words.All(word=>haystack.Contains(word,StringComparison.OrdinalIgnoreCase));
             }).ToArray();
+        }
+        void Filter(string? preferredId=null)
+        {
+            if(busy)return;
+            var selected=preferredId??(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id;
+            var parameter=Selected(binding);var animEvent=Selected(eventBinding);var animClip=Selected(clipBinding);var pair=Selected(pairBinding);
+            var results=CurrentRows();
             changing=true;
             try
             {
@@ -278,11 +298,58 @@ internal sealed partial class GraphEditorWindow
             finally{changing=false;}
             count.Text=EditorLocalization.Format("RuleRecipeCount",results.Length);
             bool same=(list.SelectedItem as GraphRuleRecipeCatalog.Recipe)?.Id==selected;
-            Selection(same?parameter:null,same?animEvent:null,same?animClip:null,same?pair:null);
+            // Keep the entire configured form (including an unsubmitted parameter name/range) if the chosen recipe is still present.
+            if(same&&selected is not null&&configuredRecipe==selected)ShowDetails();
+            else Selection(same?parameter:null,same?animEvent:null,same?animClip:null,same?pair:null);
+        }
+        bool CurrentRecipe(out GraphRuleRecipeCatalog.Recipe recipe)
+        {
+            recipe=null!;
+            if(busy||!ReferenceEquals(snapshot,_draft.Document)){fill.IsEnabled=save.IsEnabled=favorite.IsEnabled=false;return false;}
+            if(list.SelectedItem is not GraphRuleRecipeCatalog.Recipe row||row.Id!=configuredRecipe||!CurrentRows().Any(r=>r.Id==row.Id))
+            {Filter();return false;}
+            recipe=row;return true;
+        }
+        // Check all currently selected IDs against the actual candidate lists, even if a raw pair/event selection changed before its UI notification.
+        bool CurrentBindings()
+        {
+            if(!CurrentRecipe(out var recipe))return false;
+            Guid? parameter=Selected(binding),evt=Selected(eventBinding),clip=Selected(clipBinding),pair=Selected(pairBinding);
+            bool parameterValid=recipe.Parameter==GraphRuleRecipeCatalog.ParameterUse.None?parameter is null:
+                parameter is Guid id&&(id==Guid.Empty?snapshot.Variables.Length<32:
+                    GraphRuleRecipeCatalog.Parameters(_draft,entity.Id,recipe).Any(p=>p.Key==id));
+            bool eventValid=recipe.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Event)?
+                evt is Guid ev&&EventChoices(recipe).Any(c=>c.Id==ev):evt is null;
+            bool clipValid=recipe.Animation.HasFlag(GraphRuleRecipeCatalog.AnimationUse.Clip)?
+                clip is Guid cp&&ClipChoices(recipe,evt).Any(c=>c.Id==cp):clip is null;
+            bool pairValid=SceneGraphDraft.IsContactEvent(recipe.Event)?pair is Guid other&&PairChoices(recipe).Any(c=>c.Id==other):pair is null;
+            if(parameterValid&&eventValid&&clipValid&&pairValid)return true;
+            Selection(parameter,evt,clip,pair);return false;
         }
         search.TextChanged+=(_,_)=>Filter();
         categoryFilter.SelectionChanged+=(_,_)=>Filter();
         eventFilter.SelectionChanged+=(_,_)=>Filter();
+        bindingFilter.SelectionChanged+=(_,_)=>Filter();
+        favoritesOnly.IsCheckedChanged+=(_,_)=>Filter();
+        favorite.Click+=(_,_)=>{
+            if(!CurrentRecipe(out var recipe)||!GraphRuleRecipeCatalog.ValidStableId(recipe.Id))return;
+            try
+            {
+                var ids=_workspace.ReadyRuleFavorites.ToHashSet(StringComparer.Ordinal);
+                if(!ids.Remove(recipe.Id))
+                {
+                    if(ids.Count>=256)throw new InvalidOperationException(T("GraphReadyFavoriteLimit"));
+                    ids.Add(recipe.Id);
+                }
+                var updated=_workspace with{ReadyRuleFavorites=ids.Order(StringComparer.Ordinal).ToArray()};
+                updated.Save();_workspace=updated;
+                changing=true;
+                try{list.ItemTemplate=RowTemplate();}
+                finally{changing=false;}
+                Filter(recipe.Id);favoriteStatus.Text=T("StudioQuickFavoriteSaved");
+            }
+            catch(Exception error){favoriteStatus.Text=error.Message;}
+        };
         list.SelectionChanged+=(_,_)=>{if(!changing)Selection(Selected(binding));};
         binding.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();ShowDetails();}};
         foreach(var field in new[]{newName,initial,minimum,maximum,ticks})field.TextChanged+=(_,_)=>{if(!changing&&newFields.IsVisible){ClearLibraryStatusIfChanged();ShowDetails();}};
@@ -314,7 +381,7 @@ internal sealed partial class GraphEditorWindow
         };
         libraryName.TextChanged+=(_,_)=>{ClearLibraryStatusIfChanged();EnableSave();};
         save.Click+=async(_,_)=>{
-            if(busy||!ReferenceEquals(snapshot,_draft.Document))return;
+            if(!CurrentBindings())return;
             ShowDetails();
             if(!save.IsEnabled||filled?.Prepared is not {} reviewed)return;
             var published=LibraryInputs();
@@ -326,11 +393,11 @@ internal sealed partial class GraphEditorWindow
                 publishedInputs=published;libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
             }
             catch(Exception error){publishedInputs=published;libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
-            finally{busy=false;filters.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;ShowDetails();}
+            finally{busy=false;filters.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;Filter();}
         };
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
         fill.Click+=(_,_)=>{
-            if(busy||!ReferenceEquals(snapshot,_draft.Document)){fill.IsEnabled=false;return;}
+            if(!CurrentBindings())return;
             ShowDetails();
             if(fill.IsEnabled&&filled is not null)dialog.Close(filled);
         };

@@ -21,6 +21,23 @@ internal static class GraphRuleRecipeCatalog
     // A recipe can appear in several useful categories, e.g. a light reaction to a parameter.
     internal enum Category { All, Appearance, Motion, Physics, Animation, Effects, Parameters }
     internal enum EventCategory { All, Keyboard, Area, Timer, Movement, Animation, Parameter, Contact, Sensor }
+    internal enum BindingCategory { All, None, Parameter, Animation, OtherObject, Key }
+    private static readonly Lazy<HashSet<string>> StableIds=new(()=>All().Select(r=>r.Id).ToHashSet(StringComparer.Ordinal));
+    internal static bool ValidStableId(string? id)=>id is not null&&StableIds.Value.Contains(id);
+    internal static string BindingCategoryLabel(BindingCategory category)=>EditorLocalization.Get("RuleRecipeBinding"+category);
+
+    /// <summary>Classify actual authored slots, not the mere presence of an animation action or component.</summary>
+    internal static bool Matches(Recipe recipe,BindingCategory category)=>category switch
+    {
+        BindingCategory.All=>true,
+        BindingCategory.None=>recipe.Parameter==ParameterUse.None&&recipe.Animation==AnimationUse.None&&
+            !SceneGraphDraft.IsContactEvent(recipe.Event)&&!SceneGraphDraft.IsKeyEvent(recipe.Event),
+        BindingCategory.Parameter=>recipe.Parameter!=ParameterUse.None,
+        BindingCategory.Animation=>recipe.Animation!=AnimationUse.None,
+        BindingCategory.OtherObject=>SceneGraphDraft.IsContactEvent(recipe.Event),
+        BindingCategory.Key=>SceneGraphDraft.IsKeyEvent(recipe.Event),
+        _=>false
+    };
     internal static string CategoryLabel(Category category)=>EditorLocalization.Get("RuleRecipeCategory"+category);
     internal static string EventCategoryLabel(EventCategory category)=>EditorLocalization.Get("RuleRecipeEventCategory"+category);
     /// <summary>Classify categories from the actual typed actions and selected event, never translated titles.</summary>

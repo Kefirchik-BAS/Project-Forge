@@ -44,6 +44,7 @@ internal sealed record GraphWorkspacePreferences
     public int[] HiddenCategories { get; init; } = [];
     public string[] Favorites { get; init; } = [];
     public string[] ReadyFunctionFavorites { get; init; } = [];
+    public string[] ReadyRuleFavorites { get; init; } = [];
     public Dictionary<string, string[]> PortLayouts { get; init; } = new();
 
     /// <summary>Read bounded, validated preferences and recover defaults if the file is damaged.</summary>
@@ -62,6 +63,7 @@ internal sealed record GraphWorkspacePreferences
                 HiddenCategories = value.HiddenCategories.Where(n => n is >= 1 and <= 8).Distinct().ToArray(),
                 Favorites = value.Favorites.Where(SceneGraphDraft.Types.Contains).Distinct().ToArray(),
                 ReadyFunctionFavorites = (value.ReadyFunctionFavorites??[]).Where(GraphFunctionRecipeCatalog.ValidStableKey).Distinct(StringComparer.Ordinal).Take(256).ToArray(),
+                ReadyRuleFavorites = (value.ReadyRuleFavorites??[]).Where(GraphRuleRecipeCatalog.ValidStableId).Distinct(StringComparer.Ordinal).Take(256).ToArray(),
                 PortLayouts = value.PortLayouts.Where(pair => SceneGraphDraft.Types.Contains(pair.Key) && ValidLayout(pair.Key, pair.Value))
                     .ToDictionary(pair => pair.Key, pair => pair.Value)
             };
