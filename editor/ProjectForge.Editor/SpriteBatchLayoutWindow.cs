@@ -15,6 +15,8 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private readonly Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> _inspect;
     private readonly CancellationTokenSource _stop=new();
     private readonly SpriteBatchSelectionPreview _selectionPreview;
+    private readonly SpriteBatchTemplateStore? _templates;
+    private readonly Button _mySets=new(){Name="BatchSpriteMySets"};
     private readonly ListBox _available=new(){Name="BatchSpriteAvailable",SelectionMode=SelectionMode.Multiple};
     private readonly ListBox _basket=new(){Name="BatchSpriteBasket",SelectionMode=SelectionMode.Multiple};
     private readonly ListBox _rows=new(){Name="BatchSpriteRows"};
@@ -39,14 +41,14 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private readonly List<Border> _markers=[];
     private SpriteBatchVisualReview? _visual;
     private SpriteBatchReview? _review;
-    private bool _busy,_closed,_refreshing;
+    private bool _busy,_closed,_refreshing,_choosingTemplates;
     private static string T(string key)=>EditorLocalization.Get(key);
 
     internal SpriteBatchLayoutWindow(ProjectResourceEntry? source,ProjectResourceEntry[] entries,double x,double y,
         Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> inspect,
-        Func<ProjectResourceEntry,CancellationToken,Task<SpriteBatchSelectionCard>> inspectSelected)
+        Func<ProjectResourceEntry,CancellationToken,Task<SpriteBatchSelectionCard>> inspectSelected,SpriteBatchTemplateStore? templates=null)
     {
-        _all=entries;_inspect=inspect;_selectionPreview=new(inspectSelected);
+        _all=entries;_inspect=inspect;_selectionPreview=new(inspectSelected);_templates=templates;
         if(source is {} selected&&entries.FirstOrDefault(e=>e.RelativePath==selected.RelativePath) is {} initial)_chosen.Add(initial);
         _x.Text=x.ToString("0.########",CultureInfo.InvariantCulture);_y.Text=y.ToString("0.########",CultureInfo.InvariantCulture);
         Title=T("BatchSpriteTitle");Width=1100;Height=740;MinWidth=760;MinHeight=530;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -134,7 +136,9 @@ internal sealed class SpriteBatchLayoutWindow:Window
         var rightSection=StudioDialog.Section(T("BatchSpriteStudioPlan"),right);Grid.SetColumn(rightSection,2);Grid.SetRow(rightSection,1);root.Children.Add(rightSection);
         _reviewButton.Content=T("BatchSpriteReview");_apply.Content=T("BatchSpriteCreate");_apply.Classes.Add("primary");
         var cancel=new Button{Name="BatchSpriteCancel",Content=T("Cancel"),IsCancel=true};
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_reviewButton,_apply}};
+        _mySets.Content=T("SpriteBatchTemplateTitle");ToolTip.SetTip(_mySets,T("SpriteBatchTemplateHelp"));
+        _mySets.IsEnabled=_templates is not null;
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_mySets,cancel,_reviewButton,_apply}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
         _search.TextChanged+=(_,_)=>Filter();_available.SelectionChanged+=(_,change)=>SelectionChanged(_available,change);
         _basket.SelectionChanged+=(_,change)=>SelectionChanged(_basket,change);_rows.SelectionChanged+=(_,_)=>Highlight();
@@ -143,6 +147,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
         _clear.Click+=(_,_)=>{_chosen.Clear();RefreshBasket();};
         _up.Click+=(_,_)=>Move(true);_down.Click+=(_,_)=>Move(false);
         _reviewButton.Click+=async(_,_)=>await ReviewAsync();
+        _mySets.Click+=async(_,_)=>await OpenTemplatesAsync();
         _apply.Click+=(_,_)=>{if(!_busy&&_review is {} reviewed&&Request() is {} current&&reviewed.Request.Same(current))Close(reviewed);};
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{_closed=true;_stop.Cancel();_selectionPreview.Dispose();ClearVisual();};
@@ -170,6 +175,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
     {
         if(_refreshing)return;
         var selected=SelectedBasket();
+        _mySets.IsEnabled=!_busy&&!_choosingTemplates&&_templates is not null;
         _add.IsEnabled=!_busy&&_available.SelectedItems!.Count>0;
         _addAll.IsEnabled=!_busy&&_available.Items.Count>0;
         _remove.IsEnabled=!_busy&&selected.Count>0;_clear.IsEnabled=!_busy&&_chosen.Count>0;
@@ -220,6 +226,31 @@ internal sealed class SpriteBatchLayoutWindow:Window
             {(_chosen[i],_chosen[neighbor])=(_chosen[neighbor],_chosen[i]);changed=true;}
         }
         if(changed)RefreshBasket(selected);
+    }
+    /// <summary>Load only the saved basket and formation at the current centre; a new exact review is mandatory.</summary>
+    private async Task OpenTemplatesAsync()
+    {
+        if(_busy||_closed||_choosingTemplates||_templates is null)return;
+        _choosingTemplates=true;UpdateActions();
+        try
+        {
+            var current=Request();
+            var reviewed=_review is {} plan&&current is not null&&plan.Request.Same(current)?plan.Request:null;
+            var template=await new SpriteBatchTemplatesWindow(_templates,_all,reviewed).ShowDialog<SpriteBatchTemplate?>(this);
+            if(_closed||_busy||template is null||template.Resolve(_all) is not {} entries)return;
+            _chosen.Clear();_chosen.AddRange(entries);
+            _mode.SelectedIndex=(int)template.Mode;
+            _columns.Text=template.Columns.ToString(CultureInfo.InvariantCulture);
+            _gap.Text=template.Gap.ToString(CultureInfo.InvariantCulture);
+            _radius.Text=template.Radius.ToString("R",CultureInfo.InvariantCulture);
+            _start.Text=template.StartDegrees.ToString("R",CultureInfo.InvariantCulture);
+            _span.Text=template.ArcDegrees.ToString("R",CultureInfo.InvariantCulture);
+            _repeat.Text=template.Repeat.ToString(CultureInfo.InvariantCulture);
+            _collider.IsChecked=template.Collider;
+            RefreshBasket();_report.Text=T("SpriteBatchTemplateLoaded");
+        }
+        catch(Exception error){if(!_closed)_report.Text=error.Message;}
+        finally{_choosingTemplates=false;if(!_closed)UpdateActions();}
     }
     private SpriteBatchRequest? Request()
     {
