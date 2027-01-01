@@ -11,6 +11,7 @@
     <Compile Remove="GroupCSharpParametersSmoke.cs" />
     <Compile Remove="AdventureCampaignSmoke.cs" />
     <Compile Remove="WindowSmoke.cs" />
+    <Compile Remove="GameZoneAuthoringSmoke.cs" />
     <Compile Remove="CameraShelfSmoke.cs" />
     <Compile Remove="SpritePresentationShelfSmoke.cs" />
     <Compile Remove="ReadyMaskShelfSmoke.cs" />

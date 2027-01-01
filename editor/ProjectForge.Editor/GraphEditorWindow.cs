@@ -1362,6 +1362,7 @@ internal sealed partial class GraphEditorWindow : Window
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
         var summary = new TextBlock { FontSize = 11, Text = CardSummary(node), TextWrapping = TextWrapping.Wrap };
+        if(SceneGraphDraft.IsInteger(node.NodeTypeId))summary.Name="GraphIntegerBindingCaption";
         var scope=_draft.FunctionScope(node.Id);
         var note=_draft.NodeNote(node.Id);
         var cardTip=scope is not null?EditorLocalization.Format("GraphFunctionOwner",scope.Name)+
@@ -1739,6 +1740,39 @@ internal sealed partial class GraphEditorWindow : Window
         }).GetValueOrDefault(id);
     }
 
+    /// <summary>Render the existing Int32 bindings without changing properties, edges or defaults. Card, finder and rules share this caption.</summary>
+    internal string IntegerBindingSummary(GraphNode node)
+    {
+        string Variable(string field)
+        {
+            if (!node.Properties.TryGetValue(field,out var raw)) return "⚠ "+T("GraphMissing");
+            if (raw.ValueKind!=System.Text.Json.JsonValueKind.String || !raw.TryGetGuid(out var id) || id==Guid.Empty)
+                return "⚠ "+T("GraphIntInvalidReference");
+            var name=_draft.VariableNameForNode(node.Id,id);
+            return name is null?"⚠ "+T("GraphMissing")+" ["+id.ToString("N")[..8]+"]":EditorLocalization.Format("GraphIntVariable",name);
+        }
+        string Operand()
+        {
+            if(node.Properties.ContainsKey("operand_variable_id"))
+                return node.Properties.ContainsKey("value")?"⚠ "+T("GraphIntConflictingSources"):Variable("operand_variable_id");
+            if(!node.Properties.TryGetValue("value",out var raw)||raw.ValueKind!=System.Text.Json.JsonValueKind.Number||!raw.TryGetInt32(out int value))
+                return "⚠ "+T("GraphIntInvalidValue");
+            if(value==0&&GraphNodeTypes.RequiresNonZero(node.NodeTypeId))return "⚠ "+T("GraphDivisorInvalid");
+            return EditorLocalization.Format("GraphIntConstant",value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        string target=Variable("variable_id"), operand=Operand();
+        string operation=node.NodeTypeId switch
+        {
+            GraphNodeTypes.AddInt=>"+",GraphNodeTypes.SubtractInt=>"−",GraphNodeTypes.MultiplyInt=>"×",
+            GraphNodeTypes.DivideInt=>"÷",GraphNodeTypes.ModuloInt=>"%",
+            GraphNodeTypes.BranchIntGe=>"≥",GraphNodeTypes.BranchIntGt=>">",GraphNodeTypes.BranchIntLe=>"≤",
+            GraphNodeTypes.BranchIntLt=>"<",GraphNodeTypes.BranchIntEq=>"=",GraphNodeTypes.BranchIntNe=>"≠",_=>""
+        };
+        return "Int32 · "+(node.NodeTypeId==GraphNodeTypes.SetInt?operand+" → "+target:
+            GraphNodeTypes.IsBranch(node.NodeTypeId)?target+" "+operation+" "+operand:
+            target+" "+operation+" "+operand+" → "+target);
+    }
+
     private string Summary(GraphNode node) => Summary(node,null);
 
 #if FORGE_EDITOR_TEST
@@ -1937,11 +1971,7 @@ internal sealed partial class GraphEditorWindow : Window
             return EditorLocalization.Format("GraphTimerSummary", SceneGraphDraft.ReadValue(node, "interval_ticks"),
                 T(node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True ? "GraphTimerRepeat" : "GraphTimerOnce"));
         if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
-        if (SceneGraphDraft.IsInteger(node.NodeTypeId))
-            return (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node, "variable_id")) ?? T("GraphMissing"))
-                + " · " + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid operand
-                    ? _draft.VariableNameForNode(node.Id, operand) ?? T("GraphMissing")
-                    : SceneGraphDraft.ReadValue(node, "value"));
+        if (SceneGraphDraft.IsInteger(node.NodeTypeId)) return IntegerBindingSummary(node);
         return "";
     }
 
@@ -2612,24 +2642,28 @@ internal sealed partial class GraphEditorWindow : Window
             var active = SceneGraphDraft.ReadId(node, trigger ? "entity_id" : "variable_id");
             reference = new ComboBox { ItemsSource = choices, SelectedIndex = Array.FindIndex(choices, c => c.Id == active),
                 HorizontalAlignment = HorizontalAlignment.Stretch };
-            _inspector.Children.Add(Label(T(trigger ? "GraphTriggerObject" : "GraphVariableName")));
+            bool compare=GraphNodeTypes.IsBranch(node.NodeTypeId);
+            _inspector.Children.Add(Label(T(trigger?"GraphTriggerObject":compare?"GraphIntCompareLeft":node.NodeTypeId==GraphNodeTypes.SetInt?"GraphIntTarget":"GraphIntUpdateTarget")));
             _inspector.Children.Add(reference);
             if (!trigger)
             {
                 var operandChoices = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }.Concat(choices).ToArray();
-                var operandId = SceneGraphDraft.ReadId(node, "operand_variable_id") ?? Guid.Empty;
+                bool hasOperand=node.Properties.ContainsKey("operand_variable_id");
+                Guid? operandId=hasOperand?SceneGraphDraft.ReadId(node,"operand_variable_id"):Guid.Empty;
                 var valueText = SceneGraphDraft.ReadValue(node, "value");
-                var valueInput = new TextBox { Name="GraphIntegerLiteral",Text = valueText.Length == 0 ? "1" : valueText, IsEnabled = operandId == Guid.Empty };
+                var valueInput = new TextBox { Name="GraphIntegerLiteral",Text = valueText, IsEnabled = !hasOperand };
                 operandChoice = new ComboBox { ItemsSource = operandChoices,
-                    SelectedIndex = Array.FindIndex(operandChoices, item => item.Id == operandId),
+                    SelectedIndex = hasOperand&&(!operandId.HasValue||operandId==Guid.Empty)?-1:Array.FindIndex(operandChoices, item => item.Id == operandId),
                     HorizontalAlignment = HorizontalAlignment.Stretch };
                 operandChoice.SelectionChanged += (sender, _) =>
                     valueInput.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
-                _inspector.Children.Add(Label(T("GraphOperand")));
+                _inspector.Children.Add(Label(T(compare?"GraphIntCompareRight":"GraphIntSource")));
                 _inspector.Children.Add(operandChoice);
                 _inspector.Children.Add(Label(T("GraphValue")));
                 number = valueInput;
                 _inspector.Children.Add(number);
+                var bindingPreview=Label(IntegerBindingSummary(node));bindingPreview.Name="GraphIntegerBindingPreview";
+                _inspector.Children.Add(bindingPreview);
             }
         }
         else if (SceneGraphDraft.IsMovementEvent(node.NodeTypeId))
