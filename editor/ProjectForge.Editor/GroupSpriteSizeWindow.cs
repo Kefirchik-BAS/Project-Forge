@@ -75,6 +75,7 @@ internal sealed class GroupSpriteSizeWindow:Window
         cancel.Click+=(_,_)=>Close(null);
         _apply.Click+=(_,_)=>{
             if(_review is {CanApply:true} review&&Request()==review.Request)Close(review);
+            else Refresh(); // A late text notification must refresh the visible plan, never confirm a stale request.
         };
         Refresh();
     }

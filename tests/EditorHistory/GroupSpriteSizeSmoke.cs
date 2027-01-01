@@ -93,7 +93,9 @@ public partial class MainWindow
         Unchanged();File.WriteAllBytes(path,bytes);
         dialog=await Open();Field<ComboBox>(dialog,"GroupSpriteSizeMode").SelectedIndex=(int)GroupSpriteSizeMode.Exact;
         Field<TextBox>(dialog,"GroupSpriteSizeWidth").Text="80";Field<TextBox>(dialog,"GroupSpriteSizeHeight").Text="40";
-        await Until(()=>Field<Button>(dialog,"GroupSpriteSizeApply").IsEnabled,"Exact sizing was not applicable.");
+        rows=Field<ListBox>(dialog,"GroupSpriteSizeRows");
+        await Until(()=>Row(a.Id).After==(poseA with{ScaleX=.625,ScaleY=.625})&&Row(b.Id).After==(poseB with{ScaleX=1.25,ScaleY=.625})&&
+            Field<Button>(dialog,"GroupSpriteSizeApply").IsEnabled,"Exact current sizing was not applicable.");
         await Finish(dialog,"GroupSpriteSizeApply");var applied=_currentScene!;
         var oldA=before.Entities.Single(e=>e.Id==a.Id);
         if(ForgeSceneTransform2D.Read(Entity(a.Id))!=(poseA with{ScaleX=.625,ScaleY=.625})||
