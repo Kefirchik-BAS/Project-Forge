@@ -27,24 +27,31 @@ internal sealed class MultiStepDialogueWindow : Window
     private static int GetStage(ComboBox box)=>(box.SelectedItem as StageChoice)?.Id??-1;
 
     /// <summary>Reject known writes in saved scenes and incompatible project defaults; read-only references are allowed.</summary>
-    internal static bool KeyAvailable(ProjectSharedKeyReport report,string key)
+    internal static bool KeyAvailable(ProjectSharedKeyReport report,string key,Guid? editingScene=null,int expectedWriters=0)
     {
         if(report.Incomplete||!CollectibleScriptSettings.IsCounterKey(key))return false;
         var row=report.Rows.SingleOrDefault(r=>r.Key==key);
-        return row is null||(row.InitialValue is null or 0)&&row.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0);
+        if(editingScene is not Guid owner)
+            return row is null||(row.InitialValue is null or 0)&&row.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0);
+        // The recognized shape proves the current scene's writer IDs; this checks other scene and behaviour writers.
+        return expectedWriters>0&&row is not null&&(row.InitialValue is null or 0)&&
+            row.References.Count(r=>r.SceneId==owner)==1&&row.References.All(r=>r.Usage.BehaviourWrites==0&&
+                r.Usage.GraphWrites==(r.SceneId==owner?expectedWriters:0));
     }
 
-    internal MultiStepDialogueWindow(ForgeSceneManifest scene,GraphDocument source,ProjectSharedKeyReport report)
+    internal MultiStepDialogueWindow(ForgeSceneManifest scene,GraphDocument source,ProjectSharedKeyReport report,MultiStepDialogueEditShape? edit=null)
     {
-        Name="MultiStepDialogueWindow";Title=L("ScriptMultiDialogueTitle");Width=1050;Height=740;MinWidth=720;MinHeight=480;
+        if(edit is not null&&!ReferenceEquals(edit.Source,source))throw new InvalidOperationException(L("ScriptMultiDialogueEditUnsupported"));
+        Name="MultiStepDialogueWindow";Title=L(edit is null?"ScriptMultiDialogueTitle":"ScriptMultiDialogueEditTitle");Width=1050;Height=740;MinWidth=720;MinHeight=480;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var zones=MultiStepDialogueSettings.AvailableTriggers(scene,source)
+        var availableSource=edit is null?source:source with{Nodes=source.Nodes.Where(node=>!edit.Nodes.Contains(node.Id)).ToArray()};
+        var zones=MultiStepDialogueSettings.AvailableTriggers(scene,availableSource)
             .Select(e=>new IdChoice(e.Id,PortalRepairWindow.Destination.Safe(e.Name)+" · "+e.Id.ToString("D"))).ToArray();
-        var texts=MultiStepDialogueSettings.AvailableTexts(scene,source)
+        var texts=MultiStepDialogueSettings.AvailableTexts(scene,availableSource)
             .Select(e=>new IdChoice(e.Id,PortalRepairWindow.Destination.Safe(e.Text)+" · "+e.Id.ToString("D"))).ToArray();
-        var choices=MultiStepDialogueSettings.AvailableButtons(scene,source)
+        var choices=MultiStepDialogueSettings.AvailableButtons(scene,availableSource)
             .Select(e=>new IdChoice(e.Id,PortalRepairWindow.Destination.Safe(e.Text)+" · "+e.Id.ToString("D"))).ToArray();
-        var keys=new[]{new KeyChoice(null,L("ScriptMultiDialogueNoKey"))}.Concat(MultiStepDialogueSettings.AvailableKeys(scene,source)
+        var keys=new[]{new KeyChoice(null,L("ScriptMultiDialogueNoKey"))}.Concat(MultiStepDialogueSettings.AvailableKeys(scene,availableSource)
             .Select(k=>new KeyChoice(k,k))).ToArray();
         var zone=Picker("MultiDialogueZone",zones,zones.Length==1?0:-1);
         var text=Picker("MultiDialogueText",texts,texts.Length==1?0:-1);
@@ -62,8 +69,8 @@ internal sealed class MultiStepDialogueWindow : Window
         {
             var number=i;var prompt=Entry("MultiDialogueText"+number,L(number==0?"ScriptMultiDialogueOpening":"ScriptMultiDialogueEnding"),300,true);
             var mode=Picker("MultiDialogueMode"+number,modes,number==0?2:0);
-            var first=Entry("MultiDialogueFirst"+number,L("ScriptMultiDialogueContinue"),160);
-            var second=Entry("MultiDialogueSecond"+number,L("ScriptMultiDialogueOther"),160);
+            var first=Entry("MultiDialogueFirst"+number,L("ScriptMultiDialogueContinue"),edit is null?160:300);
+            var second=Entry("MultiDialogueSecond"+number,L("ScriptMultiDialogueOther"),edit is null?160:300);
             var firstDestination=Picker("MultiDialogueFirstDestination"+number,[]);
             var secondDestination=Picker("MultiDialogueSecondDestination"+number,[]);
             var firstPanel=new StackPanel{Spacing=4,Children={Field(L("ScriptMultiDialogueChoice1"),first),
@@ -90,7 +97,7 @@ internal sealed class MultiStepDialogueWindow : Window
             Field(L("ScriptMultiDialogueButton1"),firstButton),Field(L("ScriptMultiDialogueButton2"),secondButton),
             Field(L("ScriptMultiDialogueKey1"),firstKey),Field(L("ScriptMultiDialogueKey2"),secondKey),
             Field(L("ScriptMultiDialogueStateKey"),state),Field(L("ScriptMultiDialogueStageCount"),count),
-            new TextBlock{Text=L("ScriptMultiDialogueStageHelp"),TextWrapping=TextWrapping.Wrap,Opacity=.8},stageList}};
+            new TextBlock{Text=L(edit is null?"ScriptMultiDialogueStageHelp":"ScriptMultiDialogueEditFixed"),TextWrapping=TextWrapping.Wrap,Opacity=.8},stageList}};
         var preview=new StackPanel{Spacing=8,Children={Caption(L("ScriptMultiDialoguePreviewHelp")),previewStage,
             StudioAssetCatalog.Surface(new StackPanel{Spacing=7,Children={previewState,previewLine,previewChoice1,previewChoice2,previewReset}}),
             new TextBlock{Text=L("ScriptMultiDialogueRoute"),FontWeight=FontWeight.Bold},StudioAssetCatalog.Surface(route)}};
@@ -101,7 +108,7 @@ internal sealed class MultiStepDialogueWindow : Window
         var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=10,Children={status}};
         var buttons=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};Grid.SetColumn(buttons,1);footer.Children.Add(buttons);
         var root=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=8,
-            Children={StudioAssetCatalog.Surface(Caption(L("ScriptMultiDialogueHelp")))}};
+            Children={StudioAssetCatalog.Surface(Caption(L(edit is null?"ScriptMultiDialogueHelp":"ScriptMultiDialogueEditHelp")))}};
         Grid.SetRow(body,1);root.Children.Add(body);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
         bool updating=false;
         int StageCount()=>count.SelectedItem is int n?n:3;
@@ -115,14 +122,16 @@ internal sealed class MultiStepDialogueWindow : Window
         MultiStepDialogueSettings Draft()=>new(GetId(zone),GetId(text),GetId(firstButton),GetId(secondButton),state.Text??"",ReadStages(),
             (firstKey.SelectedItem as KeyChoice)?.Key,(secondKey.SelectedItem as KeyChoice)?.Key);
         bool InputsPresent()=>zones.Length>0&&texts.Length>0&&choices.Length>=2;
-        bool CanApply(MultiStepDialogueSettings options)=>InputsPresent()&&options.IsValid&&options.SourcesAvailable(scene,source)&&KeyAvailable(report,options.StateKey);
+        bool KeyAllowed(string key)=>KeyAvailable(report,key,edit is null?null:scene.SceneId,edit?.Stages.Sum(stage=>stage.Destinations.Length)??0);
+        bool CanApply(MultiStepDialogueSettings options)=>InputsPresent()&&options.SourcesAvailable(scene,availableSource)&&
+            (edit is null||edit.Accepts(options))&&KeyAllowed(options.StateKey);
         void Review()
         {
             if(updating)return;
             var options=Draft();bool valid=CanApply(options);apply.IsEnabled=valid;
             status.Text=!InputsPresent()?L("ScriptMultiDialogueMissingSources"):report.Incomplete?L("ScriptMultiDialogueScanIncomplete"):
-                !KeyAvailable(report,options.StateKey)?L("ScriptMultiDialogueKeyUnavailable"):
-                !valid?L("ScriptMultiDialogueInvalid"):L("ScriptMultiDialogueReady");
+                !KeyAllowed(options.StateKey)?L("ScriptMultiDialogueKeyUnavailable"):
+                !valid?L("ScriptMultiDialogueInvalid"):L(edit is null?"ScriptMultiDialogueReady":"ScriptMultiDialogueEditReady");
             foreach(var row in fields){row.FirstPanel.IsVisible=row.Mode.SelectedIndex>=1;row.SecondPanel.IsVisible=row.Mode.SelectedIndex>=2;}
             route.Text=string.Join("\n\n",options.Stages.Select(stage=>F("ScriptMultiDialogueStage",stage.Id)+" · "+
                 (stage.Choices.Length==0?L("ScriptMultiDialogueTerminal"):string.Join("\n",stage.Choices.Select(choice=>choice.Text+" → "+(choice.Destination>=0?F("ScriptMultiDialogueStage",choice.Destination):"—"))))));
@@ -158,6 +167,26 @@ internal sealed class MultiStepDialogueWindow : Window
             if(active is not null&&active.Choices.ElementAtOrDefault(index) is {} choice)
                 previewStage.SelectedItem=(previewStage.ItemsSource as IEnumerable<StageChoice>)?.FirstOrDefault(x=>x.Id==choice.Destination);
         }
+        if(edit is not null)
+        {
+            var initial=edit.Initial;
+            zone.SelectedItem=zones.SingleOrDefault(item=>item.Id==initial.TriggerId);
+            text.SelectedItem=texts.SingleOrDefault(item=>item.Id==initial.TextId);
+            firstButton.SelectedItem=choices.SingleOrDefault(item=>item.Id==initial.FirstButton);
+            secondButton.SelectedItem=choices.SingleOrDefault(item=>item.Id==initial.SecondButton);
+            firstKey.SelectedItem=keys.SingleOrDefault(item=>item.Key==initial.FirstKey);
+            secondKey.SelectedItem=keys.SingleOrDefault(item=>item.Key==initial.SecondKey);
+            state.Text=initial.StateKey;count.SelectedItem=initial.Stages.Length;
+            foreach(var picker in new[]{zone,text,firstButton,secondButton,firstKey,secondKey,count})picker.IsEnabled=false;
+            state.IsReadOnly=true;
+            foreach(var stage in initial.Stages)
+            {
+                var row=fields.Single(field=>field.Id==stage.Id);
+                row.Text.Text=stage.Text;row.Mode.SelectedIndex=stage.Choices.Length;row.Mode.IsEnabled=false;
+                if(stage.Choices.Length>0)row.First.Text=stage.Choices[0].Text;
+                if(stage.Choices.Length>1)row.Second.Text=stage.Choices[1].Text;
+            }
+        }
         void TextChanged(object? sender,AvaloniaPropertyChangedEventArgs args){if(args.Property==TextBox.TextProperty)Review();}
         foreach(var picker in new[]{zone,text,firstButton,secondButton,firstKey,secondKey,previewStage})picker.SelectionChanged+=(_,_)=>Review();
         count.SelectionChanged+=(_,_)=>ResizeStages();
@@ -170,6 +199,19 @@ internal sealed class MultiStepDialogueWindow : Window
         }
         previewChoice1.Click+=(_,_)=>PreviewMove(0);previewChoice2.Click+=(_,_)=>PreviewMove(1);previewReset.Click+=(_,_)=>previewStage.SelectedIndex=0;
         cancel.Click+=(_,_)=>Close(null);apply.Click+=(_,_)=>{var draft=Draft();if(CanApply(draft))Close(draft);else Review();};
-        ResizeStages(true);
+        ResizeStages(edit is null);
+        if(edit is not null)
+        {
+            updating=true;
+            foreach(var stage in edit.Initial.Stages)
+            {
+                var row=fields.Single(field=>field.Id==stage.Id);
+                if(stage.Choices.Length>0)row.FirstDestination.SelectedItem=row.FirstDestination.Items.Cast<StageChoice>()
+                    .SingleOrDefault(item=>item.Id==stage.Choices[0].Destination);
+                if(stage.Choices.Length>1)row.SecondDestination.SelectedItem=row.SecondDestination.Items.Cast<StageChoice>()
+                    .SingleOrDefault(item=>item.Id==stage.Choices[1].Destination);
+            }
+            updating=false;Review();
+        }
     }
 }
