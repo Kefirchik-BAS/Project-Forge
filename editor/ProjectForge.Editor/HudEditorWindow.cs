@@ -292,7 +292,11 @@ internal sealed partial class HudEditorWindow : Window
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
-        if(!isolatedScreen)actions.Children.Add(Button("HudScreens",async()=>await ManageScreensAsync(variables)));
+        if(!isolatedScreen)
+        {
+            var screens=Button("HudScreens",async()=>await ManageScreensAsync(variables));
+            screens.Name="HudScreensButton";actions.Children.Add(screens);
+        }
         var saveHud=Button("SaveNow", () => { if (Apply()) Close(_draft); });
         saveHud.Classes.Add("primary");actions.Children.Add(saveHud);
         actions.Children.Add(Button("Cancel", () => Close(null)));

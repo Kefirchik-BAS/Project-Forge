@@ -34,9 +34,31 @@ public partial class MainWindow
             if(!board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any()||
                !board.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Text=="Привет"))
                 throw new Exception("Dialogue cards or response connections missing.");
-            CaptureTestWindow(board,"studio-dialogue-board");
+            CaptureTestWindow(board,"studio-graph-dialogue-board");
         }
         finally{board.Close();await boardTask;}
+        var screenHost=new HudEditorWindow(ProjectForge.GameUI.HudDocument.Empty);
+        var screenTask=screenHost.ShowDialog<ProjectForge.GameUI.HudDocument?>(this);
+        try
+        {
+            await Task.Delay(100);
+            static T ScreenControl<T>(Window w,string name) where T:Control =>
+                w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            ScreenControl<Button>(screenHost,"HudScreensButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var manager=screenHost.OwnedWindows.Single(w=>w.Name=="HudScreenManager");
+            ScreenControl<ComboBox>(manager,"HudScreenTemplate").SelectedIndex=1;
+            ScreenControl<TextBox>(manager,"HudScreenKey").Text="UI.Open";
+            CaptureTestWindow(manager,"studio-graph-hud-screens");
+            ScreenControl<Button>(manager,"HudScreenEdit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+            var menuEditor=manager.OwnedWindows.OfType<HudEditorWindow>().Single();
+            if(ScreenControl<ListBox>(menuEditor,"HudElementList").ItemCount!=3)
+                throw new Exception("Main menu did not open with three independent items.");
+            CaptureTestWindow(menuEditor,"studio-graph-hud-menu");
+            menuEditor.Close();manager.Close();
+        }
+        finally{screenHost.Close();await screenTask;}
         talk.InsertDialogue(loadedTalk);
         var session=new GraphSessionState();
         var runtime=talk.Compile().Instantiate(session:session);

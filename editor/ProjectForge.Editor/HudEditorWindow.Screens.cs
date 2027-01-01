@@ -13,14 +13,14 @@ internal sealed partial class HudEditorWindow
     {
         if(!Apply())return;
         string L(string ru,string en)=>T("HudScreens")=="HUD screens…"?en:ru;
-        var dialog=new Window{Title=T("HudScreens"),Width=620,Height=550,MinWidth=480,MinHeight=420,
+        var dialog=new Window{Name="HudScreenManager",Title=T("HudScreens"),Width=620,Height=550,MinWidth=480,MinHeight=420,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var names=Items.Select(x=>x.Screen).OfType<string>().Distinct().ToArray();
         var list=new ListBox{ItemsSource=names,Height=120};
         var name=new TextBox{PlaceholderText=L("Имя экрана","Screen name"),MaxLength=60};
-        var key=new TextBox{PlaceholderText=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
+        var key=new TextBox{Name="HudScreenKey",PlaceholderText=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
         var value=new TextBox{Text="1",Width=96};
-        var mode=new ComboBox{ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
+        var mode=new ComboBox{Name="HudScreenTemplate",ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
         var note=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap};
         var panel=new StackPanel{Spacing=8,Margin=new Thickness(16)};
         panel.Children.Add(new TextBlock{Text=L("Экраны · выберите для правки или создайте новый","Screens · select to edit or create a new one")});
@@ -42,6 +42,7 @@ internal sealed partial class HudEditorWindow
         void Command(string caption,Action run)
         {
             var b=new Button{Content=caption,Margin=new Thickness(0,0,6,6)};
+            if(caption==L("Редактировать отдельно","Edit separately"))b.Name="HudScreenEdit";
             b.Click+=(_,_)=>run();buttons.Children.Add(b);
         }
         Command(L("+ Новый","+ New"),()=>{list.SelectedIndex=-1;mode.SelectedIndex=0;name.Text="";key.Text="";name.Focus();});
