@@ -154,7 +154,7 @@ jobs:
           retention-days: 7
 
   windows-recipes:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '61b08f33b2a17dba76b7f113750028796ef7e3d0')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '8f7f61aa0f1ecda17de8445965f08fa717f9066e')
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22
@@ -207,7 +207,7 @@ jobs:
 
 
   windows-build:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '61b08f33b2a17dba76b7f113750028796ef7e3d0')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '8f7f61aa0f1ecda17de8445965f08fa717f9066e')
     name: Windows 2022 / x64
     runs-on: windows-2022
     timeout-minutes: 30
@@ -484,7 +484,7 @@ jobs:
 
 
   linux-build:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '61b08f33b2a17dba76b7f113750028796ef7e3d0')
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '8f7f61aa0f1ecda17de8445965f08fa717f9066e')
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
