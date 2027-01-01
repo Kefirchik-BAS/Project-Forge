@@ -141,6 +141,9 @@ internal sealed partial class HudEditorWindow
         _studioHudMeter.Children.Add(StudioHudPair("HudMinimum", _minimum, "HudMaximum", _maximum));
         appearance.Children.Add(_studioHudMeter);
         _studioHudImage.Children.Add(StudioHudField("HudImageAsset", _asset));
+        var replaceArt=Button("HudArtReplaceTitle",async()=>await ReplaceReadyArtAsync());
+        replaceArt.Name="HudReplaceReadyArt";replaceArt.IsEnabled=_projectDirectory is not null;
+        ToolTip.SetTip(replaceArt,T("HudArtReplaceHelp"));_studioHudImage.Children.Add(replaceArt);
         _stretch.Content = T("HudImageStretch");
         _studioHudImage.Children.Add(_stretch);
         _slice.Content = T("HudNineSlice"); ToolTip.SetTip(_slice, T("HudNineSliceHelp"));

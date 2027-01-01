@@ -31,6 +31,7 @@ internal sealed partial class HudEditorWindow : Window
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly CheckBox _stretch = new();
+    private readonly ReadyHudArtFavorites _readyArtFavorites=ReadyHudArtFavorites.LoadDefault();
     private readonly CheckBox _initialHidden=new(){Name="HudInitiallyHidden"};
     private readonly CheckBox _initialDisabled=new(){Name="HudInitiallyDisabled"};
     private readonly CheckBox _initialPreview=new(){Name="HudInitialPreview"};
@@ -468,6 +469,19 @@ internal sealed partial class HudEditorWindow : Window
     {
         int index = _list.SelectedIndex;
         if (index < 0) return true;
+        if(!TryReadSelection(index,out var candidate,out var elements))return false;
+        // Preserve the exact draft when the property form has no edits; the last layout can still be undone.
+        if (!Items.SequenceEqual(elements)) _draft = candidate;
+        _status.Text = "";
+        Refresh(index);
+        return true;
+    }
+
+    /// <summary>Validate pending form fields without mutating the draft, selection or history.</summary>
+    private bool TryReadSelection(int index,out HudDocument candidate,out HudText[] elements)
+    {
+        candidate=_draft;elements=Items;
+        if(index<0||index>=elements.Length)return false;
         var values = new double[_numbers.Length];
         for (int i = 0; i < values.Length; i++)
             if (!double.TryParse(_numbers[i].Text, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) &&
@@ -476,7 +490,6 @@ internal sealed partial class HudEditorWindow : Window
         if (!double.TryParse(_rotation.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double rotation) ||
             !double.IsFinite(rotation) || rotation is < -180 or > 180)
         { _status.Text = T("HudInvalid"); return false; }
-        var elements = Items;
         var binding = (_binding.SelectedItem as BindingChoice)?.Binding;
         if (binding?.Source == HudValueSource.SessionInt)
             binding = binding with { SessionKey = _sessionKey.Text };
@@ -508,13 +521,9 @@ internal sealed partial class HudEditorWindow : Window
             }
             elements[index] = image with { AssetPath = asset, Stretch = margins is null&&_stretch.IsChecked == true, NineSlice=margins, Binding = null };
         }
-        var candidate = WithItems(elements);
+        candidate = WithItems(elements);
         try { HudLayout.Validate(candidate); }
         catch (InvalidDataException) { _status.Text = T("HudInvalid"); return false; }
-        // Preserve the exact draft when the property form has no edits; the last layout can still be undone.
-        if (!Items.SequenceEqual(elements)) _draft = candidate;
-        _status.Text = "";
-        Refresh(index);
         return true;
     }
 
@@ -592,7 +601,7 @@ internal sealed partial class HudEditorWindow : Window
         if(_projectDirectory is not {} directory)return;
         try
         {
-            var result=await new ReadyHudArtWindow().ShowDialog<ReadyHudArtWindow.Result?>(this);
+            var result=await new ReadyHudArtWindow(favorites:_readyArtFavorites).ShowDialog<ReadyHudArtWindow.Result?>(this);
             if(result is null||_draft.Images.Length>=HudLayout.MaxImages||!Apply())return;
             var choice=result.Entry;
             string path=ReadyHudArtCatalog.Publish(directory,_assetPaths,choice,result.Tint);
@@ -605,6 +614,32 @@ internal sealed partial class HudEditorWindow : Window
             _draft=_draft with{Images=_draft.Images.Append(item).ToArray()};
             Refresh(_draft.Texts.Length+_draft.Images.Length-1);
             _status.Text=EditorLocalization.Format("HudArtAdded",path);
+        }
+        catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or NotSupportedException)
+        {_status.Text=error.Message;}
+    }
+
+    /// <summary>Replace only the selected image source and its explicitly reviewed slice/fit mode, retaining UUID and all other fields.</summary>
+    private async Task ReplaceReadyArtAsync()
+    {
+        if(_projectDirectory is not {} directory)return;
+        int index=_list.SelectedIndex;
+        if(index<0||index>=Items.Length||Items[index] is not HudImage)return;
+        if(!TryReadSelection(index,out _,out var elements)||elements[index] is not HudImage reviewed)return;
+        var before=_draft;
+        try
+        {
+            var result=await new ReadyHudArtWindow(reviewed,_readyArtFavorites).ShowDialog<ReadyHudArtWindow.Result?>(this);
+            if(result is null)return;
+            if(!ReferenceEquals(before,_draft)||_list.SelectedIndex!=index||!TryReadSelection(index,out _,out var current)||current[index] is not HudImage picture||picture!=reviewed)
+            {_status.Text=T("HudArtReplaceChanged");return;}
+            string path=ReadyHudArtCatalog.Publish(directory,_assetPaths,result.Entry,result.Tint);
+            current[index]=picture with {AssetPath=path,NineSlice=result.Entry.IsFrame?ReadyHudArtCatalog.Margins:null,
+                Stretch=!result.Entry.IsFrame&&picture.NineSlice is null&&picture.Stretch};
+            var replacement=WithItems(current);HudLayout.Validate(replacement);
+            _assetPaths=_assetPaths.Append(path).Distinct(StringComparer.Ordinal).Order(StringComparer.OrdinalIgnoreCase).ThenBy(p=>p,StringComparer.Ordinal).ToArray();
+            _asset.ItemsSource=_assetPaths.Select(p=>p["Assets/Sprites/".Length..]).ToArray();
+            _draft=replacement;Refresh(index);_status.Text=EditorLocalization.Format("HudArtReplaced",path);
         }
         catch(Exception error) when(error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException or NotSupportedException)
         {_status.Text=error.Message;}

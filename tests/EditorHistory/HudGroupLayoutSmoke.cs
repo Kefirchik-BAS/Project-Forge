@@ -372,6 +372,74 @@ public partial class MainWindow
             list.SelectedIndex = Array.FindIndex(Elements(draft), item => item.Id == a.Id);
             await Until(() => layer.Selected?.Invoke() == a.Id && !Find<StackPanel>(editor, "HudStudioMeterGroup").IsEffectivelyVisible,
                 "HUD text did not hide irrelevant meter settings.");
+            // The same artwork catalog can add and replace, with exact pending geometry and UUID retention.
+            Window? art=null;
+            async Task<Window> OpenArt(Button command)
+            {
+                command.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>(art=editor.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="ReadyHudArtWindow")) is not null,
+                    "HUD artwork catalog did not open.");
+                return art!;
+            }
+            async Task PickArtwork(Window window,string id,int kind)
+            {
+                Find<ComboBox>(window,"ReadyHudArtKind").SelectedIndex=kind;
+                Find<TextBox>(window,"ReadyHudArtSearch").Text=id;
+                await Until(()=>Find<ListBox>(window,"ReadyHudArtList").Items.Count==1&&
+                    Find<ListBox>(window,"ReadyHudArtList").SelectedItem is not null&&Equals(Find<TextBlock>(window,"ReadyHudArtSelectedTitle").Tag,id)&&Find<Button>(window,"ReadyHudArtAdd").IsEnabled,
+                    "HUD artwork search did not yield the exact available row: "+id);
+            }
+            try
+            {
+                var artWindow=await OpenArt(Find<Button>(editor,"HudAddReadyArt"));
+                await PickArtwork(artWindow,"Slate",1);
+                Find<Button>(artWindow,"ReadyHudArtFavorite").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Find<CheckBox>(artWindow,"ReadyHudArtFavoriteOnly").IsChecked=true;
+                await Until(()=>Equals(Find<Button>(artWindow,"ReadyHudArtFavorite").Content,EditorLocalization.Get("PresetRemoveFavorite"))&&
+                    Find<ListBox>(artWindow,"ReadyHudArtList").Items.Count==1,"HUD artwork bookmark not applied.");
+                Find<Button>(artWindow,"ReadyHudArtAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!artWindow.IsVisible&&layer.Document!().Images.Length==1,"HUD frame was not staged.");
+                var beforeArt=layer.Document!();var frame=beforeArt.Images.Single();
+                var widthField=Find<TextBox>(editor,"HudStudioWidth");
+                var replace=Find<Button>(editor,"HudReplaceReadyArt");
+                await Until(()=>replace.IsEffectivelyVisible&&layer.Selected?.Invoke()==frame.Id,"HUD replacement action missing from image inspector.");
+                widthField.Text="147.5";
+                artWindow=await OpenArt(replace);
+                Find<CheckBox>(artWindow,"ReadyHudArtFavoriteOnly").IsChecked=true;
+                await Until(()=>Find<ListBox>(artWindow,"ReadyHudArtList").Items.Count==1&&
+                    Equals(Find<Button>(artWindow,"ReadyHudArtFavorite").Content,EditorLocalization.Get("PresetRemoveFavorite")),
+                    "HUD artwork favorite disappeared on reopening.");
+                Find<CheckBox>(artWindow,"ReadyHudArtFavoriteOnly").IsChecked=false;
+                await PickArtwork(artWindow,"Amber",1);
+                var artPreview=Find<Border>(artWindow,"ReadyHudArtPreview");
+                await Until(()=>artPreview.Child is HudNineSliceImage slice&&Math.Abs(slice.Width/slice.Height-147.5/frame.Height)<1e-8,
+                    "HUD artwork preview ignored pending dimensions.");
+                Find<Button>(artWindow,"ReadyHudArtCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!artWindow.IsVisible,"HUD artwork replacement did not cancel.");
+                if(!ReferenceEquals(beforeArt,layer.Document!())||widthField.Text!="147.5")
+                    throw new Exception("HUD artwork cancellation applied pending geometry or changed the draft.");
+                artWindow=await OpenArt(replace);
+                var entries=ReadyHudArtCatalog.Entries().Where(e=>!e.IsFrame).ToArray();
+                var icon=entries.First(e=>entries.Count(other=>other.Id.Contains(e.Id,StringComparison.OrdinalIgnoreCase)||
+                    EditorLocalization.Get(other.NameKey).Contains(e.Id,StringComparison.OrdinalIgnoreCase))==1);
+                await PickArtwork(artWindow,icon.Id,2);
+                var tintField=Find<TextBox>(artWindow,"ReadyHudArtTint");
+                tintField.Text="#42CB8B";
+                await Until(()=>Find<Border>(artWindow,"ReadyHudArtPreview").Child is Image img&&
+                    Math.Abs(img.Width/img.Height-147.5/frame.Height)<1e-8&&Equals(Find<Border>(artWindow,"ReadyHudArtPreview").Tag,0x42CB8B)&&Find<Button>(artWindow,"ReadyHudArtAdd").IsEnabled,
+                    "HUD replacement icon preview omitted pending dimensions.");
+                await Task.Delay(150);CaptureTestWindow(artWindow,"studio-graph-ready-hud-art-replacement");
+                Find<Button>(artWindow,"ReadyHudArtAdd").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>!artWindow.IsVisible&&layer.Document!().Images.Single().AssetPath!=frame.AssetPath,
+                    "HUD replacement did not stage the selected icon.");
+                var afterArt=layer.Document!();var iconImage=afterArt.Images.Single();
+                if(iconImage!=(frame with{Width=147.5,AssetPath=iconImage.AssetPath,NineSlice=null,Stretch=false})||
+                    !iconImage.AssetPath.StartsWith("Assets/Sprites/"+icon.Stem+"-42CB8B-",StringComparison.Ordinal)||
+                    layer.Selected?.Invoke()!=frame.Id||!afterArt.Texts.SequenceEqual(beforeArt.Texts)||
+                    !afterArt.Buttons.SequenceEqual(beforeArt.Buttons)||!afterArt.Meters.SequenceEqual(beforeArt.Meters))
+                    throw new Exception("HUD art replacement lost identity, geometry, styling, or unrelated elements.");
+            }
+            finally{if(art?.IsVisible==true)art.Close(null);}
             snapEnabled.IsChecked = false; snapStep.SelectedIndex = 3;
             if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
                 throw new Exception("HUD presentation controls modified authored scene or history.");
