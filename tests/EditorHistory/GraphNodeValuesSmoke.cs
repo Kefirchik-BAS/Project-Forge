@@ -1142,8 +1142,8 @@ public partial class MainWindow
             if(!pairUpdate.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(b.Id.ToString("N")[..8])==true&&
                 x.Text.Contains(EditorLocalization.Get("ObjPairTrackingParticipants"))))
                 throw new Exception("Tracked update did not display exact instance counterpart.");
-            Click(pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
-            var applyPair=pairUpdate.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            Click(Find<Button>(pairUpdate,"ObjectScriptUpdateSafeVisible"));
+            var applyPair=Find<Button>(pairUpdate,"ObjectScriptUpdateApply");
             await Until(()=>applyPair.IsEnabled,"Pair update not selectable.");Click(applyPair);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(attached,editor.ObjectScriptDocumentForSmoke),"Pair update not applied.");
             var respected=editor.ObjectScriptDocumentForSmoke;
@@ -1657,7 +1657,15 @@ public partial class MainWindow
             var groupTargets=Find<ListBox>(attachReview,"ObjectScriptAttachGroup");
             object TargetRow(Guid id)=>groupTargets.Items.Cast<object>().Single(row=>row.ToString()!.Contains(id.ToString("D"),StringComparison.Ordinal));
             groupTargets.SelectedItems!.Add(TargetRow(a.Id));
-            await Until(()=>!attachConfirm.IsEnabled,"Group review accepted the original owner's occupied key.");
+            var ownerKeyName = "ObjectScriptGroup" + a.Id.ToString("N") + "Key";
+            await Until(()=>attachReview.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name==ownerKeyName && c.SelectedIndex>=0)
+                && attachConfirm.IsEnabled,"No free key assigned to the original owner.");
+            var ownerKey=Find<ComboBox>(attachReview,ownerKeyName);
+            if(ownerKey.Items.Cast<object>().Any(item=>item.ToString()==key.SelectedItem?.ToString()) ||
+                ownerKey.SelectedItem?.ToString()!=Find<ComboBox>(attachReview,ownerKeyName+"1").SelectedItem?.ToString())
+                throw new Exception("Owner key is occupied or press/release pair split.");
+            ownerKey.SelectedIndex=-1;
+            await Until(()=>!attachConfirm.IsEnabled,"Group review accepted a missing key.");
             groupTargets.SelectedItems!.Clear();groupTargets.SelectedItems.Add(TargetRow(body.Id));
             await Until(()=>attachConfirm.IsEnabled,"Compatible group target was not selectable.");
             if(!ReferenceEquals(baseline,editor.ObjectScriptDocumentForSmoke))throw new Exception("Group preview changed the original graph.");
@@ -1701,8 +1709,8 @@ public partial class MainWindow
             Click(libraryConfirm);
             await Until(()=>objects.OwnedWindows.Any(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview"),"Tracked library update review unavailable.");
             var updateReview=objects.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="ObjectScriptUpdateReview");
-            Click(updateReview.GetVisualDescendants().OfType<Button>().Single(c=>Equals(c.Content,EditorLocalization.Get("ObjSafeOnly"))));
-            var applyUpdate=updateReview.GetVisualDescendants().OfType<Button>().Single(c=>c.Content?.ToString()?.StartsWith(EditorLocalization.Get("ObjSyncApply"),StringComparison.Ordinal)==true);
+            Click(Find<Button>(updateReview,"ObjectScriptUpdateSafeVisible"));
+            var applyUpdate=Find<Button>(updateReview,"ObjectScriptUpdateApply");
             await Until(()=>applyUpdate.IsEnabled,"Exact tracked change not selectable.");
             Click(applyUpdate);
             await Until(()=>!objects.IsVisible&&!ReferenceEquals(after,editor.ObjectScriptDocumentForSmoke),"Tracked update not applied.");

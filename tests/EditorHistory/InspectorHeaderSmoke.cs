@@ -364,6 +364,8 @@ public partial class MainWindow
             if(Field<TextBlock>(palette,"CommandPaletteSelectedHelp").Text!=EditorLocalization.Get("PaletteGuideSceneOverviewTitle")||
                 Field<TextBlock>(palette,"CommandPaletteSelectionState").Text!=EditorLocalization.Get("PaletteAvailable"))
                 throw new Exception("Palette did not explain exact map action.");
+            await Until(()=>list.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&x.Text==EditorLocalization.Get("SceneOverviewTitle")),"Map command row did not render.");
+            await Task.Delay(150);
             CaptureTestWindow(palette,"studio-group-dashboard-command-categories");
             category.SelectedIndex=3;Click(Field<Button>(palette,"CommandPaletteOpen"));
             await Until(()=>list.ItemCount==0&&!Field<Button>(palette,"CommandPaletteOpen").IsEnabled,"Category change retained stale command.");
@@ -380,6 +382,8 @@ public partial class MainWindow
             Click(Field<Button>(palette,"CommandPaletteOpen"));
             if(!palette.IsVisible||Field<Button>(palette,"CommandPaletteOpen").IsEnabled)
                 throw new Exception("Disabled palette command could execute.");
+            await Until(()=>list.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&x.Text==EditorLocalization.Get("GroupRenameTitle")),"Unavailable command row did not render.");
+            await Task.Delay(150);
             CaptureTestWindow(palette,"studio-group-dashboard-command-guide");
             palette.Close();await Until(()=>!palette.IsVisible&&IsEnabled,"Palette did not close.");
         }
@@ -860,6 +864,8 @@ public partial class MainWindow
             await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(x=>x.Key=="LightHeading")&&
                 actions.Items.OfType<InspectorComponentChoice>().All(x=>_openedParameters.IsFavorite(x.Key)),"Catalog favorites did not filter exact section keys.");
             actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(x=>x.Key=="LightHeading");
+            await Until(()=>actions.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&x.Text is not null&&x.Text.Contains(EditorLocalization.Get("LightHeading"),StringComparison.Ordinal)),"Favorite component row did not render.");
+            await Task.Delay(150);
             CaptureTestWindow(components,"studio-group-dashboard-component-catalog");
             if(!wasFavorite)
             {

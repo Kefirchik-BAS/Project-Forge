@@ -700,7 +700,10 @@ public partial class MainWindow
 
         Click(PrototypeShapeButton);
         var menu=PrototypeShapeButton.ContextMenu??throw new Exception("Prototype context menu unavailable.");
-        await Until(()=>menu.IsOpen&&menu.Items.OfType<MenuItem>().Count()==4&&menu.Items.OfType<MenuItem>().Any(item=>item.Name=="PrototypeGalleryQuick"),"Prototype choices/gallery unavailable.");
+        var expectedQuickMenu=PrototypeShapeAsset.QuickShapes().Select(shape=>"PrototypeShape"+shape)
+            .Append("PrototypeGalleryQuick").Append("RoomLayoutQuick").ToArray();
+        await Until(()=>menu.IsOpen&&menu.Items.OfType<MenuItem>().Select(item=>item.Name).SequenceEqual(expectedQuickMenu),
+            "Prototype shapes, gallery or room layout unavailable.");
         menu.Close();
         if(!Images().SequenceEqual(original)||!ReferenceEquals(before,_currentScene)||UndoMenu.IsEnabled)
             throw new Exception("Dismissed prototype menu wrote data.");
@@ -790,8 +793,8 @@ public partial class MainWindow
         {
             var group=menu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere");
             var choices=group.Items.OfType<MenuItem>().Select(item=>item.Name).ToArray();
-            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere");
-            if(choices.Length!=4||!choices.ToHashSet().SetEquals(expectedChoices))
+            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere").Append("RoomLayoutHere").ToArray();
+            if(!choices.SequenceEqual(expectedChoices))
                 throw new Exception("Blank-canvas shape choices or asset gallery incomplete.");
             return group.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere"+shape);
         }

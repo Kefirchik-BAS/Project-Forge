@@ -6048,11 +6048,11 @@ public partial class MainWindow
         catch (OperationCanceledException) { }
         var dialog = new ProjectInspectionWindow(_ => Task.FromResult(report));
         dialog.Show(this);
-        for (int attempt = 0; attempt < 30 && ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
+        for (int attempt = 0; attempt < 30 && (dialog.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x => x.Name == "InspectionReport")?.Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
             await Task.Delay(20);
         try
         {
-            if ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true)
+            if (dialog.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x => x.Name == "InspectionReport")?.Text?.Contains("PI_SPRITE_MISSING") != true)
                 throw new Exception("Inspection dialog did not display count and diagnostics");
             T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             var search=Find<TextBox>("InspectionSearch");var codes=Find<ComboBox>("InspectionCode");var text=Find<TextBox>("InspectionReport");
@@ -19877,7 +19877,8 @@ public partial class MainWindow
             Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Check(PrefabOverrideResetWindow dialog, string key) => Find<CheckBox>(dialog, "PrefabReset_" + key).IsChecked = true;
         var pending = ResetPrefabOverridesAsync(); var preview = await Open();
-        var checks = preview.GetLogicalDescendants().OfType<CheckBox>().ToArray();
+        var checks = preview.GetLogicalDescendants().OfType<CheckBox>()
+            .Where(check => check.Name?.StartsWith("PrefabReset_", StringComparison.Ordinal) == true).ToArray();
         if (checks.Length != 3 || checks.Any(check => check.IsChecked == true) || Find<Button>(preview, "PrefabResetApply").IsEnabled ||
             !Find<SelectableTextBlock>(preview, "PrefabResetDetails_visual").Text!.Contains(SceneSpritePresentation.TypeId) ||
             !Find<SelectableTextBlock>(preview, "PrefabResetDetails_decoration").Text!.Contains(SceneDecorBehaviour.TypeId) ||
@@ -19993,7 +19994,7 @@ public partial class MainWindow
         void Select(PrefabBackupPickerWindow picker, string name)
         {
             var list = Find<ListBox>(picker, "PrefabBackupList");
-            var row = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            var row = list.Items.Cast<PrefabBackupEntry>().Single(entry => string.Equals(entry.FileName, name, StringComparison.Ordinal));
             list.SelectedItem = row;
             if (!Find<Button>(picker, "PrefabBackupCompare").IsEnabled) throw new Exception("Backup compare disabled");
             Click(picker, "PrefabBackupCompare");
@@ -20899,7 +20900,7 @@ public partial class MainWindow
         void Select(PrefabBackupPickerWindow picker, string name)
         {
             var list = Find<ListBox>(picker, "PrefabBackupList");
-            list.SelectedItem = list.Items.Cast<string>().Single(text => text.EndsWith(name, StringComparison.Ordinal));
+            list.SelectedItem = list.Items.Cast<PrefabBackupEntry>().Single(entry => string.Equals(entry.FileName, name, StringComparison.Ordinal));
             Click(picker, "PrefabBackupCompare");
         }
         var pending = ReplacePrefabSourceAsync(); var preview = await Open<PrefabSourceReplaceWindow>();
@@ -23843,6 +23844,7 @@ public partial class MainWindow
         var a = ScreenCenter(new ForgeTransform2D(640, 640, 0, 1, 1));
         var b = ScreenCenter(new ForgeTransform2D(512, 576, 0, 1, 1));
         if (!StampSpriteButton.IsEnabled || !StampColliderInput.IsEnabled) throw new Exception("Stamp tool unavailable");
+        StampShapeInput.SelectedIndex = (int)SceneStampShape.Rectangle;
         StampColliderInput.IsChecked = true;
         OnStampSpriteClick(this, new RoutedEventArgs());
         if (!TryPlaceSprite(a, false) || !_stampMode || _stampStart is null ||
@@ -23854,7 +23856,7 @@ public partial class MainWindow
             throw new Exception("Stamp rectangle preview");
         var over = ScreenCenter(new ForgeTransform2D(-3200, -3200, 0, 1, 1));
         if (!TryPlaceSprite(over, false) || !ReferenceEquals(before, _currentScene) || !_stampMode)
-            throw new Exception("Stamp size limit");
+            throw new Exception($"Stamp size limit: {_stampShape}, step {_gridStep}, start {_stampStart}, end {StampCell(over)}, active {_stampMode}");
         if (!TryPlaceSprite(b, false) || _stampMode || _stampStart is not null || _ghost is not null)
             throw new Exception("Stamp commit");
         var stamped = _currentScene!.Entities.Skip(before.Entities.Length).ToArray();
