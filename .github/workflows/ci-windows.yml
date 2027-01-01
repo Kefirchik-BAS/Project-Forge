@@ -81,6 +81,11 @@ jobs:
           cmake -S . -B out/core -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build out/core --parallel 2
           ctest --test-dir out/core --output-on-failure
+      - name: Python для проверки схем (закреплённая версия 3.13)
+        if: steps.scope.outputs.schemas == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.x"
       - name: Проверка схем и контрактов
         if: steps.scope.outputs.schemas == 'true'
         run: |
