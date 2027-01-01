@@ -25313,6 +25313,7 @@ public partial class MainWindow
             }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-presets")
             {
+                VerifySpriteShadowSilhouette();
                 await TraceSmokeStageAsync(nameof(VerifyReadyBodyPresetShelfAsync),VerifyReadyBodyPresetShelfAsync);
                 await TraceSmokeStageAsync(nameof(VerifyReadyLightPresetsAsync),()=>VerifyReadyLightPresetsAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyReadyParticlePresetsAsync),VerifyReadyParticlePresetsAsync);

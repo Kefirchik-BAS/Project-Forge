@@ -8,6 +8,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private readonly SpriteShadowGuide _spriteShadowGuide = new();
     /// <summary>Shows the authored shadow box without modifying a light or a physical collider.</summary>
     private void RefreshShadowBox(ForgeSceneEntity? entity)
     {
@@ -18,7 +19,8 @@ public partial class MainWindow
             ShadowOffsetYInput.IsEnabled = ApplyShadowBox.IsEnabled = enabled;
         RemoveShadowBox.IsEnabled = existing.HasValue;
         ShadowFromCollider.IsEnabled = entity is not null && SceneBox2D.Read(entity).HasValue;
-        ShadowStatus.Text = EditorLocalization.Get(existing.HasValue ? "ShadowConfigured" : "ShadowNone");
+        ShadowStatus.Text = EditorLocalization.Get(existing.HasValue ?
+            SceneSpriteAnimation.EditorSprite(entity!) is null ? "ShadowConfigured" : "ShadowSpriteConfigured" : "ShadowNone");
     }
 
     /// <summary>Writes invariant integer draft fields; the caller explicitly applies changes separately.</summary>
@@ -70,11 +72,33 @@ public partial class MainWindow
         SetStatus(EditorLocalization.Get("LightUpdated"));
     }
 
-    /// <summary>Shows the exact rotated world-space shadow rectangle, distinct from the physical collider guide.</summary>
+    /// <summary>Shows the actual sprite silhouette, or the authored fallback rectangle for a spriteless light blocker.</summary>
     private void DrawShadowGuide(ForgeSceneEntity entity)
     {
         if (_hiddenObjects.Contains(entity.Id) || SceneShadow2D.Read(entity) is not { } local) return;
-        var box = local.ToWorld(ForgeSceneTransform2D.Read(entity));
+        var pose=ForgeSceneTransform2D.Read(entity);
+        if(SceneSpriteAnimation.EditorSprite(entity) is {} asset)
+        {
+            var bitmap=GetSpriteBitmap(asset);
+            var region=SceneSpriteRegion.Displayed(entity);
+            if(SceneSpriteRegion.Pixels(bitmap,region) is not {} pixels)return;
+            var size=SpritePreviewGeometry.BaseSize(pixels);
+            var appearance=SceneSpritePresentation.Read(entity)??SceneSpritePresentation.Default;
+            double radians=pose.RotationDegrees%360*Math.PI/180, cos=Math.Cos(radians),sin=Math.Sin(radians);
+            var camera=new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom);
+            var position=appearance.Position(pose,camera);
+            Point Project(double u,double v)
+            {
+                double x=(u-.5)*size.Width*pose.ScaleX,y=(v-.5)*size.Height*pose.ScaleY;
+                return new(SceneCanvas.Bounds.Width/2+_cameraOffset.X+(position.X+x*cos-y*sin)*_cameraZoom,
+                    SceneCanvas.Bounds.Height/2+_cameraOffset.Y+(position.Y+x*sin+y*cos)*_cameraZoom);
+            }
+            if(_spriteShadowGuide.Create(bitmap!,region,local.Quality,appearance,Project) is {} geometry)
+                SceneCanvas.Children.Add(SpriteShadowGuide.Visual(geometry,new SolidColorBrush(Color.Parse("#D9AFFC")),
+                    SceneCanvas.Bounds.Size,"forge.shadow-silhouette-guide"));
+            return;
+        }
+        var box = local.ToWorld(pose);
         Point Corner(double x, double y) => new(
             SceneCanvas.Bounds.Width / 2 + _cameraOffset.X + (box.X + x * box.Cos - y * box.Sin) * _cameraZoom,
             SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + (box.Y + x * box.Sin + y * box.Cos) * _cameraZoom);

@@ -38,6 +38,9 @@ internal sealed class ObjectLayerEditorWindow : Window
     private readonly ForgeTransform2D _original;
     private readonly Bitmap? _bitmap;
     private readonly TileSourceRect? _region;
+    private readonly SceneSpritePresentation _appearance;
+    private readonly SpriteShadowGuide _shadowGuide = new();
+    private bool HasSpriteShadow => _bitmap is not null && SceneSpriteRegion.Pixels(_bitmap,_region).HasValue;
     private readonly Size _spriteSize;
     private ForgeTransformHolder _pose;
     private SceneBox2D? _box;
@@ -61,6 +64,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _original = ForgeSceneTransform2D.Read(entity);
         _pose = new(_original); _box = _originalBox=SceneBox2D.Read(entity); _bitmap = bitmap; _region = SceneSpriteRegion.Displayed(entity);
+        _appearance=SceneSpritePresentation.Read(entity)??SceneSpritePresentation.Default;
         _spriteSize = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, _region));
         _fitBasis = fitBasis is { } exact && SpriteComponentBounds.Valid(exact) ? exact : null;
         _reviewFit=reviewFit;
@@ -140,7 +144,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         _quality.SelectionChanged+=(_,_)=>{
             if(_syncing||_drag||_quality.SelectedIndex is <0 or >3)return;
             if(Layer==_lightIndex&&_light is {} l)_light=l with{Quality=_quality.SelectedIndex};
-            else if(Layer==_shadowIndex&&_shadow is {} sh)_shadow=sh with{Quality=_quality.SelectedIndex};
+            else if(Layer==_shadowIndex&&_shadow is {} sh){_shadow=sh with{Quality=_quality.SelectedIndex};Draw();}
         };
         _layers.SelectionChanged+=(_,_)=>{if(!_drag){SyncFields();Draw();}};
         foreach(var field in _fields)field.TextChanged+=(_,_)=>{if(!_syncing&&ReadCurrent())Draw();};
@@ -242,7 +246,7 @@ internal sealed class ObjectLayerEditorWindow : Window
             x=Math.Max(x,(Math.Abs(z.OffsetX)+z.Width/2)*t.ScaleX);
             y=Math.Max(y,(Math.Abs(z.OffsetY)+z.Height/2)*t.ScaleY);
         }
-        if(_shadow is {} sh)
+        if(_shadow is {} sh&&!HasSpriteShadow)
         {
             x=Math.Max(x,(Math.Abs(sh.OffsetX)+sh.Width/2.0)*t.ScaleX);
             y=Math.Max(y,(Math.Abs(sh.OffsetY)+sh.Height/2.0)*t.ScaleY);
@@ -288,7 +292,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         var sprite = BoundsFor(-2);
         if (_bitmap is not null)
         {
-            var image = new Image { Source = SceneSpriteRegion.Image(_bitmap, _region), Width = sprite.Width, Height = sprite.Height, Stretch = Stretch.Fill, Opacity = .8 };
+            var image = new Image { Source = SceneSpriteRegion.Image(_bitmap, _region), Width = sprite.Width, Height = sprite.Height, Stretch = Stretch.Fill, Opacity = .8*_appearance.Opacity, RenderTransform=_appearance.ImageMirror(), RenderTransformOrigin=new RelativePoint(.5,.5,RelativeUnit.Relative) };
             Canvas.SetLeft(image, sprite.X); Canvas.SetTop(image, sprite.Y); _view.Children.Add(image);
         }
         if (_box is {} collider)
@@ -302,11 +306,20 @@ internal sealed class ObjectLayerEditorWindow : Window
             Outline(bounds, Brushes.Orange, false);
         }
         if(_zone.HasValue) Outline(BoundsFor(_zoneIndex),Brushes.MediumSpringGreen,false);
-        if(_shadow.HasValue) Outline(BoundsFor(_shadowIndex),Brushes.MediumPurple,false);
+        if(_shadow is {} shadow)
+        {
+            if(HasSpriteShadow)
+            {
+                if(_shadowGuide.Create(_bitmap!,_region,shadow.Quality,_appearance,(u,v)=>new Point(sprite.X+u*sprite.Width,sprite.Y+v*sprite.Height)) is {} geometry)
+                    _view.Children.Add(SpriteShadowGuide.Visual(geometry,Layer==_shadowIndex?Brushes.DeepSkyBlue:Brushes.MediumPurple,
+                        _view.Bounds.Size,"forge.object-shadow-silhouette"));
+            }
+            else Outline(BoundsFor(_shadowIndex),Brushes.MediumPurple,false);
+        }
         if(_light.HasValue) LightOutline(BoundsFor(_lightIndex),Brushes.Gold,false);
         var rect = BoundsFor(Layer);
         if(Layer==_lightIndex)LightOutline(rect,Brushes.DeepSkyBlue,true);
-        else Outline(rect, Brushes.DeepSkyBlue, true);
+        else if(Layer!=_shadowIndex||!HasSpriteShadow) Outline(rect, Brushes.DeepSkyBlue, true);
 
     }
 
@@ -346,7 +359,7 @@ internal sealed class ObjectLayerEditorWindow : Window
     /// <summary>Pick a handle or begin translating the selected layer.</summary>
     private void OnPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!_valid||!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
+        if (!_valid||(Layer==_shadowIndex&&HasSpriteShadow)||!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed) return;
         var p = e.GetPosition(_view); var r = BoundsFor(Layer);
         int index = Array.FindIndex(Handles(r), h => (h.X - p.X) * (h.X - p.X) + (h.Y - p.Y) * (h.Y - p.Y) <= 100);
         if (Layer==_lightIndex && index is not (1 or 3 or 5 or 7))return;

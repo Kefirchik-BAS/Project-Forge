@@ -37,9 +37,18 @@ internal sealed partial class EngineRuntimeService
     }
 
     /// <summary>Derives current world rectangles; hidden, disabled and consumed objects no longer block lights.</summary>
-    internal ShadowCaster2D[] CaptureShadowCasters(IEnumerable<RuntimeEntitySnapshot> snapshots) =>
-        _shadowBoxes.Count == 0 ? [] : snapshots.Where(item => item.Visible && _shadowBoxes.ContainsKey(item.Id))
-            .Select(item => _shadowBoxes[item.Id].ToWorld(item.Transform)).ToArray();
+    internal ShadowCaster2D[] CaptureShadowCasters(IEnumerable<RuntimeEntitySnapshot> snapshots,
+        Func<RuntimeEntitySnapshot,ShadowBox2D,ShadowCaster2D?>? resolve=null)
+    {
+        if(_shadowBoxes.Count==0)return [];
+        if(resolve is null)return snapshots.Where(item=>item.Visible&&_shadowBoxes.ContainsKey(item.Id))
+            .Select(item=>_shadowBoxes[item.Id].ToWorld(item.Transform)).ToArray();
+        var result=new List<ShadowCaster2D>();
+        foreach(var item in snapshots)
+            if(item.Visible&&_shadowBoxes.TryGetValue(item.Id,out var box)&&resolve(item,box) is {} caster)
+                result.Add(caster);
+        return result.ToArray();
+    }
 
     /// <summary>Uses the live ECS snapshot already captured for this rendered frame; hidden and consumed sources are omitted.</summary>
     internal LightSource2D[] CaptureLights(IEnumerable<RuntimeEntitySnapshot> snapshots) =>

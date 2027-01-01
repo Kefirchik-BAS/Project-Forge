@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Local oriented rectangle for blocking point light, independent of sprite and physical collision.</summary>
+/// <summary>Shadow settings with an optional authored rectangle for spriteless light blockers; physical collision stays independent.</summary>
 internal readonly record struct ShadowBox2D(int Width, int Height, int OffsetX = 0, int OffsetY = 0, int Quality = 0)
 {
     internal static ShadowBox2D Default => new(64, 64);
@@ -20,7 +20,7 @@ internal readonly record struct ShadowBox2D(int Width, int Height, int OffsetX =
     }
 }
 
-/// <summary>Strict optional v1 component with a predictable per-scene rendering budget.</summary>
+/// <summary>Strict optional v1/v2 shadow settings with a predictable per-scene rendering budget.</summary>
 internal static class SceneShadow2D
 {
     internal const string TypeId = "forge.shadow_box2d";
