@@ -121,7 +121,8 @@ internal static class GraphObjectScriptPackageFile
             if(GraphNodeTypes.IsSensorEvent(n.NodeTypeId)){triggers.Add(first);dynamic.Add(second);solids.Add(second);}
             else{dynamic.Add(first);solids.Add(first);solids.Add(second);}
         }
-        if(pairEvents.Any(n=>GraphNodeTypes.IsSensorEvent(n.NodeTypeId)&&solids.Contains(SceneGraphDraft.ReadId(n,"entity_id")!.Value)))throw Invalid();
+        // An independent zone owner may also have a solid collider. The destination scene's
+        // directed-role binding validates its actual independent zone and dynamic body membership.
         var clips=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="clip_id").Select(s=>s.Key.Source).ToHashSet()}};
         var markers=new Dictionary<Guid,IReadOnlySet<Guid>>{{Self,animationSlots.Where(s=>s.Key.Field=="marker_id").Select(s=>s.Key.Source).ToHashSet()}};
         _=GraphCompiler.Compile(graph,sceneTriggers:triggers,sceneEntities:entities,transformTargets:onlySelf,dynamicBodies:dynamic,solidBodies:v==6?solids:null,angularBodies:onlySelf,sceneAnimations:onlySelf,sceneLights:onlySelf,sceneEmitters:onlySelf,animationClips:clips,animationMarkers:markers);

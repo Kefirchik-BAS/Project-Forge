@@ -2650,7 +2650,7 @@ internal sealed partial class GraphEditorWindow : Window
             Choice[] SelectChoices(HashSet<Guid> ids) => _scene.Entities.Where(e => ids.Contains(e.Id))
                 .Select(e => new Choice(e.Id, e.Name + " (" + e.Id.ToString("N")[..8] + ")")).ToArray();
             bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
-            var first = SelectChoices(sensor ? ProjectService.GraphNativeSensors(_scene).Intersect(ProjectService.GraphEntities(_scene)).ToHashSet() : dynamicBodies);
+            var first = SelectChoices(sensor ? ProjectService.GraphTriggers(_scene).Intersect(ProjectService.GraphEntities(_scene)).ToHashSet() : dynamicBodies);
             var second = SelectChoices(sensor ? dynamicBodies : solids);
             var targetChoices = second.Where(c => c.Id != SceneGraphDraft.ReadId(node, "entity_id")).ToArray();
             reference = new ComboBox { Name = "ContactBodyInput", ItemsSource = first,

@@ -8,12 +8,19 @@ internal sealed partial class SceneGraphDraft
     internal sealed record ObjectPairBinding(Guid Other,Guid First,Guid Second);
 
     /// <summary>List unoccupied, enabled 2D contact or sensor pairs involving the exact owner.</summary>
-    internal ObjectPairBinding[] ObjectPairTargets(Guid owner,string type)
+    internal ObjectPairBinding[] ObjectPairTargets(Guid owner,string type,bool? sensorOwnerFirst=null)
     {
         if(!_sceneEntities.Contains(owner)||!IsContactEvent(type))return [];
         bool sensor=GraphNodeTypes.IsSensorEvent(type);
         bool Dynamic(Guid id)=>_dynamicBodies.Contains(id)&&_solidBodies.Contains(id);
-        bool ownerFirst=sensor?_triggers.Contains(owner):Dynamic(owner);
+        // New rules retain the established owner-first default; a symbolic imported sensor explicitly
+        // selects its recorded direction, including a dynamic solid that owns another independent zone.
+        bool ownerFirst=sensor?(sensorOwnerFirst??_triggers.Contains(owner)):Dynamic(owner);
+        // If a dual-role owner has no other enabled dynamic body, offer its visitor role by default.
+        // This is structural, not based on used events, so the two edges of a mechanic keep the same direction.
+        if(sensor&&sensorOwnerFirst is null&&ownerFirst&&Dynamic(owner)&&
+            !_dynamicBodies.Any(id=>id!=owner&&_sceneEntities.Contains(id)&&_solidBodies.Contains(id)))ownerFirst=false;
+        if(sensor&&(ownerFirst?!_triggers.Contains(owner):!Dynamic(owner)))return [];
         if(!ownerFirst&&!(sensor?Dynamic(owner):_solidBodies.Contains(owner)))return [];
         var candidates=sensor
             ?ownerFirst?_dynamicBodies.Where(_solidBodies.Contains):_triggers
@@ -33,7 +40,7 @@ internal sealed partial class SceneGraphDraft
         HashSet<Guid>? choices=null;
         foreach(var use in slot.Uses)
         {
-            var legal=ObjectPairTargets(owner,use.Type).Where(p=>
+            var legal=ObjectPairTargets(owner,use.Type,GraphNodeTypes.IsSensorEvent(use.Type)?use.OwnerFirst:null).Where(p=>
                 // Solid contacts are symmetric; directed sensor roles cannot be swapped.
                 !GraphNodeTypes.IsSensorEvent(use.Type)||(p.First==owner)==use.OwnerFirst).Select(p=>p.Other).ToHashSet();
             if(choices is null)choices=legal;else choices.IntersectWith(legal);

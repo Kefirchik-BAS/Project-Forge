@@ -332,7 +332,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         catch (GraphDiagnosticException error) { StopFaultedLogic(error); }
     }
 
-    /// <summary>Observes the authored body pairs once per real fixed step, never by geometry heuristics.</summary>
+    /// <summary>Observes authored body pairs after real fixed steps: native contacts and exact independent-zone overlap.</summary>
     private void ObserveLogicContacts(uint executedSteps)
     {
         if (executedSteps == 0 || !HasGraphContactBindings || GameEnded || PendingScene is not null ||
@@ -342,8 +342,47 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
             // Complete the read of every pair before dispatch: an unavailable snapshot cannot synthesize exits.
             var snapshots = new Dictionary<(Guid, bool), ulong[]>();
             var current = new HashSet<GraphContactPair>();
+            // Independent zones retain their own geometry and do not register a native sensor.
+            // Share the live pose and compound geometry for repeated participants in this snapshot.
+            Dictionary<Guid,ForgeTransform2D>? poses = null;
+            Dictionary<Guid,WorldBox[]>? visitorParts = null;
+            Dictionary<Guid,WorldBox>? zoneParts = null;
+            ForgeTransform2D ReadPose(Guid id)
+            {
+                poses ??= new();
+                if (poses.TryGetValue(id,out var pose)) return pose;
+                if (!((IGraphTransformReader)this).TryReadTransform(id,out var sample))
+                    throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"Independent zone pose unavailable.");
+                pose = new(sample.X,sample.Y,sample.Degrees,sample.ScaleX,sample.ScaleY);
+                poses.Add(id,pose);
+                return pose;
+            }
             foreach (var pair in _graphContactPairs)
             {
+                if (pair.Sensor && _separateTriggerZones.TryGetValue(pair.First,out var zone))
+                {
+                    if (!_boxes.TryGetValue(pair.Second,out var visitor) ||
+                        visitor.Shape is not { Dynamic:true, Moving:false, IsTrigger:false } || pair.First==pair.Second)
+                        throw new GraphDiagnosticException("GRAPH_PHYSICS",graph.GraphId,null,"Independent zone needs a different dynamic body.");
+                    if (!zone.SensorShape().CanCollide(visitor.Shape)) continue;
+                    zoneParts ??= new();
+                    if (!zoneParts.TryGetValue(pair.First,out var zonePart))
+                    {
+                        zonePart=zone.Parts(ReadPose(pair.First))[0];
+                        zoneParts.Add(pair.First,zonePart);
+                    }
+                    var visitorPose=ReadPose(pair.Second);
+                    // Cheap exact outer rectangle rejection before decomposing a potentially masked visitor.
+                    if (!zonePart.Overlaps((visitor.Shape with { Mask=null }).Parts(visitorPose)[0],default)) continue;
+                    visitorParts ??= new();
+                    if (!visitorParts.TryGetValue(pair.Second,out var parts))
+                    {
+                        parts=visitor.Shape.Parts(visitorPose);
+                        visitorParts.Add(pair.Second,parts);
+                    }
+                    if (parts.Any(part=>zonePart.Overlaps(part,default))) current.Add(pair);
+                    continue;
+                }
                 if (!_boxes.TryGetValue(pair.First, out var firstBox) ||
                     !_boxes.TryGetValue(pair.Second, out var secondBox) || secondBox.Shape.IsTrigger ||
                     firstBox.Shape.IsTrigger != pair.Sensor)
