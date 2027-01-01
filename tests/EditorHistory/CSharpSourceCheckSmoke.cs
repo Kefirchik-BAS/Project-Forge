@@ -1634,8 +1634,8 @@ public partial class MainWindow
         string graph = Path.Combine(directory, ProjectService.SceneGraphRelative(scene.SceneId));
         Directory.CreateDirectory(Path.GetDirectoryName(graph)!);
         var graphSource = MessageGraph("Export diagnostic graph");
-        var messageNode = graphSource.Nodes.Single(node => node.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Message);
-        var invalidGraph = graphSource with { Connections = graphSource.Connections.Where(edge => edge.FromNodeId != messageNode.Id).ToArray() };
+        var startNodeForDiagnostic = graphSource.Nodes.Single(node => node.NodeTypeId == ProjectForge.VisualLogic.GraphNodeTypes.Start);
+        var invalidGraph = graphSource with { Connections = graphSource.Connections.Where(edge => edge.FromNodeId != startNodeForDiagnostic.Id).ToArray() };
         File.WriteAllBytes(graph, ProjectForge.VisualLogic.GraphJson.Serialize(invalidGraph));
         var badGraph = await Scan();
         Blocked(badGraph, "EXPORT_CSHARP_SAVED_CATALOG", false);

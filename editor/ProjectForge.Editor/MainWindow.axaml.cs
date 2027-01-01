@@ -96,6 +96,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        RestoreEditorScheme();
         InitializeLeftRail();
         InstallTransformEditing();
         SpriteTintInputChip.Content = ForgeColorPicker.Swatch(this, SpriteTintInput);
@@ -389,6 +390,57 @@ public partial class MainWindow : Window
     /// <summary>Handles language changes on the welcome screen.</summary>
     private void OnLanguageSelectionChanged(object? sender, SelectionChangedEventArgs e) { if (_changingLanguage || WelcomeLanguageSelector.SelectedItem is not ComboBoxItem item || item.Tag is not string language) return; ApplyLanguage(language); }
     /// <summary>Switches the interface to Russian from Settings.</summary>
+    private static readonly string SchemePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "ProjectForge", "editor-scheme.txt");
+
+    /// <summary>Publish shared shell brushes without changing authored scene or game HUD colors.</summary>
+    private void ApplyEditorScheme(string key)
+    {
+        if (Application.Current is not { } app) return;
+        string[] names = ["ForgeAccent","ForgePaper","ForgeTop","ForgeCard","ForgeLine","ForgeControl","ForgeHover","ForgeSelection"];
+        string[] palette = key switch
+        {
+            "SchemeIce" => ["#84CEFF","#0D1726","#14283D","#1C334B","#345574","#233E5B","#345A7F","#244E71"],
+            "SchemeMint" => ["#75E2BF","#0D191B","#182C2E","#1D3536","#345655","#264342","#375F5B","#245449"],
+            "SchemeLavender" => ["#D2AEFF","#171421","#261F35","#302941","#514261","#3B314D","#57456F","#493465"],
+            _ => ["#FFC070","#111620","#1D2330","#232A35","#353F4E","#2B3442","#3C495C","#493A29"]
+        };
+        for(int i=0;i<names.Length;i++)app.Resources[names[i]]=new SolidColorBrush(Color.Parse(palette[i]));
+        app.Resources["ForgeRail"]=new SolidColorBrush(Color.Parse(palette[2]));
+        foreach(var item in EditorSchemeMenu.Items.OfType<MenuItem>())
+        {
+            bool active=Equals(item.Tag,key);
+            item.Icon=new TextBlock{Text=active?"✓":"●",Foreground=active?Brushes.White:Brushes.Gray};
+        }
+    }
+
+    /// <summary>Ignore obsolete or unreadable preferences and keep the original amber default.</summary>
+    private void RestoreEditorScheme()
+    {
+        string key="SchemeAmber";
+        try
+        {
+            if(File.Exists(SchemePath)&&File.ReadAllText(SchemePath).Trim() is string saved&&
+                EditorSchemeMenu.Items.OfType<MenuItem>().Any(item=>Equals(item.Tag,saved)))key=saved;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){Debug.WriteLine(ex);}
+        ApplyEditorScheme(key);
+    }
+
+    /// <summary>Store the editor preference separately from project files and language settings.</summary>
+    private void OnEditorSchemeClick(object? sender,RoutedEventArgs args)
+    {
+        if(sender is not MenuItem {Tag:string key})return;
+        ApplyEditorScheme(key);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SchemePath)!);
+            var temp=SchemePath+"."+Guid.NewGuid().ToString("N")+".tmp";
+            File.WriteAllText(temp,key);
+            File.Move(temp,SchemePath,true);
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){SetStatus(ex.Message,warning:true);}
+    }
     private void OnRussianLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("ru");
     /// <summary>Switches the interface to English from Settings.</summary>
     private void OnEnglishLanguageClick(object? sender, RoutedEventArgs e) => ApplyLanguage("en");
@@ -403,11 +455,14 @@ public partial class MainWindow : Window
         SpriteAssetSearch.Text = "";
         _refreshingAssets = false;
         CancelSpritePlacement();
+        bool leavingLauncher = WelcomePanel.IsVisible;
         WelcomePanel.IsVisible = !open;
         ProjectWorkspace.IsVisible = open;
         MenuBarBorder.IsVisible = open;
         ToolbarBorder.IsVisible = open;
-        StudioToolsToggle.IsChecked = false;
+        StudioToolStrip.IsVisible = open;
+        if (open && leavingLauncher) WindowState = WindowState.Maximized;
+        else if (!open && WindowState == WindowState.Maximized) WindowState = WindowState.Normal;
         ProjectHierarchyPanel.IsVisible = open;
         ForgeInspectorDock.IsVisible = open;
         OutputPanelBorder.IsVisible = open;

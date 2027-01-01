@@ -45,8 +45,8 @@ public partial class MainWindow
         await ShowProjectAsync(project);
         HierarchyTreeToggle.IsChecked=true;
         RefreshHierarchy(items[0].Id);
-        if (_leftRailMode != LeftRailMode.Hierarchy || StudioToolsToggle.IsChecked == true || WorkspaceTools.IsEffectivelyVisible)
-            throw new Exception("Studio did not open with a clean hierarchy and secondary tools hidden.");
+        if (_leftRailMode != LeftRailMode.Hierarchy || !WorkspaceTools.IsEffectivelyVisible)
+            throw new Exception("Studio did not open with a clean hierarchy and persistent tools visible.");
         await Until(() => MenuBarBorder.Bounds.Height > 0 && Math.Abs(MenuBarBorder.Bounds.Height - ToolbarBorder.Bounds.Height) < 1 &&
             StudioSceneTools.IsEffectivelyVisible && SceneCanvas.Bounds.Height > 0 &&
             SceneHierarchyList.Items.OfType<ForgeSceneEntity>().FirstOrDefault(row => row.Id == items[0].Id) is { } first &&
@@ -258,9 +258,9 @@ public partial class MainWindow
             throw new Exception("Footer navigation or collapse changed scene data.");
         CaptureTestWindow(this,"studio-reference-collapsed");
 
-        StudioToolsToggle.IsChecked = true;
-        await Until(() => WorkspaceTools.IsEffectivelyVisible, "Studio secondary tools could not be revealed.");
-        StudioToolsToggle.IsChecked = false;
+        if(!WorkspaceTools.Children.Contains(WorkspaceGraphTool)||!WorkspaceTools.Children.Contains(WorkspaceHudTool)||
+            WorkspaceTools.Children.Contains(FocusSceneButton)||!FocusSceneButton.IsEffectivelyVisible)
+            throw new Exception("Studio tool placement or scene focus action is wrong.");
         HierarchyFocusToolsToggle.IsChecked = true;
         await Until(() => LeftRailSectionCommands.IsEffectivelyVisible&&SceneSelectionSetsButton.IsEffectivelyVisible&&
             ChangeHierarchyParentButton.IsEffectivelyVisible, "Broad hierarchy commands were not accessible.");

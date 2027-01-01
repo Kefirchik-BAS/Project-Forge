@@ -703,7 +703,11 @@ public static class GraphCompiler
                 _ => throw Error("GRAPH_NODE_TYPE", node.Id, "Unsupported node.")
             };
             bool branch = GraphNodeTypes.IsBranch(node.NodeTypeId) || op is Op.BranchSessionInt or Op.BranchAnimationClip or Op.BranchRay or Op.BranchTileRoute or Op.BranchRay3D or Op.BranchLastContact3D or Op.BranchPersistentContact3D or Op.BranchSensorContact3D or Op.BranchGround3D or Op.BranchSphere3D or Op.BranchArea or Op.BranchJointLength or Op.BranchBodySpeed or Op.BranchLinearSpeed3D or Op.BranchAngularSpeed3D;
-            int next = op is Op.End or Op.ReturnFunction ? -1 : Next(node, branch ? "true" : "out");
+            // A linear action at the end of an event may fall through to the normal -1 stop sentinel.
+            // Entries and both branches still require explicit destinations. Function scope is checked below.
+            int next = op is Op.End or Op.ReturnFunction ? -1 :
+                branch ? Next(node,"true") : op == Op.Entry ? Next(node,"out") :
+                edges.TryGetValue((node.Id,"out"),out int continuationIndex) ? continuationIndex : -1;
             int other = branch ? Next(node, "false") : -1;
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
             string? message = null;
@@ -1501,7 +1505,7 @@ public static class GraphCompiler
             }
             owners[index] = owner;
             var instruction = instructions[index];
-            if (owner == -1 && instruction.Code == Op.ReturnFunction || owner >= 0 && instruction.Code == Op.End)
+            if (owner == -1 && instruction.Code == Op.ReturnFunction || owner >= 0 && instruction.Code != Op.ReturnFunction && instruction.Next < 0)
                 throw Error("GRAPH_FUNCTION_SCOPE", instruction.Node, "Function paths must return; event paths must end.");
             AssignScope(instruction.Next, owner);
             if (instruction.Code != Op.CallFunction) AssignScope(instruction.FalseNext, owner);

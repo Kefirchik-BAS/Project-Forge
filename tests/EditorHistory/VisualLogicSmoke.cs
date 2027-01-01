@@ -214,6 +214,13 @@ internal static class VisualLogicSmoke
         try { _ = GraphJson.Parse("""{"format":"forge-graph","format":"forge-graph"}"""u8); throw new Exception("Duplicate source key accepted"); }
         catch (JsonException) { }
         var graph = GraphJson.Parse(GraphJson.Serialize(blueprint));
+        var withoutStop = graph with {
+            Nodes=graph.Nodes.Where(n=>n.Id!=end.Id).ToArray(),
+            Connections=graph.Connections.Where(edge=>edge.ToNodeId!=end.Id).ToArray()
+        };
+        var implicitStop=GraphCompiler.Compile(withoutStop,new HashSet<Guid>{trigger}).Instantiate();
+        if(implicitStop.Start().Message!="Начало"||implicitStop.ReadInt(variable)!=0)
+            throw new Exception("A terminal action must execute before the implicit stop.");
         var compiled = GraphCompiler.Compile(graph, new HashSet<Guid> { trigger });
         var instance = compiled.Instantiate();
         var second = compiled.Instantiate();

@@ -20,6 +20,18 @@ internal static class EditorLocalization
     private static string _language = "ru";
     private static readonly Dictionary<string, (string Ru, string En)> Dialogs = new()
     {
+            ["EditFindGroup"] = ("Поиск и выделение", "Find and select"),
+            ["EditPinGroup"] = ("Закреплённый объект", "Pinned object"),
+            ["EditBuildGroup"] = ("Группы и копии", "Groups and copies"),
+            ["EditPlaceGroup"] = ("Расположение и размеры", "Arrange and resize"),
+            ["EditLookGroup"] = ("Вид и анимация", "Appearance and animation"),
+            ["EditBodyGroup"] = ("Коллайдеры и физика", "Colliders and physics"),
+            ["EditLogicGroup"] = ("Логика и параметры", "Logic and parameters"),
+            ["EditScheme"] = ("Цветовая схема редактора", "Editor color scheme"),
+            ["SchemeAmber"] = ("Янтарь", "Amber"),
+            ["SchemeIce"] = ("Северное сияние", "Aurora"),
+            ["SchemeMint"] = ("Мята", "Mint"),
+            ["SchemeLavender"] = ("Лаванда", "Lavender"),
             ["StudioMainMenu"] = ("Меню", "Menu"),
             ["StudioEditorBreadcrumb"] = ("/ Редактор", "/ Editor"),
             ["StudioAssetsTab"] = ("Ресурсы", "Assets"),

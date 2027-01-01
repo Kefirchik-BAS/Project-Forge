@@ -11,6 +11,9 @@
       <GradientStop Color="#1D2330" Offset="0"/>
       <GradientStop Color="#1D2330" Offset="1"/>
     </LinearGradientBrush>
+    <SolidColorBrush x:Key="ForgeControl" Color="#2B3442"/>
+    <SolidColorBrush x:Key="ForgeHover" Color="#3C495C"/>
+    <SolidColorBrush x:Key="ForgeSelection" Color="#493A29"/>
     <SolidColorBrush x:Key="ForgeTop" Color="#1D2330"/>
   </Application.Resources>
   <Application.Styles>
@@ -18,15 +21,15 @@
     <Style Selector="Window">
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Foreground" Value="#F2F3F7"/>
-      <Setter Property="Background" Value="{StaticResource ForgePaper}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgePaper}"/>
     </Style>
     <Style Selector="Button">
       <Setter Property="CornerRadius" Value="5"/>
       <Setter Property="Padding" Value="11,6"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
-      <Setter Property="Background" Value="#2B3442"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeControl}"/>
       <Setter Property="Foreground" Value="#F6F6F8"/>
-      <Setter Property="BorderBrush" Value="#414D5E"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeLine}"/>
     </Style>
     <Style Selector="Button.nav">
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -36,18 +39,18 @@
       <Setter Property="Padding" Value="10,9"/>
     </Style>
     <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeAccent}"/>
       <Setter Property="Foreground" Value="#221A1A"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="BorderThickness" Value="0"/>
     </Style>
     <Style Selector="Button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#3C495C"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeHover}"/>
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="BorderBrush" Value="#FFC070"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#FFD395"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeAccent}"/>
       <Setter Property="Foreground" Value="#261A17"/>
     </Style>
     <Style Selector="Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
@@ -55,7 +58,7 @@
       <Setter Property="Foreground" Value="White"/>
     </Style>
     <Style Selector="TextBox">
-      <Setter Property="Background" Value="#111720"/>
+      <Setter Property="Background" Value="{DynamicResource ForgePaper}"/>
       <Setter Property="Foreground" Value="#F7F7FA"/>
       <Setter Property="BorderBrush" Value="#3A4658"/>
       <Setter Property="CornerRadius" Value="5"/>
@@ -74,12 +77,12 @@
       <Setter Property="BorderBrush" Value="#738397"/>
     </Style>
     <Style Selector="TextBox:not(:disabled):not(:error):focus /template/ Border#PART_BorderElement">
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="ComboBox">
-      <Setter Property="Background" Value="#111720"/>
+      <Setter Property="Background" Value="{DynamicResource ForgePaper}"/>
       <Setter Property="Foreground" Value="#F7F7FA"/>
-      <Setter Property="BorderBrush" Value="#414D5E"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeLine}"/>
       <Setter Property="CornerRadius" Value="5"/>
     </Style>
     <Style Selector="ComboBox:not(:disabled)">
@@ -93,16 +96,16 @@
       <Setter Property="Background" Value="#202A37"/>
     </Style>
     <Style Selector="ComboBox:not(:disabled):not(:error):focus-visible /template/ Border#HighlightBackground">
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <!-- Accent indicators also match the Studio panel-selection palette, including mixed group state. -->
     <Style Selector="CheckBox:not(:disabled):checked /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate /template/ Border#NormalRectangle">
-      <Setter Property="Background" Value="{StaticResource ForgeAccent}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="CheckBox:not(:disabled):checked:pointerover /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate:pointerover /template/ Border#NormalRectangle">
-      <Setter Property="Background" Value="#FFD395"/>
-      <Setter Property="BorderBrush" Value="#FFD395"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="CheckBox:not(:disabled):checked:pressed /template/ Border#NormalRectangle, CheckBox:not(:disabled):indeterminate:pressed /template/ Border#NormalRectangle">
       <Setter Property="Background" Value="#D99A60"/>
@@ -114,7 +117,7 @@
     <!-- Real resource, mechanic and graph lists share the graphite work surface, not Fluent's neutral gray. -->
     <Style Selector="ListBox, TreeView">
       <Setter Property="Background" Value="#171E29"/>
-      <Setter Property="BorderBrush" Value="#353F4E"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeLine}"/>
       <Setter Property="Foreground" Value="#E3E8F0"/>
     </Style>
     <Style Selector="ListBoxItem">
@@ -126,35 +129,35 @@
       <Setter Property="Background" Value="#303B4B"/>
     </Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#403327"/>
-      <Setter Property="Foreground" Value="#FFD196"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeSelection}"/>
+      <Setter Property="Foreground" Value="{DynamicResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
       <Setter Property="BorderThickness" Value="3,0,0,0"/>
     </Style>
     <!-- Graphite sections use the same legible states in every editor dialog, including collapsed panels.
          Target only Fluent Expander's exact header; its nested authored controls and content retain their styles. -->
     <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ Border#ToggleButtonBackground">
-      <Setter Property="Background" Value="#252E3C"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeControl}"/>
       <Setter Property="BorderBrush" Value="#3A4658"/>
     </Style>
     <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:pointerover /template/ Border#ToggleButtonBackground">
-      <Setter Property="Background" Value="#344153"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeHover}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:pressed /template/ Border#ToggleButtonBackground">
-      <Setter Property="Background" Value="#493A29"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeSelection}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader:focus-visible /template/ Border#ToggleButtonBackground">
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="Expander:not(:disabled) /template/ ToggleButton#ExpanderHeader /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Foreground" Value="#F2F3F7"/>
     </Style>
     <Style Selector="Border.card">
       <Setter Property="CornerRadius" Value="7"/>
-      <Setter Property="Background" Value="{StaticResource ForgeCard}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeLine}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeCard}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeLine}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Padding" Value="16"/>
     </Style>
@@ -180,35 +183,35 @@
       <Setter Property="MinHeight" Value="27"/>
     </Style>
     <Style Selector="Button.studio-tab.active">
-      <Setter Property="Background" Value="#493A29"/>
-      <Setter Property="BorderBrush" Value="#FFC070"/>
-      <Setter Property="Foreground" Value="#FFD196"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeSelection}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource ForgeAccent}"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
     <Style Selector="GridSplitter:pointerover">
-      <Setter Property="Background" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="GridSplitter">
       <Setter Property="Background" Value="#10151D"/>
     </Style>
     <Style Selector="Button:focus /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="ToggleButton.studio-mode">
-      <Setter Property="Background" Value="#191F29"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeTop}"/>
       <Setter Property="Foreground" Value="#E3E8F0"/>
-      <Setter Property="BorderBrush" Value="#414D5E"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeLine}"/>
       <Setter Property="CornerRadius" Value="5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
     </Style>
     <Style Selector="ToggleButton.studio-mode:checked /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#56402D"/>
-      <Setter Property="Foreground" Value="#FFD196"/>
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="Background" Value="{DynamicResource ForgeSelection}"/>
+      <Setter Property="Foreground" Value="{DynamicResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
     <Style Selector="ToggleButton.studio-mode:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="BorderBrush" Value="{StaticResource ForgeAccent}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource ForgeAccent}"/>
     </Style>
   </Application.Styles>
 </Application>

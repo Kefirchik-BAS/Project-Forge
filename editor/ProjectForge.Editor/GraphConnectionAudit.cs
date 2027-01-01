@@ -55,6 +55,10 @@ internal static class GraphConnectionAudit
         while (pending.TryDequeue(out var node))
             foreach (var target in next[node])
                 if (reached.Add(target)) pending.Enqueue(target);
+        // Only reachable event actions can terminate implicitly. Keep diagnostics for orphan drafts.
+        findings.RemoveAll(f=>f.Type==Kind.MissingOutput&&f.Port=="out"&&f.Node is Guid id&&reached.Contains(id)&&
+            !document.Events.Any(e=>e.EntryNodeId==id)&&nodes[id].NodeTypeId!=GraphNodeTypes.FunctionEntry&&
+            draft.FunctionScope(id) is null&&!document.Connections.Any(edge=>edge.FromNodeId==id&&edge.FromPortId=="out"));
         foreach (var node in document.Nodes)
             if (!reached.Contains(node.Id)) findings.Add(new(Kind.Unreachable, node.Id));
         return findings.ToArray();

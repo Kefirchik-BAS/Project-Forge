@@ -624,7 +624,7 @@ public sealed class GraphInstance
                 switch (instruction.Code)
                 {
                     case Op.CallFunction:
-                        if (depth >= returns.Length || instruction.Next < 0 || instruction.FalseNext < 0)
+                        if (depth >= returns.Length || (depth > 0 && instruction.Next < 0) || instruction.FalseNext < 0)
                             throw new GraphDiagnosticException("GRAPH_FUNCTION", _graph.GraphId, instruction.Node, "Invalid function call or return stack limit.");
                         // Inputs are copied by value; result slots begin at their declared defaults for each call.
                         if(instruction.FunctionBindings is { } bindings)
