@@ -727,6 +727,26 @@ internal sealed partial class SceneGraphDraft
         return (next,node.Id);
     }
 
+    /// <summary>Stage both wiring and binding off-document so validation failures never leave a partial node.</summary>
+    internal Guid AddVariableOperation(Guid variable,string type,int value,Guid? operand,GraphPosition position,
+        (Guid Id,string Port)? output)
+    {
+        if(!Document.Variables.Any(v=>v.Id==variable)||!(IsInteger(type)||type==GraphNodeTypes.MessageInt))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        var next=CreateIsolatedDraft();
+        Guid id;
+        if(output is { } source)
+        {
+            bool linked=Document.Connections.Any(e=>e.FromNodeId==source.Id&&e.FromPortId==source.Port);
+            id=linked?next.InsertOnConnection(source.Id,source.Port,type,position.X,position.Y):
+                next.AppendOnOutput(source.Id,source.Port,type,position.X,position.Y);
+        }
+        else id=next.AddNode(type,position.X,position.Y);
+        next.SetProperties(id,"",variable,value,operandVariable:operand);
+        Change(next.Document);
+        return id;
+    }
+
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
     internal bool CanAppendOnOutput(Guid source,string port,string type)
     {
