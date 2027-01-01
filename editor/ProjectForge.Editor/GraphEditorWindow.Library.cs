@@ -103,8 +103,8 @@ internal sealed partial class GraphEditorWindow
         dialog.Content=layout;
         Guid allReadyId=Guid.NewGuid();
         var builtIn=BuiltInFunctionSources().Select(group=>(Id:group.LabelKey=="GraphFunctionLibraryBuiltIn"?Guid.Empty:Guid.NewGuid(),
-            group.Create,group.LabelKey)).ToArray();
-        var builtInById=builtIn.ToDictionary(group=>group.Id,group=>group.Create);
+            group.Group,group.LabelKey)).ToArray();
+        var builtInById=builtIn.ToDictionary(group=>group.Id,group=>group.Group);
         var sources=new[]{new Choice(_scene.SceneId,T("GraphFunctionLibraryCurrent")),new Choice(Guid.Empty,T("GraphFunctionLibraryBuiltIn"))}
             .Concat(_targets.Select(s=>new Choice(s.SceneId,s.Name)))
             .Concat(builtIn.Where(group=>group.Id!=Guid.Empty).Select(group=>new Choice(group.Id,T(group.LabelKey))))
@@ -128,6 +128,9 @@ internal sealed partial class GraphEditorWindow
             if(parts.Length>1)card.Children.Add(new TextBlock{Text=parts[1],TextWrapping=TextWrapping.Wrap,FontSize=11,Opacity=.75});
             return card;
         });
+        var favoritesOnly=new CheckBox{Name="GraphFunctionLibraryFavoritesOnly",Content=Label(T("GraphReadyFavoritesOnly")),IsVisible=false};
+        var favorite=new Button{Name="GraphFunctionLibraryFavorite",Content=T("StudioQuickFavoriteAdd"),IsVisible=false,IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Left};
+        var favoriteStatus=Label("");favoriteStatus.Name="GraphReadyFavoriteStatus";favoriteStatus.FontSize=11;
         var selectedTitle=new TextBlock{Name="StudioFunctionTitle",Text=T("GraphFunctionLibraryChoose"),FontSize=16,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
         var info=Label("");info.Name="GraphFunctionLibraryInfo";
         var resultCount=Label("");resultCount.Name="GraphFunctionLibraryCount";resultCount.Opacity=.8;
@@ -139,15 +142,31 @@ internal sealed partial class GraphEditorWindow
         importCall.Classes.Add("primary");
         var test=new Button{Name="GraphFunctionLibraryTest",Content=T("GraphFunctionTest"),IsEnabled=false};
         GraphDocument? snapshot=null;
-        Dictionary<Guid,(GraphDocument Document,GraphFunction Function,string Category)>? allReady=null;
+        Dictionary<Guid,(GraphDocument Document,GraphFunction Function,string Category,string Key)>? allReady=null;
+        IReadOnlyDictionary<Guid,string>? readyKeys=null;
         bool showAllReady=false,filtering=false;
         Guid? fileRoot=null;
         GraphFunctionPackage? selected=null;
         bool loading=false;
+        bool IsReadySource()=>showAllReady||readyKeys is not null;
+        string? ReadyKey(Guid id)=>showAllReady?(allReady is not null&&allReady.TryGetValue(id,out var ready)?ready.Key:null):
+            readyKeys is not null&&readyKeys.TryGetValue(id,out var key)?key:null;
+        void FavoriteState()
+        {
+            favoritesOnly.IsVisible=favorite.IsVisible=favoriteStatus.IsVisible=IsReadySource();
+            var key=functions.SelectedItem is Choice choice?ReadyKey(choice.Id):null;
+            favorite.IsEnabled=!loading&&selected is not null&&key is not null;
+            bool active=ReadyFunctionFavorite(key);
+            favorite.Content=T(active?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
+            ToolTip.SetTip(favorite,T(active?"GraphReadyFavoriteRemoveHelp":"GraphReadyFavoriteAddHelp"));
+            favorite.InvalidateMeasure();
+        }
+        string Caption(GraphFunction function,string? key,string? category=null)=>(ReadyFunctionFavorite(key)?"★ ":"")+function.Name+
+            (category is null?"":"\n"+category);
         void Preview()
         {
             selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
-            ClearDetails();
+            ClearDetails();FavoriteState();
             if(functions.SelectedItem is not Choice function)return;
             GraphDocument? chosenSnapshot=snapshot;
             if(showAllReady)
@@ -174,6 +193,7 @@ internal sealed partial class GraphEditorWindow
                     _draft.Document.Connections.Length+selected.Connections.Length<=GraphCompiler.MaxNodes*2;
                 import.IsEnabled=fits;test.IsEnabled=true;saveFile.IsEnabled=!loading&&dialog.StorageProvider.CanSave;
                 importCall.IsEnabled=fits&&_draft.Document.Nodes.Length+selected.Nodes.Length+1<=GraphCompiler.MaxNodes;
+                FavoriteState();
             }
             catch(GraphDiagnosticException error){selected=null;ClearDetails();info.Text=T("GraphFunctionPortableScope")+" · "+error.Code;}
             catch(Exception error){selected=null;ClearDetails();info.Text=error.Message;}
@@ -181,23 +201,24 @@ internal sealed partial class GraphEditorWindow
         void Filter(Guid? previous=null)
         {
             selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
-            ClearDetails();
+            ClearDetails();FavoriteState();
             if(!showAllReady&&snapshot is null)return;
             var terms=(search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            Choice[] items;int total;
+            Choice[] items;int total;bool only=IsReadySource()&&favoritesOnly.IsChecked==true;
             if(showAllReady&&allReady is not null)
             {
                 total=allReady.Count;
-                items=allReady.Values.Where(r=>terms.All(term=>FunctionMatchesTerm(r.Function,term)||
-                    r.Category.Contains(term,StringComparison.OrdinalIgnoreCase)))
-                    .Select(r=>new Choice(r.Function.Id,r.Function.Name+"\n"+r.Category.Split(" · ",StringSplitOptions.None)[^1])).ToArray();
+                items=allReady.Values.Where(r=>(!only||ReadyFunctionFavorite(r.Key))&&terms.All(term=>FunctionMatchesTerm(r.Function,term)||
+                    ContainsPaletteTerm(r.Key,term)||r.Category.Contains(term,StringComparison.OrdinalIgnoreCase)))
+                    .Select(r=>new Choice(r.Function.Id,Caption(r.Function,r.Key,r.Category.Split(" · ",StringSplitOptions.None)[^1]))).ToArray();
             }
             else
             {
                 var declarations=snapshot is not null&&SceneGraphDraft.SupportedFunctions(snapshot.Functions)
                     ?snapshot.Functions.Select(raw=>GraphFunction.TryRead(raw,out var f)?f!:throw new InvalidDataException()).Where(f=>fileRoot is null||f.Id==fileRoot).ToArray():[];
                 total=declarations.Length;
-                items=declarations.Where(f=>terms.All(term=>FunctionMatchesTerm(f,term))).Select(f=>new Choice(f.Id,f.Name)).ToArray();
+                items=declarations.Where(f=>(!only||ReadyFunctionFavorite(ReadyKey(f.Id)))&&terms.All(term=>FunctionMatchesTerm(f,term)||
+                    ContainsPaletteTerm(ReadyKey(f.Id)??"",term))).Select(f=>new Choice(f.Id,Caption(f,ReadyKey(f.Id)))).ToArray();
             }
             resultCount.Text=EditorLocalization.Format("StudioFunctionCatalogCount",items.Length,total);
             filtering=true;
@@ -207,39 +228,51 @@ internal sealed partial class GraphEditorWindow
                 functions.SelectedItem=items.FirstOrDefault(c=>c.Id==previous)??items.FirstOrDefault();
             }
             finally{filtering=false;}
-            if(items.Length==0)info.Text=T(total==0?"GraphFunctionLibraryEmpty":"GraphFunctionLibraryNoMatches");
+            if(items.Length==0){info.Text=T(total==0?"GraphFunctionLibraryEmpty":"GraphFunctionLibraryNoMatches");FavoriteState();}
             else Preview();
         }
-        void Show(GraphDocument? document,Guid? root=null)
+        void Show(GraphDocument? document,Guid? root=null,IReadOnlyDictionary<Guid,string>? keys=null)
         {
             ClearDetails();
-            showAllReady=false;snapshot=document;fileRoot=root;selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
-            if(document is null){functions.ItemsSource=Array.Empty<Choice>();resultCount.Text="";info.Text=T("GraphFunctionLibraryEmpty");return;}
+            showAllReady=false;snapshot=document;fileRoot=root;readyKeys=keys;selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
+            if(document is null){functions.ItemsSource=Array.Empty<Choice>();resultCount.Text="";info.Text=T("GraphFunctionLibraryEmpty");FavoriteState();return;}
             Filter();
+        }
+        void ShowBuiltIn(GraphFunctionRecipeCatalog.Group group)
+        {
+            var source=GraphFunctionRecipeCatalog.CreateSnapshot(group);Show(source.Document,keys:source.Keys);
         }
         // Keep each function in its own legal-size catalog rather than constructing one oversized graph.
         void ShowAll()
         {
             allReady??=BuiltInFunctionGroups().SelectMany(group=>
                 new SceneGraphDraft(group.Document,[]).LocalFunctions().Select(function=>
-                    (Document:group.Document,Function:function,Category:T(group.LabelKey))))
+                    (Document:group.Document,Function:function,Category:T(group.LabelKey),Key:group.Keys[function.Id])))
                     .ToDictionary(row=>row.Function.Id);
-            snapshot=null;fileRoot=null;showAllReady=true;Filter((functions.SelectedItem as Choice)?.Id);
+            snapshot=null;fileRoot=null;readyKeys=null;showAllReady=true;Filter((functions.SelectedItem as Choice)?.Id);
         }
         functions.SelectionChanged+=(_,_)=>{if(!filtering)Preview();};
+        favoritesOnly.IsCheckedChanged+=(_,_)=>{if(!loading&&IsReadySource())Filter((functions.SelectedItem as Choice)?.Id);};
+        favorite.Click+=(_,_)=>
+        {
+            if(loading||selected is null||!favorite.IsEnabled||functions.SelectedItem is not Choice row||
+                row.Id!=selected.RootId||ReadyKey(row.Id) is not { } key)return;
+            try{ToggleReadyFunctionFavorite(key);Filter(row.Id);favoriteStatus.Text=T("StudioQuickFavoriteSaved");}
+            catch(Exception error){favoriteStatus.Text=error.Message;}
+        };
         search.PropertyChanged+=(_,change)=>
         {if(change.Property==TextBox.TextProperty&&!loading)Filter((functions.SelectedItem as Choice)?.Id);};
         sourcePicker.SelectionChanged+=(_,_)=>
         {
-            snapshot=null;showAllReady=false;fileRoot=null;fileStatus.Text="";resultCount.Text="";selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
-            info.Text="";ClearDetails();load.IsEnabled=!loading;
+            snapshot=null;showAllReady=false;fileRoot=null;readyKeys=null;favoriteStatus.Text="";fileStatus.Text="";resultCount.Text="";selected=null;functions.ItemsSource=Array.Empty<Choice>();import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;
+            info.Text="";ClearDetails();FavoriteState();load.IsEnabled=!loading;
             // In-memory sources need no separate loading step. Saved scenes still require explicit reading.
             if(!loading&&sourcePicker.SelectedItem is Choice choice)
             {
                 try
                 {
                     if(choice.Id==allReadyId)ShowAll();
-                    else if(builtInById.TryGetValue(choice.Id,out var create))Show(create());
+                    else if(builtInById.TryGetValue(choice.Id,out var group))ShowBuiltIn(group);
                     else if(choice.Id==_scene.SceneId)Show(_draft.Document);
                 }
                 catch(Exception error){info.Text=error.Message;}
@@ -248,13 +281,14 @@ internal sealed partial class GraphEditorWindow
         load.Click+=async(_,_)=>
         {
             if(loading||sourcePicker.SelectedItem is not Choice source)return;
-            loading=true;load.IsEnabled=false;sourcePicker.IsEnabled=false;openFile.IsEnabled=false;fileStatus.Text="";resultCount.Text="";snapshot=null;showAllReady=false;fileRoot=null;functions.ItemsSource=Array.Empty<Choice>();
+            loading=true;load.IsEnabled=false;sourcePicker.IsEnabled=false;openFile.IsEnabled=false;fileStatus.Text="";resultCount.Text="";snapshot=null;showAllReady=false;fileRoot=null;readyKeys=null;functions.ItemsSource=Array.Empty<Choice>();
             selected=null;import.IsEnabled=false;importCall.IsEnabled=false;test.IsEnabled=false;saveFile.IsEnabled=false;info.Text=T("GraphFunctionLibraryLoading");
-            ClearDetails();
+            ClearDetails();FavoriteState();
             try
             {
                 if(source.Id==allReadyId){ShowAll();return;}
-                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:builtInById.TryGetValue(source.Id,out var create)?create():
+                if(builtInById.TryGetValue(source.Id,out var group)){ShowBuiltIn(group);return;}
+                GraphDocument? document=source.Id==_scene.SceneId?_draft.Document:
                     (await ProjectService.ReadSceneGraphSourceAsync(_project,_targets.Single(s=>s.SceneId==source.Id)))?.Document;
                 if(dialog.IsVisible)Show(document);
             }
@@ -305,12 +339,12 @@ internal sealed partial class GraphEditorWindow
         var sourcesActions=new WrapPanel{Margin=new Thickness(0,2)};
         sourcesActions.Children.Add(load);sourcesActions.Children.Add(openFile);
         var leftHeader=new StackPanel{Spacing=5,Children={Label(T("GraphFunctionLibrarySource")),sourcePicker,sourcesActions,
-            fileStatus,search,resultCount}};
+            fileStatus,search,favoritesOnly,resultCount}};
         var left=new Grid{RowDefinitions=new RowDefinitions("Auto,*"),RowSpacing=8};
         left.Children.Add(leftHeader);Grid.SetRow(functions,1);left.Children.Add(functions);
         var catalog=StudioDialog.Section(T("GraphFunctionLibraryChoose"),left);catalog.Name="StudioFunctionCatalog";
         var right=new Grid{Name="StudioFunctionDetails",RowDefinitions=new("Auto,*"),RowSpacing=6};
-        right.Children.Add(StudioSurface(selectedTitle));
+        right.Children.Add(StudioSurface(new StackPanel{Spacing=4,Children={selectedTitle,favorite,favoriteStatus}}));
         var detailScroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
             Content=new StackPanel{Spacing=9,Children={StudioSurface(info),flowSurface}}};
         Grid.SetRow(detailScroll,1);right.Children.Add(detailScroll);

@@ -95,10 +95,11 @@ internal sealed partial class GraphEditorWindow
             {
                 if (eventsOnly) return PaletteChoices(1,query);
                 var standard=index==readyCategory?[]:PaletteChoices(index,query);
-                if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory)return standard;
+                bool favorites=index==PaletteCategories.Length-1;
+                if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory&&!favorites)return standard;
                 var terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-                return standard.Concat(ready.Where(item=>terms.All(term=>ContainsPaletteTerm(item.Label,term)||
-                    FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
+                return standard.Concat(ready.Where(item=>(!favorites||ReadyFunctionFavorite(item.ReadyKey))&&terms.All(term=>ContainsPaletteTerm(item.Label,term)||
+                    FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(item.ReadyKey??"",term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
             }
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"), Width = 760, Height = 550,
                 MinWidth = 570, MinHeight = 380, WindowStartupLocation = WindowStartupLocation.CenterOwner };
@@ -120,6 +121,10 @@ internal sealed partial class GraphEditorWindow
             roleFilter.SelectedIndex=0;
             var portPreview = new WrapPanel { Name="StudioQuickPorts", Orientation=Orientation.Horizontal };
             var list = new ListBox { Name = "GraphQuickAddResults" };
+            bool IsFavorite(PaletteChoice choice)=>choice.Ready is not null?ReadyFunctionFavorite(choice.ReadyKey):
+                choice.Function is null&&_workspace.Favorites.Contains(choice.Type);
+            bool CanFavorite(PaletteChoice? choice)=>choice is {Ready:not null,ReadyKey:not null}||
+                choice is {Function:null}&&SceneGraphDraft.Types.Contains(choice.Type);
             list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<QuickPaletteRow>((row,_)=>{
                 if(row is null)return null;
                 var kind=StudioCardRole(row.Choice.Type,GraphNodeTypes.Ports(row.Choice.Type).Any(port=>port.Id=="false"));
@@ -128,7 +133,7 @@ internal sealed partial class GraphEditorWindow
                     ColumnDefinitions=new("20,*"),ColumnSpacing=6};
                 card.Children.Add(new TextBlock{Text=StudioCardGlyph(kind),Foreground=Brush.Parse(colors.Item2),FontWeight=FontWeight.SemiBold});
                 var title=new StackPanel{Spacing=2};
-                title.Children.Add(new TextBlock{Text=(row.Choice.Function is null&&_workspace.Favorites.Contains(row.Choice.Type)?"★  ":"")+row.Choice.Label,FontWeight=FontWeight.SemiBold,
+                title.Children.Add(new TextBlock{Text=(IsFavorite(row.Choice)?"★  ":"")+row.Choice.Label,FontWeight=FontWeight.SemiBold,
                     TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
                 title.Children.Add(new TextBlock{Text=row.Choice.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(row.Choice.Type)]),
                     FontSize=11,Foreground=Brush.Parse("#B4C1D3")});
@@ -175,10 +180,11 @@ internal sealed partial class GraphEditorWindow
                 add.IsEnabled = selected is not null && CurrentResults();
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
-                favorite.IsEnabled=selected is {Function:null}&&CurrentResults()&&SceneGraphDraft.Types.Contains(selected.Type);
-                bool isFavorite=selected is not null&&_workspace.Favorites.Contains(selected.Type);
+                favorite.IsEnabled=CurrentResults()&&CanFavorite(selected);
+                bool isFavorite=selected is not null&&IsFavorite(selected);
                 favorite.Content=T(isFavorite?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
-                ToolTip.SetTip(favorite,T(isFavorite?"StudioQuickFavoriteRemoveHelp":"StudioQuickFavoriteHelp"));
+                ToolTip.SetTip(favorite,T(selected?.Ready is not null?(isFavorite?"GraphReadyFavoriteRemoveHelp":"GraphReadyFavoriteAddHelp"):
+                    isFavorite?"StudioQuickFavoriteRemoveHelp":"StudioQuickFavoriteHelp"));
                 favorite.InvalidateMeasure();favorite.InvalidateVisual();
                 selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
                 PreviewPorts(selected);
@@ -222,15 +228,18 @@ internal sealed partial class GraphEditorWindow
             list.SelectionChanged += (_, _) => UpdateDetails();
             favorite.Click+=(_,_)=>{
                 if(!CurrentResults()){Rebuild();return;}
-                if(list.SelectedItem is not QuickPaletteRow row||row.Choice.Function is not null||!favorite.IsEnabled||
-                    !SceneGraphDraft.Types.Contains(row.Choice.Type))return;
+                if(list.SelectedItem is not QuickPaletteRow row||!favorite.IsEnabled||!CanFavorite(row.Choice))return;
                 try
                 {
-                    var updatedFavorites=_workspace.Favorites.ToHashSet(StringComparer.Ordinal);
-                    if(!updatedFavorites.Add(row.Choice.Type))updatedFavorites.Remove(row.Choice.Type);
-                    var updated=_workspace with{Favorites=updatedFavorites.Order(StringComparer.Ordinal).ToArray()};
-                    updated.Save();_workspace=updated;
-                    _refreshPaletteAfterFavorite?.Invoke();Rebuild();favoriteStatus.Text=T("StudioQuickFavoriteSaved");
+                    if(row.Choice.Ready is not null&&row.Choice.ReadyKey is { } key)ToggleReadyFunctionFavorite(key);
+                    else
+                    {
+                        var updatedFavorites=_workspace.Favorites.ToHashSet(StringComparer.Ordinal);
+                        if(!updatedFavorites.Add(row.Choice.Type))updatedFavorites.Remove(row.Choice.Type);
+                        var updated=_workspace with{Favorites=updatedFavorites.Order(StringComparer.Ordinal).ToArray()};
+                        updated.Save();_workspace=updated;_refreshPaletteAfterFavorite?.Invoke();
+                    }
+                    Rebuild();favoriteStatus.Text=T("StudioQuickFavoriteSaved");
                 }
                 catch(Exception error){favoriteStatus.Text=error.Message;}
             };

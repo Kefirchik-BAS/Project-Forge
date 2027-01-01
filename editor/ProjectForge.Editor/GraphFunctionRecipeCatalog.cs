@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 /// <summary>Editable, parameter-only starter functions. They are ordinary graph declarations, not special engine operations.</summary>
 internal static class GraphFunctionRecipeCatalog
 {
-    private enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial, Timing, Numbers }
+    internal enum Group { Basic, Resources, States, Motion, Progression, Interface, Character, Commerce, Decisions, Spatial, Timing, Numbers }
     /// <summary>One expected total for the whole ready-function library and its window regression.</summary>
     internal const int TotalReadyFunctionCount=78;
     /// <summary>Build a verified catalog graph; each function is imported through the same portable closure path as a saved scene.</summary>
@@ -45,7 +45,22 @@ internal static class GraphFunctionRecipeCatalog
     /// <summary>Checked integer arithmetic and fair distribution for reusable game parameters.</summary>
     internal static GraphDocument CreateNumbers()=>CreateCore(Group.Numbers);
 
-    private static GraphDocument CreateCore(Group group)
+    internal sealed record Snapshot(GraphDocument Document,IReadOnlyDictionary<Guid,string> Keys);
+    /// <summary>Expose language-independent catalog keys without making runtime function IDs permanent or changing package remapping.</summary>
+    internal static Snapshot CreateSnapshot(Group group)
+    {
+        var keys=new Dictionary<Guid,string>();
+        var graph=CreateCore(group,keys);
+        if(keys.Count!=graph.Functions.Length||keys.Values.Any(key=>!ValidStableKey(key))||
+            keys.Values.Distinct(StringComparer.Ordinal).Count()!=keys.Count)
+            throw new InvalidDataException(EditorLocalization.Get("GraphReadyDuplicateKey"));
+        return new(graph,keys);
+    }
+    /// <summary>Only bounded catalog labels are stored in local preferences. A key is used only when present in an actual source snapshot.</summary>
+    internal static bool ValidStableKey(string? key)=>key is {Length:>11 and <=100}&&
+        key.StartsWith("GraphRecipe",StringComparison.Ordinal)&&key.All(char.IsAsciiLetterOrDigit);
+
+    private static GraphDocument CreateCore(Group group,Dictionary<Guid,string>? keys=null)
     {
         string T(string key)=>EditorLocalization.Get(key);
         var functions=new List<GraphFunction>();
@@ -64,7 +79,7 @@ internal static class GraphFunctionRecipeCatalog
         GraphFunction Declare(string name,string description,GraphNode entry,GraphFunctionParameter[] inputs,GraphFunctionParameter[] outputs)
         {
             var function=new GraphFunction(Guid.NewGuid(),T(name),entry.Id,T(description)){Inputs=inputs,Outputs=outputs};
-            functions.Add(function);notes.Add(entry.Id,T(description));return function;
+            functions.Add(function);notes.Add(entry.Id,T(description));keys?.Add(function.Id,name);return function;
         }
         GraphNode Set(Guid destination,Guid source,int column,double row)=>Node(GraphNodeTypes.SetInt,40+column*330,row,
             ("variable_id",destination),("operand_variable_id",source));

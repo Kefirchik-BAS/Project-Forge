@@ -11,25 +11,49 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     /// <summary>One lazy catalog registry for standalone libraries and connected function palettes.</summary>
-    private static IEnumerable<(Func<GraphDocument> Create,string LabelKey)> BuiltInFunctionSources()
+    private static IEnumerable<(GraphFunctionRecipeCatalog.Group Group,string LabelKey)> BuiltInFunctionSources()
     {
-        yield return (GraphFunctionRecipeCatalog.Create,"GraphFunctionLibraryBuiltIn");
-        yield return (GraphFunctionRecipeCatalog.CreateGameplay,"GraphFunctionLibraryGameplay");
-        yield return (GraphFunctionRecipeCatalog.CreateStates,"GraphFunctionLibraryStates");
-        yield return (GraphFunctionRecipeCatalog.CreateMotion,"GraphFunctionLibraryMotion");
-        yield return (GraphFunctionRecipeCatalog.CreateProgression,"GraphFunctionLibraryProgression");
-        yield return (GraphFunctionRecipeCatalog.CreateInterface,"GraphFunctionLibraryInterface");
-        yield return (GraphFunctionRecipeCatalog.CreateCharacter,"GraphFunctionLibraryCharacter");
-        yield return (GraphFunctionRecipeCatalog.CreateCommerce,"GraphFunctionLibraryCommerce");
-        yield return (GraphFunctionRecipeCatalog.CreateDecisions,"GraphFunctionLibraryDecisions");
-        yield return (GraphFunctionRecipeCatalog.CreateSpatial,"GraphFunctionLibrarySpatial");
-        yield return (GraphFunctionRecipeCatalog.CreateTiming,"GraphFunctionLibraryTiming");
-        yield return (GraphFunctionRecipeCatalog.CreateNumbers,"GraphFunctionLibraryNumbers");
+        yield return (GraphFunctionRecipeCatalog.Group.Basic,"GraphFunctionLibraryBuiltIn");
+        yield return (GraphFunctionRecipeCatalog.Group.Resources,"GraphFunctionLibraryGameplay");
+        yield return (GraphFunctionRecipeCatalog.Group.States,"GraphFunctionLibraryStates");
+        yield return (GraphFunctionRecipeCatalog.Group.Motion,"GraphFunctionLibraryMotion");
+        yield return (GraphFunctionRecipeCatalog.Group.Progression,"GraphFunctionLibraryProgression");
+        yield return (GraphFunctionRecipeCatalog.Group.Interface,"GraphFunctionLibraryInterface");
+        yield return (GraphFunctionRecipeCatalog.Group.Character,"GraphFunctionLibraryCharacter");
+        yield return (GraphFunctionRecipeCatalog.Group.Commerce,"GraphFunctionLibraryCommerce");
+        yield return (GraphFunctionRecipeCatalog.Group.Decisions,"GraphFunctionLibraryDecisions");
+        yield return (GraphFunctionRecipeCatalog.Group.Spatial,"GraphFunctionLibrarySpatial");
+        yield return (GraphFunctionRecipeCatalog.Group.Timing,"GraphFunctionLibraryTiming");
+        yield return (GraphFunctionRecipeCatalog.Group.Numbers,"GraphFunctionLibraryNumbers");
     }
 
     /// <summary>Materialize ready function definitions only when the chosen library needs them.</summary>
-    private static IEnumerable<(GraphDocument Document,string LabelKey)> BuiltInFunctionGroups()=>
-        BuiltInFunctionSources().Select(group=>(group.Create(),group.LabelKey));
+    private static IEnumerable<(GraphDocument Document,string LabelKey,IReadOnlyDictionary<Guid,string> Keys)> BuiltInFunctionGroups()
+    {
+        var seen=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var group in BuiltInFunctionSources())
+        {
+            var snapshot=GraphFunctionRecipeCatalog.CreateSnapshot(group.Group);
+            if(snapshot.Keys.Values.Any(key=>!seen.Add(key)))throw new InvalidDataException(T("GraphReadyDuplicateKey"));
+            yield return (snapshot.Document,group.LabelKey,snapshot.Keys);
+        }
+    }
+
+    /// <summary>Favorite the source recipe identity, never an imported or localized function name.</summary>
+    private bool ReadyFunctionFavorite(string? key)=>key is not null&&_workspace.ReadyFunctionFavorites.Contains(key,StringComparer.Ordinal);
+    private void ToggleReadyFunctionFavorite(string key)
+    {
+        if(!GraphFunctionRecipeCatalog.ValidStableKey(key))throw new InvalidOperationException(T("GraphFunctionLibraryChoose"));
+        var favorites=_workspace.ReadyFunctionFavorites.ToHashSet(StringComparer.Ordinal);
+        if(!favorites.Remove(key))
+        {
+            if(favorites.Count>=256)throw new InvalidOperationException(T("GraphReadyFavoriteLimit"));
+            favorites.Add(key);
+        }
+        var updated=_workspace with{ReadyFunctionFavorites=favorites.Order(StringComparer.Ordinal).ToArray()};
+        updated.Save();_workspace=updated;
+        _refreshPaletteAfterFavorite?.Invoke();
+    }
 
     /// <summary>Capture one library snapshot for each authoring palette; reuse the same package identity across rule cards.</summary>
     private PaletteChoice[] BuiltInFunctionChoices()
@@ -38,7 +62,7 @@ internal sealed partial class GraphEditorWindow
         return BuiltInFunctionGroups().SelectMany(group=>
             new SceneGraphDraft(group.Document,[]).LocalFunctions().Select(f=>GraphFunctionPackage.Capture(group.Document,f.Id))
                 .Select(package=>new PaletteChoice(GraphNodeTypes.CallFunction,group.LabelKey=="GraphFunctionLibraryBuiltIn"?
-                    package.Root.Name:T(group.LabelKey)+" · "+package.Root.Name,package.Root,package))).ToArray();
+                    package.Root.Name:T(group.LabelKey)+" · "+package.Root.Name,package.Root,package,group.Keys[package.RootId]))).ToArray();
     }
 
     /// <summary>Show only packages that fit the selected route.</summary>

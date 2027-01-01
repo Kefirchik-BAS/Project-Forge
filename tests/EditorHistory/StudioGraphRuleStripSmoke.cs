@@ -443,6 +443,7 @@ public partial class MainWindow
                 throw new Exception("Object workspace navigation changed the authored graph.");
 
             // The common function catalog preserves the exact package identity while browsing and cancelling.
+            bool functionWasFavorite=false;
             Click(Find<Button>(window,"GraphFunctionLibrary"));
             Window? functionCatalog=null;
             for(int i=0;i<100&&functionCatalog is null;i++)
@@ -473,6 +474,35 @@ public partial class MainWindow
                     Find<TextBlock>(functionCatalog,"GraphFunctionLibraryCount").Text!=EditorLocalization.Format("StudioFunctionCatalogCount",functionList.ItemCount,readyFunctionCount)||
                     !Find<StackPanel>(functionCatalog,"GraphFunctionLibraryFlow").IsEffectivelyVisible)
                     throw new Exception("Studio function catalog did not show the selected ready package and exact preview.");
+                var functionFavorite=Find<Button>(functionCatalog,"GraphFunctionLibraryFavorite");
+                var onlyFavorites=Find<CheckBox>(functionCatalog,"GraphFunctionLibraryFavoritesOnly");
+                var librarySource=Find<ComboBox>(functionCatalog,"GraphFunctionLibrarySource");
+                functionWasFavorite=Equals(functionFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove"));
+                if(!functionFavorite.IsEnabled||!onlyFavorites.IsEffectivelyVisible)throw new Exception("Ready function favorite controls are unavailable.");
+                if(!functionWasFavorite)Click(functionFavorite);
+                onlyFavorites.IsChecked=true;
+                var allReadySource=librarySource.SelectedItem;
+                string firstRow=functionList.SelectedItem?.ToString()??"";
+                if(!firstRow.StartsWith("★ ",StringComparison.Ordinal)||
+                    !Equals(functionFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove")))
+                    throw new Exception("Ready function could not be favorited.");
+                // Each source creates new function UUIDs. The same stable recipe key must survive the change.
+                librarySource.SelectedItem=librarySource.Items.Cast<object>().Single(item=>
+                    item.ToString()==EditorLocalization.Get("GraphFunctionLibraryBuiltIn"));
+                functionSearch.Text="GraphRecipeWrap";
+                await Task.Delay(60);
+                if(functionList.ItemCount!=1||functionList.SelectedItem?.ToString()?.StartsWith("★ ",StringComparison.Ordinal)!=true||
+                    !functionTitle.Text!.Contains(EditorLocalization.Get("GraphRecipeWrap")))
+                    throw new Exception("Favorite did not follow the exact built-in recipe across fresh source UUIDs.");
+                librarySource.SelectedItem=librarySource.Items.Cast<object>().Single(item=>
+                    item.ToString()==EditorLocalization.Get("GraphFunctionLibraryCurrent"));
+                if(functionFavorite.IsVisible||onlyFavorites.IsVisible)
+                    throw new Exception("Local authored functions were incorrectly offered ready-catalog favorites.");
+                librarySource.SelectedItem=allReadySource;
+                functionSearch.Text=EditorLocalization.Get("GraphRecipeWrap");onlyFavorites.IsChecked=false;
+                await Task.Delay(80);
+                if(!functionImport.IsEnabled||!Equals(functionFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove")))
+                    throw new Exception("Returning to all ready functions lost the favorite or package.");
                 CaptureTestWindow(functionCatalog,"studio-functions-catalog");
                 Click(Find<Button>(functionCatalog,"GraphFunctionLibraryTest"));
                 Window? tester=null;
@@ -507,6 +537,45 @@ public partial class MainWindow
             finally{functionCatalog.Close();}
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Browsing the function catalog changed the authored scene graph.");
+
+            // The same favorite is directly available on a connected rule route, not just in the separate library.
+            Click(edit);await Task.Delay(50);
+            var activeRuleRows=Find<ListBox>(window,"GraphRuleRows");
+            activeRuleRows.SelectedItem=activeRuleRows.Items.OfType<ListBoxItem>().Single(item=>
+                item.Tag is GraphRuleProjection.Step step&&step.Node==timer);
+            await Task.Delay(50);Click(Find<Button>(window,"GraphRuleInsertAfter"));
+            Window? readyPalette=null;
+            for(int i=0;i<100&&readyPalette is null;i++)
+            {
+                readyPalette=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow");
+                if(readyPalette is null)await Task.Delay(20);
+            }
+            if(readyPalette is null)throw new Exception("Connected favorite function palette did not open.");
+            try
+            {
+                await Task.Delay(60);
+                var readyCategory=Find<ComboBox>(readyPalette,"GraphQuickAddCategory");
+                readyCategory.SelectedItem=readyCategory.Items.Cast<object>().Single(item=>item.ToString()==EditorLocalization.Get("GraphFavorites"));
+                Find<TextBox>(readyPalette,"GraphQuickAddSearch").Text="GraphRecipeWrap";
+                var readyResults=Find<ListBox>(readyPalette,"GraphQuickAddResults");
+                var readyFavorite=Find<Button>(readyPalette,"StudioQuickAddFavorite");
+                await Task.Delay(80);
+                if(readyResults.ItemCount!=1||!Find<Button>(readyPalette,"GraphQuickAddConfirm").IsEnabled||
+                    !Equals(readyFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove")))
+                    throw new Exception("Connected palette did not share ready recipe favorites.");
+                CaptureTestWindow(readyPalette,"studio-functions-favorite-connected");
+                if(!functionWasFavorite)
+                {
+                    Click(readyFavorite);
+                    if(readyResults.ItemCount!=0||Find<Button>(readyPalette,"GraphQuickAddConfirm").IsEnabled)
+                        throw new Exception("Removing the favorite retained a stale connected insertion.");
+                }
+            }
+            finally{readyPalette.Close();}
+            Find<ToggleButton>(window,"GraphStudioGraphToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Favoriting a ready function changed the graph.");
 
             // Creation is on the same declaration surface: only the selected declaration type is offered.
             if (dockToggle.IsChecked!=true) dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
