@@ -6048,11 +6048,11 @@ public partial class MainWindow
         catch (OperationCanceledException) { }
         var dialog = new ProjectInspectionWindow(_ => Task.FromResult(report));
         dialog.Show(this);
-        for (int attempt = 0; attempt < 30 && ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
+        for (int attempt = 0; attempt < 30 && (dialog.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x => x.Name == "InspectionReport")?.Text?.Contains("PI_SPRITE_MISSING") != true); attempt++)
             await Task.Delay(20);
         try
         {
-            if ((dialog.Content as DockPanel)?.Children.OfType<TextBox>().Single().Text?.Contains("PI_SPRITE_MISSING") != true)
+            if (dialog.GetVisualDescendants().OfType<TextBox>().SingleOrDefault(x => x.Name == "InspectionReport")?.Text?.Contains("PI_SPRITE_MISSING") != true)
                 throw new Exception("Inspection dialog did not display count and diagnostics");
             T Find<T>(string name) where T:Control=>dialog.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             var search=Find<TextBox>("InspectionSearch");var codes=Find<ComboBox>("InspectionCode");var text=Find<TextBox>("InspectionReport");
