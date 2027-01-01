@@ -150,6 +150,16 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            Click(Find<Button>("UserEventCatalog"));
+            for(int wait=0;wait<100&&!window.OwnedWindows.Any(w=>w.Name=="EventShelfWindow");wait++)await Task.Delay(30);
+            var shelf=window.OwnedWindows.Single(w=>w.Name=="EventShelfWindow");
+            await Task.Delay(100);
+            var searchEvent=shelf.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="EventSearch");
+            searchEvent.Text="Trade";
+            await Task.Delay(100);
+            var savedEvents=shelf.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="EventCatalogList");
+            if(savedEvents.ItemCount!=1)throw new Exception("Saved event search did not isolate the project script");
+            CaptureTestWindow(shelf,"studio-graph-user-events");shelf.Close();await Task.Delay(80);
             string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
             string Constant(int v)=>EditorLocalization.Format("GraphIntConstant",v.ToString(System.Globalization.CultureInfo.InvariantCulture));
             string setSummary="Int32 · "+Constant(5)+" → "+Variable("Очки");

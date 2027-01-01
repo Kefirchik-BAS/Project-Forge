@@ -61,6 +61,38 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Expose declaration edits on the entry and on every call. Used parameters retain the model's removal guard.</summary>
     private void InstallEventCommands(GraphNode node,Border card,TextBlock summary,ContextMenu menu)
     {
+        var functions=_draft.LocalFunctions();
+        if(functions.Length>0)
+        {
+            var routes=new MenuItem{Header=T("EventOnBranch")};
+            foreach(var port in GraphNodeTypes.Ports(node.NodeTypeId).Where(p=>p.Direction=="output"&&p.DataType=="Flow"))
+            {
+                if(!_draft.CanInsertOnConnection(node.Id,port.Id,GraphNodeTypes.CallFunction))continue;
+                var branch=new MenuItem{Header=PortLabel(port.Id)};
+                foreach(var target in functions.OrderBy(f=>f.Name))
+                {
+                    var item=new MenuItem{Header=target.Name};
+                    item.Click+=(_,_)=>TryEdit(()=>{
+                        var edge=_draft.Document.Connections.Single(e=>e.FromNodeId==node.Id&&e.FromPortId==port.Id);
+                        var to=_draft.Find(edge.ToNodeId)!;
+                        var pos=FindFreePosition((node.Position.X+to.Position.X)/2,(node.Position.Y+to.Position.Y)/2,
+                            NodeWidth(GraphNodeTypes.CallFunction),Math.Max(320,NodeHeight(GraphNodeTypes.CallFunction)));
+                        _selected=_draft.InsertOnConnection(node.Id,port.Id,GraphNodeTypes.CallFunction,pos.X,pos.Y,target.Id);
+                        _groupNodes.Clear();_armed=null;Refresh();FocusNode(_selected.Value);
+                    });
+                    branch.Items.Add(item);
+                }
+                routes.Items.Add(branch);
+            }
+            if(routes.Items.Count>0)menu.Items.Add(routes);
+        }
+        if(SceneGraphDraft.IsInteger(node.NodeTypeId)||GraphNodeTypes.IsSessionDirect(node.NodeTypeId))
+        {
+            var edit=new MenuItem{Header=T("EventEdit"),Name="EventValueEditor"};
+            edit.Click+=(_,_)=>Dispatcher.UIThread.Post(()=>TryEdit(()=>EditActionFields(card,node)));
+            menu.Items.Add(edit);
+            return;
+        }
         bool call=node.NodeTypeId==GraphNodeTypes.CallFunction;
         if(!call&&node.NodeTypeId!=GraphNodeTypes.FunctionEntry)return;
         var fn=_draft.LocalFunctions().FirstOrDefault(f=>call?f.Id==SceneGraphDraft.ReadId(node,"function_id"):f.EntryNodeId==node.Id);
@@ -99,6 +131,58 @@ internal sealed partial class GraphEditorWindow
         menu.Items.Add(fields);
         menu.Items.Add(Command(T("EventCall"),()=>InsertEventCall(fn.Id)));
         menu.Items.Add(Command(T("EventPublish"),async()=>await SaveEventAsync(fn)));
+    }
+
+    /// <summary>Bind the destination and operand together. Opening the flyout never changes the graph.</summary>
+    private void EditActionFields(Border card,GraphNode node)
+    {
+        if(!ReferenceEquals(_draft.Find(node.Id),node))return;
+        var source=_draft.Document;
+        var panel=new StackPanel{Spacing=6,Width=280};
+        var popup=new Flyout{Content=new ScrollViewer{Content=panel,MaxHeight=390}};
+        panel.Children.Add(Label(NodeLabel(node.NodeTypeId)+" · Int32",true));
+        var variables=_draft.VariablesForNode(node.Id).Where(v=>v.DataType=="Int32").Select(v=>new Choice(v.Id,v.Name)).ToArray();
+        var target=new ComboBox{ItemsSource=variables,SelectedIndex=Array.FindIndex(variables,v=>v.Id==SceneGraphDraft.ReadId(node,"variable_id"))};
+        bool session=GraphNodeTypes.IsSessionDirect(node.NodeTypeId);
+        var key=new TextBox{Text=SceneGraphDraft.ReadValue(node,"key"),MaxLength=GraphSessionState.MaxKeyLength};
+        var operation=new ComboBox();
+        if(session)
+        {
+            string[] ops=node.NodeTypeId==GraphNodeTypes.CommandSessionInt?["set","add","subtract"]:["eq","ne","lt","le","gt","ge"];
+            operation.ItemsSource=ops.Select(op=>new KeyOption(op,SessionOperationLabel(node.NodeTypeId,op))).ToArray();
+            operation.SelectedIndex=Array.IndexOf(ops,SceneGraphDraft.ReadValue(node,"operation"));
+            panel.Children.Add(Label(T("GraphSessionKey")));panel.Children.Add(key);panel.Children.Add(operation);
+        }
+        else
+        {
+            panel.Children.Add(Label(T(GraphNodeTypes.IsBranch(node.NodeTypeId)?"GraphIntCompareLeft":"GraphIntTarget")));
+            panel.Children.Add(target);
+        }
+        var values=variables.Prepend(new Choice(Guid.Empty,T("GraphOperandConstant"))).ToArray();
+        var active=node.Properties.ContainsKey("operand_variable_id")?SceneGraphDraft.ReadId(node,"operand_variable_id"):Guid.Empty;
+        var operand=new ComboBox{ItemsSource=values,SelectedIndex=Array.FindIndex(values,x=>x.Id==active)};
+        var literal=new TextBox{Text=SceneGraphDraft.ReadValue(node,"value"),MaxLength=11,IsVisible=operand.SelectedIndex==0};
+        operand.SelectionChanged+=(_,_)=>literal.IsVisible=operand.SelectedIndex==0;
+        panel.Children.Add(Label(T("GraphIntSource")));panel.Children.Add(operand);panel.Children.Add(literal);
+        var warning=Label("");panel.Children.Add(warning);
+        panel.Children.Add(MakeButton("GraphApply",()=>{
+            try
+            {
+                if(!ReferenceEquals(source,_draft.Document))throw new InvalidOperationException(T("GraphVariableDropStale"));
+                if(operand.SelectedItem is not Choice selected||(!session&&target.SelectedItem is not Choice))
+                    throw new InvalidOperationException(T("GraphVariableInvalid"));
+                int number=0;
+                if(selected.Id==Guid.Empty&&!int.TryParse(literal.Text,out number))throw new InvalidOperationException(T("GraphIntInvalid"));
+                if(!session&&target.SelectedItem is Choice variable&&
+                    !_draft.VariableDropSlots(node.Id,variable.Id).Any(s=>s.Field=="variable_id"))
+                    throw new InvalidOperationException(T("GraphIntDropWatch"));
+                _draft.SetProperties(node.Id,key.Text??"",(target.SelectedItem as Choice)?.Id,number,
+                    operandVariable:selected.Id==Guid.Empty?null:selected.Id,sessionOperation:(operation.SelectedItem as KeyOption)?.Key);
+                popup.Hide();_selected=node.Id;Refresh();
+            }
+            catch(Exception e){warning.Text=e.Message;}
+        }));
+        popup.ShowAt(card);
     }
 
     /// <summary>Browse saved scripts, live declarations and ready branches without changing the working graph.</summary>

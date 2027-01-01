@@ -1680,7 +1680,14 @@ internal sealed partial class GraphEditorWindow : Window
             return T("GraphMissing");
         }
         var signature=EditorLocalization.Format("GraphNamedCallSignature",function.Inputs.Length,function.Outputs.Length);
-        return signature+string.Concat(function.Inputs.Select(p=>"\n"+p.Name+" = "+Value(p)));
+        return signature+string.Concat(function.Inputs.Select(p=>"\n↘ "+p.Name+" = "+Value(p)))+
+            string.Concat(function.Outputs.Select(p=>{
+                var binding=SceneGraphDraft.ReadCallBinding(node,"outputs",p.Id);
+                string target=binding.ValueKind==System.Text.Json.JsonValueKind.Undefined?T("GraphFunctionDiscard"):
+                    binding.ValueKind==System.Text.Json.JsonValueKind.String&&binding.TryGetGuid(out var id)?
+                    variables.FirstOrDefault(v=>v.Id==id)?.Name??T("GraphMissing"):T("GraphMissing");
+                return "\n↗ "+p.Name+" → "+target;
+            }));
     }
 
     /// <summary>Show a short annotated preview without replacing the node's functional summary.</summary>

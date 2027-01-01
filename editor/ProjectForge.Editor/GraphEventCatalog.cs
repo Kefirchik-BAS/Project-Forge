@@ -5,9 +5,9 @@ namespace ProjectForge.Editor;
 /// <summary>Project-local reusable events use the existing bounded function file format.</summary>
 internal static class GraphEventCatalog
 {
-    internal sealed record Entry(string Name,string Section,GraphFunctionPackage? Package=null,GraphFunction? Local=null,string? Recipe=null)
+    internal sealed record Entry(string Name,string Section,GraphFunctionPackage? Package=null,GraphFunction? Local=null,string? Recipe=null,string? Revision=null)
     {
-        public override string ToString()=>Name+"   ·   "+Section;
+        public override string ToString()=>Name+"   ·   "+Section+(Revision is null?"":" · "+Revision);
     }
 
     /// <summary>Scan regular files only and limit memory for untrusted projects. Bad files never hide good ones.</summary>
@@ -26,7 +26,7 @@ internal static class GraphEventCatalog
                 if((file.Attributes&FileAttributes.ReparsePoint)!=0||file.Length>remaining){skipped++;continue;}
                 remaining-=file.Length;
                 var package=await GraphFunctionPackageFile.ReadAsync(file.FullName);
-                rows.Add(new(package.Root.Name,EditorLocalization.Get("EventSaved"),package));
+                rows.Add(new(package.Root.Name,EditorLocalization.Get("EventSaved"),package,Revision:file.LastWriteTime.ToString("g")));
             }
             catch(Exception e) when(e is not OutOfMemoryException){skipped++;}
         }
