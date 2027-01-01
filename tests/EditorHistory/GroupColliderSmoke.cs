@@ -109,7 +109,7 @@ public partial class MainWindow
             }
             var profile=await OpenProfile();
             var profileList=Find<ListBox>(profile,"BodyProfileList");
-            if(profileList.Items.Count!=12)throw new Exception("Ready body profile catalog is incomplete.");
+            if(profileList.Items.Count!=BodyMotionPresets.All.Count||!profileList.Items.OfType<BodyMotionPresets.Entry>().ToHashSet().SetEquals(BodyMotionPresets.All))throw new Exception("Ready body profile catalog is incomplete.");
             var choice=BodyMotionPresets.All.Single(e=>e.Id=="topdown-player");
             profileList.SelectedItem=choice;
             await Until(()=>Find<TextBlock>(profile,"BodyProfileDetails").Text?.Contains(choice.Description)==true,"Body profile details did not update.");

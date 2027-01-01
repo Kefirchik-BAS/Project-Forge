@@ -5927,8 +5927,8 @@ public partial class MainWindow
         var project=await _projectService.CreateAsync(root.FullName,"Inspection graph navigation");
         var scene=await _projectService.LoadMainSceneAsync(project);
         var source=MessageGraph("Graph navigation");
-        var node=source.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message);
-        // Missing output edge is a repairable compiler error in a supported authoring document.
+        var node=source.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start);
+        // A missing event output remains invalid even when terminal actions need no End.
         var broken=source with{Nodes=source.Nodes.Select(n=>n.Id==node.Id?n with{Position=new(){X=1800,Y=100}}:n).ToArray(),
             Connections=source.Connections.Where(edge=>edge.FromNodeId!=node.Id).ToArray()};
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
