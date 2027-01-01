@@ -378,6 +378,8 @@ internal sealed partial class GraphEditorWindow : Window
         });
         studioSettings.Name="StudioConfigure";
         ToolTip.SetTip(studioSettings,T("GraphWorkspaceSettings"));
+        var eventShelf=MakeButton("EventShelf",async()=>await ShowEventShelfAsync());
+        eventShelf.Name="UserEventCatalog";toolbar.Children.Add(eventShelf);
         toolbar.Children.Add(MakeButton("DialogueBoard", async () =>
         {
             var original=_draft.Document;
@@ -1498,6 +1500,7 @@ internal sealed partial class GraphEditorWindow : Window
             var bindObject=new MenuItem{Header=T("GraphObjectDropBind"),Name="GraphObjectBindCard"};
             bindObject.Click+=async(_,_)=>await ShowObjectBindingAsync(node.Id);menu.Items.Add(bindObject);
         }
+        InstallEventCommands(node,card,summary,menu);
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
@@ -1677,7 +1680,14 @@ internal sealed partial class GraphEditorWindow : Window
             return T("GraphMissing");
         }
         var signature=EditorLocalization.Format("GraphNamedCallSignature",function.Inputs.Length,function.Outputs.Length);
-        return signature+string.Concat(function.Inputs.Take(3).Select(p=>"\n"+p.Name+" = "+Value(p)))+(function.Inputs.Length>3?"\n…":"");
+        return signature+string.Concat(function.Inputs.Select(p=>"\n↘ "+p.Name+" = "+Value(p)))+
+            string.Concat(function.Outputs.Select(p=>{
+                var binding=SceneGraphDraft.ReadCallBinding(node,"outputs",p.Id);
+                string target=binding.ValueKind==System.Text.Json.JsonValueKind.Undefined?T("GraphFunctionDiscard"):
+                    binding.ValueKind==System.Text.Json.JsonValueKind.String&&binding.TryGetGuid(out var id)?
+                    variables.FirstOrDefault(v=>v.Id==id)?.Name??T("GraphMissing"):T("GraphMissing");
+                return "\n↗ "+p.Name+" → "+target;
+            }));
     }
 
     /// <summary>Show a short annotated preview without replacing the node's functional summary.</summary>
