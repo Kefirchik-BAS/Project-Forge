@@ -93,23 +93,34 @@ public partial class MainWindow
     /// <summary>Make the selected scene the persistent project start without switching or saving the active edit.</summary>
     private async void OnSetStartSceneClick(object? sender, RoutedEventArgs args)
     {
-        if (_currentProject is not { } project || ProjectScenesList.SelectedItem is not SceneChoice choice ||
-            _saving || _switching || _confirming || _dragEntityId.HasValue || _runtimeService is not null) return;
+        if (ProjectScenesList.SelectedItem is SceneChoice choice)
+            await SetStartSceneChoiceAsync(choice);
+    }
+
+    /// <summary>One persistent startup assignment path for the scene list and the level map.</summary>
+    private async Task<bool> SetStartSceneChoiceAsync(SceneChoice choice)
+    {
+        if (_currentProject is not { } project || !CanManageSceneMap()) return false;
         _switching = true;
         IsEnabled = false;
         try
         {
+            await ProjectService.VerifyProjectRevisionAsync(project);
             var selected = await _projectService.LoadSceneAsync(project, choice.File);
+            if (choice.Id is Guid expected && selected.SceneId != expected)
+                throw new InvalidDataException(EditorLocalization.Get("SceneMapChanged"));
             var updated = await _projectService.SetDefaultSceneAsync(project, selected.SceneId);
             _currentProject = updated;
             _sceneRows = _sceneRows.Select(row => row.File == choice.File ? row with { Id = selected.SceneId, Name = selected.Name } : row).ToArray();
             ProjectStartSceneText.Text = selected.Name + " (" + choice.File + ")";
             ShowSceneChoices();
             SetStatus(EditorLocalization.Format("SceneStartChanged", selected.Name));
+            return true;
         }
         catch (Exception error)
         {
             ReportError(EditorLocalization.Get("SceneStartFailed"), error);
+            return false;
         }
         finally
         {

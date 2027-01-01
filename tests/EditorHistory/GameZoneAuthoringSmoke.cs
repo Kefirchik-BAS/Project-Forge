@@ -183,5 +183,119 @@ public partial class MainWindow
             throw new Exception("Project preview saved or switched the active authoring draft.");
         MoveHistory(false);
         if(!ReferenceEquals(savedTarget,_currentScene)||HasChanges)throw new Exception("Preview damaged the ordinary scene history.");
+
+        // Author a distinct real player profile on the current level, then reuse it in a new empty level.
+        var profile=new CameraProfile(20,-10,32,40,.2,true,-500,-400,500,400);
+        RememberScene();
+        _currentScene=SceneMovementKeys.Write(new SceneCamera(visitor.Id,1.3,profile).Write(
+            new ScenePlayer(visitor.Id,237).Write(savedTarget)),"IJKL");
+        RefreshHierarchy();
+        if(!await SaveCurrentAsync())throw new Exception("Player profile fixture save failed.");
+        var sourceProfile=_currentScene!;var sourceProfileBytes=File.ReadAllBytes(sourceProfile.SceneFilePath);
+        var third=await _projectService.CreateSceneAsync(project,"Level C");
+        if(!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,Path.GetFileName(third.SceneFilePath))))
+            throw new Exception("Could not open a new empty level for player reuse.");
+        var empty=_currentScene!;var emptyBytes=File.ReadAllBytes(empty.SceneFilePath);var images=Images();
+        await Until(()=>CanCreatePrototypeShape(),"Player reuse action unavailable.");
+        OnFirstLevelChecklistClick(this,new RoutedEventArgs());
+        await Until(()=>FirstLevelChecklistButton.ContextMenu?.IsOpen==true,"Player reuse menu unavailable.");
+        FirstLevelChecklistButton.ContextMenu!.Items.OfType<MenuItem>().Single(i=>i.Name=="FirstLevelReusePlayer")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="LevelPlayerReuseWindow"),"Player source chooser did not open.");
+        var reuse=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="LevelPlayerReuseWindow");
+        var playerSources=Find<ListBox>(reuse,"LevelPlayerSources");
+        if(playerSources.Items.Count!=2||Find<Button>(reuse,"LevelPlayerApply").IsEnabled)
+            throw new Exception("A player source was chosen implicitly or catalog omitted a level.");
+        playerSources.SelectedItem=playerSources.Items.OfType<LevelPlayerSource>().Single(row=>row.Scene.SceneId==sourceProfile.SceneId);
+        Find<TextBox>(reuse,"LevelPlayerName").Text="Player copy";
+        Find<TextBox>(reuse,"LevelPlayerX").Text="123";Find<TextBox>(reuse,"LevelPlayerY").Text="-45";
+        await Until(()=>Find<Button>(reuse,"LevelPlayerApply").IsEnabled&&Find<Image>(reuse,"LevelPlayerPreview").Source is not null,
+            "The reviewed source player was unavailable.");
+        await Task.Delay(120);CaptureTestWindow(reuse,"prototype-game-reuse-player");
+        Click(Find<Button>(reuse,"LevelPlayerApply"));
+        await Until(()=>!reuse.IsVisible&&_currentScene!.Entities.Length==1,"Player reuse did not create an object.");
+        var reusedScene=_currentScene!;var copied=reusedScene.Entities.Single();
+        if(copied.Id==visitor.Id||copied.PrefabInstance is not null||copied.ParentId is not null||copied.Name!="Player copy"||
+            ScenePlayer.Read(reusedScene)!=new ScenePlayer(copied.Id,237)||
+            SceneCamera.Read(reusedScene)!=new SceneCamera(copied.Id,1.3,profile with{Limited=false,Left=0,Top=0,Right=0,Bottom=0})||
+            SceneMovementKeys.Read(reusedScene)!="IJKL"||SceneBox2D.Read(copied)!=SceneBox2D.Read(visitor)||
+            ForgeSceneSprite2D.ReadAssetPath(copied)!=ForgeSceneSprite2D.ReadAssetPath(visitor)||
+            ForgeSceneTransform2D.Read(copied)!=(ForgeSceneTransform2D.Read(visitor) with{PositionX=123,PositionY=-45})||
+            !Images().SequenceEqual(images)||!File.ReadAllBytes(sourceProfile.SceneFilePath).SequenceEqual(sourceProfileBytes)||
+            !File.ReadAllBytes(empty.SceneFilePath).SequenceEqual(emptyBytes))
+            throw new Exception("Player reuse changed source/assets, omitted component settings, or reused an old identity.");
+        MoveHistory(false);
+        if(!ReferenceEquals(empty,_currentScene))throw new Exception("Player reuse did not undo as one scene operation.");
+        MoveHistory(true);
+        if(!ReferenceEquals(reusedScene,_currentScene))throw new Exception("Player reuse redo changed the new identity.");
+        if(!await SaveCurrentAsync())throw new Exception("Reused player could not be saved.");
+        // Create another empty level from the ordinary level map. Cancel must not save or create anything.
+        var prior=_currentScene!;
+        var priorBytes=File.ReadAllBytes(prior.SceneFilePath);
+        RememberScene();_currentScene=ProjectService.RenameScene(prior,"Level authoring draft");RefreshHierarchy();
+        var priorDraft=_currentScene!;
+        const string createdName="Map-created empty level",createdFile=createdName+".forgeScene";
+        async Task<SceneConnectionsWindow> OpenLevelMap()
+        {
+            await Until(()=>!_sceneMapBusy&&!_switching&&!_confirming,"Previous level map did not finish.");
+            OnSceneConnectionsClick(this,new RoutedEventArgs());
+            await Until(()=>OwnedWindows.OfType<SceneConnectionsWindow>().Any(w=>w.IsVisible),"Level map did not open.");
+            return OwnedWindows.OfType<SceneConnectionsWindow>().Single(w=>w.IsVisible);
+        }
+        async Task ChoosePending(string key)
+        {
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Title==EditorLocalization.Get("PendingTitle")),
+                "Map creation did not use the ordinary dirty scene prompt.");
+            var prompt=OwnedWindows.Single(w=>w.IsVisible&&w.Title==EditorLocalization.Get("PendingTitle"));
+            Click(prompt.GetVisualDescendants().OfType<Button>().Single(button=>Equals(button.Content,EditorLocalization.Get(key))));
+            await Until(()=>!prompt.IsVisible&&!_confirming&&!_switching&&!_sceneMapBusy&&IsEnabled,"Map creation prompt did not finish.");
+        }
+        var levelMap=await OpenLevelMap();
+        var levelName=Find<TextBox>(levelMap,"SceneMapNewLevelName");
+        levelName.Text=Path.GetFileNameWithoutExtension(prior.SceneFilePath);
+        await Until(()=>!Find<Button>(levelMap,"SceneMapCreateLevel").IsEnabled,"Duplicate live filename accepted.");
+        levelName.Text=createdName;
+        await Until(()=>Find<Button>(levelMap,"SceneMapCreateLevel").IsEnabled,"Create level action unavailable.");
+        await Task.Delay(120);CaptureTestWindow(levelMap,"prototype-game-manage-levels");
+        Click(Find<Button>(levelMap,"SceneMapCreateLevel"));await ChoosePending("Cancel");
+        if(!ReferenceEquals(priorDraft,_currentScene)||!HasChanges||
+            _projectService.ListSceneFiles(_currentProject!).Contains(createdFile)||
+            !File.ReadAllBytes(prior.SceneFilePath).SequenceEqual(priorBytes))
+            throw new Exception("Canceled level creation saved or discarded the draft or created a file.");
+        levelMap=await OpenLevelMap();Find<TextBox>(levelMap,"SceneMapNewLevelName").Text=createdName;
+        await Until(()=>Find<Button>(levelMap,"SceneMapCreateLevel").IsEnabled,"Create level action did not refresh.");
+        Click(Find<Button>(levelMap,"SceneMapCreateLevel"));await ChoosePending("SaveNow");
+        var newLevel=_currentScene!;
+        if(newLevel.SceneId==prior.SceneId||newLevel.Name!=createdName||newLevel.Entities.Length!=0||HasChanges||
+            (await _projectService.LoadSceneAsync(_currentProject!,createdFile)).SceneId!=newLevel.SceneId||
+            (await _projectService.LoadSceneAsync(_currentProject!,Path.GetFileName(prior.SceneFilePath))).Name!="Level authoring draft")
+            throw new Exception("Level map did not create an empty scene with ordinary save semantics.");
+
+        // Startup assignment is a separate manifest edit: preserve the selected scene's unsaved authoring.
+        byte[] newLevelBytes=File.ReadAllBytes(newLevel.SceneFilePath);
+        RememberScene();_currentScene=ProjectService.RenameScene(newLevel,"Unsaved new level title");RefreshHierarchy();
+        var newLevelDraft=_currentScene!;
+        levelMap=await OpenLevelMap();
+        Find<TextBox>(levelMap,"SceneMapSearch").Text=newLevel.SceneId.ToString("D");
+        await Until(()=>Find<ListBox>(levelMap,"SceneMapScenes").Items.Count==1&&
+            Find<TextBlock>(levelMap,"SceneMapCenter").Text!.Contains(newLevel.SceneId.ToString("D"))&&
+            Find<Button>(levelMap,"SceneMapSetStartup").IsEnabled,"Exact startup selection unavailable.");
+        Click(Find<Button>(levelMap,"SceneMapSetStartup"));
+        await Until(()=>!levelMap.IsVisible&&OwnedWindows.OfType<SceneConnectionsWindow>().Any(w=>w.IsVisible&&!ReferenceEquals(w,levelMap)),
+            "Map did not refresh after startup assignment.");
+        var updatedMap=OwnedWindows.OfType<SceneConnectionsWindow>().Single(w=>w.IsVisible);
+        await Until(()=>Find<TextBlock>(updatedMap,"SceneMapCenter").Text!.Contains(EditorLocalization.Get("SceneMapStartup"))&&
+            !Find<Button>(updatedMap,"SceneMapSetStartup").IsEnabled,"Refreshed map omitted startup marker.");
+        await Task.Delay(120);CaptureTestWindow(updatedMap,"prototype-game-startup-level");
+        updatedMap.Close(null);
+        await Until(()=>!updatedMap.IsVisible&&!_sceneMapBusy,"Startup assignment did not finish.");
+        var persisted=await _projectService.OpenAsync(_currentProject!.ProjectFilePath);
+        if(persisted.DefaultScene!=newLevel.SceneId||_currentProject?.DefaultScene!=newLevel.SceneId||
+            !ReferenceEquals(newLevelDraft,_currentScene)||!HasChanges||!UndoMenu.IsEnabled||
+            !File.ReadAllBytes(newLevel.SceneFilePath).SequenceEqual(newLevelBytes))
+            throw new Exception("Startup assignment changed scene draft/history or failed to persist the exact level.");
+        MoveHistory(false);
+        if(!ReferenceEquals(newLevel,_currentScene)||HasChanges)throw new Exception("Startup assignment disturbed scene undo.");
+
     }
 }

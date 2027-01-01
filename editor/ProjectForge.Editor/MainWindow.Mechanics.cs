@@ -280,7 +280,6 @@ public partial class MainWindow
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
             _dragEntityId.HasValue || _switching || _saving || _confirming) return;
-        if (HasChanges) { SetStatus(EditorLocalization.Get("GraphSaveSceneFirst")); return; }
         if (SceneBox2D.Read(entity) is not { IsTrigger: true })
         { SetStatus(EditorLocalization.Get("ScriptHelp")); return; }
         try
@@ -291,7 +290,7 @@ public partial class MainWindow
             var catalog = await _projectService.LoadSceneCatalogAsync(project, graphScene);
             bool Current() => ReferenceEquals(scene, _currentScene) && ReferenceEquals(project, _currentProject) &&
                 _selectedEntityId == entity.Id && graphScene.SourceRevision == _savedSceneRevision &&
-                !HasChanges && !_switching && !_saving && !_confirming && !_dragEntityId.HasValue;
+                !_switching && !_saving && !_confirming && !_dragEntityId.HasValue;
             if (!Current()) return;
             // Already authored entries have nothing to configure: open their exact graph node without a redundant picker.
             TriggerScriptSelection selection = new(0, null);
@@ -331,6 +330,7 @@ public partial class MainWindow
             if (!Current()) return;
             var window = new GraphEditorWindow(project, graphScene, source, catalog, entity.Id, selection.Recipe,
                 interaction: selection.Interaction, collectible: selection.Collectible, objective: selection.Objective,quest:selection.Quest,lockedPortal:selection.LockedPortal,sharedSwitch:selection.SharedSwitch,compositeGate:selection.CompositeGate,progressZone:selection.ProgressZone,timedActivation:selection.TimedActivation,stagedConversation:selection.StagedConversation,branchConversation:selection.BranchConversation,choicePortal:selection.ChoicePortal,crafting:selection.Crafting,storageTransfer:selection.StorageTransfer);
+            window.ConfigureSceneSave(PendingGraphScene(project, scene, graphScene));
             if (await window.ShowDialog<bool>(this)) SetStatus(EditorLocalization.Get("GraphSaved"));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GraphEditor"), error); }

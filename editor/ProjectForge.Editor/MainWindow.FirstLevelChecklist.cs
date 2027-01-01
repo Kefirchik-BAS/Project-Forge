@@ -77,6 +77,8 @@ public partial class MainWindow
         menu.Items.Add(new MenuItem { Name="FirstLevelSummary", IsEnabled=false,
             Header=EditorLocalization.Format("FirstLevelSummary",count) });
         ActionRow("FirstLevelCreateObject",EditorLocalization.Get("GameObjectWizardTitle"),()=>OpenRole());
+        if(CanAuthorGamePlayer(scene))
+            ActionRow("FirstLevelReusePlayer",EditorLocalization.Get("LevelPlayerReuse"),()=>_ = ReuseLevelPlayerAsync(project,scene));
         ActionRow("FirstLevelMap",EditorLocalization.Get("SceneConnections"),()=>OnSceneConnectionsClick(this,new RoutedEventArgs()),SceneConnectionsButton.IsEnabled);
         if(playerReady)
             ActionRow("FirstLevelPortal",EditorLocalization.Get("GameObjectPortal")+"…",()=>OpenRole(GameObjectRole.Portal));
