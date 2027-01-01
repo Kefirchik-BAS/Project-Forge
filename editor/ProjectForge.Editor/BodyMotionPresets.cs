@@ -24,6 +24,12 @@ internal static class BodyMotionPresets
         new("topdown-prop",0.8,0.35,0.1,0,2,2),
         new("space",1,0.1,0.15,0,0,0),
         new("float",0.2,0.1,0.1,0.2,0.5,1),
-        new("lift",0.5,0.2,0.05,-0.5,1,1)
+        new("lift",0.5,0.2,0.05,-0.5,1,1),
+        new("heavy-slide",5,0.04,0.05,1,0.1,0.2),
+        new("spring-ball",0.5,0.3,0.95,1,0.02,0.04),
+        new("slow-fall",0.3,0.3,0.05,0.35,1.2,1.5),
+        new("sticky",1.3,0.95,0,1,2.5,3),
+        new("topdown-glide",0.7,0.15,0.15,0,0.2,0.2,true),
+        new("floating-decor",0.2,0.1,0.1,0,1.5,0.4)
     });
 }

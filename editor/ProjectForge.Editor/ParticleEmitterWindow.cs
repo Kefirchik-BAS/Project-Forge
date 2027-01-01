@@ -69,8 +69,11 @@ internal sealed class ParticleEmitterWindow : Window
         _preset=new ComboBox{Name="ParticlePresetSelect",HorizontalAlignment=HorizontalAlignment.Stretch,
             ItemsSource=new[]{EditorLocalization.Get("ParticlePresetCustom")}.Concat(ParticleEmitterPresets.All.Select(entry=>entry.ToString())).ToArray(),SelectedIndex=0};
         var restore=new Button{Name="ParticlePresetRestore",Content=EditorLocalization.Get("ParticlePresetRestore")};
-        var presets=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
-        presets.Children.Add(_preset);Grid.SetColumn(restore,1);presets.Children.Add(restore);
+        var browse=new Button{Name="ParticlePresetBrowse",Content=EditorLocalization.Get("ParticlePresetBrowse"),HorizontalAlignment=HorizontalAlignment.Stretch};
+        browse.Click+=async(_,_)=>await BrowsePresetsAsync();
+        var presetQuick=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
+        presetQuick.Children.Add(_preset);Grid.SetColumn(restore,1);presetQuick.Children.Add(restore);
+        var presets=new StackPanel{Spacing=5,Children={browse,presetQuick}};
         _preset.SelectionChanged+=(_,_)=>{if(!_filling&&_preset.SelectedIndex>0&&_preset.SelectedIndex<=ParticleEmitterPresets.All.Count)
             Fill(ParticleEmitterPresets.All[_preset.SelectedIndex-1].Settings,false);};
         restore.Click+=(_,_)=>Fill(_original,true);
@@ -108,8 +111,148 @@ internal sealed class ParticleEmitterWindow : Window
         Content=layout;
     }
 
+    /// <summary>Review a separate, isolated simulation; filters, selection and bookmarks never change pending emitter fields.</summary>
+    private async Task BrowsePresetsAsync()
+    {
+        static string T(string key)=>EditorLocalization.Get(key);
+        string?[] pending=_fields.Select(f=>f.Text).ToArray();
+        int pendingShape=_shape.SelectedIndex;
+        var favorites=ReadyMediaBookmarks.Particle;
+        var entries=ParticleEmitterPresets.All;
+        var dialog=new Window{Name="ParticlePresetShelf",Title=T("ParticlePresetTitle"),Width=810,Height=590,MinWidth=590,MinHeight=420,
+            WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        string ShapeName(ParticleShape shape)=>T(shape switch
+        {ParticleShape.Circle=>"ParticleCircle",ParticleShape.Diamond=>"ParticleDiamond",_=>"ParticleSquare"});
+        string ModeName(ParticleEmitterSettings settings)=>T(settings.Rate==0?"ParticlePresetModeBurst":"ParticlePresetModeContinuous");
+        var search=new TextBox{Name="ParticlePresetSearch",PlaceholderText=T("ParticlePresetSearchHint"),MaxLength=128};
+        var mode=new ComboBox{Name="ParticlePresetMode",ItemsSource=new[]{T("ParticlePresetModeAll"),T("ParticlePresetModeContinuous"),T("ParticlePresetModeBurst")},
+            SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var shape=new ComboBox{Name="ParticlePresetShapeFilter",ItemsSource=new[]{T("ParticlePresetShapeAll"),T("ParticleSquare"),T("ParticleCircle"),T("ParticleDiamond")},
+            SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var only=new CheckBox{Name="ParticlePresetFavoritesOnly",Content=T("ParticlePresetFavoritesOnly")};
+        var favorite=new Button{Name="ParticlePresetFavorite",HorizontalAlignment=HorizontalAlignment.Left,IsEnabled=false};
+        var favoriteStatus=new TextBlock{TextWrapping=TextWrapping.Wrap,FontSize=12,Opacity=.85};
+        var list=new ListBox{Name="ParticlePresetRows"};
+        list.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<PresetRow>((row,_)=>row is null?null:new StackPanel
+        {
+            Spacing=3,Margin=new Thickness(4),Children={
+                new TextBlock{Text=(row.Favorite?"★ ":"")+row.Entry.ToString(),FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=ModeName(row.Entry.Settings)+" · "+ShapeName(row.Entry.Settings.Shape),FontSize=12,Opacity=.75}}
+        });
+        var count=new TextBlock{Name="ParticlePresetCount",FontSize=12,Opacity=.85};
+        var title=new TextBlock{Name="ParticlePresetCandidateTitle",FontSize=17,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
+        var preview=new ParticleCanvas([],new Point(0,0),1){Name="ParticlePresetCandidatePreview",MinHeight=150,ClipToBounds=true,IsHitTestVisible=false};
+        var hint=new TextBlock{TextWrapping=TextWrapping.Wrap,Opacity=.85,FontSize=12};
+        var summary=new TextBlock{Name="ParticlePresetCandidateDetails",TextWrapping=TextWrapping.Wrap};
+        var accept=new Button{Name="ParticlePresetUse",Content=T("ParticlePresetUse"),IsEnabled=false,IsDefault=true};
+        accept.Classes.Add("primary");
+        var cancel=new Button{Name="ParticlePresetShelfCancel",Content=T("Cancel"),IsCancel=true};
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+        ParticleSimulation? simulation=null;ParticleEmitterSettings settings=default;int tick=0;
+        string? reviewed=null;bool filtering=false;
+        ParticleEmitterPresets.Entry[] CurrentEntries()
+        {
+            string[] words=(search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            return entries.Where(e=>(only.IsChecked!=true||favorites.Contains(e.Id))&&
+                (mode.SelectedIndex==0||mode.SelectedIndex==1&&e.Settings.Rate>0||mode.SelectedIndex==2&&e.Settings.Rate==0)&&
+                (shape.SelectedIndex==0||shape.SelectedIndex==(int)e.Settings.Shape+1)&&
+                words.All(word=>(e.Id+" "+e+" "+ModeName(e.Settings)+" "+ShapeName(e.Settings.Shape)).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+        }
+        void Step()
+        {
+            if(simulation is null)return;
+            if(settings.Rate==0&&tick%Math.Max(60,settings.LifetimeTicks+30)==0)simulation.QueueBurst(PreviewId,24);
+            simulation.Advance(_=>new ParticleOrigin(0,0,0));tick++;
+        }
+        void Render()
+        {
+            if(simulation is null)return;
+            double life=settings.LifetimeTicks/60.0,radius=Math.Max(settings.Size,settings.FinalSize)/2.0;
+            double x=Math.Max(28,settings.Speed*life+radius);
+            double y=Math.Max(28,settings.Speed*life+.5*Math.Abs(settings.Gravity)*life*life+radius);
+            double width=preview.Bounds.Width>20?preview.Bounds.Width:320,height=preview.Bounds.Height>20?preview.Bounds.Height:150;
+            preview.SetFrame(simulation.Capture(),new Point(0,0),Math.Clamp(Math.Min((width-12)/(2*x),(height-12)/(2*y)),.002,3));
+        }
+        void Review()
+        {
+            reviewed=null;simulation=null;tick=0;
+            preview.SetFrame([],new Point(0,0),1);
+            accept.IsEnabled=favorite.IsEnabled=false;summary.Text="";hint.Text="";
+            title.Text=T("ParticlePresetNoMatches");title.Tag=null;
+            favorite.Content=T("StudioQuickFavoriteAdd");
+            if(list.SelectedItem is not PresetRow row)return;
+            settings=row.Entry.Settings;reviewed=row.Entry.Id;title.Text=row.Entry.ToString();title.Tag=reviewed;
+            favorite.Content=T(favorites.Contains(reviewed)?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
+            summary.Text=EditorLocalization.Format("ParticlePresetCandidateDetails",ModeName(settings),ShapeName(settings.Shape),
+                settings.Rate,settings.LifetimeTicks,settings.Speed,settings.Size,settings.FinalSize);
+            hint.Text=T(settings.Rate==0?"ParticlePresetBurstPreview":"ParticlePresetLivePreview");
+            simulation=new ParticleSimulation();simulation.Add(PreviewId,settings);
+            for(int i=0;i<12;i++)Step();
+            Render();accept.IsEnabled=favorite.IsEnabled=true;
+        }
+        void Filter(string? preferred=null)
+        {
+            string? keep=preferred??(list.SelectedItem as PresetRow)?.Entry.Id;
+            var rows=CurrentEntries().Select(e=>new PresetRow(e,favorites.Contains(e.Id))).ToArray();
+            filtering=true;
+            try
+            {
+                list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(e=>e.Entry.Id==keep)??rows.FirstOrDefault();
+            }
+            finally{filtering=false;}
+            count.Text=EditorLocalization.Format("ParticlePresetCount",rows.Length,entries.Count);Review();
+        }
+        ParticleEmitterPresets.Entry? CurrentCandidate()
+        {
+            if(list.SelectedItem is PresetRow row&&row.Entry.Id==reviewed&&CurrentEntries().Contains(row.Entry))return row.Entry;
+            Filter();return null;
+        }
+        search.TextChanged+=(_,_)=>Filter();mode.SelectionChanged+=(_,_)=>Filter();shape.SelectionChanged+=(_,_)=>Filter();
+        only.IsCheckedChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!filtering)Review();};
+        favorite.Click+=(_,_)=>{
+            if(CurrentCandidate() is not {} entry)return;
+            bool saved=favorites.Toggle(entry.Id);Filter(entry.Id);
+            favoriteStatus.Text=saved?"":T("PrototypeFavoriteSaveFailed");
+        };
+        accept.Click+=(_,_)=>{if(CurrentCandidate() is {} entry)dialog.Close(entry);};
+        cancel.Click+=(_,_)=>dialog.Close(null);
+        timer.Tick+=(_,_)=>{for(int i=0;i<3;i++)Step();Render();};
+        dialog.Opened+=(_,_)=>{timer.Start();search.Focus();};
+        dialog.Closed+=(_,_)=>{timer.Stop();simulation=null;};
+        var filters=new StackPanel{Spacing=5,Children={search,mode,shape,only}};
+        var shelf=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5,Children={filters}};
+        Grid.SetRow(list,1);shelf.Children.Add(list);Grid.SetRow(count,2);shelf.Children.Add(count);
+        var canvas=new Border{Background=Brush.Parse("#17181D"),BorderBrush=Brush.Parse("#4B4A52"),BorderThickness=new Thickness(1),
+            CornerRadius=new CornerRadius(5),Child=preview,ClipToBounds=true};
+        var detail=new StackPanel{Spacing=7,Children={StudioAssetCatalog.Surface(title),canvas,StudioAssetCatalog.Surface(summary),
+            StudioAssetCatalog.Surface(hint),favorite,favoriteStatus}};
+        var work=new Grid{ColumnDefinitions=new("*,6,1.15*"),ColumnSpacing=6,Children={shelf}};
+        work.ColumnDefinitions[0].MinWidth=210;work.ColumnDefinitions[2].MinWidth=230;
+        StudioDialog.Divider(work,1,0,"ParticlePresetShelfDivider");
+        var detailScroll=new ScrollViewer{Content=detail};Grid.SetColumn(detailScroll,2);work.Children.Add(detailScroll);
+        var layout=new Grid{Margin=new Thickness(12),RowDefinitions=new("Auto,*,Auto"),RowSpacing=7,
+            Children={StudioAssetCatalog.Surface(new TextBlock{Text=T("ParticlePresetShelfHelp"),TextWrapping=TextWrapping.Wrap})}};
+        Grid.SetRow(work,1);layout.Children.Add(work);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,
+            Children={cancel,accept}};
+        Grid.SetRow(actions,2);layout.Children.Add(actions);dialog.Content=layout;
+        Filter(_preset.SelectedIndex>0&&_preset.SelectedIndex<=entries.Count?entries[_preset.SelectedIndex-1].Id:null);
+        _previewTimer.Stop();
+        ParticleEmitterPresets.Entry? selected;
+        try{selected=await dialog.ShowDialog<ParticleEmitterPresets.Entry?>(this);}
+        finally{if(IsVisible)_previewTimer.Start();}
+        if(selected is null)return;
+        // A programmatic or deferred change while reviewing may not be overwritten by an older candidate.
+        if(_shape.SelectedIndex!=pendingShape||!pending.SequenceEqual(_fields.Select(f=>f.Text)))
+        {_error.Text=T("ParticlePresetDraftChanged");return;}
+        int index=Array.IndexOf(entries.ToArray(),selected);
+        if(index>=0)Fill(selected.Settings,false,index+1);
+    }
+
+    private sealed record PresetRow(ParticleEmitterPresets.Entry Entry,bool Favorite);
+
     /// <summary>Set the usual editable fields atomically within the dialog, not the scene.</summary>
-    private void Fill(ParticleEmitterSettings settings,bool custom)
+    private void Fill(ParticleEmitterSettings settings,bool custom,int? selectedPreset=null)
     {
         _filling=true;
         try
@@ -121,6 +264,7 @@ internal sealed class ParticleEmitterWindow : Window
             _fields[9].Text=settings.EndRgb==-1?"":"#"+settings.EndRgb.ToString("X6",CultureInfo.InvariantCulture);
             _shape.SelectedIndex=(int)settings.Shape;
             if(custom)_preset.SelectedIndex=0;
+            else if(selectedPreset.HasValue)_preset.SelectedIndex=selectedPreset.Value;
         }
         finally{_filling=false;}
         _error.Text="";

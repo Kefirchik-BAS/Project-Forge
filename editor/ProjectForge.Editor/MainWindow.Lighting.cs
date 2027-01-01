@@ -48,7 +48,7 @@ public partial class MainWindow
         if(_currentScene is not {} scene||_dragEntityId.HasValue||_switching||_confirming||_saving||
             _groupSelection.Length>1||ProtectedSelection()||scene.Entities.FirstOrDefault(e=>e.Id==_selectedEntityId) is not {} entity)return;
         var pose=ForgeSceneTransform2D.Read(entity);
-        var dialog=new PointLightPresetWindow(SceneLighting2D.Ambient(scene),pose.RotationDegrees);
+        var dialog=new PointLightPresetWindow(SceneLighting2D.Ambient(scene),pose.RotationDegrees,SceneLighting2D.Read(entity));
         var selected=await dialog.ShowDialog<PointLight2D?>(this);
         if(selected is not {} light||!ReferenceEquals(_currentScene,scene)||_selectedEntityId!=entity.Id||
             _dragEntityId.HasValue||_switching||_confirming||_saving||_groupSelection.Length>1||ProtectedSelection())return;
