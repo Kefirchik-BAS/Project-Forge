@@ -3593,6 +3593,8 @@ internal sealed partial class GraphEditorWindow : Window
     {
         internal ForgeSceneManifest Scene = scene;
         internal readonly Func<Task<ForgeSceneManifest>> Save = save;
+        // Compound authoring tools may require the new HUD's graph events even after a partial save.
+        internal Action<GraphDocument>? ValidateBeforeSave { get; init; }
         internal bool Written;
     }
 
@@ -3614,6 +3616,7 @@ internal sealed partial class GraphEditorWindow : Window
             _draft.Compile();
             _saving = true; IsEnabled = false;
             var document = _draft.Document;
+            _pendingScene?.ValidateBeforeSave?.Invoke(document);
             if (_pendingScene is { Written: false } pending)
             {
                 await ProjectService.PrepareGraphWriteAsync(_project, pending.Scene, document, _digest);

@@ -43,6 +43,12 @@ def scopes(paths):
         "studio_session_defaults": any(p in ("editor/ProjectForge.Editor/ProjectService.SessionDefaults.cs",
                                               "editor/ProjectForge.Editor/SessionDefaultsWindow.cs",
                                               "tests/EditorHistory/AdventureExportSmoke.cs") for p in paths),
+        # Inventory-specific authoring and native item-use checks share the existing Windows editor build.
+        "studio_inventory": any(p in ("editor/ProjectForge.Editor/InventorySlotsPlan.cs",
+                                      "editor/ProjectForge.Editor/InventorySlotsWindow.cs",
+                                      "editor/ProjectForge.Editor/MainWindow.InventorySlots.cs",
+                                      "editor/ProjectForge.Editor/SceneGraphDraft.InventorySlots.cs",
+                                      "tests/EditorHistory/InventorySlotsSmoke.cs") for p in paths),
         # NPC-specific native and authoring flow shares the existing Windows editor build.
         "studio_npc": any(p in ("editor/ProjectForge.Editor/EncounterCopyPolicy.cs",
                                 "editor/ProjectForge.Editor/EncounterPatrolRoute.cs",
