@@ -71,6 +71,9 @@ internal static class MechanicOverview
                 detail += " · " + F("PresetOverviewRouteGoal", decor.TargetCellX, decor.TargetCellY, decor.Padding);
             else if (preset.Secondary is { } secondary)
                 detail += " · " + F("PresetOverviewParameter", T(secondary.Label), Number(decor.Amplitude));
+            if(decor.Mode=="encounter")
+                detail+=" · "+F("DecorEncounterOverview",Number(decor.ApproachSpeed),Number(decor.DetectionRadius),Number(decor.StopDistance),
+                    decor.ActivationKey==""?T("HudPanelNone"):decor.ActivationKey,decor.StateKey==""?T("HudPanelNone"):decor.StateKey);
             rows.Add(new(preset.Title, detail, preset.Id));
         }
         var camera = SceneCamera.Read(scene);

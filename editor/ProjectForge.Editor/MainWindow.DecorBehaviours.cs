@@ -11,7 +11,7 @@ public partial class MainWindow
     {
         var settings = entity is null ? null : SceneDecorBehaviour.Read(entity);
         bool eligible = entity is not null && SceneBox2D.Read(entity) is null && ScenePlayer.Read(_currentScene).Id != entity.Id;
-        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, "tile_route" => 6, "session_rotate" => 7, _ => 0 };
+        DecorMode.SelectedIndex = settings?.Mode switch { "bob" => 1, "orbit" => 2, "input_move" => 3, "patrol" => 4, "chase" => 5, "tile_route" => 6, "session_rotate" => 7, "encounter" => 8, _ => 0 };
         if (settings is { Mode: "patrol" or "chase" } npc)
         {
             DecorMovementSpeed.Text = npc.Rate.ToString("G", CultureInfo.CurrentCulture);
@@ -21,7 +21,7 @@ public partial class MainWindow
         DecorFrequency.Text = (settings is { Mode: "bob" } bob ? bob.Rate : 1).ToString("G", CultureInfo.CurrentCulture);
         DecorAmplitude.Text = (settings is { Mode: "bob" } oscillation ? oscillation.Amplitude : 24).ToString("G", CultureInfo.CurrentCulture);
         DecorRadius.Text = (settings is { Mode: "orbit" } orbit ? orbit.Amplitude : 100).ToString("G", CultureInfo.CurrentCulture);
-        DecorMovementSpeed.Text = (settings is { Mode: "input_move" or "tile_route" } movement ? movement.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
+        DecorMovementSpeed.Text = (settings is { Mode: "input_move" or "tile_route" or "encounter" } movement ? movement.Rate : 90).ToString("G", CultureInfo.CurrentCulture);
         if (settings is { Mode: "patrol" or "chase" } npcSettings)
         {
             DecorMovementSpeed.Text = npcSettings.Rate.ToString("G", CultureInfo.CurrentCulture);
@@ -42,11 +42,20 @@ public partial class MainWindow
         DecorSessionSpeedSuggestions.IsVisible=DecorSessionAngleSuggestions.IsVisible=false;
         DecorSessionSpeed.Text = settings is {Mode:"session_rotate"} session ? session.SpeedKey : "Demo.Speed";
         DecorSessionAngle.Text = settings is {Mode:"session_rotate"} result ? result.AngleKey : "Demo.Angle";
+        DecorEncounterFields.IsEnabled=eligible;
+        DecorEncounterDistance.Text=(settings is {Mode:"encounter"} encounter?encounter.Amplitude:120).ToString("G",CultureInfo.CurrentCulture);
+        DecorEncounterSpeed.Text=(settings is {Mode:"encounter"} approach?approach.ApproachSpeed:100).ToString("G",CultureInfo.CurrentCulture);
+        DecorEncounterRadius.Text=(settings is {Mode:"encounter"} range?range.DetectionRadius:180).ToString("G",CultureInfo.CurrentCulture);
+        DecorEncounterStop.Text=(settings is {Mode:"encounter"} stop?stop.StopDistance:24).ToString("G",CultureInfo.CurrentCulture);
+        DecorEncounterActivation.Text=settings is {Mode:"encounter"} activation?activation.ActivationKey:"";
+        DecorEncounterState.Text=settings is {Mode:"encounter"} state?state.StateKey:"";
+        DecorEncounterActivationSuggestions.Content=DecorEncounterStateSuggestions.Content=null;
+        DecorEncounterActivationSuggestions.IsVisible=DecorEncounterStateSuggestions.IsVisible=false;
         UpdateDecorFields();
         DecorMode.IsEnabled = DecorRotation.IsEnabled = DecorFrequency.IsEnabled = DecorAmplitude.IsEnabled = DecorRadius.IsEnabled = DecorMovementSpeed.IsEnabled = ApplyDecor.IsEnabled = eligible;
         ClearDecor.IsEnabled = settings.HasValue;
         DecorStatus.Text = EditorLocalization.Get(entity is null ? "DecorSelect" :
-            !eligible ? "DecorBlocked" : (settings?.Mode is "orbit" or "input_move") && ScenePlayer.Read(_currentScene).Id is null ? "DecorRequiresPlayer" : settings.HasValue ? "DecorConfigured" : "DecorNone");
+            !eligible ? "DecorBlocked" : (settings?.Mode is "orbit" or "input_move" or "chase" or "encounter") && ScenePlayer.Read(_currentScene).Id is null ? "DecorRequiresPlayer" : settings.HasValue ? "DecorConfigured" : "DecorNone");
         if(eligible && entity is not null && settings is {Mode:"tile_route"} route)
         {
             bool found=GetTileRouteGuide(entity,map,route).Status==TileNavigationStatus.Found;
@@ -58,10 +67,11 @@ public partial class MainWindow
     private void UpdateDecorFields()
     {
         bool bob = DecorMode.SelectedIndex == 1, orbit = DecorMode.SelectedIndex == 2, movement = DecorMode.SelectedIndex == 3;
-        bool npc = DecorMode.SelectedIndex is 4 or 5, route = DecorMode.SelectedIndex == 6, session = DecorMode.SelectedIndex == 7;
+        bool npc = DecorMode.SelectedIndex is 4 or 5, route = DecorMode.SelectedIndex == 6, session = DecorMode.SelectedIndex == 7, encounter = DecorMode.SelectedIndex == 8;
         DecorSessionFields.IsVisible = session;
-        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc && !route && !session;
-        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc || route;
+        DecorEncounterFields.IsVisible=encounter;
+        DecorRotationLabel.IsVisible = DecorRotation.IsVisible = !bob && !movement && !npc && !route && !session && !encounter;
+        DecorMovementSpeedLabel.IsVisible = DecorMovementSpeed.IsVisible = movement || npc || route || encounter;
         DecorTileRouteFields.IsVisible = route;
         DecorFrequencyLabel.IsVisible = DecorFrequency.IsVisible = DecorAmplitudeLabel.IsVisible = DecorAmplitude.IsVisible = bob;
         DecorRadiusLabel.IsVisible = DecorRadius.IsVisible = orbit || npc;
@@ -106,16 +116,25 @@ public partial class MainWindow
     /// <summary>Keep suggestions tied to the exact live scene and selection across asynchronous graph reads.</summary>
     private async Task LoadDecorSessionKeysAsync()
     {
+        int mode=DecorMode.SelectedIndex;
         if(_currentScene is not { } scene||_currentProject is not { } project||_selectedEntityId is not Guid entityId||
             !Current())return;
         bool Current()=>ReferenceEquals(scene,_currentScene)&&ReferenceEquals(project,_currentProject)&&
-            _selectedEntityId==entityId&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming&&
-            DecorMode.SelectedIndex==7&&DecorSessionFields.IsEnabled&&!ProtectedSelection();
+            _selectedEntityId==entityId&&DecorMode.SelectedIndex==mode&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming&&
+            (DecorMode.SelectedIndex==7&&DecorSessionFields.IsEnabled||DecorMode.SelectedIndex==8&&DecorEncounterFields.IsEnabled)&&!ProtectedSelection();
         try
         {
             var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
             if(!Current())return;
             var keys=SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(scene),scene.Entities),project.SessionDefaults);
+            if(mode==8)
+            {
+                var activation=new SessionKeyPicker("DecorEncounterActivationPicker",DecorEncounterActivation);
+                var state=new SessionKeyPicker("DecorEncounterStatePicker",DecorEncounterState);
+                activation.RefreshKeys(keys);state.RefreshKeys(keys);
+                DecorEncounterActivationSuggestions.Content=activation;DecorEncounterStateSuggestions.Content=state;
+                DecorEncounterActivationSuggestions.IsVisible=DecorEncounterStateSuggestions.IsVisible=true;return;
+            }
             var speed=new SessionKeyPicker("DecorSessionSpeedPicker",DecorSessionSpeed);
             var angle=new SessionKeyPicker("DecorSessionAnglePicker",DecorSessionAngle);
             speed.RefreshKeys(keys);angle.RefreshKeys(keys);
@@ -164,9 +183,18 @@ public partial class MainWindow
                 after = new("tile_route",routeSpeed,0,x,y,padding,DecorTileRouteRoundTrip.IsChecked==true);
             else if (DecorMode.SelectedIndex == 7)
                 after = new("session_rotate",0,0,SpeedKey:DecorSessionSpeed.Text??"",AngleKey:DecorSessionAngle.Text??"");
+            else if(DecorMode.SelectedIndex==8&&ScenePlayer.Read(scene).Id.HasValue&&TryDecorNumber(DecorMovementSpeed.Text,out var patrolSpeed)&&
+                TryDecorNumber(DecorEncounterDistance.Text,out var patrolDistance)&&TryDecorNumber(DecorEncounterSpeed.Text,out var approachSpeed)&&
+                TryDecorNumber(DecorEncounterRadius.Text,out var detectRadius)&&TryDecorNumber(DecorEncounterStop.Text,out var stopDistance))
+                after=new("encounter",patrolSpeed,patrolDistance,ApproachSpeed:approachSpeed,DetectionRadius:detectRadius,StopDistance:stopDistance,
+                    ActivationKey:DecorEncounterActivation.Text??"",StateKey:DecorEncounterState.Text??"");
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }
+        if(after is {Mode:"encounter",StateKey.Length:>0} encounterState&&scene.Entities.Any(e=>e.Id!=entity.Id&&
+            SceneDecorBehaviour.Read(e) is {} other&&(other.Mode=="encounter"&&other.StateKey==encounterState.StateKey||
+            other.Mode=="session_rotate"&&(other.SpeedKey==encounterState.StateKey||other.AngleKey==encounterState.StateKey))))
+        {SetStatus(EditorLocalization.Get("DecorEncounterKeyConflict"));return;}
         if (before == after) return;
         var updated = after is { } settings ? settings.Write(entity) : SceneDecorBehaviour.Remove(entity);
         RememberScene();

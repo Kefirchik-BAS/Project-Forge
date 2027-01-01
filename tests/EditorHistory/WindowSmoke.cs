@@ -13271,12 +13271,13 @@ public partial class MainWindow
             script.Undo(false);
             if (!ReferenceEquals(script.Document, originalScript)) throw new Exception("Script attachment undo");
         }
-        foreach (var behaviour in new[] { new SceneDecorBehaviour("patrol", 70, 120), new SceneDecorBehaviour("chase", 90, 180) })
+        foreach (var behaviour in new[] { new SceneDecorBehaviour("patrol", 70, 120), new SceneDecorBehaviour("chase", 90, 180), new SceneDecorBehaviour("encounter",70,120,ApproachSpeed:100,DetectionRadius:180,StopDistance:24,ActivationKey:"Npc.Active",StateKey:"Npc.State") })
         {
             var npc = behaviour.Write(new ForgeSceneEntity { Id = Guid.NewGuid(), Name = "NPC" });
             if (SceneDecorBehaviour.Read(npc) != behaviour || behaviour.Create(Guid.NewGuid()) is null)
                 throw new Exception("NPC behaviour round trip");
         }
+        VerifyEncounterSchemaForSmoke();
         var draft = SceneGraphDraft.Create("Граф", [trigger]);
         draft.Compile();
         var start = draft.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
@@ -15408,7 +15409,7 @@ public partial class MainWindow
             var initial = preset.Initial(null, null);
             if (!preset.TryValues(initial.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 initial.Extra.ToString(System.Globalization.CultureInfo.InvariantCulture), out double v, out double x, out _) ||
-                preset.DecorMode is { } mode && !new SceneDecorBehaviour(mode, v, x).IsValid)
+                preset.DecorMode is not null && !preset.CreateDecoration(v,x).IsValid)
                 throw new Exception("Invalid catalog defaults: " + preset.Id);
         }
         var project = await _projectService.CreateAsync(root.FullName, "Mechanics catalog");
@@ -17847,6 +17848,44 @@ public partial class MainWindow
         OnDecorBehaviourClick(ClearDecor, new RoutedEventArgs());
         if (SceneDecorBehaviour.Read(_currentScene!.Entities.Single(e => e.Id == spin.Id)).HasValue)
             throw new Exception("Decor remove");
+
+        var player=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player"},new ForgeTransform2D(300,0,0,1,1));
+        _currentScene=new ScenePlayer(player.Id,180).Write(_currentScene with{Entities=[.._currentScene.Entities,player]});
+        ResetHistory();RefreshHierarchy(spin.Id);
+        var encounterBefore=_currentScene;
+        DecorMode.SelectedIndex=8;DecorMovementSpeed.Text="70";DecorEncounterDistance.Text="120";
+        DecorEncounterSpeed.Text="100";DecorEncounterRadius.Text="180";DecorEncounterStop.Text="180";
+        DecorEncounterActivation.Text="Npc.Active";DecorEncounterState.Text="Npc.State";
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        if(!ReferenceEquals(encounterBefore,_currentScene)||!DecorEncounterFields.IsVisible||DecorRadius.IsVisible)
+            throw new Exception("Encounter inspector rejected fields or mutated invalid draft");
+        DecorEncounterStop.Text="24";OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        var encounterAfter=_currentScene!;
+        var encounter=SceneDecorBehaviour.Read(encounterAfter.Entities.Single(e=>e.Id==spin.Id));
+        if(encounter is not {Mode:"encounter",Rate:70,Amplitude:120,ApproachSpeed:100,DetectionRadius:180,StopDistance:24,ActivationKey:"Npc.Active",StateKey:"Npc.State"}||
+            DecorMode.SelectedIndex!=8||!DecorEncounterFields.IsVisible||!DecorEncounterFields.IsEnabled)
+            throw new Exception("Encounter inspector did not persist exact settings");
+        await _projectService.SaveSceneAsync(project,encounterAfter);
+        var encounterSaved=await _projectService.LoadMainSceneAsync(project);
+        if(SceneDecorBehaviour.Read(encounterSaved.Entities.Single(e=>e.Id==spin.Id))!=encounter)
+            throw new Exception("Encounter scene did not reload");
+        MoveHistory(false);
+        if(!ReferenceEquals(encounterBefore,_currentScene)||_history.CanUndo)throw new Exception("Encounter authoring not one Undo");
+    }
+
+    /// <summary>Portable scene schema, shared key roles and preset preservation for encounter movement.</summary>
+    internal static void VerifyEncounterSchemaForSmoke()
+    {
+        var encounter=new SceneDecorBehaviour("encounter",70,120,ApproachSpeed:100,DetectionRadius:180,StopDistance:24,ActivationKey:"Npc.Active",StateKey:"Npc.State");
+        var encounterEntity=encounter.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="NPC"});
+        var encounterJson=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(encounterEntity);
+        var encounterReload=System.Text.Json.JsonSerializer.Deserialize<ForgeSceneEntity>(encounterJson)!;
+        var encounterKeys=SceneSessionKeyCatalog.Collect(null,new HudDocument{Version=1,Texts=[]},[encounterReload]);
+        if(SceneDecorBehaviour.Read(encounterReload)!=encounter||encounterReload.Components.Single().SchemaVersion!=7||
+            encounterKeys.Single(k=>k.Key=="Npc.Active").BehaviourReads!=1||encounterKeys.Single(k=>k.Key=="Npc.State").BehaviourWrites!=1||
+            (encounter with{StopDistance=180}).IsValid||(encounter with{StateKey=encounter.ActivationKey}).IsValid||
+            MechanicPreset.All.Single(p=>p.Id=="Encounter").CreateDecoration(80,90,encounter)!=(encounter with{Rate=80,Amplitude=90}))
+            throw new Exception("Encounter schema, key roles or ready settings");
     }
 
     /// <summary>Flush an exact nested checkpoint for timeout diagnosis without changing the tested operation.</summary>
