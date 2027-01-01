@@ -7,11 +7,38 @@ internal static class ReadyHudControlsCatalog
 {
     internal enum Role { Normal, Primary, Danger }
     internal enum Arrangement { Column, Row, Grid2 }
+    internal enum ShelfFilter { All, Single, Groups, Primary, Danger, Ordinary }
     internal sealed record Layout(Arrangement Flow=Arrangement.Column,double Width=240,double Height=46,double Gap=10,double Inset=22,double FontSize=20);
     internal sealed record Spec(string LabelKey,Role Kind=Role.Normal);
     internal sealed record Template(string NameKey,Spec[] Buttons);
     internal sealed record Theme(string NameKey,string Normal,string Primary,string PrimaryText,string Danger);
     internal sealed record Plan(HudDocument Candidate,Guid[] Added,bool Overlap);
+    internal sealed record TemplateRow(Template Template,string Caption,bool Favorite,bool Fits)
+    {public override string ToString()=>Caption;}
+    internal sealed record CompositionRow(string Caption,Role Role,HudButton? Button);
+
+    internal static string RoleLabel(Role role)=>T("HudReadyRole"+role);
+    internal static string FilterLabel(ShelfFilter filter)=>T("HudReadyShelf"+filter);
+    internal static bool IsKnownTemplate(string? key)=>key is not null&&Templates().Any(t=>t.NameKey==key);
+
+    /// <summary>Filter by the actual set of captions and roles; capacity is a separate count-only filter, not a geometry guarantee.</summary>
+    internal static bool Matches(Template template,string? search,ShelfFilter filter,int remaining,bool fitsOnly)
+    {
+        if(fitsOnly&&template.Buttons.Length>remaining)return false;
+        bool kind=filter switch
+        {
+            ShelfFilter.All=>true,ShelfFilter.Single=>template.Buttons.Length==1,ShelfFilter.Groups=>template.Buttons.Length>1,
+            ShelfFilter.Primary=>template.Buttons.Any(b=>b.Kind==Role.Primary),
+            ShelfFilter.Danger=>template.Buttons.Any(b=>b.Kind==Role.Danger),
+            ShelfFilter.Ordinary=>template.Buttons.All(b=>b.Kind==Role.Normal),_=>false
+        };
+        if(!kind)return false;
+        string[] words=(search??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+        if(words.Length==0)return true;
+        var terms=new[]{template.NameKey,T(template.NameKey)}.Concat(template.Buttons.SelectMany(b=>
+            new[]{b.LabelKey,T(b.LabelKey),b.Kind.ToString(),RoleLabel(b.Kind)})).ToArray();
+        return words.All(word=>terms.Any(term=>term.Contains(word,StringComparison.OrdinalIgnoreCase)));
+    }
 
     private static string T(string key)=>EditorLocalization.Get(key);
     internal static Template[] Templates()=>[
