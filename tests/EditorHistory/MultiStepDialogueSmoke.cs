@@ -284,7 +284,7 @@ public partial class MainWindow
                     Find<TextBox>(modal,"StagedQuestPreviewReward").Text="0";Click(tryStep);
                     if(tryStep.IsEnabled)throw new Exception("Preview did not finish exact chain.");
                     Click(Find<Button>(modal,"StagedQuestPreviewReset"));
-                    if(apply)CaptureTestWindow(modal,"studio-staged-quest");
+                    if(apply)CaptureTestWindow(modal,"studio-graph-staged-quest");
                     Click(apply?ready:Find<Button>(modal,"StagedQuestCancel"));
                     await Until(()=>!modal.IsVisible,"Quest wizard did not close.");
                 }
@@ -300,6 +300,34 @@ public partial class MainWindow
             if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest insertion was not one Undo.");
             Click(window.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("GraphRedo"))));
             if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest redo lost identity.");
+            var editButton=Find<Button>(window,"GraphStagedQuestEditButton");
+            await Until(()=>editButton.IsEffectivelyVisible,"Quest edit action unavailable.");
+            Click(editButton);
+            await Until(()=>window.OwnedWindows.OfType<StagedQuestWindow>().Any(w=>w.IsVisible),"Quest edit window missing.");
+            var edit=window.OwnedWindows.OfType<StagedQuestWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var ready=Find<Button>(edit,"StagedQuestApply");
+                await Until(()=>ready.IsEnabled,"Recognized quest was not editable.");
+                if(Find<ComboBox>(edit,"StagedQuestZone").IsEnabled||Find<ComboBox>(edit,"StagedQuestCount").IsEnabled||
+                    !Find<TextBox>(edit,"StagedQuestState").IsReadOnly||!Find<TextBox>(edit,"StagedQuestStock0").IsReadOnly||
+                    Find<TextBox>(edit,"StagedQuestRequired0").Text!="2")throw new Exception("Quest edit lost fixed identities or quantities.");
+                Find<TextBox>(edit,"StagedQuestRequired0").Text="4";
+                Find<TextBox>(edit,"StagedQuestTitle0").Text="Новый этап";
+                Find<TextBox>(edit,"StagedQuestRewardAmount2").Text="9";
+                Find<TextBox>(edit,"StagedQuestComplete").Text="Обновлено";
+                await Until(()=>ready.IsEnabled&&Find<TextBlock>(edit,"StagedQuestPreviewMessage").Text!.Contains("Новый этап"),"Quest edit values or preview rejected.");
+                CaptureTestWindow(edit,"studio-graph-staged-quest-edit");Click(ready);
+                await Until(()=>!edit.IsVisible,"Quest edit did not close.");
+                await Until(()=>!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)),"Quest edit not applied.");
+            }
+            finally{if(edit.IsVisible)edit.Close();}
+            var revised=window.ObjectScriptDocumentForSmoke;
+            if(!authored.Nodes.Select(n=>n.Id).SequenceEqual(revised.Nodes.Select(n=>n.Id))||!authored.Connections.SequenceEqual(revised.Connections)||
+                !authored.Events.SequenceEqual(revised.Events)||!authored.Variables.SequenceEqual(revised.Variables))
+                throw new Exception("Quest edit replaced graph identities.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest edit was not one Undo.");
             var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
             if(disk is null||!before.SequenceEqual(disk.Bytes))throw new Exception("Quest wizard auto-saved.");
         }
@@ -327,6 +355,37 @@ public partial class MainWindow
             (options with{StateKey=a}).IsValid)throw new Exception("Staged quest accepted unsafe project state.");
         draft.AttachStagedQuest(scene,options);
         VerifyStagedQuestRuntime(draft.Compile(),zone.Id,destination);
+        var original=draft.Document;var shape=draft.StagedQuestEdits(scene).Single();
+        // Another graph action referencing the private proximity local is no longer the exact generated shape.
+        var enterSet=original.Nodes.Single(n=>n.Id==original.Connections.Single(e=>e.FromNodeId==shape.Entry).ToNodeId);
+        var variable=SceneGraphDraft.ReadId(enterSet,"variable_id")!.Value;
+        var external=original.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.Message&&!shape.Nodes.Contains(n.Id));
+        var externalUse=external with{Properties=new Dictionary<string,System.Text.Json.JsonElement>(external.Properties)
+            {["variable_id"]=System.Text.Json.JsonSerializer.SerializeToElement(variable)}};
+        var altered=original with{Nodes=original.Nodes.Select(n=>n.Id==external.Id?externalUse:n).ToArray()};
+        var unrecognized=new SceneGraphDraft(altered,ProjectService.GraphTriggers(scene),new HashSet<Guid>{destination},ProjectService.GraphEntities(scene));
+        if(unrecognized.StagedQuestEdits(scene).Length!=0)throw new Exception("Quest accepted an external private variable reference.");
+        if(shape.Initial.StateKey!=progress||shape.Initial.Steps.Length!=3||shape.Initial.Steps[0].Required!=2||
+            draft.ApplyStagedQuestEdit(scene,shape,shape.Initial))throw new Exception("Quest edit recognition or no-op failed.");
+        var replacement=shape.Initial.Steps.ToArray();replacement[0]=replacement[0] with{Title="New objective",Required=4};
+        replacement[2]=replacement[2] with{Required=2,RewardAmount=8};
+        var changed=shape.Initial with{Steps=replacement,CompletionText="Updated"};
+        if(!draft.ApplyStagedQuestEdit(scene,shape,changed))throw new Exception("Quest edit failed.");
+        if(!original.Nodes.Select(n=>n.Id).SequenceEqual(draft.Document.Nodes.Select(n=>n.Id))||
+            !original.Connections.SequenceEqual(draft.Document.Connections)||!original.Variables.SequenceEqual(draft.Document.Variables))
+            throw new Exception("Quest edit changed exact identities.");
+        var revised=draft.StagedQuestEdits(scene).Single();
+        if(revised.Initial.Steps[0].Title!="New objective"||revised.Initial.Steps[0].Required!=4||revised.Initial.Steps[2].RewardAmount!=8||
+            revised.Initial.CompletionText!="Updated")throw new Exception("Edited quest was not recognized.");
+        var carried=GraphSessionState.FromValues([new(progress,2),new(a,2),new(coins,0)]);
+        var edited=draft.Compile().Instantiate(session:carried);edited.Start();edited.Enter(zone.Id);
+        var result=edited.KeyChanged("E",true,256);
+        if(carried.Read(progress)!=3||carried.Read(a)!=0||carried.Read(coins)!=8||result.Message!="Updated"||
+            !result.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==destination))
+            throw new Exception("Edited quest did not preserve carried stage and exact final action.");
+        try{draft.ApplyStagedQuestEdit(scene,shape,changed);throw new Exception("Stale quest shape accepted.");}
+        catch(InvalidOperationException){}
+
     }
 
     /// <summary>Check exact input, carried state, stock, overflow, terminal command and atomic rollback.</summary>
