@@ -19,6 +19,7 @@ public partial class MainWindow
         await VerifyPrefabCatalogAsync(root,true);
         await VerifyGroupDrawOrderAsync(root);
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await VerifyReadySpriteBookmarkFilterAsync(root);
         var project=await _projectService.CreateAsync(root.FullName,"Группа объектов");
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Object(string name,double x,bool enabled=true)=>ForgeSceneTransform2D.Write(

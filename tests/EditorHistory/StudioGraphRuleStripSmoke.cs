@@ -69,6 +69,7 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            await window.VerifyObjectScriptRequirementsForSmoke(door,(w,name)=>CaptureTestWindow(w,name));
             var graphHelp=Find<ToggleButton>(window,"GraphStudioHelpToggle");
             var graphStatus=Find<TextBlock>(window,"GraphStudioStatus");
             if(graphHelp.IsChecked==true||graphStatus.Text!=EditorLocalization.Get("GraphStudioHintShort")||

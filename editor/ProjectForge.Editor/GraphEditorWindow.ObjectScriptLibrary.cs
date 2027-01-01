@@ -120,6 +120,10 @@ internal sealed partial class GraphEditorWindow
         profile=ReadyScriptProfileForSmoke??profile;
 #endif
         var suggested=profile.ResolveReadyScripts();
+        var targetLibrary=entity is null?null:SceneAnimationLibrary.Read(entity);
+        var targetCaptions=ScriptAnimationCaptions(targetLibrary);
+        Guid[] AnimationChoices(GraphObjectScriptAnimationBindings.Slot slot)=>entity is null?[]:
+            AvailableAnimationBindingChoices(entity,slot,targetLibrary,targetCaptions);
         bool ForGenre(ProjectObjectScriptLibrary.Entry entry)=>entry.IsBuiltIn&&suggested.Contains(entry.File);
         var dialog=new Window {Name="ObjectScriptLibraryWindow",Title=T(readyOnly?"ObjScriptLibraryBuiltIn":"ObjScriptLibrary"),
             Width=850,Height=590,MinWidth=570,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
@@ -133,7 +137,7 @@ internal sealed partial class GraphEditorWindow
         columns.ColumnDefinitions[0].MinWidth=185;columns.ColumnDefinitions[2].MinWidth=250;
         StudioDialog.Divider(columns,1,0,"StudioScriptLibraryDivider");
         Grid.SetRow(columns,1);layout.Children.Add(columns);
-        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=6};
+        var left=new Grid{RowDefinitions=new RowDefinitions("Auto,Auto,Auto,Auto,Auto,Auto,*,Auto"),RowSpacing=5};
         var catalog=StudioDialog.Section(entity is null?T("ObjScriptLibrary"):EditorLocalization.Format("StudioMechanicForObject",entity.Name),left);
         catalog.Name="StudioScriptCatalog";
         if(entity is not null)ToolTip.SetTip(catalog,entity.Name+" ["+entity.Id.ToString("D")+"]");
@@ -152,6 +156,11 @@ internal sealed partial class GraphEditorWindow
         var purposeFilter=new ComboBox{Name="ObjectScriptLibraryPurpose",HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=false,
             ItemsSource=purposes.Select(ReadyObjectScriptGuide.Label).ToArray(),SelectedIndex=0};
         Grid.SetRow(purposeFilter,3);left.Children.Add(purposeFilter);
+        var requirementsFilters=Enum.GetValues<ObjectScriptRequirementsFilter>();
+        var requirementFilter=new ComboBox{Name="ObjectScriptLibraryRequirement",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=requirementsFilters.Select(ObjectScriptRequirements.Label).ToArray(),SelectedIndex=0};
+        ToolTip.SetTip(requirementFilter,T("ObjScriptRequirementFilterHelp"));
+        Grid.SetRow(requirementFilter,4);left.Children.Add(requirementFilter);
         var compatible=new CheckBox{Name="ObjectScriptLibraryCompatible",Content=Label(T("ObjScriptLibraryCompatible")),IsVisible=entity is not null};
         var favoriteOnly=new CheckBox{Name="ObjectScriptLibraryFavoritesOnly",Content=Label(T("ObjScriptFavoritesOnly")),IsVisible=false};
         ToolTip.SetTip(favoriteOnly,T("ObjScriptFavoritesHelp"));
@@ -159,10 +168,10 @@ internal sealed partial class GraphEditorWindow
             IsVisible=false,IsChecked=readyOnly&&suggested.Count>0};
         ToolTip.SetTip(genreOnly,T("ObjScriptGenresHelp"));
         var switches=new WrapPanel{Children={compatible,favoriteOnly,genreOnly}};
-        Grid.SetRow(switches,4);left.Children.Add(switches);
+        Grid.SetRow(switches,5);left.Children.Add(switches);
         var list=new ListBox{Name="ObjectScriptLibraryList"};
-        Grid.SetRow(list,5);left.Children.Add(list);
-        var status=Label("");Grid.SetRow(status,6);left.Children.Add(status);
+        Grid.SetRow(list,6);left.Children.Add(list);
+        var status=Label("");Grid.SetRow(status,7);left.Children.Add(status);
         var panel=new StackPanel{Spacing=7};
         var selectedTitle=new TextBlock{Name="StudioScriptSelectedTitle",FontWeight=FontWeight.SemiBold,FontSize=16,TextWrapping=TextWrapping.Wrap};
         var favorite=MakeButton("ObjScriptFavoriteAdd",()=>{});favorite.Name="ObjectScriptLibraryFavorite";
@@ -170,6 +179,9 @@ internal sealed partial class GraphEditorWindow
         ToolTip.SetTip(favorite,T("ObjScriptFavoritesHelp"));
         var preview=Label("");preview.Name="ObjectScriptLibraryPreview";
         panel.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,preview,favorite}}));
+        var requirementsPreview=new StackPanel{Name="ObjectScriptLibraryRequirements",Spacing=4,IsVisible=false};
+        var requirementsExpander=new Expander{Header=T("ObjScriptRequirementsTitle"),Content=requirementsPreview,IsExpanded=false,HorizontalAlignment=Avalonia.Layout.HorizontalAlignment.Stretch};
+        var requirementsSurface=StudioSurface(requirementsExpander);requirementsSurface.IsVisible=false;panel.Children.Add(requirementsSurface);
         var settings=new StackPanel{Name="ObjectScriptLibrarySettings",Spacing=5,IsVisible=false};
         var settingsSurface=StudioSurface(settings);settingsSurface.IsVisible=false;panel.Children.Add(settingsSurface);
         var flow=new StackPanel{Name="ObjectScriptLibraryFlow",Spacing=6,IsVisible=false};
@@ -199,6 +211,7 @@ internal sealed partial class GraphEditorWindow
         var summaries=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var searchHints=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
         var unavailable=new Dictionary<ProjectObjectScriptLibrary.Entry,string>();
+        var requirements=new Dictionary<ProjectObjectScriptLibrary.Entry,ObjectScriptRequirements>();
         // Each built-in row gives its task and whether the selected object already has the required components.
         list.ItemTemplate=new FuncDataTemplate<ProjectObjectScriptLibrary.Entry>((entry,_)=>{
             if(entry is null)return null;
@@ -211,7 +224,11 @@ internal sealed partial class GraphEditorWindow
                 TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis});
             if(ForGenre(entry))row.Children.Add(new TextBlock{Name="StudioScriptGenreBadge",Text=T("ObjScriptGenreRecommended"),
                 FontSize=11,Foreground=Brush.Parse("#FFC678"),TextWrapping=TextWrapping.Wrap});
-            row.Children.Add(new TextBlock{Text=compatibility,FontSize=11,Opacity=.85,IsVisible=entity is not null,
+            var req=requirements.GetValueOrDefault(entry);
+            string hint=req is {HasBindings:true}?EditorLocalization.Format("ObjScriptRequirementRowCounts",
+                req.PairSlots.Length,req.AnimationSlots.Length,req.Keys.Sum(k=>k.Count)):"";
+            row.Children.Add(new TextBlock{Text=compatibility+(hint.Length>0?" · "+hint:""),FontSize=11,Opacity=.85,
+                TextWrapping=TextWrapping.Wrap,MaxLines=2,IsVisible=entity is not null,
                 Foreground=unavailable.ContainsKey(entry)||entry.Package is null?Brush.Parse("#FFA78F"):Brush.Parse("#A4D7B3")});
             ToolTip.SetTip(row,entry.ToString()+"\n"+category+"\n"+(unavailable.GetValueOrDefault(entry)??compatibility));
             return row;
@@ -258,7 +275,13 @@ internal sealed partial class GraphEditorWindow
                 technical.IsExpanded=false;
                 technical.IsVisible=flowSurface.IsVisible=settingsSurface.IsVisible=flow.IsVisible=settings.IsVisible=selected?.Package is not null;
                 technicalText.Text=selected is null?"":summaries.GetValueOrDefault(selected,"");
-                flow.Children.Clear();settings.Children.Clear();
+                flow.Children.Clear();settings.Children.Clear();requirementsPreview.Children.Clear();
+                requirementsSurface.IsVisible=requirementsPreview.IsVisible=selected is not null&&requirements.ContainsKey(selected);
+                if(selected is not null&&requirements.TryGetValue(selected,out var required))
+                {
+                    BuildObjectScriptRequirementsPreview(requirementsPreview,required,entity,targetLibrary,targetCaptions);
+                    requirementsExpander.IsExpanded=entity is null||unavailable.ContainsKey(selected);
+                }
                 if(selected?.Package is {} package){BuildObjectScriptSettingsPreview(settings,package);BuildObjectScriptFlowPreview(flow,package);}
             }
         }
@@ -269,7 +292,9 @@ internal sealed partial class GraphEditorWindow
             var purpose=sourceFilter.SelectedIndex==1?purposes[Math.Max(0,purposeFilter.SelectedIndex)]:ReadyObjectScriptGuide.Purpose.All;
             bool onlyFavorites=sourceFilter.SelectedIndex==1&&favoriteOnly.IsChecked==true;
             bool onlyGenres=sourceFilter.SelectedIndex==1&&suggested.Count>0&&genreOnly.IsChecked==true;
+            var requirement=requirementsFilters[Math.Clamp(requirementFilter.SelectedIndex,0,requirementsFilters.Length-1)];
             return CurrentListing().Entries.Where(entry=>(!onlyFavorites||favorites.Contains(entry))&&(!onlyGenres||ForGenre(entry))&&MatchEvent(entry.Package,category)&&ReadyObjectScriptGuide.Matches(entry,purpose)&&
+                (requirement==ObjectScriptRequirementsFilter.All||requirements.TryGetValue(entry,out var required)&&required.Matches(requirement))&&
                 (compatible.IsChecked!=true||entry.Package is not null&&!unavailable.ContainsKey(entry))&&words.All(word=>
                 entry.File.Contains(word,StringComparison.OrdinalIgnoreCase)||
                 summaries.GetValueOrDefault(entry,"").Contains(word,StringComparison.OrdinalIgnoreCase)||
@@ -323,7 +348,7 @@ internal sealed partial class GraphEditorWindow
                     catch(Exception error){builtInListing=new([],false);builtInError=error.Message;}
                 }
                 if(!dialog.IsVisible)return;
-                summaries.Clear();searchHints.Clear();unavailable.Clear();
+                summaries.Clear();searchHints.Clear();unavailable.Clear();requirements.Clear();
                 if(firstLoad&&!readyOnly&&entity is not null&&localListing.Entries.Length==0)sourceFilter.SelectedIndex=1;
                 firstLoad=false;
                 foreach(var entry in localListing.Entries.Concat(builtInListing.Entries))
@@ -331,15 +356,15 @@ internal sealed partial class GraphEditorWindow
                     {
                         summaries.Add(entry,ObjectScriptSummary(package));
                         searchHints.Add(entry,string.Join(" · ",package.Nodes.Select(n=>n.NodeTypeId).Distinct().Select(GraphNodePurposeCatalog.Describe)));
-
-                        if(entity is not null&&_draft.ObjectScriptAvailability(package,entity.Id) is {} reason)unavailable.Add(entry,reason);
+                        var required=ObjectScriptRequirements.Read(package);requirements.Add(entry,required);
+                        if(entity is not null&&_draft.ObjectScriptAvailability(package,entity.Id,required,AnimationChoices) is {} reason)unavailable.Add(entry,reason);
                     }
                 Filter();
             }
             catch(Exception error)
             {
                 if(!dialog.IsVisible)return;
-                localListing=new([],false);builtInListing=new([],false);summaries.Clear();searchHints.Clear();unavailable.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
+                localListing=new([],false);builtInListing=new([],false);summaries.Clear();searchHints.Clear();unavailable.Clear();requirements.Clear();list.ItemsSource=Array.Empty<ProjectObjectScriptLibrary.Entry>();
                 status.Text=error.Message;Selection();
             }
             finally
@@ -353,17 +378,20 @@ internal sealed partial class GraphEditorWindow
         eventFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         compatible.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         purposeFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
+        requirementFilter.SelectionChanged+=(_,_)=>{if(!busy)Filter();};
         favoriteOnly.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         genreOnly.IsCheckedChanged+=(_,_)=>{if(!busy)Filter();};
         favorite.Click+=(_,_)=>
         {
-            if(!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry entry&&favorites.Toggle(entry))
-            {favoriteSaveFailed=!favorites.TrySave();Filter();}
+            if(busy||list.SelectedItem is not ProjectObjectScriptLibrary.Entry entry)return;
+            if(!CurrentMatches().Contains(entry)){Filter();return;}
+            if(favorites.Toggle(entry)){favoriteSaveFailed=!favorites.TrySave();Filter();}
         };
         list.SelectionChanged+=(_,_)=>Selection();
         reload.Click+=async(_,_)=>await Load();
         usage.Click+=async(_,_)=>{
             if(busy||list.SelectedItem is not ProjectObjectScriptLibrary.Entry {IsBuiltIn:false,Package:not null} entry)return;
+            if(!CurrentMatches().Contains(entry)){Filter();return;}
             busy=true;reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=attach.IsEnabled=usage.IsEnabled=false;
             try
             {
@@ -374,7 +402,11 @@ internal sealed partial class GraphEditorWindow
             catch(Exception error){status.Text=error.Message;}
             finally{busy=false;if(dialog.IsVisible){reload.IsEnabled=list.IsEnabled=search.IsEnabled=sourceFilter.IsEnabled=true;Selection();}}
         };
-        attach.Click+=(_,_)=>{if(attach.IsEnabled&&!busy&&list.SelectedItem is ProjectObjectScriptLibrary.Entry {Package:not null} entry&&CurrentMatches().Contains(entry))dialog.Close(entry);};
+        attach.Click+=(_,_)=>{
+            if(busy||list.SelectedItem is not ProjectObjectScriptLibrary.Entry {Package:not null} entry)return;
+            if(!CurrentMatches().Contains(entry)){Filter();return;}
+            if(attach.IsEnabled&&!unavailable.ContainsKey(entry))dialog.Close(entry);
+        };
         dialog.Opened+=async(_,_)=>await Load();
         return await dialog.ShowDialog<ProjectObjectScriptLibrary.Entry?>(owner);
     }

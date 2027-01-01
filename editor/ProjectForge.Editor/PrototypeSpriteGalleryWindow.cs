@@ -20,6 +20,10 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         public override string ToString()=>Title;
     }
     private readonly Entry[] _entries;
+    private readonly ReadySpriteBookmarks _bookmarks=ReadySpriteBookmarks.Shared;
+    private readonly CheckBox _favoriteOnly=new(){Name="PrototypeGalleryFavoritesOnly"};
+    private readonly Button _favorite=new(){Name="PrototypeGalleryFavorite",IsEnabled=false};
+    private readonly ComboBox _suggestedRole=new(){Name="PrototypeGallerySuggestedRole",HorizontalAlignment=HorizontalAlignment.Stretch};
     private readonly bool _terrainBrushOnly,_connectedTerrain,_assignmentOnly;
     private readonly ComboBox _category=new(){Name="PrototypeGalleryCategory",MinWidth=120};
     private readonly TextBox _search=new(){Name="PrototypeGallerySearch",MaxLength=128};
@@ -80,6 +84,12 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             Enum.GetValues<PrototypeSpriteCategory>().Select(c=>new CategoryOption(c,T(PrototypeShapeAsset.CategoryKey(c))))).ToArray();
         _category.SelectedIndex=0;
         _category.IsVisible=!terrainBrushOnly;
+        _suggestedRole.ItemsSource=new[]{T("PrototypeAllSuggestedRoles"),T("PrototypePlacementSolid"),T("PrototypePlacementDynamic"),T("PrototypePlacementTrigger"),
+            T("PrototypePlacementLight"),T("PrototypeRoleUnspecified")};
+        _suggestedRole.SelectedIndex=0;_suggestedRole.IsVisible=!terrainBrushOnly&&!_assignmentOnly;
+        ToolTip.SetTip(_suggestedRole,T("PrototypeSuggestedRoleFilterHelp"));
+        _favoriteOnly.Content=T("DockFavorites");ToolTip.SetTip(_favoriteOnly,T("PrototypeFavoriteHelp"));
+        _favorite.Content=T("DockStar");_favorite.HorizontalAlignment=HorizontalAlignment.Stretch;
         _search.PlaceholderText=T("PrototypeGallerySearch");
         _import.Content=T(_assignmentOnly?"ReadySpriteApply":terrainBrushOnly?"TileReadyTerrainSelect":"PrototypeGalleryImport");_place.Content=T("PrototypeGalleryPlace");
         _place.IsVisible=_importSet.IsVisible=!terrainBrushOnly&&!_assignmentOnly;
@@ -92,13 +102,14 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             row.Children.Add(new Border{Background=Brush.Parse("#252C3B"),CornerRadius=new CornerRadius(5),Padding=new Thickness(4),
                 Child=new Image{Source=entry.Image,Width=40,Height=40,Stretch=Stretch.Uniform}});
             var text=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Spacing=2,Children={
-                new TextBlock{Text=entry.Title,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis},
-                new TextBlock{Text=T(PrototypeShapeAsset.CategoryKey(entry.Category)),FontSize=11,Foreground=Brush.Parse("#B4C1D3")}}};
+                new TextBlock{Text=(_bookmarks.Contains(entry.Shape)?"★ ":"")+entry.Title,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap,MaxLines=2,TextTrimming=TextTrimming.CharacterEllipsis},
+                new TextBlock{Text=T(PrototypeShapeAsset.CategoryKey(entry.Category))+
+                    (!_terrainBrushOnly&&!_assignmentOnly&&SuggestedPlacement(entry.Shape) is {} role?" · "+T("PrototypePlacement"+role):""),FontSize=11,Foreground=Brush.Parse("#B4C1D3"),TextWrapping=TextWrapping.Wrap}}};
             Grid.SetColumn(text,1);row.Children.Add(text);ToolTip.SetTip(row,entry.Title+" · "+entry.Shape);
             return row;
         });
         (_terrainBrushOnly||_assignmentOnly?_import:_place).Classes.Add("primary");
-        var filters=new StackPanel{Spacing=6,Children={_search,_category}};
+        var filters=new StackPanel{Spacing=6,Children={_search,_category,_suggestedRole,_favoriteOnly,_favorite}};
         var help=new TextBlock{Text=T(_assignmentOnly?"ReadySpriteHelp":_connectedTerrain?"TileReadyAutoTerrainHelp":terrainBrushOnly?"TileReadyTerrainHelp":"PrototypeGalleryHelp"),
             TextWrapping=TextWrapping.Wrap,Opacity=.85};
         var colors=new WrapPanel{ItemWidth=38,ItemHeight=34};
@@ -126,15 +137,17 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
         Content=StudioAssetCatalog.Build(this,Title!,help,_search,filters,_list,_count,_title,details,footer,"StudioReadySprite");
         _category.SelectionChanged+=(_,_)=>Refresh();
         _search.TextChanged+=(_,_)=>Refresh();
+        _suggestedRole.SelectionChanged+=(_,_)=>Refresh();_favoriteOnly.IsCheckedChanged+=(_,_)=>Refresh();
+        _favorite.Click+=(_,_)=>ToggleFavorite();
         _list.SelectionChanged+=(_,_)=>ShowSelection();
         _tint.TextChanged+=(_,_)=>ShowSelection();_scale.TextChanged+=(_,_)=>RefreshConfiguration();
         _placement.SelectionChanged+=(_,_)=>RefreshConfiguration();
         _suggestPlacement.Click+=(_,_)=>{
-            if(_terrainBrushOnly||_assignmentOnly||_list.SelectedItem is not Entry row||SuggestedPlacement(row.Shape) is not {} recommended)return;
+            if(_terrainBrushOnly||_assignmentOnly||_list.SelectedItem is not Entry row||!CurrentRows().Contains(row)||SuggestedPlacement(row.Shape) is not {} recommended)return;
             _placement.SelectedItem=_placement.Items.Cast<PlacementOption>().Single(option=>option.Kind==recommended);
         };
         _place.Click+=(_,_)=>Confirm(true);_import.Click+=(_,_)=>Confirm(false);
-        _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&PrototypeShapeAsset.IsTerrain(row.Shape))
+        _terrainAtlas.Click+=(_,_)=>{if(_list.SelectedItem is Entry row&&CurrentRows().Contains(row)&&PrototypeShapeAsset.IsTerrain(row.Shape))
             Close(new Result(row.Shape,false,TerrainAtlas:true));};
         _importSet.Click+=(_,_)=>ConfirmSet();ToolTip.SetTip(_importSet,T("PrototypeGalleryImportSetHelp"));
         _list.DoubleTapped+=(_,_)=>Confirm(!terrainBrushOnly);
@@ -148,19 +161,33 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
     private Entry[] CurrentRows()
     {
         var category=(_category.SelectedItem as CategoryOption)?.Category;
-        string search=_search.Text?.Trim()??"";
-        return _entries.Where(e=>(category is null||e.Category==category)&&(e.Title.Contains(search,StringComparison.OrdinalIgnoreCase)||
-            e.Shape.ToString().Contains(search,StringComparison.OrdinalIgnoreCase))).ToArray();
+        var terms=(_search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+        bool RoleMatches(Entry entry)=>!_suggestedRole.IsVisible||(_suggestedRole.SelectedIndex switch
+        {1=>SuggestedPlacement(entry.Shape)==PlacementKind.Solid,2=>SuggestedPlacement(entry.Shape)==PlacementKind.Dynamic,
+            3=>SuggestedPlacement(entry.Shape)==PlacementKind.Trigger,4=>SuggestedPlacement(entry.Shape)==PlacementKind.Light,
+            5=>SuggestedPlacement(entry.Shape) is null,_=>true});
+        return _entries.Where(e=>(category is null||e.Category==category)&&(_favoriteOnly.IsChecked!=true||_bookmarks.Contains(e.Shape))&&RoleMatches(e)&&
+            terms.All(term=>e.Title.Contains(term,StringComparison.OrdinalIgnoreCase)||e.Shape.ToString().Contains(term,StringComparison.OrdinalIgnoreCase)||
+                T(PrototypeShapeAsset.CategoryKey(e.Category)).Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 
     /// <summary>Retain the selected entry when it still matches; empty results cannot be confirmed.</summary>
-    private void Refresh()
+    private void Refresh(PrototypeShape? preferred=null,bool redraw=false)
     {
-        var selected=(_list.SelectedItem as Entry)?.Shape;
+        var selected=preferred??(_list.SelectedItem as Entry)?.Shape;
+        if(redraw)_list.ItemsSource=Array.Empty<Entry>();
         var rows=CurrentRows();_list.ItemsSource=rows;_list.SelectedItem=rows.FirstOrDefault(e=>e.Shape==selected)??rows.FirstOrDefault();
         _count.Text=EditorLocalization.Format("PrototypeGalleryCount",rows.Length,_entries.Length);
         _importSet.Content=EditorLocalization.Format("PrototypeGalleryImportSet",rows.Length);_importSet.IsEnabled=rows.Length>1;
         ShowSelection();
+    }
+
+    /// <summary>Bookmark built-in asset identity without importing a texture or editing an object.</summary>
+    private void ToggleFavorite()
+    {
+        if(_list.SelectedItem is not Entry row||!CurrentRows().Contains(row))return;
+        bool saved=_bookmarks.Toggle(row.Shape);Refresh(row.Shape,true);
+        if(!saved)_count.Text=T("PrototypeFavoriteSaveFailed");
     }
 
     /// <summary>Display the exact 64-pixel PNG used for both placement and standalone resource import.</summary>
@@ -178,6 +205,8 @@ internal sealed class PrototypeSpriteGalleryWindow : Window
             _preview.Source=_coloredPreview??selected.Image;
         }
         _title.Text=selected?.Title??T("PrototypeGalleryNoResults");
+        _favorite.IsEnabled=selected is not null;
+        _favorite.Content=T(selected is not null&&_bookmarks.Contains(selected.Shape)?"DockUnstar":"DockStar");
         _terrainAtlas.IsVisible=!_terrainBrushOnly&&!_assignmentOnly&&selected is not null&&PrototypeShapeAsset.IsTerrain(selected.Shape);
         _description.Text=T(_assignmentOnly?"ReadySpriteDetails":_connectedTerrain?"TileReadyAutoTerrainDetails":_terrainBrushOnly?"TileReadyTerrainDetails":_terrainAtlas.IsVisible?"PrototypeGalleryTerrainDetails":"PrototypeGalleryDetails");
         RefreshConfiguration();
