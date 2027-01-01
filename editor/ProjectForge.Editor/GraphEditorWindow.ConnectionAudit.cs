@@ -94,7 +94,7 @@ internal sealed partial class GraphEditorWindow
             var visible = rows.Where(row => (category == "all" || row.Category == category)&&
                 words.All(word=>(row.Caption+" "+row.Detail+" "+row.Category+" "+row.Node?.ToString("D")).Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
             list.ItemsSource = visible;
-            list.SelectedItem=visible.FirstOrDefault(row=>ReferenceEquals(row,previous));
+            list.SelectedItem = visible.Length == 1 ? visible[0] : visible.FirstOrDefault(row => ReferenceEquals(row, previous));
             count.Text=EditorLocalization.Format("PrefabReviewShown",visible.Length,rows.Count);
             Sync();
         }
