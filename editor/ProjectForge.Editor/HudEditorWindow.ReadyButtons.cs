@@ -171,9 +171,9 @@ internal sealed partial class HudEditorWindow
         }
 
         // A delayed filter/metric notification cannot authorize the old plan. A changed input reopens the review instead.
-        var confirm=Button("HudReadyInsert",()=>{if(plan is {Overlap:false}&&reviewed is not null&&Request()==reviewed)dialog.Close(plan);
-            else {if(SelectedTemplate() is null)Filter();else Update();}});
-        confirm.Name="HudReadyControlsConfirm";
+        var confirm=new Button{Content=T("HudReadyInsert"),Margin=new Thickness(0,0,5,3),Name="HudReadyControlsConfirm"};
+        confirm.Click+=(_,_)=>{if(plan is {Overlap:false}&&reviewed is not null&&Request()==reviewed)dialog.Close(plan);
+            else {if(SelectedTemplate() is null)Filter();else Update();}};
         var cancel=Button("Cancel",()=>dialog.Close(null));cancel.Name="HudReadyControlsCancel";cancel.IsCancel=true;
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=6,Children={cancel,confirm}};
         var layout=new Grid{RowDefinitions=new("Auto,*,Auto,Auto"),ColumnDefinitions=new("265,6,*"),Margin=new Thickness(14),RowSpacing=8,ColumnSpacing=5};
