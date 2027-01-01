@@ -606,8 +606,8 @@ public partial class MainWindow : Window
     /// </summary>
     private void OnRunClick(object? sender, RoutedEventArgs e) => StartCurrentPreview(null);
 
-    /// <summary>Starts the current scene from its authored origin or a session checkpoint.</summary>
-    private void StartCurrentPreview(PreviewCheckpoint? checkpoint)
+    /// <summary>Starts the active scene (F5) or explicitly the authored project startup without switching editor documents.</summary>
+    private void StartCurrentPreview(PreviewCheckpoint? checkpoint,bool fromStartup=false)
     {
         CancelSpritePlacement();
         if (_currentProject is null || _currentScene is null)
@@ -627,18 +627,21 @@ public partial class MainWindow : Window
             var scene = _currentScene!;
             var (catalog, graphs) = Task.Run(async () =>
             {
+                if(fromStartup)await ProjectService.VerifyProjectRevisionAsync(project);
                 var levels = await _projectService.LoadSceneCatalogAsync(project, scene);
                 ProjectService.ValidateSceneTransitions(levels);
                 var logic = await ProjectService.LoadSceneGraphsAsync(project, levels);
                 return (levels, logic);
             }).GetAwaiter().GetResult();
+            // The active draft remains in the catalogue. Choosing the startup level never switches or saves the editor.
+            var launch=fromStartup?catalog.Single(level=>level.SceneId==project.DefaultScene):scene;
             if (SceneCSharpBehaviour.HasBindings(catalog))
             {
                 if (checkpoint is not null) { SetStatus(EditorLocalization.Get("BoundCheckpointUnsupported")); return; }
-                _ = StartBoundPreviewAsync(project, scene);
+                _ = StartBoundPreviewAsync(project, scene,launch.SceneId);
                 return;
             }
-            StartRuntimeLevel(scene, catalog, checkpoint, graphs);
+            StartRuntimeLevel(launch, catalog, checkpoint, graphs);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)

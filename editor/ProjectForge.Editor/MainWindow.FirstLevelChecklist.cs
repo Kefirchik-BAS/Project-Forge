@@ -77,6 +77,9 @@ public partial class MainWindow
         menu.Items.Add(new MenuItem { Name="FirstLevelSummary", IsEnabled=false,
             Header=EditorLocalization.Format("FirstLevelSummary",count) });
         ActionRow("FirstLevelCreateObject",EditorLocalization.Get("GameObjectWizardTitle"),()=>OpenRole());
+        ActionRow("FirstLevelMap",EditorLocalization.Get("SceneConnections"),()=>OnSceneConnectionsClick(this,new RoutedEventArgs()),SceneConnectionsButton.IsEnabled);
+        if(playerReady)
+            ActionRow("FirstLevelPortal",EditorLocalization.Get("GameObjectPortal")+"…",()=>OpenRole(GameObjectRole.Portal));
         if (cameraReady)
             ActionRow("FirstLevelPlayer", EditorLocalization.Get("FirstLevelPlayerFound"), () => Locate(player!.Id));
         else if (FirstPlayerCandidate(scene) && SceneTileMap.Read(scene).Cells.Count==0)
@@ -110,6 +113,8 @@ public partial class MainWindow
         menu.Items.Add(configure);
         menu.Items.Add(new Separator());
         ActionRow("FirstLevelRun",EditorLocalization.Get("FirstLevelRun"), () => OnRunClick(this,new RoutedEventArgs()),RunPreviewButton.IsEnabled);
+        if(project.DefaultScene is Guid start&&start!=scene.SceneId)
+            ActionRow("FirstLevelRunStartup",EditorLocalization.Get("FirstLevelRunStartup"),()=>StartCurrentPreview(null,fromStartup:true),RunPreviewButton.IsEnabled);
         ActionRow("FirstLevelSave",EditorLocalization.Get("FirstLevelSave"), () => OnSaveProjectClick(this,new RoutedEventArgs()),HasChanges);
         ActionRow("FirstLevelExport",EditorLocalization.Get("FirstLevelExport"), () => OnExportGame(this,new RoutedEventArgs()),!_exportFlowActive);
         menu.Items.Add(new MenuItem { Name="FirstLevelDisclaimer", IsEnabled=false,

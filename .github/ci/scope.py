@@ -34,7 +34,8 @@ def scopes(paths):
                                       "editor/ProjectForge.Editor/HudGameDataSources.cs",
                                       "editor/ProjectForge.Editor/HudGameDataWindow.cs",
                                       "editor/ProjectForge.Editor/HudEditorWindow.GameData.cs",
-                                      "tests/EditorHistory/HudReuseSmoke.cs") for p in paths),
+                                      "tests/EditorHistory/HudReuseSmoke.cs",
+                                      "tests/EditorHistory/GameZoneAuthoringSmoke.cs") for p in paths),
         # Platformer goal changes require the real solver in the same authoring job, not a second Windows build.
         "studio_platform_authoring": "editor/ProjectForge.Editor/MainWindow.PrototypeGoals.cs" in paths,
         "studio_group": any(p in ("editor/ProjectForge.Editor/MainWindow.GroupDashboard.cs",
