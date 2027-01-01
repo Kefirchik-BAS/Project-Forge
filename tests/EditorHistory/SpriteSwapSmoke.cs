@@ -229,7 +229,25 @@ public partial class MainWindow
             Click(Find<Button>(dialog, button));
             await Until(() => !dialog.IsVisible && !_confirming && IsEnabled, "Assignment review did not finish.");
         }
-        string Report(ResourceAssignmentWindow dialog) => Find<SelectableTextBlock>(dialog, "ResourceAssignReport").Text!;
+        string Report(ResourceAssignmentWindow dialog)
+        {
+            // The catalog displays one target at a time. Read both the identity and the reason.
+            var rows = Find<ListBox>(dialog, "ResourceAssignRows");
+            var title = Find<TextBlock>(dialog, "ResourceAssignSelected");
+            var details = Find<SelectableTextBlock>(dialog, "ResourceAssignReport");
+            int original = rows.SelectedIndex;
+            var report = new System.Text.StringBuilder();
+            try
+            {
+                for (int i = 0; i < rows.ItemCount; i++)
+                {
+                    rows.SelectedIndex = i;
+                    report.AppendLine(title.Text).AppendLine(details.Text);
+                }
+            }
+            finally { rows.SelectedIndex = original; }
+            return report.ToString();
+        }
         try
         {
             OnFloatingResourceBrowserClick(this, new RoutedEventArgs());
