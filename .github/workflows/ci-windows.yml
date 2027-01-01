@@ -43,6 +43,7 @@ jobs:
       studio_group: ${{ steps.scope.outputs.studio_group }}
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
       studio_hud: ${{ steps.scope.outputs.studio_hud }}
+      studio_presets: ${{ steps.scope.outputs.studio_presets }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,7 +80,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -152,6 +153,37 @@ jobs:
             out/editor-views/studio-object-*.png
             out/editor-views/studio-function*.png
             out/editor-views/hud-ready-configurable-toolbar.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Реальные окна готовых настроек тела, света и частиц
+        id: studio_presets
+        if: needs.quick.outputs.studio_presets == 'true'
+        shell: pwsh
+        run: |
+          $env:FORGE_WINDOW_PART = 'studio-presets'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-presets.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-presets.err"
+          if (!$p.WaitForExit(150000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/studio-presets.out" -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/studio-presets.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки готовых настроек'
+          }
+          Get-Content "$env:RUNNER_TEMP/studio-presets.out" -Tail 40
+          Get-Content "$env:RUNNER_TEMP/studio-presets.err"
+          if ($p.ExitCode -ne 0) { throw "Сбой проверки готовых настроек ($($p.ExitCode))" }
+      - name: Снимки готовых настроек Studio
+        if: always() && needs.quick.outputs.studio_presets == 'true' && steps.studio_presets.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-studio-presets-${{ github.run_number }}
+          path: |
+            out/editor-views/studio-body-preset-shelf.png
+            out/editor-views/studio-light-preset.png
+            out/editor-views/studio-particle-preset-shelf.png
+            out/editor-views/studio-particle-emitter.png
           if-no-files-found: warn
           retention-days: 7
 

@@ -31,7 +31,13 @@ public partial class MainWindow
         if(_currentScene is not {} scene||_dragEntityId.HasValue||_switching||_saving||_confirming||
             _groupSelection.Length>1||ProtectedSelection()||ColliderDynamic.IsChecked!=true||
             scene.Entities.FirstOrDefault(e=>e.Id==_selectedEntityId) is not {} entity)return;
-        var selected=await new BodyMotionPresetWindow(entity.Name).ShowDialog<BodyMotionPresets.Entry?>(this);
+        // Compare with the exact current inspector draft, including unresolved text; selecting a preset is still explicit.
+        string Flag(bool value)=>EditorLocalization.Get(value?"BodyProfileYes":"BodyProfileNo");
+        string[] current=[BodyDensityInput.Text??"",BodyFrictionInput.Text??"",BodyBounceInput.Text??"",BodyGravityInput.Text??"",
+            BodyLinearDampingInput.Text??"",BodyAngularDampingInput.Text??"",Flag(BodyLockInput.IsChecked==true),
+            Flag(BodyPlatformInput.IsChecked==true),BodyJumpInput.Text??"",BodyInitialVelocityXInput.Text??"",
+            BodyInitialVelocityYInput.Text??"",BodyInitialAngularVelocityInput.Text??""];
+        var selected=await new BodyMotionPresetWindow(entity.Name,current).ShowDialog<BodyMotionPresets.Entry?>(this);
         if(selected is not {} p||!ReferenceEquals(scene,_currentScene)||_selectedEntityId!=entity.Id||
             _dragEntityId.HasValue||_switching||_saving||_confirming||_groupSelection.Length>1||
             ProtectedSelection()||ColliderDynamic.IsChecked!=true)return;

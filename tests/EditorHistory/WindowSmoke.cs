@@ -25196,6 +25196,14 @@ public partial class MainWindow
                 result=0;
                 return;
             }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-presets")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyReadyBodyPresetShelfAsync),VerifyReadyBodyPresetShelfAsync);
+                await TraceSmokeStageAsync(nameof(VerifyReadyLightPresetsAsync),()=>VerifyReadyLightPresetsAsync(root));
+                await TraceSmokeStageAsync(nameof(VerifyReadyParticlePresetsAsync),VerifyReadyParticlePresetsAsync);
+                result=0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "recipes")
             {
                 await TraceSmokeStageAsync(nameof(VerifyRecipeBatchAsync), () => VerifyRecipeBatchAsync(root));

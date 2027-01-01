@@ -27,9 +27,54 @@ public partial class MainWindow
         var select=Find<ComboBox>(dialog,"ParticlePresetSelect");
         var chosen=ParticleEmitterPresets.All.Single(p=>p.Id=="impact");
         int chosenIndex=Array.IndexOf(ParticleEmitterPresets.All.ToArray(),chosen)+1;
-        select.SelectedIndex=chosenIndex;
         var rate=Find<TextBox>(dialog,"ParticleRate");var end=Find<TextBox>(dialog,"ParticleEndColor");
         var preview=Find<ParticleCanvas>(dialog,"ParticlePresetPreview");
+        // Browsing, filtering and previewing an independent preset must not modify even invalid pending input.
+        rate.Text="pending";
+        Window? shelf=null;
+        async Task<Window> OpenShelf()
+        {
+            Click(Find<Button>(dialog,"ParticlePresetBrowse"));
+            await Until(()=>(shelf=dialog.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="ParticlePresetShelf")) is not null,
+                "Particle shelf did not open.");
+            return shelf!;
+        }
+        try
+        {
+            var window=await OpenShelf();
+            var search=Find<TextBox>(window,"ParticlePresetSearch");
+            var mode=Find<ComboBox>(window,"ParticlePresetMode");var shapeFilter=Find<ComboBox>(window,"ParticlePresetShapeFilter");
+            var rows=Find<ListBox>(window,"ParticlePresetRows");var use=Find<Button>(window,"ParticlePresetUse");
+            mode.SelectedIndex=2;shapeFilter.SelectedIndex=(int)ParticleShape.Circle+1;
+            search.Text="dust";
+            await Until(()=>rows.Items.Count==1&&use.IsEnabled&&
+                Equals(Find<TextBlock>(window,"ParticlePresetCandidateTitle").Tag,"dust")&&
+                Find<ParticleCanvas>(window,"ParticlePresetCandidatePreview").Count>0,"Dust burst and shape filters did not yield a real preview.");
+            var bookmark=Find<Button>(window,"ParticlePresetFavorite");
+            var favorites=Find<CheckBox>(window,"ParticlePresetFavoritesOnly");
+            bool wasFavorite=ReadyMediaBookmarks.Particle.Contains("dust");
+            if(!wasFavorite)Click(bookmark);
+            favorites.IsChecked=true;
+            await Until(()=>rows.Items.Count==1&&use.IsEnabled,"Bookmarked particle was not retained.");
+            await Task.Delay(100);CaptureTestWindow(window,"studio-particle-preset-shelf");
+            mode.SelectedIndex=1;Click(use);
+            await Until(()=>window.IsVisible&&rows.Items.Count==0&&!use.IsEnabled,"Excluded burst preset accepted a stale selection.");
+            if(!wasFavorite&&ReadyMediaBookmarks.Particle.Contains("dust"))ReadyMediaBookmarks.Particle.Toggle("dust");
+            Click(Find<Button>(window,"ParticlePresetShelfCancel"));
+            await Until(()=>!window.IsVisible,"Particle shelf did not close.");
+            if(rate.Text!="pending"||end.Text!="#E2B8A0"||select.SelectedIndex!=0)
+                throw new Exception("Cancelled particle shelf changed pending emitter fields.");
+            window=await OpenShelf();
+            Find<TextBox>(window,"ParticlePresetSearch").Text="dust";
+            await Until(()=>Find<Button>(window,"ParticlePresetUse").IsEnabled&&
+                Equals(Find<TextBlock>(window,"ParticlePresetCandidateTitle").Tag,"dust"),"Dust preset unavailable after reopening.");
+            Click(Find<Button>(window,"ParticlePresetUse"));
+            int dustIndex=Array.IndexOf(ParticleEmitterPresets.All.ToArray(),ParticleEmitterPresets.All.Single(p=>p.Id=="dust"))+1;
+            await Until(()=>!window.IsVisible&&select.SelectedIndex==dustIndex&&rate.Text=="0"&&
+                end.Text=="#B19C86","Explicit shelf use did not populate normal editable fields.");
+        }
+        finally{if(shelf?.IsVisible==true)shelf.Close(null);}
+        select.SelectedIndex=chosenIndex;
         await Until(()=>preview.Count>0&&rate.Text=="0"&&end.Text=="#F5A45C"&&select.SelectedIndex==chosenIndex,"Burst preset or live preview missing.");
         rate.Text="18";
         await Until(()=>select.SelectedIndex==0,"Manual edit retained a misleading preset label.");
@@ -49,6 +94,49 @@ public partial class MainWindow
         Find<ComboBox>(dialog,"ParticlePresetSelect").SelectedIndex=2;
         Click(Find<Button>(dialog,"ParticleCancel"));
         if(await task is not null)throw new Exception("Cancelled particle preset returned a value.");
+    }
+
+    /// <summary>Exercise the exact draft comparison, favorite and real profile filters without starting Box2D.</summary>
+    private async Task VerifyReadyBodyPresetShelfAsync()
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
+        if(BodyMotionPresets.All.Count!=18||BodyMotionPresets.All.Select(p=>p.Id).Distinct().Count()!=18)
+            throw new Exception("Duplicate body profiles.");
+        foreach(var p in BodyMotionPresets.All)
+        {
+            var entity=new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Body fixture"};
+            var shape=new SceneBox2D(20,20,Dynamic:true,Density:p.Density,Friction:p.Friction,Bounce:p.Bounce,Gravity:p.Gravity,
+                LinearDamping:p.LinearDamping,AngularDamping:p.AngularDamping,FixedRotation:p.FixedRotation,Platformer:p.Platformer,JumpSpeed:p.JumpSpeed);
+            _=SceneBox2D.Write(entity,shape);
+        }
+        var selected=BodyMotionPresets.All.Single(p=>p.Id=="spring-ball");
+        string[] current=["pending","0.2","0","1","0","0","Нет","Нет","6","0","0","0"];
+        var picker=new BodyMotionPresetWindow("Текущее тело",current);var result=picker.ShowDialog<BodyMotionPresets.Entry?>(this);
+        await Until(()=>picker.IsVisible,"Body profile shelf unavailable.");
+        var search=Find<TextBox>(picker,"BodyProfileSearch");var filter=Find<ComboBox>(picker,"BodyProfileFilter");
+        var list=Find<ListBox>(picker,"BodyProfileList");var apply=Find<Button>(picker,"BodyProfileChoose");
+        filter.SelectedIndex=6;search.Text=selected.Id;
+        await Until(()=>list.ItemCount==1&&Equals(list.SelectedItem,selected)&&apply.IsEnabled&&
+            Find<TextBlock>(picker,"BodyProfileDetails").Text!.Contains("pending →"),"Exact draft comparison and bounce filter unavailable.");
+        bool wasFavorite=ReadyMediaBookmarks.Body.Contains(selected.Id);
+        if(!wasFavorite)Click(Find<Button>(picker,"BodyProfileFavorite"));
+        Find<CheckBox>(picker,"BodyProfileFavoritesOnly").IsChecked=true;
+        await Until(()=>list.ItemCount==1&&Equals(list.SelectedItem,selected),"Body favorite did not preserve selected profile.");
+        await Task.Delay(80);CaptureTestWindow(picker,"studio-body-preset-shelf");
+        filter.SelectedIndex=5;Click(apply);
+        await Until(()=>picker.IsVisible&&list.ItemCount==0&&!apply.IsEnabled,"Stale body preset was accepted.");
+        if(!wasFavorite&&ReadyMediaBookmarks.Body.Contains(selected.Id))ReadyMediaBookmarks.Body.Toggle(selected.Id);
+        Click(Find<Button>(picker,"BodyProfileCancel"));
+        if(await result is not null)throw new Exception("Body shelf cancel returned a profile.");
+        picker=new BodyMotionPresetWindow("Текущее тело",current);result=picker.ShowDialog<BodyMotionPresets.Entry?>(this);
+        await Until(()=>picker.IsVisible,"Body shelf did not reopen.");
+        Find<TextBox>(picker,"BodyProfileSearch").Text=selected.Id;
+        await Until(()=>Equals(Find<ListBox>(picker,"BodyProfileList").SelectedItem,selected),"Body preset not matched.");
+        Click(Find<Button>(picker,"BodyProfileChoose"));
+        if(await result!=selected)throw new Exception("Body shelf returned an unexpected profile.");
     }
 
     /// <summary>Real native fixed-step particles, software F5 preparation, exact selected samples and actual Skia canvas pixels.</summary>

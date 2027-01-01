@@ -19,14 +19,16 @@ public partial class MainWindow
             window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         static async Task Until(Func<bool> done,string error)
         {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
-        if(PointLightPresets.All.Count!=12||PointLightPresets.All.Any(p=>!p.Settings.IsValid)||
-            PointLightPresets.All.Select(p=>p.Id).Distinct().Count()!=12||PointLightPresets.All.Select(p=>p.Settings).Distinct().Count()!=12)
+        if(PointLightPresets.All.Count!=18||PointLightPresets.All.Any(p=>!p.Settings.IsValid)||
+            PointLightPresets.All.Select(p=>p.Id).Distinct().Count()!=18||PointLightPresets.All.Select(p=>p.Settings).Distinct().Count()!=18)
             throw new Exception("Invalid ready light catalog.");
         var selected=PointLightPresets.All.Single(p=>p.Id=="flashlight");
         var project=await _projectService.CreateAsync(root.FullName,"Ready light preset");
         await ShowProjectAsync(project);
         var scene=_currentScene??throw new Exception("Missing ready light scene");
         var entity=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Ready light fixture"},new ForgeTransform2D(0,0,45,1,1));
+        var currentLight=PointLightPresets.All.Single(p=>p.Id=="night-lamp").Settings;
+        entity=SceneLighting2D.Write(entity,currentLight);
         _currentScene=scene with{Entities=[entity]};
         RefreshHierarchy(entity.Id);
         var before=_currentScene;
@@ -43,8 +45,17 @@ public partial class MainWindow
         search.Text=selected.Id;
         await Until(()=>list.ItemCount==1&&Equals(list.SelectedItem,selected)&&apply.IsEnabled&&previewImage.Source is not null&&
             Find<Avalonia.Controls.TextBlock>(picker,"LightPresetDetails").Text!.Contains("38"),"Exact cone preview missing.");
-        if(!apply.Classes.Contains("primary"))throw new Exception("Light preset primary action missing.");
+        if(!apply.Classes.Contains("primary")||
+            Find<Image>(picker,"LightPresetCurrentPreview").Source is null||
+            !Find<TextBlock>(picker,"LightPresetCurrentDetails").Text!.Contains(currentLight.Radius.ToString()))
+            throw new Exception("Light preset current comparison or primary action missing.");
+        var favorite=Find<Button>(picker,"LightPresetFavorite");var favoriteOnly=Find<CheckBox>(picker,"LightPresetFavoritesOnly");
+        bool wasFavorite=ReadyMediaBookmarks.Light.Contains(selected.Id);
+        if(!wasFavorite)Click(favorite);
+        favoriteOnly.IsChecked=true;
+        await Until(()=>list.ItemCount==1&&Equals(list.SelectedItem,selected),"Favorite light filter lost selected preset.");
         await Task.Delay(80);CaptureTestWindow(picker,"studio-light-preset");
+        if(!wasFavorite&&ReadyMediaBookmarks.Light.Contains(selected.Id))ReadyMediaBookmarks.Light.Toggle(selected.Id);
         Click(Find<Avalonia.Controls.Button>(picker,"LightPresetCancel"));
         await Until(()=>!picker.IsVisible,"Light preset cancellation failed.");
         if(!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled ready light changed the scene.");

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace ProjectForge.Editor;
 
-/// <summary>Separate bounded application-local favorites for original sound IDs and animation IDs, never project paths.</summary>
+/// <summary>Separate bounded application-local favorites for built-in preset IDs, never project paths.</summary>
 internal sealed class ReadyMediaBookmarks
 {
     private const int MaxBytes=32*1024;
@@ -10,6 +10,12 @@ internal sealed class ReadyMediaBookmarks
     private readonly HashSet<string> _allowed,_items=new(StringComparer.Ordinal);
     private static readonly Lazy<ReadyMediaBookmarks> Sounds=new(()=>new("Sounds",BuiltInSoundCatalog.Entries.Select(e=>e.Id)));
     private static readonly Lazy<ReadyMediaBookmarks> Animations=new(()=>new("Animations",ReadyAnimationCatalog.Entries.Select(e=>e.Id)));
+    private static readonly Lazy<ReadyMediaBookmarks> Bodies=new(()=>new("Bodies",BodyMotionPresets.All.Select(e=>e.Id)));
+    private static readonly Lazy<ReadyMediaBookmarks> Lights=new(()=>new("Lights",PointLightPresets.All.Select(e=>e.Id)));
+    private static readonly Lazy<ReadyMediaBookmarks> Particles=new(()=>new("Particles",ParticleEmitterPresets.All.Select(e=>e.Id)));
+    internal static ReadyMediaBookmarks Body=>Bodies.Value;
+    internal static ReadyMediaBookmarks Light=>Lights.Value;
+    internal static ReadyMediaBookmarks Particle=>Particles.Value;
     internal static ReadyMediaBookmarks Sound=>Sounds.Value;
     internal static ReadyMediaBookmarks Animation=>Animations.Value;
 
