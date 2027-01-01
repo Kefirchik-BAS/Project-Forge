@@ -3239,7 +3239,7 @@ internal sealed partial class GraphEditorWindow : Window
             content.Children.Remove(minus);content.Children.Remove(plus);content.Children.Remove(field);
         }
         field.TextChanged+=(_,_)=>field.BorderBrush=Read(out _)?normal:Brushes.OrangeRed;
-        field.KeyDown+=(_,e)=>
+        field.AddHandler(InputElement.KeyDownEvent,(_,e)=>
         {
             if(e.Key==Key.Escape)Dismiss();
             else if(e.Key==Key.Enter)
@@ -3255,7 +3255,7 @@ internal sealed partial class GraphEditorWindow : Window
             }
             else return;
             e.Handled=true;
-        };
+        },Avalonia.Interactivity.RoutingStrategies.Tunnel);
         field.LostFocus+=(_,_)=>Dismiss();
         Place(minus,left);Place(field,left+30);Place(plus,left+span-28);
         field.Focus();field.SelectAll();

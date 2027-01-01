@@ -744,7 +744,7 @@ public partial class MainWindow
             PressNumber(ticksField,Key.Up,KeyModifiers.Control);
             PressNumber(ticksField,Key.Down,KeyModifiers.Shift);
             if(ticksField.Text!="93"||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
-                throw new Exception("Inline timer step size or staging failed.");
+                throw new Exception($"Inline timer expected 93, got {ticksField.Text}. Graph changes before Enter are forbidden.");
             PressNumber(ticksField,Key.Enter);
             if(!SceneGraphDraft.TryReadInlineLiteral(window.ObjectScriptDocumentForSmoke.Nodes.Single(x=>x.Id==timer),out int stagedTicks)||stagedTicks!=93)
                 throw new Exception("Inline timer commit failed.");
