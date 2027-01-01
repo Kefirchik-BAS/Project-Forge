@@ -1156,6 +1156,55 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            // Real object source and keyboard equivalent of drag use the same typed field review.
+            Find<ToggleButton>(targetWindow,"GraphSidebarDataTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Find<Expander>(targetWindow,"GraphObjectSourcePanel").IsExpanded=true;
+            await Task.Delay(80);
+            var sourceQuery=Find<TextBox>(targetWindow,"GraphObjectSourceSearch");
+            sourceQuery.Text=door.Id.ToString("D");await Task.Delay(40);
+            var sourceCard=Find<Grid>(targetWindow,"GraphObjectSourceCard");
+            if(!Equals(sourceCard.Tag,door.Id)||!sourceCard.GetVisualDescendants().OfType<Image>().Any(image=>image.Source is not null))
+                throw new Exception("Object binding source did not preserve the exact sprite and UUID.");
+            sourceQuery.Text=crate.Id.ToString("D");await Task.Delay(40);
+            async Task<Window> OpenObjectBinding()
+            {
+                Find<Button>(targetWindow,"GraphObjectSourceBind").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int i=0;i<100;i++)
+                {
+                    if(targetWindow.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphObjectBindingWindow") is { } dialog)
+                    {await Task.Delay(40);return dialog;}
+                    await Task.Delay(20);
+                }
+                throw new Exception("Object binding from the actual source did not open.");
+            }
+            var objectReview=await OpenObjectBinding();
+            if(!Equals(Find<Grid>(objectReview,"GraphObjectBindingCard").Tag,crate.Id)||
+                Find<ListBox>(objectReview,"GraphObjectBindingSlots").Items.OfType<SceneGraphDraft.ObjectTargetSlot>().Single().Field!="entity_id")
+                throw new Exception("Reviewed object identity or typed target field was incorrect.");
+            Find<Button>(objectReview,"GraphObjectBindingCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Canceled object binding changed the draft.");
+            objectReview=await OpenObjectBinding();
+            var beforeObject=targetWindow.ObjectScriptDocumentForSmoke;
+            Find<Button>(objectReview,"GraphObjectBindingApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<100&&ReferenceEquals(beforeObject,targetWindow.ObjectScriptDocumentForSmoke);i++)await Task.Delay(20);
+            var afterObject=targetWindow.ObjectScriptDocumentForSmoke;
+            var oldObject=beforeObject.Nodes.Single(v=>v.Id==linkedDoor);var newObject=afterObject.Nodes.Single(v=>v.Id==linkedDoor);
+            if(SceneGraphDraft.ReadId(newObject,"entity_id")!=crate.Id||!ReferenceEquals(beforeObject.Connections,afterObject.Connections)||
+                beforeObject.Nodes.Where(v=>v.Id!=linkedDoor).Any(v=>!ReferenceEquals(v,afterObject.Nodes.Single(x=>x.Id==v.Id)))||
+                !oldObject.Properties.Where(p=>p.Key!="entity_id").SequenceEqual(newObject.Properties.Where(p=>p.Key!="entity_id")))
+                throw new Exception("Object binding changed unrelated properties, nodes or flow.");
+            var malformed=new Dictionary<string,System.Text.Json.JsonElement>(newObject.Properties);
+            var missing=Guid.NewGuid();malformed["entity_id"]=System.Text.Json.JsonSerializer.SerializeToElement(missing);
+            if(!targetWindow.ObjectTargetCaption(newObject with{Properties=malformed},"entity_id").Contains(missing.ToString("N")[..8])||
+                visualDraft.ObjectTargetSlots(linkedDoor,missing).Length!=0)
+                throw new Exception("Missing object UUID was not diagnosed or was accepted.");
+            CaptureTestWindow(targetWindow,"studio-graph-object-binding");
+            Find<Button>(targetWindow,"GraphUndoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Object binding did not undo as one edit.");
+            Find<ToggleButton>(targetWindow,"GraphSidebarPropertiesTab").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             async Task<Window> OpenTargetPicker()
             {
                 Find<Button>(targetWindow,"GraphTargetSearchPrimary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
