@@ -64,7 +64,7 @@ internal sealed class DialogueBoardWindow : Window
     private readonly Action<DialoguePlan> _apply;
     private readonly Canvas _board=new();
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
-    private readonly StackPanel _bar=new(){Orientation=Orientation.Horizontal,Spacing=6};
+    private readonly WrapPanel _bar=new(){Orientation=Orientation.Horizontal};
     private readonly ScrollViewer _scroll=new(){HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
@@ -77,7 +77,7 @@ internal sealed class DialogueBoardWindow : Window
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
         _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
-        grid.Children.Add(new ScrollViewer{Content=_bar,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto});
+        grid.Children.Add(_bar);
         grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
         _status.Text=L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
             "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
@@ -119,6 +119,7 @@ internal sealed class DialogueBoardWindow : Window
         _bar.Children.Add(Cmd(L("Проверить","Preview"),async()=>await PreviewAsync()));
         var insert=Cmd(L("Добавить в граф","Insert into graph"),()=>{_plan.Check();_apply(_plan);Close(_plan);});
         insert.Classes.Add("primary");_bar.Children.Add(insert);
+        foreach(var control in _bar.Children)control.Margin=new Thickness(0,0,6,5);
         var links=new List<(int From,int To,Control Row)>();
         var cards=new List<Border>();
         foreach(var p in _plan.Pages)
