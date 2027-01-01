@@ -222,6 +222,7 @@ public partial class MainWindow
         world.SetMovementKey(3,true);for(int i=0;i<50;i++)world.Step();world.SetMovementKey(3,false);
         if(world.IsHudVisible(caption.Id)||world.SessionState.Read(key)!=3)throw new Exception("Leaving native zone did not preserve ending.");
         await VerifyStagedQuestAsync(root);
+        await VerifyEncounterAnimationAsync(root);
     }
 
     /// <summary>Use the actual quest wizard, then execute its saved graph with persistent stock, progression and guarded reward.</summary>
@@ -652,6 +653,132 @@ public partial class MainWindow
             throw new Exception("Stage HUD edit not recognized after reopening.");
         draft.Undo(false);if(!ReferenceEquals(authored,draft.Document))throw new Exception("Stage HUD edit was not one Undo.");
         draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Stage HUD was not one Undo.");
+    }
+
+    /// <summary>One isolated NPC, four distinct eligible clips and two incompatible alternatives.</summary>
+    private static (ForgeSceneManifest Scene,ForgeSceneEntity Player,ForgeSceneEntity Npc,Guid[] Clips) EncounterAnimationFixture(ForgeSceneManifest scene)
+    {
+        var player=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player"},new ForgeTransform2D(210,0,0,1,1)),new(12,12,Dynamic:true));
+        var npc=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="NPC"},new ForgeTransform2D(0,0,0,1,1));
+        npc=new SceneDecorBehaviour("encounter",30,100,ApproachSpeed:80,DetectionRadius:100,StopDistance:12,ActivationKey:"Npc.Active",StateKey:"Npc.State").Write(npc);
+        var ids=Enumerable.Range(0,6).Select(_=>Guid.NewGuid()).ToArray();
+        string[] names=["Patrol","Approach","Return","Pause","Motion only","Transition"];
+        var clips=ids.Select((id,i)=>new NamedSpriteClip(id,names[i],new SceneSpriteAnimation([$"Assets/Sprites/npc-{i%4}.png",$"Assets/Sprites/npc-{i%4}.png"],30,i!=3&&i!=5,MotionOnly:i==4),i==5?ids[0]:null)).ToArray();
+        npc=new SceneAnimationLibrary(ids[0],clips).Write(npc);
+        return(new ScenePlayer(player.Id,300).Write(scene with{Entities=[player,npc]}),player,npc,ids);
+    }
+
+    private static SceneGraphDraft EncounterAnimationDraft(ForgeSceneManifest scene,GraphDocument source)=>new(source,ProjectService.GraphTriggers(scene),
+        sceneEntities:ProjectService.GraphEntities(scene),sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene));
+
+    /// <summary>Exact graph commands, one undo, carried state, known writer identity and missing-default fallback.</summary>
+    internal static void VerifyEncounterAnimationCoreForSmoke()
+    {
+        var (scene,player,npc,ids)=EncounterAnimationFixture(new ForgeSceneManifest{SceneId=Guid.NewGuid(),Name="NPC"});
+        var source=MessageGraph("Existing NPC scene");var draft=EncounterAnimationDraft(scene,source);
+        var options=new EncounterAnimationSettings(npc.Id,"Npc.State",ids.Take(4).ToArray());
+        if(!options.SourcesAvailable(scene,source)||!EncounterAnimationSettings.AvailableClips(npc).Select(c=>c.Id).SequenceEqual(ids.Take(4))||
+            (options with{Clips=[ids[0],ids[1],ids[2],ids[4]]}).SourcesAvailable(scene,source))throw new Exception("NPC clip eligibility");
+        var clone=npc with{Id=Guid.NewGuid()};
+        if(options.SourcesAvailable(scene with{Entities=[player,npc,clone]},source)||options.SourcesAvailable(scene with{Entities=[player,npc with{Enabled=false}]},source))
+            throw new Exception("NPC duplicate key or disabled owner accepted");
+        var owner=new ProjectSharedKeyReference(scene.SceneId,scene.Name,"main",new("Npc.State",BehaviourWrites:1),
+            [new("Npc.State",npc.Id,"SharedKeySiteBehaviour","NPC",false,true)]);
+        var report=new ProjectSharedKeyReport([new("Npc.State",[owner])],1,1,0,false);
+        if(!EncounterAnimationWindow.ProjectKeyAvailable(report,scene.SceneId,npc.Id,options.StateKey)||
+            EncounterAnimationWindow.ProjectKeyAvailable(report,scene.SceneId,clone.Id,options.StateKey)||
+            EncounterAnimationWindow.ProjectKeyAvailable(report with{UnreadableGraphs=1},scene.SceneId,npc.Id,options.StateKey)||
+            EncounterAnimationWindow.ProjectKeyAvailable(report with{Rows=[new("Npc.State",[owner,owner with{SceneId=Guid.NewGuid()}])]},scene.SceneId,npc.Id,options.StateKey))
+            throw new Exception("NPC project key ownership accepted ambiguity");
+        var original=draft.Document;draft.InsertEncounterAnimation(scene,options);
+        if(options.SourcesAvailable(scene,draft.Document))throw new Exception("NPC accepted second animation writer");
+        var session=GraphSessionState.FromValues([new(options.StateKey,2)]);var live=draft.Compile().Instantiate(session:session);
+        var started=live.Start();var start=started.Commands.Single(c=>c.Kind==GraphGameCommandKind.SelectAnimation);
+        if(start.EntityId!=npc.Id||start.AnimationClipId!=ids[2]||started.Message!="Existing NPC scene"||session.Read(options.StateKey)!=2)
+            throw new Exception("NPC wizard lost original Start or carried state");
+        foreach(int state in new[]{3,0,1,2,99})
+        {
+            session.TryWrite(options.StateKey,state);var due=live.AdvanceTimerTick();
+            if(due.Length!=1||live.SessionWatchKey(due[0])!=options.StateKey)throw new Exception("NPC watcher missing");
+            var commands=live.FireTimer(due[0],256).Commands;
+            if(commands.Length!=1||commands[0].Kind!=GraphGameCommandKind.SelectAnimation||commands[0].EntityId!=npc.Id||
+                commands[0].AnimationClipId!=ids[state==99?0:state]||session.Read(options.StateKey)!=state||live.AdvanceTimerTick().Length!=0)
+                throw new Exception("NPC state command missing, wrong or polling");
+        }
+        var reopened=EncounterAnimationDraft(scene,GraphJson.Parse(GraphJson.Serialize(draft.Document)));
+        if(reopened.Compile().Instantiate(session:GraphSessionState.FromValues([new(options.StateKey,1)])).Start().Commands.Single(c=>c.Kind==GraphGameCommandKind.SelectAnimation).AnimationClipId!=ids[1])
+            throw new Exception("NPC graph changed after serialization");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,original))throw new Exception("NPC wizard is not one Undo");
+        var library=SceneAnimationLibrary.Read(npc)!;var invalidDefault=(library with{DefaultId=ids[4]}).Write(npc);
+        var noFallback=scene with{Entities=[player,invalidDefault]};var noFallbackDraft=EncounterAnimationDraft(noFallback,source);
+        noFallbackDraft.InsertEncounterAnimation(noFallback,options);
+        if(noFallbackDraft.Compile().Instantiate(session:GraphSessionState.FromValues([new(options.StateKey,99)])).Start().Commands.Any(c=>c.Kind==GraphGameCommandKind.SelectAnimation))
+            throw new Exception("NPC unknown state selected ineligible default");
+    }
+
+    /// <summary>Use the actual graph toolbar and modal, then run the saved generated graph in the real fixed-step world.</summary>
+    private async Task VerifyEncounterAnimationAsync(DirectoryInfo root)
+    {
+        VerifyEncounterAnimationCoreForSmoke();
+        var project=await _projectService.CreateAsync(root.FullName,"NPC state animation authoring");
+        var initial=await _projectService.LoadMainSceneAsync(project);
+        var (scene,player,npc,ids)=EncounterAnimationFixture(initial);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        var colors=new[]{SkiaSharp.SKColors.Goldenrod,SkiaSharp.SKColors.MediumSeaGreen,SkiaSharp.SKColors.SteelBlue,SkiaSharp.SKColors.Plum};
+        for(int i=0;i<4;i++)
+        {
+            string path=Path.Combine(directory,$"Assets/Sprites/npc-{i}.png");Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using var bitmap=new SkiaSharp.SKBitmap(16,16);bitmap.Erase(colors[i]);using var image=SkiaSharp.SKImage.FromBitmap(bitmap);
+            using var bytes=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);File.WriteAllBytes(path,bytes.ToArray());
+        }
+        await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing NPC scene"),null);
+        var sceneBytes=File.ReadAllBytes(scene.SceneFilePath);var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var window=new GraphEditorWindow(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),catalog);
+        var opening=window.ShowDialog<bool>(this);GraphDocument authored;
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        try
+        {
+            await Until(()=>window.IsVisible,"NPC graph didn't open");Click(Pick<Button>(window,"GraphEncounterAnimationButton"));
+            await Until(()=>window.OwnedWindows.OfType<EncounterAnimationWindow>().Any(w=>w.IsVisible),"NPC animation modal missing");
+            var modal=window.OwnedWindows.OfType<EncounterAnimationWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var apply=Pick<Button>(modal,"EncounterAnimationApply");
+                if(apply.IsEnabled||Pick<ComboBox>(modal,"EncounterAnimationNpc").Items.Count!=1)throw new Exception("NPC wizard accepted incomplete clips or wrong owner");
+                for(int i=0;i<4;i++)
+                {
+                    var picker=Pick<ComboBox>(modal,"EncounterAnimationClip"+i);
+                    if(picker.Items.Count!=4)throw new Exception("NPC wizard offered incompatible clips");
+                    picker.SelectedItem=picker.Items.Cast<object>().Single(c=>c.ToString()!.Contains(ids[i].ToString("N")[..8]));
+                }
+                await Until(()=>apply.IsEnabled&&Enumerable.Range(0,5).All(i=>Pick<Image>(modal,"EncounterAnimationImage"+i).Source is not null),"NPC preview or valid selection missing");
+                await Task.Delay(100);CaptureTestWindow(modal,"studio-graph-npc-animations");Click(apply);
+                await Until(()=>!modal.IsVisible&&window.ObjectScriptDocumentForSmoke.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SelectAnimation),"NPC graph not applied");
+            }
+            finally{if(modal.IsVisible)modal.Close();}
+            authored=window.ObjectScriptDocumentForSmoke;
+            Click(Pick<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(saved.Document).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("NPC modal was not one Undo");
+            if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=saved.Digest)
+                throw new Exception("NPC wizard automatically saved user files");
+        }
+        finally{window.Close(false);await opening;}
+        var compiled=EncounterAnimationDraft(scene,GraphJson.Parse(GraphJson.Serialize(authored))).Compile();
+        var session=GraphSessionState.FromValues([new("Npc.Active",1),new("Npc.State",3)]);
+        using var world=EngineRuntimeService.StartScene(directory,scene.Entities,scene.Entities.Single(e=>e.Id==player.Id),300,SceneMovementKeys.Default,graph:compiled,session:session);
+        world.SetPaused(true);world.SetPreviewFocus(true);var reader=(IGraphAnimationStateReader)world;
+        bool Is(int value)=>session.Read("Npc.State")==value&&reader.TryReadAnimationState(npc.Id,out var state)&&state.ClipId==ids[value];
+        void StepUntil(int value,int ticks)
+        {
+            for(int i=0;i<ticks&&!Is(value);i++)world.Step();
+            if(!Is(value))throw new Exception($"Live NPC state/clip {value} missing; actual state {session.Read("Npc.State")}");
+        }
+        StepUntil(0,5);world.SetMovementKey(1,true);StepUntil(1,60);world.SetMovementKey(1,false);
+        for(int i=0;i<16;i++)world.Step();session.TryWrite("Npc.Active",0);StepUntil(3,5);
+        session.TryWrite("Npc.Active",1);world.SetMovementKey(3,true);StepUntil(2,90);world.SetMovementKey(3,false);StepUntil(0,240);
     }
 
     /// <summary>Check exact input, carried state, stock, overflow, terminal command and atomic rollback.</summary>

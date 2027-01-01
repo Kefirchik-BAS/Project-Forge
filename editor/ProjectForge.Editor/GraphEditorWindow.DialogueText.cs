@@ -25,6 +25,7 @@ internal sealed partial class GraphEditorWindow
         AddStagedQuestButton(toolbar);
         AddStageHudButton(toolbar);
         AddHudPanelButton(toolbar);
+        AddEncounterAnimationButton(toolbar);
         AddStagedConversationTextButton(toolbar);
         AddBranchConversationEditButton(toolbar);
         AddChoicePortalEditButton(toolbar);
