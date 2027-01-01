@@ -348,10 +348,11 @@ public partial class MainWindow
         Press("R");
         if(!world.DrainTriggerEvents().Events.SequenceEqual(new[]{new PreviewTriggerEvent(moving.Id,false)})||world.LogicStatus!="Moving exited")
             throw new Exception("Moving zone did not emit a graph exit.");
-        world.SetMovementKey(4,true);for(int step=0;step<60;step++)world.Step();world.SetMovementKey(4,false);
+        world.SetMovementKey(3,true);for(int step=0;step<60;step++)world.Step();world.SetMovementKey(3,false);
         var events=world.DrainTriggerEvents().Events;
         if(!events.Where(e=>e.Other==solid.Id).SequenceEqual(new[]{new PreviewTriggerEvent(solid.Id,true),new PreviewTriggerEvent(solid.Id,false)})||
-            events.Any(e=>e.Other==denied.Id)||world.CollectedCount!=1)
+            events.Any(e=>e.Other==denied.Id)||world.CollectedCount!=1||
+            world.CaptureSnapshot().Single(e=>e.Id==actor.Id).Transform.PositionX is <=32 or >=40)
             throw new Exception("Independent zone did not preserve reciprocal filters and legacy events.");
     }
 }
