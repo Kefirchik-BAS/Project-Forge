@@ -67,7 +67,7 @@ internal sealed partial class GraphEditorWindow
         if(choices.Length==0)return null;
         var dialog=new Window{Name="GraphTargetPickerWindow",Title=T(role),Width=680,Height=440,MinWidth=520,MinHeight=340,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
-        var search=new TextBox{Name="GraphTargetPickerSearch",Watermark=T("GraphTargetSearchHint")};
+        var search=new TextBox{Name="GraphTargetPickerSearch",PlaceholderText=T("GraphTargetSearchHint")};
         var list=new ListBox{Name="GraphTargetPickerList"};
         list.ItemTemplate=new FuncDataTemplate<Choice>((choice,_)=>
         {
