@@ -35,7 +35,7 @@ public partial class MainWindow
         var prospective=proposed with{SourceRevision=acquired.SourceRevision};
         var catalog=await _projectService.LoadSceneCatalogAsync(project,prospective);
         if(!Current())return;
-        var keys=SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(prospective),prospective.Entities).Select(k=>k.Key).ToArray();
+        var keys=SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(prospective),prospective.Entities),project.SessionDefaults).Select(k=>k.Key).ToArray();
         bool canObjective=ObjectiveGateSettings.SupportsEntity(target);
         var destinations=canObjective?catalog.Where(level=>level.SceneId!=scene.SceneId).Select(PortalRepairWindow.Destination.FromScene).ToArray():[];
         var revisions=catalog.Where(level=>level.SceneId!=scene.SceneId).ToDictionary(level=>level.SceneId,level=>level.SourceRevision);

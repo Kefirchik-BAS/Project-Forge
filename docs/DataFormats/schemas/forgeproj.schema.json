@@ -99,6 +99,21 @@
         "full_screen": { "type": "boolean" }
       }
     },
+    "session_defaults": {
+      "description": "Optional public signed Int32 values applied once to a new run. Runtime validates the exact case-sensitive key uniqueness and rejects reserved ForgePickup keys.",
+      "type": ["array", "null"],
+      "maxItems": 32,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "value"],
+        "properties": {
+          "key": { "type": "string", "minLength": 1, "maxLength": 48 },
+          "value": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+        }
+      }
+    },
     "settings": {
       "type": "object",
       "additionalProperties": true

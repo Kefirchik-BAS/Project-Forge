@@ -235,7 +235,7 @@ internal static class CSharpBehaviourTrial
             var player = ScenePlayer.Read(scene);
             using var runtime = EngineRuntimeService.StartScene(Path.GetDirectoryName(reviewed.Project.ProjectFilePath)!, scene.Entities,
                 scene.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed, SceneMovementKeys.Read(scene),
-                graph: reviewed.Graph?.Compiled, hud: SceneHud.Read(scene), tileMap: SceneTileMap.Read(scene),
+                graph: reviewed.Graph?.Compiled, hud: SceneHud.Read(scene), session:ForgeSessionDefaults.CreateSession(reviewed.Project), tileMap: SceneTileMap.Read(scene),
                 depthSort: SceneDepthSort.Read(scene), ambientLight: SceneLighting2D.Ambient(scene), materials: reviewed.Project.Materials, deferBehaviourSignals: matchingBridge);
             var before = runtime.CaptureSnapshot().SingleOrDefault(e => e.Id == request.EntityId)?.Transform;
             if (before is null) return new(CSharpTrialStatus.Rejected);

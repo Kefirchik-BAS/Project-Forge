@@ -44,13 +44,15 @@ public partial class MainWindow : Window
     {
         if (_runtimeService?.GameEnded != true || _runtimeScene is not { } level || _runtimeCatalog is not { } catalog) return;
         var launchScene = _runtimeLaunchScene ?? level;
-        var target = _runtimeService.GameWon ? launchScene : level;
+        bool newRun = _runtimeService.GameWon;
+        var target = newRun ? launchScene : level;
         var checkpoint = _runtimeService.RetryCheckpoint;
         var entrySession = _runtimeService.RetryEntrySession();
         var graphs = _runtimeGraphs;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        try { StartRuntimeLevel(target, catalog, checkpoint, graphs, entrySession, placement, launchScene); }
+        try { StartRuntimeLevel(target, catalog, checkpoint, graphs,
+            newRun ? ForgeSessionDefaults.CreateSession(_currentProject!) : entrySession, placement, launchScene); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 
@@ -641,7 +643,8 @@ public partial class MainWindow : Window
                 _ = StartBoundPreviewAsync(project, scene,launch.SceneId);
                 return;
             }
-            StartRuntimeLevel(launch, catalog, checkpoint, graphs);
+            StartRuntimeLevel(launch, catalog, checkpoint, graphs,
+                session: checkpoint is null ? ForgeSessionDefaults.CreateSession(project) : null);
             Log($"Started native ECS runtime for project: {_currentProject.Name}");
         }
         catch (Exception exception)

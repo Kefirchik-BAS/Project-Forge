@@ -40,8 +40,9 @@ internal static class HudGameDataSources
         foreach(var row in report.Rows)
         {
             int writers=row.References.Sum(r=>r.Usage.GraphWrites+r.Usage.BehaviourWrites);
+            int sample=row.InitialValue??0;
             string detail=T("HudDataSharedScope")+"\n"+EditorLocalization.Format("HudDataWriterCount",writers)+"\n"+
-                (writers==0?T("HudDataNoWriter")+"\n":"")+string.Join("\n\n",row.References.Take(12).Select(reference=>
+                (row.InitialValue is int initial?EditorLocalization.Format("SessionDefaultValue",initial)+"\n":"")+(writers==0?T(row.InitialValue.HasValue?"SessionDefaultNoWriter":"HudDataNoWriter")+"\n":"")+string.Join("\n\n",row.References.Take(12).Select(reference=>
                     Safe(reference.SceneName)+" ("+Safe(reference.SceneFile)+") · "+reference.SceneId.ToString("D")+"\n"+
                     EditorLocalization.Format("SessionKeyCatalogRow",row.Key,reference.Usage.GraphReads,reference.Usage.GraphWrites,
                         reference.Usage.HudReads,reference.Usage.BehaviourReads,reference.Usage.BehaviourWrites)+"\n"+
@@ -49,7 +50,7 @@ internal static class HudGameDataSources
                         (site.Kind=="SharedKeySiteGraph"?GraphEditorWindow.NodeLabel(site.Label.Split(" · ",2)[0]):Safe(site.Label))+
                         " · "+site.Id.ToString("D")))));
             if(row.References.Length>12||row.References.Any(r=>r.SitesTruncated||(r.Sites??[]).Count(site=>site.Writes)>8))detail+="\n"+T("SharedKeyDetailsClipped");
-            rows.Add(new(new HudBinding{Source=HudValueSource.SessionInt,SessionKey=row.Key},row.Key,row.Key,detail,0,0,100,row.References));
+            rows.Add(new(new HudBinding{Source=HudValueSource.SessionInt,SessionKey=row.Key},row.Key,row.Key,detail,sample,Math.Min(0,sample),Math.Max(100,sample),row.References));
         }
         return rows.ToArray();
     }

@@ -32,7 +32,7 @@ internal sealed class SessionKeyPicker : ComboBox
     {
         SelectedIndex=-1;
         ItemsSource=keys.Select(u=>new Choice(u,string.Format(EditorLocalization.Get("SessionKeyCatalogRow"),
-            u.Key,u.GraphReads,u.GraphWrites,u.HudReads,u.BehaviourReads,u.BehaviourWrites))).ToArray();
+            u.Key,u.GraphReads,u.GraphWrites,u.HudReads,u.BehaviourReads,u.BehaviourWrites)+(u.InitialValue is int value?" · "+EditorLocalization.Format("SessionDefaultValue",value):""))).ToArray();
         IsEnabled=enabled && keys.Length>0;
         PlaceholderText=EditorLocalization.Get(keys.Length==0?"SessionKeyCatalogEmpty":"SessionKeyCatalogPick");
     }

@@ -115,7 +115,7 @@ public partial class MainWindow
         {
             var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
             if(!Current())return;
-            var keys=SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(scene),scene.Entities);
+            var keys=SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(source?.Document,SceneHud.Read(scene),scene.Entities),project.SessionDefaults);
             var speed=new SessionKeyPicker("DecorSessionSpeedPicker",DecorSessionSpeed);
             var angle=new SessionKeyPicker("DecorSessionAnglePicker",DecorSessionAngle);
             speed.RefreshKeys(keys);angle.RefreshKeys(keys);

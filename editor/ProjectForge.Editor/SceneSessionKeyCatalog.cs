@@ -6,7 +6,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Counts literal authored references in one scene, not live values or arbitrary C# code.</summary>
 internal sealed record SceneSessionKeyUsage(string Key, int GraphReads=0, int GraphWrites=0, int HudReads=0,
-    int BehaviourReads=0, int BehaviourWrites=0);
+    int BehaviourReads=0, int BehaviourWrites=0,int? InitialValue=null);
 
 /// <summary>One literal authored occurrence; an Int command that reads and writes is one site with both flags.</summary>
 internal sealed record SceneSessionKeySite(string Key,Guid Id,string Kind,string Label,bool Reads,bool Writes);
@@ -19,6 +19,16 @@ internal static class SceneSessionKeyCatalog
     internal static HashSet<string> WrittenKeys(ForgeSceneManifest scene,GraphDocument? graph)=>
         Collect(graph,SceneHud.Read(scene),scene.Entities).Where(x=>x.GraphWrites>0||x.BehaviourWrites>0)
             .Select(x=>x.Key).ToHashSet(StringComparer.Ordinal);
+
+    /// <summary>Merge authored global initial values with scene references without inventing a graph writer.</summary>
+    internal static SceneSessionKeyUsage[] WithDefaults(SceneSessionKeyUsage[] usages,ForgeSessionDefault[]? defaults)
+    {
+        if(defaults is not {Length:>0})return usages;
+        var rows=usages.ToDictionary(u=>u.Key,StringComparer.Ordinal);
+        foreach(var value in defaults)
+            rows[value.Key]=(rows.GetValueOrDefault(value.Key)??new(value.Key)) with{InitialValue=value.Value};
+        return rows.Values.OrderBy(u=>u.Key,StringComparer.Ordinal).ToArray();
+    }
 
     /// <summary>Collect exact case-sensitive names from graph nodes (including local functions), HUD and known behaviours.</summary>
     internal static SceneSessionKeyUsage[] Collect(GraphDocument? graph, HudDocument hud, IEnumerable<ForgeSceneEntity> entities, Action<SceneSessionKeySite>? onSite=null)

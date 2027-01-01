@@ -13,6 +13,7 @@ internal sealed partial class RuntimePreviewWindow
     // Exact active-scene identity for window smoke tests; game chrome is intentionally stable.
     internal Guid? GameSceneIdForTest { get; private set; }
     internal PreviewCheckpoint? GameCheckpointForTest=>_runtimeService.CaptureCheckpoint();
+    internal GraphSessionState GameSessionStateForTest=>_runtimeService.SessionState;
 #endif
     private bool _boundGamePreview, _hasUserBehaviour;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable, _newSessionConfirming, _overwriteConfirming, _slotReviewAvailable;
@@ -113,7 +114,8 @@ internal sealed partial class RuntimePreviewWindow
         var authoredWindow=preview?null:project.GameWindow;
         var defaults=new GamePlayerPreferences(FullScreen:authoredWindow?.FullScreen==true);
         var preferences=preferencesStore?.Load(out preferencesUnavailable,defaults)??defaults;
-        var runtime = StartWorld(scene, initialCheckpoint, null,preferences.EffectiveVolume);
+        var runtime = StartWorld(scene, initialCheckpoint,
+            initialCheckpoint is null?ForgeSessionDefaults.CreateSession(project):null,preferences.EffectiveVolume);
         try
         {
             var game = new RuntimePreviewWindow(directory, runtime, SceneCamera.Read(scene),
@@ -336,7 +338,7 @@ internal sealed partial class RuntimePreviewWindow
             _saveStatus.Text="";_autoSaveStatus.Text="";_autoSaveStatus.IsVisible=false;
             _userBehaviourStatus.Text="";_userBehaviourStatus.IsVisible=false;
             CheckSaveSlot();
-            ReplaceWorld(launchScene,null,null);
+            ReplaceWorld(launchScene,null,ForgeSessionDefaults.CreateSession(project));
         }
         _newSession.Click+=async(_,_)=>
         {

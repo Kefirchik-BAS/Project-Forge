@@ -72,7 +72,52 @@ public partial class MainWindow
         var originals=Directory.EnumerateFiles(sample,"*",SearchOption.AllDirectories)
             .ToDictionary(path=>path,File.ReadAllBytes);
         var project=await _projectService.CreateFromTemplateAsync(root.FullName,"Экспедиция — проверка экспорта",sample);
+        const string initialKey="Test.StartStock";
+        ForgeSessionDefault[] initialDefaults=[new(initialKey,7),new("test.StartStock",-2)];
+        if(ForgeSessionDefaults.CreateSession(project) is not null)
+            throw new Exception("Legacy project unexpectedly seeded a session.");
+        void RejectSeed(ForgeSessionDefault[] rows)
+        {
+            try { ForgeSessionDefaults.Validate(rows);throw new Exception("Invalid initial values accepted."); }
+            catch(InvalidDataException){}
+        }
+        RejectSeed([new(initialKey,1),new(initialKey,2)]);
+        RejectSeed([new("ForgePickup.private",1)]);
+        RejectSeed([new("bad/key",1)]);
+        RejectSeed([null!]);
+        RejectSeed(Enumerable.Range(0,ForgeSessionDefaults.MaxEntries+1).Select(i=>new ForgeSessionDefault("Test."+i,0)).ToArray());
+        var staleProject=project;
         await ShowProjectAsync(project);
+        OnSessionDefaultsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow"),"Initial resources window");
+        var defaultsWindow=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow");
+        T ControlNamed<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        foreach(var entry in initialDefaults)
+        {
+            ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=entry.Key;
+            ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text=entry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var set=ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet");
+            if(!set.IsEnabled)throw new Exception("Public initial value not available.");
+            set.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        await Task.Delay(150);CaptureTestWindow(defaultsWindow,"game-session-defaults");
+        ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>_currentProject?.SessionDefaults?.SequenceEqual(initialDefaults)==true,"Initial values were not saved by Studio.");
+        project=_currentProject!;
+        if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults?.SequenceEqual(initialDefaults)!=true)
+            throw new Exception("Initial values did not round-trip by exact case-sensitive key.");
+        try { await ProjectService.UpdateSessionDefaultsAsync(staleProject,[]);throw new Exception("Stale seed update accepted."); }
+        catch(ForgeWriteConflictException){}
+        OnSessionDefaultsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow"),"Reopen initial resources");
+        defaultsWindow=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow");
+        ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=initialKey;
+        ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text="99";
+        ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ControlNamed<Button>(defaultsWindow,"SessionDefaultsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!defaultsWindow.IsVisible&&!_switching,"Cancel initial resources");
+        if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults?.SequenceEqual(initialDefaults)!=true)
+            throw new Exception("Canceled initial values changed project bytes.");
         var main=_currentScene!;
         var catalog=await _projectService.LoadSceneCatalogAsync(project);
         var storage=catalog.Single(level=>level.SceneId!=main.SceneId);
@@ -161,11 +206,16 @@ public partial class MainWindow
         {
             OnRunClick(this,new RoutedEventArgs()); OnPauseRuntimeClick(this,new RoutedEventArgs());
             var runtime=_runtimeService ?? throw new Exception("Adventure F5 failed");
+            var startingBinding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=initialKey};
+            if(runtime.SessionState.Read(initialKey)!=7||runtime.SessionState.Read("test.StartStock")!=-2||
+                runtime.ReadHudValue(startingBinding)!=7||!runtime.SessionState.TryWrite(initialKey,10))
+                throw new Exception("F5 did not initialize the exact public values before HUD/graph execution.");
             runtime.SetPreviewFocus(true); runtime.SetMovementKey(3,true);
             for(int tick=0;tick<240 && _runtimeScene?.SceneId!=storage.SceneId;tick++) OnStepRuntimeClick(this,new RoutedEventArgs());
             if (_runtimeScene?.SceneId == storage.SceneId) OnStepRuntimeClick(this, new RoutedEventArgs());
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
+                _runtimeService?.SessionState.Read(initialKey)!=10 ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
                 !Displays(_runtimePreview,storageObjective) || Displays(_runtimePreview,labObjective) ||
                 _runtimeService.TileMap.Cells.Count!=4 ||
@@ -239,6 +289,7 @@ public partial class MainWindow
         var exported=await _projectService.OpenAsync(data);
         var levels=await _projectService.LoadSceneCatalogAsync(exported);
         if(exported.DefaultScene!=main.SceneId || levels.Length!=2 ||
+            exported.SessionDefaults?.SequenceEqual(initialDefaults)!=true ||
             SceneHud.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Texts[0].Text!=exportedLabel ||
             SceneTileMap.Read(levels.Single(level=>level.SceneId==storage.SceneId)).Cells.Count!=4 ||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,"Assets/Sprites/tile-only.png")) ||
@@ -264,6 +315,8 @@ public partial class MainWindow
         {
             game.Show();
             await Until(()=>Displays(game,SceneHud.Read(main).Texts[0].Text) && Displays(game,labObjective),"Exported game initial HUD");
+            if(game.GameSessionStateForTest.Read(initialKey)!=7||!game.GameSessionStateForTest.TryWrite(initialKey,10))
+                throw new Exception("Exported game did not initialize an independent new session.");
             void Move(bool held)=>game.RaiseEvent(new KeyEventArgs { RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D });
             Move(true);
             await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
@@ -274,7 +327,7 @@ public partial class MainWindow
             if(!save.IsEnabled || !save.IsVisible) throw new Exception("Exported game save not available");
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var slot=new ProjectForge.Gameplay.CheckpointSaveStore(savedRoot,exported.ProjectId);
-            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId) throw new Exception("Exported checkpoint not saved");
+            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId || !slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==10)) throw new Exception("Exported checkpoint omitted the changed initial stock.");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Move(true);
             await Until(()=>game.GameSceneIdForTest==storage.SceneId && game.Title==exported.Name && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
@@ -288,11 +341,20 @@ public partial class MainWindow
             CaptureTestWindow(game,"adventure-edited-game");
             Move(false);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
-            if(!load.IsEnabled) throw new Exception("Exported checkpoint not visible from new scene");
+            if(!load.IsEnabled || game.GameSessionStateForTest.Read(initialKey)!=10 || !game.GameSessionStateForTest.TryWrite(initialKey,99)) throw new Exception("Exported transition reset the initial stock or checkpoint was unavailable.");
             load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.GameSceneIdForTest==main.SceneId && game.Title==exported.Name && Displays(game,"Этап: 1") &&
                 Displays(game,labObjective) && !Displays(game,storageObjective),"Exported game restored checkpoint");
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
+            if(game.GameSessionStateForTest.Read(initialKey)!=10)throw new Exception("Load reapplied the seed rather than the checkpoint.");
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            Find(game,"GameNewSession").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameNewSessionTitle")),"New game confirmation");
+            var confirm=game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameNewSessionTitle"));
+            confirm.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameNewSessionConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>game.GameSessionStateForTest.Read(initialKey)==7,"Explicit new game did not recreate the seed.");
+            if(!slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==10))
+                throw new Exception("New game rewrote a saved checkpoint.");
         }
         finally { game.Close(); }
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||
