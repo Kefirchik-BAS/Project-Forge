@@ -25240,6 +25240,7 @@ public partial class MainWindow
                 await TraceSmokeStageAsync(nameof(VerifyPrototypeShapeCreationAsync),()=>VerifyPrototypeShapeCreationAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync),()=>VerifyExportReadinessAsync(root));
                 await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync),()=>VerifyCollectibleRecipeAsync(root,guidedOnly:true));
+                await TraceSmokeStageAsync(nameof(VerifyHudReuseAsync),()=>VerifyHudReuseAsync(root));
                 result=0;
                 return;
             }
