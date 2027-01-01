@@ -16,19 +16,24 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x,SceneBox2D box)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(
             new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),box);
-        var player=Entity("Игрок",0,new(20,20));var zone=Entity("Зона разговора",100,new(70,80,IsTrigger:true));
+        var player=Entity("Игрок",0,new(20,20));
+        var zone=SceneTriggerZone2D.Write(Entity("Зона разговора",100,new(20,20,OffsetY:100)),new(70,80));
+        var legacyZone=Entity("Старая зона",300,new(70,80,IsTrigger:true));
+        var incompatible=SceneTriggerZone2D.Write(Entity("Недоступная зона",500,new(20,20)),new(70,80,CollidesWith:0));
         var caption=new HudText{Id=Guid.NewGuid(),Text="Диалог",Anchor=HudAnchor.BottomLeft,OffsetX=16,OffsetY=80,
             Width=500,Height=60,FontSize=18,Color="#FFFFFF",HiddenAtStart=true};
         var a=new HudButton{Id=Guid.NewGuid(),Text="Ответ 1",Anchor=HudAnchor.BottomLeft,OffsetX=16,OffsetY=24,
             Width=230,Height=44,FontSize=18,Color="#FFFFFF",Background="#405A78",HiddenAtStart=true};
         var b=a with{Id=Guid.NewGuid(),Text="Ответ 2",OffsetX=260};
         var busy=a with{Id=Guid.NewGuid(),Text="Открытая кнопка",OffsetX=510,HiddenAtStart=false};
-        scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,zone]});
+        scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,zone,legacyZone,incompatible]});
         scene=SceneHud.Write(scene,HudDocument.Empty with{Texts=[caption],Buttons=[a,b,busy]});
         await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing scene"),null);
         var before=saved.Bytes.ToArray();var sceneBefore=File.ReadAllBytes(scene.SceneFilePath);
+        var eligible=MultiStepDialogueSettings.AvailableTriggers(scene,saved.Document).Select(e=>e.Id).ToHashSet();
+        if(!eligible.SetEquals(new[]{zone.Id,legacyZone.Id}))throw new Exception("Dialogue did not honor independent/legacy trigger ownership and reciprocal layers.");
         var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
         var window=new GraphEditorWindow(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),catalog);
         var opening=window.ShowDialog<bool>(this);
@@ -108,6 +113,73 @@ public partial class MainWindow
             Click(window.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("GraphRedo"))));
             if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Dialogue redo changed UUIDs or nodes.");
+            // Edit the already authored independent-zone dialogue through the real toolbar and the same preview modal.
+            var shape=Draft(authored).MultiStepDialogueEdits(scene).Single();
+            if(shape.Initial.TriggerId!=zone.Id||shape.Initial.StateKey!=key||shape.Stages.Length!=4)
+                throw new Exception("Existing dialogue shape lost exact zone/state identities.");
+            async Task Edit(bool apply)
+            {
+                var editButton=Find<Button>(window,"GraphMultiDialogueEditButton");
+                await Until(()=>editButton.IsEffectivelyVisible,"Existing dialogue edit action missing.");
+                Click(editButton);
+                await Until(()=>window.OwnedWindows.OfType<MultiStepDialogueWindow>().Any(w=>w.IsVisible),"Existing dialogue editor missing.");
+                var modal=window.OwnedWindows.OfType<MultiStepDialogueWindow>().Single(w=>w.IsVisible);
+                try
+                {
+                    var applyButton=Find<Button>(modal,"MultiDialogueApply");
+                    await Until(()=>applyButton.IsEnabled,"Exact existing dialogue could not be edited.");
+                    if(Find<ComboBox>(modal,"MultiDialogueZone").IsEnabled||Find<ComboBox>(modal,"MultiDialogueStageCount").IsEnabled||
+                        Find<ComboBox>(modal,"MultiDialogueMode1").IsEnabled||!Find<TextBox>(modal,"MultiDialogueStateKey").IsReadOnly||
+                        Find<TextBox>(modal,"MultiDialogueText1").Text!="Второй этап")
+                        throw new Exception("Existing dialogue did not preserve fixed structure and current captions.");
+                    Find<TextBox>(modal,"MultiDialogueText1").Text="Изменённый этап";
+                    Find<TextBox>(modal,"MultiDialogueFirst0").Text="Новый ответ";
+                    void Target(string name,int state)
+                    {
+                        var picker=Find<ComboBox>(modal,name);
+                        picker.SelectedItem=picker.Items.Cast<object>().Single(o=>o.ToString()==EditorLocalization.Format("ScriptMultiDialogueStage",state));
+                    }
+                    Target("MultiDialogueFirstDestination1",0);
+                    await Until(()=>!applyButton.IsEnabled,"Re-edit allowed a cyclic route.");
+                    Target("MultiDialogueFirstDestination1",2);Target("MultiDialogueSecondDestination0",3);
+                    await Until(()=>applyButton.IsEnabled,"Valid rerouting was rejected.");
+                    Click(Find<Button>(modal,"MultiDialoguePreviewChoice1"));
+                    if(Find<TextBlock>(modal,"MultiDialoguePreviewLine").Text!="Изменённый этап")throw new Exception("Edited stage preview failed.");
+                    Click(Find<Button>(modal,"MultiDialoguePreviewChoice1"));
+                    if(Find<TextBlock>(modal,"MultiDialoguePreviewLine").Text!="Концовка 2")throw new Exception("Edited route preview failed.");
+                    if(apply)CaptureTestWindow(modal,"studio-multistep-dialogue-edit");
+                    Click(apply?applyButton:Find<Button>(modal,"MultiDialogueCancel"));
+                    await Until(()=>!modal.IsVisible,"Existing dialogue edit did not close.");
+                }
+                finally{if(modal.IsVisible)modal.Close();}
+            }
+            await Edit(false);
+            if(!ReferenceEquals(authored,window.ObjectScriptDocumentForSmoke))throw new Exception("Cancelled existing dialogue edit mutated draft.");
+            await Edit(true);
+            await Until(()=>!ReferenceEquals(authored,window.ObjectScriptDocumentForSmoke),"Existing dialogue Apply did not update draft.");
+            var edited=window.ObjectScriptDocumentForSmoke;
+            var knownChanges=new[]{shape.Stages[0].Labels[0],shape.Stages[1].Caption,shape.Stages[0].Destinations[1],shape.Stages[1].Destinations[0]}.ToHashSet();
+            if(!authored.Nodes.Select(node=>node.Id).SequenceEqual(edited.Nodes.Select(node=>node.Id))||
+                !ReferenceEquals(authored.Connections,edited.Connections)||!ReferenceEquals(authored.Events,edited.Events)||!ReferenceEquals(authored.Variables,edited.Variables)||
+                !edited.Nodes.Where(node=>!ReferenceEquals(node,authored.Nodes.Single(old=>old.Id==node.Id))).Select(node=>node.Id).ToHashSet().SetEquals(knownChanges))
+                throw new Exception("Existing dialogue edit replaced unrelated nodes or identities.");
+            var editedDraft=Draft(edited);
+            var recognized=editedDraft.MultiStepDialogueEdits(scene).Single();
+            if(recognized.Initial.Stages[1].Text!="Изменённый этап"||recognized.Initial.Stages[1].Choices[0].Destination!=2||
+                recognized.Initial.Stages[0].Choices[1].Destination!=3)throw new Exception("Existing dialogue re-recognition lost edited literals.");
+            try{editedDraft.ApplyMultiStepDialogueEdit(scene,shape,shape.Initial);throw new Exception("Stale edit shape accepted.");}catch(InvalidOperationException){}
+            var editedGraph=editedDraft.Compile().Instantiate();editedGraph.Start();editedGraph.Enter(zone.Id);
+            if(!editedGraph.ClickUi(a.Id,256).Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==caption.Id&&c.HudText=="Изменённый этап")||
+                !editedGraph.ClickUi(a.Id,256).Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==caption.Id&&c.HudText=="Концовка 2"))
+                throw new Exception("Actual edited dialogue did not follow new branch.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!ReferenceEquals(authored,window.ObjectScriptDocumentForSmoke))throw new Exception("Existing dialogue edit was not one Undo.");
+            Click(window.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("GraphRedo"))));
+            if(!ReferenceEquals(edited,window.ObjectScriptDocumentForSmoke))throw new Exception("Existing dialogue Redo changed exact snapshot.");
+            Click(Find<Button>(window,"GraphUndoButton")); // Preserve original downstream runtime/export fixtures.
+            var currentFile=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(!ReferenceEquals(authored,window.ObjectScriptDocumentForSmoke)||currentFile is null||!before.SequenceEqual(currentFile.Bytes)||
+                !sceneBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Existing dialogue draft auto-saved.");
         }
         finally{window.Close(false);await opening;}
         var reopened=Draft(GraphJson.Parse(GraphJson.Serialize(authored)));

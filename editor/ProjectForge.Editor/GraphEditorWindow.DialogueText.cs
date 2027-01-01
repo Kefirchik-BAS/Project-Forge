@@ -44,6 +44,7 @@ internal sealed partial class GraphEditorWindow
     {
         RefreshStagedConversationTextButton();
         RefreshBranchConversationEditButton();
+        RefreshMultiStepDialogueEditButton();
         RefreshChoicePortalEditButton();
         RefreshTimedActivationEditButton();
         RefreshProgressZoneEditButton();

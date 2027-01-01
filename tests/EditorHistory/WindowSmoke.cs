@@ -5984,14 +5984,22 @@ public partial class MainWindow
         if(!ReferenceEquals(active,_currentScene)||_history.CanUndo||!bytes.SequenceEqual(File.ReadAllBytes(path)))
             throw new Exception("Graph inspection opened with changed authoring state");
 
-        // Unsaved scene changes are not silently saved by the navigation action.
-        _currentScene=active with{Name="Dirty graph scene"};task=ShowProjectInspectionAsync();inspection=await OpenInspection();
+        // Current-scene graph diagnostics may open the unsaved draft, but never silently save or discard it.
+        var dirty=active with{Name="Dirty graph scene"};_currentScene=dirty;task=ShowProjectInspectionAsync();inspection=await OpenInspection();graph=null;
         try
         {
             await SelectNode(inspection);
-            if(Reveal(inspection).IsEnabled||Reveal(inspection).Content?.ToString()!=EditorLocalization.Get("InspectGraphSaveFirst"))
-                throw new Exception("Dirty active scene offered graph write workflow");
-        }finally{inspection.Close();await task;_currentScene=active;}
+            if(!Reveal(inspection).IsEnabled||Reveal(inspection).Content?.ToString()!=EditorLocalization.Get("InspectRevealGraph"))
+                throw new Exception("Dirty active scene unexpectedly blocked graph navigation");
+            Reveal(inspection).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<150;i++){await Task.Delay(20);graph=OwnedWindows.OfType<GraphEditorWindow>().FirstOrDefault(w=>w.IsVisible);if(graph is not null)break;}
+            if(graph is null||!ReferenceEquals(dirty,_currentScene)||!HasChanges)
+                throw new Exception("Dirty graph navigation did not preserve the current scene draft");
+            graph.Close();await task;
+            if(!ReferenceEquals(dirty,_currentScene)||!HasChanges||_history.CanUndo||
+                before.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))))
+                throw new Exception("Dirty graph navigation saved or replaced authoring data");
+        }finally{if(graph?.IsVisible==true)graph.Close();if(inspection.IsVisible)inspection.Close();await task;_currentScene=active;}
 
         // Same node UUID but changed graph bytes must not open the stale inspection target.
         task=ShowProjectInspectionAsync();inspection=await OpenInspection();

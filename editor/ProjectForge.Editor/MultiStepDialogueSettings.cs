@@ -49,9 +49,20 @@ internal sealed record MultiStepDialogueSettings(Guid TriggerId,Guid TextId,Guid
         }
     }
 
-    /// <summary>The selected existing passive trigger must have a compatible live scene player.</summary>
+    /// <summary>A legacy passive trigger or an independent zone may own a conversation without changing its collider.</summary>
     internal static ForgeSceneEntity[] AvailableTriggers(ForgeSceneManifest scene,GraphDocument graph)=>
-        scene.Entities.Where(entity=>QuestTurnInSettings.CanAttach(scene,entity,graph)).ToArray();
+        scene.Entities.Where(entity=>CanAttachTrigger(scene,entity,graph)).ToArray();
+
+    private static bool CanAttachTrigger(ForgeSceneManifest scene,ForgeSceneEntity entity,GraphDocument graph)
+    {
+        if(SceneTriggerZone2D.Read(entity) is not {} zone)
+            return QuestTurnInSettings.CanAttach(scene,entity,graph);
+        if(!entity.Enabled||ScenePlayer.Read(scene).Id is not Guid actor||actor==entity.Id||
+            scene.Entities.FirstOrDefault(e=>e.Id==actor&&e.Enabled) is not {} player||
+            SceneBox2D.Read(player) is not {} body||!body.CanCollide(zone.SensorShape()))return false;
+        return !graph.Nodes.Any(node=>(node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)&&
+            SceneGraphDraft.ReadId(node,"entity_id")==entity.Id);
+    }
 
     /// <summary>Only initially hidden, unbound, unowned authored captions may be used.</summary>
     internal static HudText[] AvailableTexts(ForgeSceneManifest scene,GraphDocument graph)=>
