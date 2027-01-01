@@ -480,12 +480,17 @@ public partial class MainWindow
                     ruleParameter.SelectedItem=ruleParameter.Items.Cast<object>().Single(item=>
                         item.ToString()==EditorLocalization.Get("RuleRecipeNewParameter"));
                     bool ExactRecharge()=>SelectedRecharge()&&ruleFill.IsEnabled&&ruleSave.IsEffectivelyVisible;
-                    await UntilRule(ExactRecharge,"Rule search by stable ID did not resolve the compatible Recharge recipe.");
+                    await UntilRule(()=>SelectedRecharge()&&ruleSave.IsEffectivelyVisible,"Creation fields unavailable for Recharge.");
                     var parameterName=Find<TextBox>(ruleWindow,"RuleRecipeNewName");
                     var parameterInitial=Find<TextBox>(ruleWindow,"RuleRecipeNewInitial");
                     var libraryName=Find<TextBox>(ruleWindow,"RuleRecipeLibraryName");
                     parameterName.Text="Studio recipe parameter";parameterInitial.Text="7";libraryName.Text="Studio recipe template";
-                    await UntilRule(()=>ruleSave.IsEnabled&&ruleFill.IsEnabled,"Valid user-edited recipe was not ready.");
+                    try { await UntilRule(()=>ruleSave.IsEnabled&&ExactRecharge(),"Valid user-edited recipe was not ready."); }
+                    catch(Exception error)
+                    {
+                        throw new Exception(string.Join(" | ",ruleWindow.GetVisualDescendants().OfType<TextBlock>()
+                            .Where(t=>t.IsEffectivelyVisible).Select(t=>t.Text).TakeLast(24)),error);
+                    }
                     restoreRuleFavorite=!Equals(ruleFavorite.Content,EditorLocalization.Get("StudioQuickFavoriteRemove"));
                     if(restoreRuleFavorite)Click(ruleFavorite);
                     ruleFavoriteOnly.IsChecked=true;ruleBindingFilter.SelectedIndex=(int)GraphRuleRecipeCatalog.BindingCategory.Parameter;
