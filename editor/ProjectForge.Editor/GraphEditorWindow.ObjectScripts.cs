@@ -57,6 +57,68 @@ internal sealed partial class GraphEditorWindow
         return card;
     }
 
+    private GraphObjectContextIndex? _objectContextIndex;
+
+    /// <summary>Show the exact two-dimensional object roles and their current authored state without guessing a single owner.
+    /// Only the first four cards are realized until the additional links are requested.</summary>
+    private void BuildLinkedObjectCards(GraphNode node)
+    {
+        if(_objectContextIndex is null||!ReferenceEquals(_objectContextIndex.Document,_draft.Document))
+            _objectContextIndex=new GraphObjectContextIndex(_draft.Document);
+        var review=_objectContextIndex.Describe(node.Id);
+        if(review.Links.Length==0)return;
+        _inspector.Children.Add(Label(EditorLocalization.Format("GraphInspectorLinksTitle",review.Links.Length),true));
+        if(review.HasUnownedEventPath&&review.Links.Any(link=>link.Roles.HasFlag(GraphObjectLinkRole.ConnectedEventOwner)))
+        {
+            var note=Label(T("GraphInspectorSharedUnowned"));note.Name="GraphInspectorSharedUnowned";
+            note.FontSize=11;note.Opacity=.85;_inspector.Children.Add(note);
+        }
+        Control LinkCard(GraphObjectContextLink link)
+        {
+            string caption=string.Join(" · ",Enum.GetValues<GraphObjectLinkRole>().Where(role=>link.Roles.HasFlag(role))
+                .Select(role=>T("GraphInspectorLink"+role)));
+            var roleLabel=Label(caption,true);roleLabel.Name="GraphInspectorObjectRole";roleLabel.Tag=link.Entity;
+            roleLabel.FontSize=11;roleLabel.Foreground=Brush.Parse("#FFC678");
+            var body=new StackPanel{Spacing=4,Children={roleLabel}};
+            var entity=_scene.Entities.FirstOrDefault(e=>e.Id==link.Entity);
+            if(entity is null)
+            {
+                var missing=Label(T("GraphInspectorLinkMissing")+" · "+link.Entity.ToString("D"));
+                missing.Name="GraphInspectorMissingObject";missing.Foreground=Brush.Parse("#F28B82");
+                missing.Tag=link.Entity;body.Children.Add(missing);
+            }
+            else
+            {
+                if(!entity.Enabled)
+                {
+                    var disabled=Label(T("GraphInspectorLinkDisabled"));disabled.Name="GraphInspectorObjectDisabled";
+                    disabled.Foreground=Brush.Parse("#FFC678");disabled.Tag=link.Entity;body.Children.Add(disabled);
+                }
+                body.Children.Add(ObjectCard(entity,compact:true));
+                var open=MakeButton("ObjScripts",async()=>
+                {
+                    if(_draft.Find(node.Id) is null||!_scene.Entities.Any(e=>e.Id==link.Entity))return;
+                    try{await ObjectScriptsAsync(link.Entity);}catch(Exception error){_status.Text=error.Message;}
+                });
+                open.Name="GraphInspectorLinkedScripts";open.Tag=link.Entity;
+                body.Children.Add(open);
+            }
+            return StudioSurface(body);
+        }
+        foreach(var link in review.Links.Take(4))_inspector.Children.Add(LinkCard(link));
+        if(review.Links.Length>4)
+        {
+            var moreBody=new StackPanel{Spacing=6};
+            var more=new Expander{Name="GraphInspectorMoreLinks",Header=EditorLocalization.Format("GraphInspectorMoreLinks",review.Links.Length-4),
+                Content=moreBody,IsExpanded=false};
+            more.PropertyChanged+=(_,change)=>{
+                if(change.Property==Expander.IsExpandedProperty&&more.IsExpanded&&moreBody.Children.Count==0)
+                    foreach(var link in review.Links.Skip(4))moreBody.Children.Add(LinkCard(link));
+            };
+            _inspector.Children.Add(more);
+        }
+    }
+
     /// <summary>Resolve explicit object references without treating names in comments as links.</summary>
     private static IEnumerable<Guid> LinkedEntities(GraphNode node)
     {

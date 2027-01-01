@@ -204,7 +204,7 @@ internal sealed class SceneOverviewWindow:Window
     private readonly TextBlock _destination=new(){Name="SceneOverviewDestination",TextWrapping=TextWrapping.Wrap};
     private readonly CheckBox _regionMode=new(){Name="SceneOverviewRegionMode",IsChecked=false};
     private const int RegionSelectionLimit=256;
-    private readonly Button _fit=new(){Name="SceneOverviewFit",IsEnabled=false};
+    private readonly Button _fit=new(){Name="SceneOverviewFit",IsEnabled=false,MinWidth=128};
     private readonly Button _move=new(){Name="SceneOverviewMove",IsEnabled=false};
     private readonly Button _select=new(){Name="SceneOverviewSelect",IsEnabled=false};
     private SceneOverviewPoint[] _visible=[];

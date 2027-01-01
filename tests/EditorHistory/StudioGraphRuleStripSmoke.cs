@@ -48,6 +48,20 @@ public partial class MainWindow
         draft.Move(yes, 570, 30);
         draft.Move(end, 860, 180);
         var ownedGraph=SceneGraphDraft.WithObjectRuleOwners(draft.Document,[new KeyValuePair<Guid,Guid>(timer,door.Id)]);
+        var contextIndex=new GraphObjectContextIndex(ownedGraph);
+        var sharedContext=contextIndex.Describe(yes);
+        if(!sharedContext.HasUnownedEventPath||sharedContext.Links is not [var sharedDoor]||
+            sharedDoor.Entity!=door.Id||sharedDoor.Roles!=GraphObjectLinkRole.ConnectedEventOwner||
+            contextIndex.Describe(linkedDoor).Links is not [var directDoor]||directDoor.Entity!=door.Id||
+            directDoor.Roles!=GraphObjectLinkRole.Primary)
+            throw new Exception("Object context did not distinguish exact path owner, unowned event and disconnected direct target.");
+        var parameterDraft=new SceneGraphDraft(ownedGraph,[],sceneEntities:[door.Id,crate.Id]);
+        var parameter=parameterDraft.SaveObjectParameter(crate.Id,crate.Name,"Вес",2);
+        parameterDraft.SetProperties(branch,"",parameter,1);
+        var parameterLinks=new GraphObjectContextIndex(parameterDraft.Document).Describe(branch).Links;
+        if(!parameterLinks.Any(link=>link.Entity==crate.Id&&link.Roles==GraphObjectLinkRole.ParameterOwner)||
+            !parameterLinks.Any(link=>link.Entity==door.Id&&link.Roles==GraphObjectLinkRole.ConnectedEventOwner))
+            throw new Exception("Exact parameter owner lost its distinct object-reference role.");
         var original = GraphJson.Serialize(ownedGraph);
         var graph = new SceneGraphSource(ownedGraph, original);
         var window = new GraphEditorWindow(project, scene, graph, initialNode: start);
@@ -211,6 +225,14 @@ public partial class MainWindow
             var actionRole=Find<TextBlock>(window,"GraphStudioSelectedRole");
             if(!Equals(actionRole.Tag,yes)||actionRole.Text!="▶ "+EditorLocalization.Get("StudioGraphCardAction"))
                 throw new Exception("Studio inspector role did not follow the exact action.");
+            var linkedRole=Find<TextBlock>(window,"GraphInspectorObjectRole");
+            var linkedCard=Find<Grid>(window,"GraphInspectorObjectCard");
+            if(!Equals(linkedRole.Tag,door.Id)||linkedRole.Text!=EditorLocalization.Get("GraphInspectorLinkConnectedEventOwner")||
+                !Equals(linkedCard.Tag,door.Id)||Find<Image>(linkedCard,"GraphInspectorObjectImage").Source is null||
+                !Find<TextBlock>(window,"GraphInspectorSharedUnowned").IsEffectivelyVisible||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Selected shared action did not explain exact owner and unowned event paths without edits.");
+            await Task.Delay(60);CaptureTestWindow(window,"studio-graph-linked-context");
             if (ToolTip.GetTip(rootPicker)?.ToString()?.Contains(timer.ToString("D"),StringComparison.Ordinal)!=true || !Equals(Steps()[0].Tag, timer))
                 throw new Exception("Shared downstream node switched away from the explicitly chosen event.");
             Click(edit);
@@ -531,6 +553,15 @@ public partial class MainWindow
                 !Find<Button>(eventPicker,"GraphQuickAddConfirm").Classes.Contains("primary"))
                 throw new Exception("Studio event palette did not show the actual timer, role or primary action.");
             await Task.Delay(80); // Capture the settled selected role and complete compiler-port description.
+            var favorite=Find<Button>(eventPicker,"StudioQuickAddFavorite");
+            var favoriteBefore=favorite.Content;
+            if(!favorite.IsEnabled)throw new Exception("Timer type could not be favorited from the event palette.");
+            Click(favorite);
+            if(Equals(favorite.Content,favoriteBefore)||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Quick palette favorite did not toggle or changed authored logic.");
+            CaptureTestWindow(eventPicker,"studio-structure-event-favorite");
+            Click(favorite);
+            if(!Equals(favorite.Content,favoriteBefore))throw new Exception("Quick palette favorite could not be restored.");
             CaptureTestWindow(eventPicker,"studio-structure-event");
             Click(Find<Button>(eventPicker,"GraphQuickAddCancel"));
             await Task.Delay(100);
