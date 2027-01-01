@@ -174,7 +174,7 @@ internal sealed class SceneControlMapWindow:Window
 public partial class MainWindow
 {
     private bool _controlMapBusy;
-    /// <summary>Use the captured live scene and saved graph digest. Dirty scenes may inspect, not open a graph draft.</summary>
+    /// <summary>Use the captured live scene and saved graph digest. Dirty scenes may inspect and open their current graph draft without saving.</summary>
     private async void OnSceneControlMapClick(object? sender,Avalonia.Interactivity.RoutedEventArgs args)
     {
         if(_controlMapBusy||_currentProject is not { } project||_currentScene is not { } scene||_saving||_switching||
@@ -189,11 +189,11 @@ public partial class MainWindow
             {unreadable=true;Log(error.Message);}
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
             var report=SceneControlMap.Build(scene,source,unreadable);
-            var choice=await new SceneControlMapWindow(scene,report,!HasChanges).ShowDialog<SceneControlMapChoice?>(this);
+            var choice=await new SceneControlMapWindow(scene,report,allowNavigate:true).ShowDialog<SceneControlMapChoice?>(this);
             if(choice is null||report.GraphDigest is not { } digest||
                 !ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
             if(choice.EditLabels){await EditGameInputLabelsAsync(project,scene,digest);return;}
-            if(choice.NodeId is not Guid node||HasChanges)return;
+            if(choice.NodeId is not Guid node)return;
             await ShowSceneGraphAsync(node,digest);
         }
         catch(Exception error){ReportError(EditorLocalization.Get("ControlMapTitle"),error);}
