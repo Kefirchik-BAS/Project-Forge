@@ -60,9 +60,117 @@ internal static class GraphTimerSchedulingSmoke
         return (GraphCompiler.Compile(graph), variable, authored.Select(timer => timer.Id).ToArray(), add.Id, end.Id);
     }
 
+    /// <summary>Shared-key observations use committed tick-boundary values, independent of their writer.</summary>
+    private static void VerifySharedKeyWatches()
+    {
+        const string keyA="Inventory.Stock",keyB="Quest.Stage";
+        GraphNode Node(string type,params(string Key,object Value)[] props)=>new()
+        {
+            Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Position=new(){X=0,Y=0},
+            Properties=props.ToDictionary(p=>p.Key,p=>JsonSerializer.SerializeToElement(p.Value)),Ports=GraphNodeTypes.Ports(type)
+        };
+        GraphEvent Entry(GraphNode node)=>new(){Id=Guid.NewGuid(),EventTypeId=node.NodeTypeId,EntryNodeId=node.Id,Name=node.NodeTypeId,PayloadParameters=[]};
+        GraphConnection Connect(GraphNode from,GraphNode to)=>new(){Id=Guid.NewGuid(),FromNodeId=from.Id,FromPortId="out",ToNodeId=to.Id,ToPortId="in"};
+        var start=Node(GraphNodeTypes.Start);var end=Node(GraphNodeTypes.End);
+        var normal=Node(GraphNodeTypes.Timer,("interval_ticks",1),("repeat",true));
+        var writeA=Node(GraphNodeTypes.CommandSessionInt,("key",keyA),("operation","add"),("value",3));
+        var writeB=Node(GraphNodeTypes.CommandSessionInt,("key",keyB),("operation","add"),("value",1));
+        var changed=Node(GraphNodeTypes.SessionIntChanged,("key",keyA),("change_direction",0));
+        var rise=Node(GraphNodeTypes.SessionIntChanged,("key",keyA),("change_direction",3),("watch_threshold",5));
+        var fall=Node(GraphNodeTypes.SessionIntChanged,("key",keyA),("change_direction",-3),("watch_threshold",5));
+        var other=Node(GraphNodeTypes.SessionIntChanged,("key",keyB),("change_direction",0));
+        var graph=new GraphDocument
+        {
+            Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name="Shared key watches",
+            Variables=[],Functions=[],ExposedParameters=[],
+            Events=[Entry(start),Entry(rise),Entry(other),Entry(changed),Entry(fall),Entry(normal)],
+            Nodes=[start,end,normal,writeA,writeB,changed,rise,fall,other],
+            Connections=[Connect(start,end),Connect(normal,writeA),Connect(writeA,end),Connect(changed,writeB),
+                Connect(writeB,end),Connect(rise,end),Connect(fall,end),Connect(other,end)]
+        };
+        var program=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(graph)));
+        var state=GraphSessionState.FromValues([new(keyA,2)]);
+        var clock=program.Instantiate(session:state);
+        void Due(params Guid[] expected)
+        {
+            if(!clock.AdvanceTimerTick().SequenceEqual(expected))throw new Exception("Shared watch schedule changed or fired too early.");
+        }
+        void Reject(Action operation,string code)
+        {
+            try{operation();}
+            catch(GraphDiagnosticException error)when(error.Code==code){return;}
+            throw new Exception("Expected shared watch diagnostic "+code);
+        }
+        Due();
+        clock.Start();
+        if(clock.SessionWatchKey(rise.Id)!=keyA||clock.SessionWatchKey(normal.Id) is not null)
+            throw new Exception("Shared watch identity was lost.");
+        Due(normal.Id);
+        // A failed writer must not change the committed sample.
+        Reject(()=>clock.FireTimer(normal.Id,2),"GRAPH_BUDGET");
+        if(state.Read(keyA)!=2)throw new Exception("Faulted shared writer committed.");
+        Due(normal.Id);clock.FireTimer(normal.Id,256);
+        if(state.Read(keyA)!=5)throw new Exception("Shared writer did not commit the threshold.");
+        Due(rise.Id,changed.Id,normal.Id);
+        clock.FireTimer(rise.Id,256);clock.FireTimer(changed.Id,256);
+        if(state.Read(keyB)!=1||clock.FireTimer(changed.Id,256).Trace.Length!=0)
+            throw new Exception("Shared watch did not consume eligibility once.");
+        // Acyclic A->B change becomes visible only after the next sample.
+        Due(other.Id,normal.Id);clock.FireTimer(other.Id,256);
+        Due(normal.Id);
+        if(!state.TryWrite("inventory.Stock",99))throw new Exception("External writer fixture failed.");
+        Due(normal.Id);
+        if(!state.TryWrite(keyA,7))throw new Exception("External writer failed.");
+        Due(changed.Id,normal.Id);
+        if(!state.TryWrite(keyA,4))throw new Exception("External rearm failed.");
+        Due(changed.Id,fall.Id,normal.Id);
+        if(!state.TryWrite(keyA,5))throw new Exception("External threshold failed.");
+        Due(rise.Id,changed.Id,normal.Id);
+        // On transition/restore, inherited values form the baseline, not a phantom event.
+        var inherited=program.Instantiate(session:state.Clone());inherited.Start();
+        if(!inherited.AdvanceTimerTick().SequenceEqual(new[]{normal.Id}))
+            throw new Exception("Inherited shared value fired on world entry.");
+        // A legitimate Start write (not the seed itself) is observed on the first executed tick.
+        var startWriter=graph with{Connections=graph.Connections.Where(e=>e.FromNodeId!=start.Id).Append(Connect(start,writeA)).ToArray()};
+        var first=GraphCompiler.Compile(startWriter).Instantiate(session:GraphSessionState.FromValues([new(keyA,2)]));
+        first.Start();if(!first.AdvanceTimerTick().SequenceEqual(new[]{rise.Id,changed.Id,normal.Id}))
+            throw new Exception("Start's committed write was not observed.");
+
+        GraphDocument Replace(GraphNode old,GraphNode replacement)=>graph with{Nodes=graph.Nodes.Select(n=>n.Id==old.Id?replacement:n).ToArray()};
+        var selfProps=new Dictionary<string,JsonElement>(writeB.Properties){["key"]=JsonSerializer.SerializeToElement(keyA)};
+        Reject(()=>GraphCompiler.Compile(Replace(writeB,writeB with{Properties=selfProps})),"GRAPH_SESSION_WATCH_CYCLE");
+        var pair=graph with{Connections=graph.Connections.Where(e=>e.FromNodeId!=other.Id).Append(Connect(other,writeA)).ToArray()};
+        Reject(()=>GraphCompiler.Compile(pair),"GRAPH_SESSION_WATCH_CYCLE");
+        Guid fn=Guid.NewGuid();var fEntry=Node(GraphNodeTypes.FunctionEntry);var fReturn=Node(GraphNodeTypes.ReturnFunction);
+        var call=Node(GraphNodeTypes.CallFunction,("function_id",fn));
+        var fWrite=Node(GraphNodeTypes.CommandSessionInt,("key",keyA),("operation","set"),("value",0));
+        var called=graph with
+        {
+            Functions=[new GraphFunction(fn,"Write shared value",fEntry.Id).Write()],
+            Nodes=graph.Nodes.Concat(new[]{call,fEntry,fWrite,fReturn}).ToArray(),
+            Connections=graph.Connections.Where(e=>e.FromNodeId!=other.Id)
+                .Concat(new[]{Connect(other,call),Connect(call,end),Connect(fEntry,fWrite),Connect(fWrite,fReturn)}).ToArray()
+        };
+        Reject(()=>GraphCompiler.Compile(called),"GRAPH_SESSION_WATCH_CYCLE");
+        var callback=Node(GraphNodeTypes.SendBehaviourInt,("entity_id",Guid.NewGuid()),("signal",GraphNodeTypes.RotationSetSpeedSignal),("value",1));
+        var unknown=graph with{Nodes=graph.Nodes.Append(callback).ToArray(),Connections=graph.Connections.Where(e=>e.FromNodeId!=other.Id)
+            .Concat(new[]{Connect(other,callback),Connect(callback,end)}).ToArray()};
+        Reject(()=>GraphCompiler.Compile(unknown),"GRAPH_SESSION_WATCH_CALLBACK");
+        var invalidKey=new Dictionary<string,JsonElement>(changed.Properties){["key"]=JsonSerializer.SerializeToElement("ForgePickup.private")};
+        Reject(()=>GraphCompiler.Compile(Replace(changed,changed with{Properties=invalidKey})),"GRAPH_TYPE");
+        var missingThreshold=new Dictionary<string,JsonElement>(rise.Properties);missingThreshold.Remove("watch_threshold");
+        Reject(()=>GraphCompiler.Compile(Replace(rise,rise with{Properties=missingThreshold})),"GRAPH_PROPERTY");
+        var owned=graph with{Metadata=JsonSerializer.SerializeToElement(new Dictionary<string,object>{[GraphEventOwnership.MetadataKey]=new Dictionary<string,string>{[rise.Id.ToString("D")]=Guid.NewGuid().ToString("D")}})};
+        Reject(()=>GraphCompiler.Compile(owned),"GRAPH_EVENT_OWNER");
+        // Two writes that land on the previous sample are not an event log.
+        if(!state.TryWrite(keyA,9)||!state.TryWrite(keyA,5))throw new Exception("Coalesced writer failed.");
+        Due(normal.Id);
+    }
+
     /// <summary>Guard tick-local eligibility, fresh due snapshots, exact traces, budget rollback and world isolation.</summary>
     internal static void Run()
     {
+        VerifySharedKeyWatches();
         foreach(int sign in new[]{-3,-2,2,3})
         {
             var edge=Fixture(2,crossing:sign,delta:Math.Sign(sign)*(Math.Abs(sign)==3?7:5));

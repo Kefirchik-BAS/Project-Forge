@@ -41,11 +41,12 @@ internal static class SceneSessionKeyCatalog
         }
         foreach (var node in graph?.Nodes ?? [])
         {
-            if (node is null || !(GraphNodeTypes.IsSession(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId)) ||
+            if (node is null || !(GraphNodeTypes.IsSession(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId) || node.NodeTypeId==GraphNodeTypes.SessionIntChanged) ||
                 !node.Properties.TryGetValue("key", out var key) || key.ValueKind != JsonValueKind.String) continue;
             string? name=key.GetString();
             if(!GraphSessionState.IsValidKey(name))continue;
-            if (node.NodeTypeId is GraphNodeTypes.LoadSessionInt or GraphNodeTypes.BranchSessionInt)
+            if(node.NodeTypeId==GraphNodeTypes.SessionIntChanged&&!GraphNodeTypes.IsSessionWatchKey(name))continue;
+            if (node.NodeTypeId is GraphNodeTypes.LoadSessionInt or GraphNodeTypes.BranchSessionInt or GraphNodeTypes.SessionIntChanged)
             {
                 Add(name, u => u with { GraphReads=u.GraphReads+1 });
                 onSite?.Invoke(new(name!,node.Id,"SharedKeySiteGraph",node.NodeTypeId,true,false));

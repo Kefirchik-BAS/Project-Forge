@@ -63,6 +63,7 @@ internal static class GraphNodePurposeCatalog
         GraphNodeTypes.Lose=>"GraphPurposeLose",
         GraphNodeTypes.TriggerExit=>"GraphPurposeTriggerExit",
         GraphNodeTypes.Timer=>"GraphPurposeTimer",
+        GraphNodeTypes.SessionIntChanged=>"GraphPurposeSessionWatch",
         GraphNodeTypes.ChangeScene=>"GraphPurposeChangeScene",
         GraphNodeTypes.KeyDown=>"GraphPurposeKeyDown",
         GraphNodeTypes.KeyUp=>"GraphPurposeKeyUp",

@@ -39,6 +39,12 @@ public static class GraphNodeTypes
     /// <summary>All native solver pair events use the same flow port and dispatch budget.</summary>
     public static bool IsPairEvent(string type) => type is ContactEnter or ContactExit or SensorEnter or SensorExit;
     public const string Timer = "forge.event.timer";
+    /// <summary>A public shared Int32 sampled at the fixed-tick boundary, not a synchronous write callback.</summary>
+    public const string SessionIntChanged = "forge.event.session_int_changed";
+    public static bool IsSessionWatchDirection(int direction) => direction is 0 or 1 or -1 or 3 or -3;
+    public static bool IsSessionWatchCrossing(int direction) => direction is 3 or -3;
+    public static bool IsSessionWatchKey(string? key) => GraphSessionState.IsValidKey(key) &&
+        !key!.StartsWith("ForgePickup.",StringComparison.OrdinalIgnoreCase);
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
     public const string UiClick = "forge.event.ui_click";
@@ -370,7 +376,7 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or BehaviourIntEvent or FunctionEntry => [Output("out")],
+            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or SessionIntChanged or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or BehaviourIntEvent or FunctionEntry => [Output("out")],
             CallFunction or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or SetHudText or SetHudButtonText or SetHudButtonEnabled or StoreSessionInt or LoadSessionInt or CommandSessionInt or SendBehaviourInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchSessionInt or BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchRay2D or BranchTileRoute2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End or ReturnFunction => [Input()],
@@ -381,7 +387,7 @@ public static class GraphNodeTypes
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, CommandSessionInt, BranchSessionInt, SendBehaviourInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText, SetHudButtonText, SetHudButtonEnabled }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
-internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction, int Threshold);
+internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction, int Threshold, string? WatchKey = null);
 
 /// <summary>Pair identity: unordered solid or 3D sensor, directed 2D sensor/visitor.</summary>
 public readonly record struct GraphContactPair(Guid First, Guid Second)
@@ -441,6 +447,7 @@ public sealed class CompiledGraph
     internal Dictionary<GraphContactPair, int> ContactEntries3D { get; }
     internal Dictionary<GraphContactPair, int> ContactExits3D { get; }
     internal TimerEntry[] Timers { get; }
+    internal Dictionary<Guid,string>? SessionWatchKeys { get; }
     internal Dictionary<string, int[]> KeyDownEntries { get; }
     internal Dictionary<string, int[]> KeyUpEntries { get; }
     internal Dictionary<Guid, int> UiClickEntries { get; }
@@ -457,6 +464,8 @@ public sealed class CompiledGraph
         ContactEntries = contactEntries; ContactExits = contactExits;
         ContactEntries3D=contactEntries3D;ContactExits3D=contactExits3D;
         VariableNames = variableNames; DebugSlots = debugSlots; NodeTypes = nodeTypes; Timers = timers;
+        SessionWatchKeys = timers.Any(t=>t.WatchKey is not null)
+            ? timers.Where(t=>t.WatchKey is not null).ToDictionary(t=>t.Node,t=>t.WatchKey!) : null;
         KeyDownEntries = keyDowns; KeyUpEntries = keyUps; UiClickEntries = uiClicks;
         MovementStart = movementStart; MovementStop = movementStop;
         AnimationCompletionEntries = animationCompletions;
@@ -605,7 +614,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.FunctionEntry => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.SessionIntChanged or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.FunctionEntry => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -1363,6 +1372,23 @@ public static class GraphCompiler
                 if (sceneButtons is not null && !sceneButtons.Contains(target))
                     throw Error("GRAPH_REFERENCE", node.Id, "HUD button is missing from this scene.");
             }
+            else if (node.NodeTypeId == GraphNodeTypes.SessionIntChanged)
+            {
+                int direction=IntValue(node,"change_direction");
+                if(!GraphNodeTypes.IsSessionWatchDirection(direction))
+                    throw Error("GRAPH_TYPE",node.Id,"Invalid shared Int32 change direction.");
+                if(GraphNodeTypes.IsSessionWatchCrossing(direction))
+                {
+                    Exact(node,"key","change_direction","watch_threshold");
+                    _=IntValue(node,"watch_threshold");
+                }
+                else Exact(node,"key","change_direction");
+                var key=node.Properties["key"];
+                if(key.ValueKind!=JsonValueKind.String||!GraphNodeTypes.IsSessionWatchKey(key.GetString()))
+                    throw Error("GRAPH_TYPE",node.Id,"Shared Int32 watch requires a valid public key.");
+                message=key.GetString();
+                secondaryValue=direction;
+            }
             else if (node.NodeTypeId == GraphNodeTypes.Timer)
             {
                 if(node.Properties.ContainsKey("variable_id"))
@@ -1485,6 +1511,14 @@ public static class GraphCompiler
                 (entry.EventTypeId is GraphNodeTypes.ContactEnter or GraphNodeTypes.SensorEnter ? contactEntries : contactExits)
                     .TryAdd(GraphContactPair.Create(Identity(graph.Nodes[index], "entity_id"),
                         Identity(graph.Nodes[index], "other_entity_id"), GraphNodeTypes.IsSensorEvent(entry.EventTypeId)), index)) { }
+            else if (entry.EventTypeId == GraphNodeTypes.SessionIntChanged)
+            {
+                if(!inputOwnersValid||inputOwners.ContainsKey(graph.Nodes[index].Id))
+                    throw Error("GRAPH_EVENT_OWNER",entry.EntryNodeId,"Shared key watches must be global and unowned.");
+                timers.Add(new(graph.Nodes[index].Id,index,1,true,-1,instructions[index].SecondaryValue,
+                    graph.Nodes[index].Properties.ContainsKey("watch_threshold")?IntValue(graph.Nodes[index],"watch_threshold"):0,
+                    instructions[index].Message!));
+            }
             else if (entry.EventTypeId == GraphNodeTypes.Timer)
                 timers.Add(new(graph.Nodes[index].Id, index, instructions[index].Value,
                     graph.Nodes[index].Properties["repeat"].GetBoolean(),instructions[index].Slot,
@@ -1544,6 +1578,43 @@ public static class GraphCompiler
         foreach (int entry in functionEntryNodes) Visit(entry);
         for (int i = 0; i < owners.Length; i++)
             if (owners[i] == -2) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event or function.");
+        // Shared watches may schedule acyclic writes to other watched keys on the next tick.
+        // Follow both flow arms and compiled function targets; callback writes are not statically knowable.
+        if (timers.Any(t=>t.WatchKey is not null))
+        {
+            var dependencies=new Dictionary<string,Dictionary<string,Guid>>(StringComparer.Ordinal);
+            foreach(var timer in timers)
+                if(timer.WatchKey is string key)dependencies.TryAdd(key,new(StringComparer.Ordinal));
+            foreach(var timer in timers)
+            {
+                if(timer.WatchKey is not string key)continue;
+                var seen=new HashSet<int>();var pending=new Stack<int>();pending.Push(timer.Instruction);
+                while(pending.TryPop(out int index))
+                {
+                    if(index<0||!seen.Add(index))continue;
+                    var action=instructions[index];
+                    if(action.Code==Op.SendBehaviourInt)
+                        throw Error("GRAPH_SESSION_WATCH_CALLBACK",action.Node,"Shared key watches cannot send an unknown callback command.");
+                    if((action.Code is Op.CommandSessionInt or Op.StoreSessionInt)&&action.Message is string destination&&dependencies.ContainsKey(destination))
+                        dependencies[key].TryAdd(destination,action.Node);
+                    pending.Push(action.Next);pending.Push(action.FalseNext);
+                }
+            }
+            var keyColours=new Dictionary<string,byte>(StringComparer.Ordinal);
+            void VisitKey(string key)
+            {
+                if(keyColours.GetValueOrDefault(key)==2)return;
+                keyColours[key]=1;
+                foreach(var edge in dependencies[key])
+                {
+                    if(keyColours.GetValueOrDefault(edge.Key)==1)
+                        throw Error("GRAPH_SESSION_WATCH_CYCLE",edge.Value,"Shared key watch writes form a reactive cycle.");
+                    VisitKey(edge.Key);
+                }
+                keyColours[key]=2;
+            }
+            foreach(string key in dependencies.Keys)VisitKey(key);
+        }
         // Preserve the public graph-local variable map while letting optional debugger observations name function parameters precisely.
         var debugSlots = graph.Variables.Select(v => (v.Id, v.Name)).Concat(
             functions.Values.SelectMany(function => function.Inputs.Concat(function.Outputs)).Select(p => (p.Id, p.Name)))

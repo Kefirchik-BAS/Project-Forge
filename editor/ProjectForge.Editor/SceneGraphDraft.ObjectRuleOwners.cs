@@ -27,6 +27,8 @@ internal sealed partial class SceneGraphDraft
         foreach(var pair in additions)
         {
             if(!events.Contains(pair.Key)||pair.Value==Guid.Empty)throw new InvalidDataException(EditorLocalization.Get("ObjScriptOwnerInvalid"));
+            if(graph.Events.Any(e=>e.EntryNodeId==pair.Key&&e.EventTypeId==GraphNodeTypes.SessionIntChanged))
+                throw new InvalidDataException(EditorLocalization.Get("GraphDiagnostic_GRAPH_EVENT_OWNER"));
             owners[pair.Key]=pair.Value;
         }
         var meta=graph.Metadata is {ValueKind:JsonValueKind.Object} raw
@@ -55,6 +57,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>A portable event must have one exact owner across its explicit association, object fields and owned parameters.</summary>
     internal static Guid? ObjectRuleBranchOwner(GraphDocument graph,Guid entry)
     {
+        if(graph.Events.Any(e=>e.EntryNodeId==entry&&e.EventTypeId==GraphNodeTypes.SessionIntChanged))return null;
         var ids=GraphObjectScriptPackageFile.Reachable(graph,entry);
         var owners=ObjectRuleOwners(graph);
         var parameters=ParameterOwners(graph);

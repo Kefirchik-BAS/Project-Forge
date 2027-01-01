@@ -363,7 +363,7 @@ internal sealed partial class RuntimePreviewWindow
             if (snapshot.OtherEntityId is Guid other) text.AppendLine(other.ToString("D"));
             if (snapshot.ClipId is Guid clip) text.Append(EditorLocalization.Get("GraphAnimationClip")).Append(": ").AppendLine(clip.ToString("D"));
             if (snapshot.MarkerId is Guid marker) text.Append(EditorLocalization.Get("GraphAnimationMarker")).Append(": ").AppendLine(marker.ToString("D"));
-            if (snapshot.Key is not null) text.AppendLine(GraphEditorWindow.KeyLabel(snapshot.Key));
+            if (snapshot.Key is not null) text.AppendLine(snapshot.EventType=="GraphSessionIntChanged"?snapshot.Key:GraphEditorWindow.KeyLabel(snapshot.Key));
             if (snapshot.Error is not null) text.AppendLine(snapshot.Error);
             if (!string.IsNullOrEmpty(snapshot.Message)) text.AppendLine(snapshot.Message);
             text.Append(EditorLocalization.Get("GraphVariables")).AppendLine(":");
