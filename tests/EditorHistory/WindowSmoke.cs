@@ -25186,6 +25186,7 @@ public partial class MainWindow
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-group")
             {
                 await TraceSmokeStageAsync(nameof(VerifyStudioGroupDashboardAsync),()=>VerifyStudioGroupDashboardAsync(root));
+                await TraceSmokeStageAsync(nameof(VerifyGroupColliderAsync),()=>VerifyGroupColliderAsync(root,false));
                 result=0;
                 return;
             }

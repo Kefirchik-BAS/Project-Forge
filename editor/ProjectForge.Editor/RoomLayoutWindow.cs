@@ -114,6 +114,7 @@ internal sealed class RoomLayoutWindow:Window
         var wallImage=new Image{Name="RoomLayoutWallMaterialPreview",Width=36,Height=36,Stretch=Stretch.Uniform};
         var floorImage=new Image{Name="RoomLayoutFloorMaterialPreview",Width=36,Height=36,Stretch=Stretch.Uniform};
         Bitmap? wallBitmap=null,floorBitmap=null;
+        Action<Bitmap?,Bitmap?>? materialPreviewChanged=null;
         Control MaterialRow(ComboBox picker,Image image)
         {
             var grid=new Grid{ColumnDefinitions=new("*,38"),ColumnSpacing=5,Children={picker}};
@@ -133,8 +134,11 @@ internal sealed class RoomLayoutWindow:Window
         }
         void RefreshMaterials()
         {
+            // Clear preview references before releasing the old thumbnail owners.
+            materialPreviewChanged?.Invoke(null,null);
             wallBitmap=Thumbnail(material.SelectedIndex>=0?materials[material.SelectedIndex]:null,wallImage,wallBitmap);
             floorBitmap=Thumbnail(floor.SelectedIndex>0?floorMaterials[floor.SelectedIndex-1]:null,floorImage,floorBitmap);
+            materialPreviewChanged?.Invoke(wallBitmap,floorBitmap);
         }
         Row("RoomLayoutMaterialLabel",MaterialRow(material,wallImage));Row("RoomLayoutFloorMaterialLabel",MaterialRow(floor,floorImage));
         form.Children.Add(new TextBlock{Text=T("RoomLayoutOpenings"),FontWeight=FontWeight.SemiBold,Margin=new Thickness(0,6,0,0)});
@@ -156,6 +160,15 @@ internal sealed class RoomLayoutWindow:Window
         var origins=existing.Select(ForgeSceneTransform2D.Read).Where(p=>double.IsFinite(p.PositionX)&&double.IsFinite(p.PositionY))
             .Select(p=>new Point(p.PositionX,p.PositionY)).ToArray();
         var preview=new RoomSample{Name="RoomLayoutPreview",MinHeight=130,ClipToBounds=true,Origins=origins};
+        materialPreviewChanged=preview.SetMaterials;
+        var showMaterials=new CheckBox{Name="RoomLayoutShowMaterials",Content=T("RoomLayoutShowMaterials"),IsChecked=true};
+        ToolTip.SetTip(showMaterials,T("RoomLayoutShowMaterialsHelp"));
+        showMaterials.IsCheckedChanged+=(_,_)=>preview.ShowMaterials=showMaterials.IsChecked==true;
+        var collisionPreview=new RoomCollisionPreview(existing);
+        var collisionReport=new TextBlock{Name="RoomLayoutCollisionReport",FontSize=12,TextWrapping=TextWrapping.Wrap};
+        var showContours=new CheckBox{Name="RoomLayoutShowColliderContours",Content=T("RoomLayoutShowColliderContours"),IsChecked=true};
+        ToolTip.SetTip(showContours,T("RoomLayoutColliderHelp"));
+        showContours.IsCheckedChanged+=(_,_)=>preview.ShowContours=showContours.IsChecked==true;
         var apply=new Button{Name="RoomLayoutApply",Content=T("RoomLayoutApply"),IsEnabled=false};apply.Classes.Add("primary");
         var cancel=new Button{Name="RoomLayoutCancel",Content=T("Cancel"),IsCancel=true};
         RoomLayoutReview? current=null;
@@ -197,7 +210,7 @@ internal sealed class RoomLayoutWindow:Window
         void Review()
         {
             if(filling)return;
-            current=null;apply.IsEnabled=false;TemplateButtons();report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;list.ItemsSource=Array.Empty<object>();
+            current=null;apply.IsEnabled=false;TemplateButtons();report.Text=T("RoomLayoutDimensionsInvalid");preview.Review=null;preview.Collisions=null;collisionReport.Text="";list.ItemsSource=Array.Empty<object>();
             foreach(var door in doors)door.Width.IsEnabled=door.Offset.IsEnabled=door.Enabled.IsChecked==true;
             int gridColumns=columns.SelectedIndex+1,gridRows=rows.SelectedIndex+1;
             innerDoor.IsEnabled=gridColumns>1||gridRows>1;
@@ -233,6 +246,10 @@ internal sealed class RoomLayoutWindow:Window
                 EditorLocalization.Format("RoomLayoutExisting",visible,overlap);
             if(gridColumns>1||gridRows>1)report.Text+=" · "+EditorLocalization.Format("RoomLayoutGridSummary",gridColumns,gridRows,innerGap)+
                 " · "+EditorLocalization.Format("RoomLayoutRoomCount",current.Request.RoomCount);
+            var collisions=collisionPreview.Inspect(current);preview.Collisions=collisions;
+            collisionReport.Text=EditorLocalization.Format("RoomLayoutColliderSummary",collisions.Colliders.Count,collisions.Walls.Count)+
+                (collisions.MaskOverlaps>0?" · "+EditorLocalization.Format("RoomLayoutColliderMasks",collisions.MaskOverlaps):"");
+            collisionReport.Foreground=Brush.Parse(collisions.Colliders.Count>0?"#F4A69B":"#9FC8B7");
             apply.IsEnabled=true;TemplateButtons();
         }
         foreach(var input in new[]{cx,cy,width,height,thickness,innerDoor}.Concat(doors.SelectMany(door=>new[]{door.Width,door.Offset})))input.TextChanged+=(_,_)=>Review();
@@ -302,12 +319,15 @@ internal sealed class RoomLayoutWindow:Window
         Grid.SetColumnSpan(header,3);main.Children.Add(header);
         var left=StudioDialog.Section(T("RoomLayoutSettings"),new ScrollViewer{Content=form});Grid.SetRow(left,1);main.Children.Add(left);
         StudioDialog.Divider(main,1,1,"RoomLayoutDivider");
-        var right=new Grid{RowDefinitions=new("Auto,1.3*,*"),RowSpacing=6,Children={report}};
+        var previewToggles=new WrapPanel{Orientation=Orientation.Horizontal,Children={showContours,showMaterials}};
+        showContours.Margin=new Thickness(0,0,12,0);
+        var diagnostics=new StackPanel{Spacing=3,Children={report,collisionReport,previewToggles}};
+        var right=new Grid{RowDefinitions=new("Auto,1.3*,*"),RowSpacing=6,Children={diagnostics}};
         Grid.SetRow(preview,1);right.Children.Add(preview);Grid.SetRow(list,2);right.Children.Add(list);
         var review=StudioDialog.Section(T("RoomLayoutPreviewHeading"),right);Grid.SetColumn(review,2);Grid.SetRow(review,1);main.Children.Add(review);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
         Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);main.Children.Add(footer);Content=main;BuildRoomCells();RefreshMaterials();Review();
-        Closed+=(_,_)=>{wallImage.Source=floorImage.Source=null;wallBitmap?.Dispose();floorBitmap?.Dispose();};
+        Closed+=(_,_)=>{preview.SetMaterials(null,null);wallImage.Source=floorImage.Source=null;wallBitmap?.Dispose();floorBitmap?.Dispose();};
     }
     /// <summary>Keep invalid local preference data separate from room geometry authoring.</summary>
     private static bool TemplateInputError(Exception error)=>error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
@@ -315,7 +335,14 @@ internal sealed class RoomLayoutWindow:Window
     /// <summary>Render the exact room interior and independent wall rectangles, including the actual open doorway.</summary>
     private sealed class RoomSample:Control
     {
-        private RoomLayoutReview? _review;private object? _selected;
+        private RoomLayoutReview? _review;private object? _selected;private RoomCollisionReview? _collisions;
+        private bool _showContours=true,_showMaterials=true;private Bitmap? _wall,_floor;
+        internal bool ShowMaterials{get=>_showMaterials;set{_showMaterials=value;InvalidateVisual();}}
+        /// <summary>Borrow the dialog-owned thumbnails; the source sprite is stretched exactly to the reviewed segment rectangle.</summary>
+        internal void SetMaterials(Bitmap? wall,Bitmap? floor)
+        {_wall=wall;_floor=floor;InvalidateVisual();}
+        internal RoomCollisionReview? Collisions{get=>_collisions;set{_collisions=value;InvalidateVisual();}}
+        internal bool ShowContours{get=>_showContours;set{_showContours=value;InvalidateVisual();}}
         internal Point[] Origins{get;init;}=[];
         internal RoomLayoutReview? Review{get=>_review;set{_review=value;InvalidateVisual();}}
         internal object? Selected{get=>_selected;set{_selected=value;InvalidateVisual();}}
@@ -337,13 +364,38 @@ internal sealed class RoomLayoutWindow:Window
             }
             foreach(var tile in review.Floors)
             {
-                bool active=Equals(tile,_selected);
-                context.DrawRectangle(Brush.Parse(active?"#547B91":"#385465"),new Pen(Brush.Parse(active?"#8EE2F5":"#567687"),active?2:1),Map(tile.Bounds));
+                bool active=Equals(tile,_selected);var bounds=Map(tile.Bounds);
+                if(_showMaterials&&_floor is {} texture)
+                {
+                    context.DrawImage(texture,new Rect(texture.Size),bounds);
+                    if(active)context.DrawRectangle(Brush.Parse("#60549FB9"),null,bounds);
+                    context.DrawRectangle(null,new Pen(Brush.Parse(active?"#8EE2F5":"#567687"),active?2:.8),bounds);
+                }
+                else context.DrawRectangle(Brush.Parse(active?"#547B91":"#385465"),new Pen(Brush.Parse(active?"#8EE2F5":"#567687"),active?2:1),bounds);
             }
             foreach(var wall in review.Walls)
             {
-                bool active=Equals(wall,_selected);
-                context.DrawRectangle(Brush.Parse(active?"#F5C47C":"#996E38"),new Pen(Brush.Parse("#FFC879"),active?2:1),Map(wall.Bounds));
+                bool active=Equals(wall,_selected),overlap=_showContours&&_collisions?.Walls.Contains(wall)==true;
+                var bounds=Map(wall.Bounds);var pen=new Pen(Brush.Parse(overlap?"#FFB1A5":"#FFC879"),active?2:1);
+                if(_showMaterials&&_wall is {} texture)
+                {
+                    context.DrawImage(texture,new Rect(texture.Size),bounds);
+                    if(overlap||active)context.DrawRectangle(Brush.Parse(overlap?"#90D85F52":"#40F5C47C"),null,bounds);
+                    context.DrawRectangle(null,pen,bounds);
+                }
+                else context.DrawRectangle(Brush.Parse(overlap?(active?"#D98779":"#9E514A"):(active?"#F5C47C":"#996E38")),pen,bounds);
+            }
+            if(_showContours&&_collisions is {} diagnostics)
+            {
+                Point Screen(Vector point)=>new((point.X-r.X)*scale+Bounds.Width/2,(point.Y-r.Y)*scale+Bounds.Height/2);
+                foreach(var outline in diagnostics.Visible)
+                {
+                    var box=outline.Box;var u=box.U*box.HalfX;var v=box.V*box.HalfY;
+                    var a=Screen(box.Center-u-v);var b=Screen(box.Center+u-v);
+                    var c=Screen(box.Center+u+v);var d=Screen(box.Center-u+v);
+                    var pen=new Pen(Brush.Parse(diagnostics.Colliders.Contains(outline.EntityId)?"#FFB1A5":outline.MaskEnvelope?"#D4BCF5":"#69DBE8"),1.5);
+                    context.DrawLine(pen,a,b);context.DrawLine(pen,b,c);context.DrawLine(pen,c,d);context.DrawLine(pen,d,a);
+                }
             }
             var area=new Rect(r.X-w/2-r.Thickness,r.Y-h/2-r.Thickness,w+2*r.Thickness,h+2*r.Thickness);
             foreach(var origin in Origins.Where(point=>area.Contains(point)))
