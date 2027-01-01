@@ -68,6 +68,19 @@ internal sealed partial class GraphEditorWindow
         BuildStudioRecipeCatalog(dialog,entity,filters,list,count,right,buttons);
         SceneGraphDraft.PreparedMechanic? prepared=null;bool changing=false,busy=false;
         string? configured=null;
+        string[]? publishedInputs=null;
+        // A delayed field notification after async disk publication must not erase a valid result.
+        string[] LibraryInputs()=>[
+            configured??"",libraryName.Text??"",x.Text??"",y.Text??"",
+            (keys.SelectedItem as ChoiceKey)?.Code??"",(pair.SelectedItem as Choice)?.Id.ToString("D")??"",
+            mirrorX.SelectedIndex.ToString(),mirrorY.SelectedIndex.ToString()
+        ];
+        void ClearLibraryStatusIfChanged()
+        {
+            if(busy)return;
+            if(publishedInputs is null||!publishedInputs.SequenceEqual(LibraryInputs(),StringComparer.Ordinal))
+            {publishedInputs=null;libraryStatus.Text="";}
+        }
         void EnableSave()=>save.IsEnabled=!busy&&prepared is not null&&ReferenceEquals(source,_draft.Document)&&
             !string.IsNullOrWhiteSpace(libraryName.Text)&&GraphNodeNotes.Valid(libraryName.Text.Trim());
         string Step(SceneGraphDraft.RuleAction step)=>step.Type==GraphNodeTypes.SetVisible?T(step.Visible?"ObjShow":"ObjHide"):
@@ -133,7 +146,7 @@ internal sealed partial class GraphEditorWindow
                 description.Text=mechanic?.Description??"";
                 if(configured!=mechanic?.Id)
                 {
-                    configured=mechanic?.Id;libraryName.Text=GraphNodeNotes.Preview(mechanic?.Title??"",72);libraryStatus.Text="";
+                    configured=mechanic?.Id;libraryName.Text=GraphNodeNotes.Preview(mechanic?.Title??"",72);publishedInputs=null;libraryStatus.Text="";
                 }
                 keyLabel.IsVisible=keys.IsVisible=mechanic is not null&&SceneGraphDraft.IsKeyEvent(mechanic.First);
                 var free=mechanic is null?[]:GraphMechanicRecipeCatalog.FreeKeys(_draft,entity.Id,mechanic);
@@ -174,22 +187,24 @@ internal sealed partial class GraphEditorWindow
             Select();
         }
         search.TextChanged+=(_,_)=>Filter();eventFilter.SelectionChanged+=(_,_)=>Filter();list.SelectionChanged+=(_,_)=>{if(!changing)Select();};
-        keys.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};x.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};y.TextChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};
-        mirrorX.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};mirrorY.SelectionChanged+=(_,_)=>{if(!changing){libraryStatus.Text="";Review();}};
-        libraryName.TextChanged+=(_,_)=>{if(!busy)libraryStatus.Text="";EnableSave();};
+        keys.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};pair.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};
+        x.TextChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};y.TextChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};
+        mirrorX.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};mirrorY.SelectionChanged+=(_,_)=>{if(!changing){ClearLibraryStatusIfChanged();Review();}};
+        libraryName.TextChanged+=(_,_)=>{ClearLibraryStatusIfChanged();EnableSave();};
         add.Click+=(_,_)=>{if(busy||!ReferenceEquals(source,_draft.Document))return;Review();if(prepared is not null&&add.IsEnabled)dialog.Close(prepared);};
         save.Click+=async(_,_)=>{
             if(busy||!ReferenceEquals(source,_draft.Document))return;
             Review();
             if(!save.IsEnabled||prepared is not {} reviewed)return;
+            var published=LibraryInputs();
             busy=true;search.IsEnabled=eventFilter.IsEnabled=list.IsEnabled=right.IsEnabled=add.IsEnabled=save.IsEnabled=cancel.IsEnabled=false;
             try
             {
                 var package=_draft.ExportPreparedMechanic(reviewed,(libraryName.Text??"").Trim(),ScriptAnimationCaptions(entity),ScriptPairCaptions());
                 string file=await ProjectObjectScriptLibrary.SaveNewAsync(_project,package);
-                libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
+                publishedInputs=published;libraryStatus.Text=EditorLocalization.Format("ObjScriptSaved",file)+" · "+T("RecipeLibraryNoChange");
             }
-            catch(Exception error){libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
+            catch(Exception error){publishedInputs=published;libraryStatus.Text=error is GraphDiagnosticException diagnostic?DiagnosticText(diagnostic):error.Message;}
             finally{busy=false;search.IsEnabled=eventFilter.IsEnabled=list.IsEnabled=right.IsEnabled=cancel.IsEnabled=true;Review();}
         };
         dialog.Closing+=(_,args)=>{if(busy)args.Cancel=true;};
