@@ -60,6 +60,12 @@ public partial class MainWindow
         var sourceButton=existingButton with{Id=Guid.NewGuid(),Text="Local button"};
         var graph=SceneGraphDraft.Create("HUD source",[],sceneButtons:new HashSet<Guid>{sourceButton.Id});
         var variable=graph.AddVariable("Local only",0);
+        // An actual remote scene writes the literal key consumed by HUD Stock.
+        var start=graph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var continuation=graph.Document.Connections.Single(e=>e.FromNodeId==start).ToNodeId;
+        var remoteWriter=graph.AddNode(GraphNodeTypes.CommandSessionInt,340,160);
+        graph.SetProperties(remoteWriter,"Shared.Stock",null,3,sessionOperation:"set");
+        graph.Connect(start,"out",remoteWriter);graph.Connect(remoteWriter,"out",continuation);
         var graphLabel=label with{Id=Guid.NewGuid(),Text="Graph local",Binding=new HudBinding{Source=HudValueSource.GraphInt,VariableId=variable}};
         var original=HudDocument.Empty with{Texts=[existingText],Buttons=[existingButton]};
         var sourceHud=HudDocument.Empty with{Texts=[label,graphLabel],Images=caseDistinct?[picture,alternate]:[picture],Meters=[meter],Buttons=[sourceButton]};
@@ -138,7 +144,53 @@ public partial class MainWindow
         Button Action(Window editor,string key)=>editor.GetVisualDescendants().OfType<Button>()
             .Single(button=>Equals(button.Content,EditorLocalization.Get(key)));
 
+        // The target scene can bind directly to a producer in another saved scene, without typing its key.
         var (editing,hud)=await OpenEditor();
+        async Task<HudGameDataWindow> OpenData()
+        {
+            var open=Find<Button>(hud,"HudDataOpen");
+            await Until(()=>hud.IsEnabled&&open.IsEnabled,"HUD data command unavailable.");
+            Click(open);await Until(()=>hud.OwnedWindows.OfType<HudGameDataWindow>().Any(w=>w.IsVisible),"HUD data sources did not open.");
+            var dialog=hud.OwnedWindows.OfType<HudGameDataWindow>().Single(w=>w.IsVisible);
+            var rows=Find<ListBox>(dialog,"HudDataSources");
+            rows.SelectedItem=rows.Items.OfType<HudGameDataSources.Row>().Single(r=>r.Binding.SessionKey=="Shared.Stock");
+            Find<ComboBox>(dialog,"HudDataMode").SelectedIndex=1;
+            Find<TextBox>(dialog,"HudDataMaximum").Text="8";
+            await Until(()=>Find<Button>(dialog,"HudDataApply").IsEnabled&&
+                Find<SelectableTextBlock>(dialog,"HudDataSourceDetail").Text?.Contains(remoteWriter.ToString("D"))==true,
+                "Actual remote producer, exact binding or meter range was not available.");
+            return dialog;
+        }
+        var layer=hud.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+        var originalDraft=layer.Document!();
+        var data=await OpenData();
+        string sourceGraphPath=Path.Combine(directory,ProjectService.SceneGraphRelative(source.SceneId));
+        try
+        {
+            graph.SetProperties(remoteWriter,"Shared.Stock",null,4,sessionOperation:"set");
+            File.WriteAllBytes(sourceGraphPath,GraphJson.Serialize(graph.Document));
+            Click(Find<Button>(data,"HudDataApply"));
+            await Until(()=>!data.IsVisible&&Find<Button>(hud,"HudDataOpen").IsEnabled,"Stale data review did not return.");
+            if(!ReferenceEquals(originalDraft,layer.Document!())||Find<Button>(hud,"HudDataUndo").IsEnabled)
+                throw new Exception("Stale remote producer committed a HUD binding.");
+        }
+        finally{File.WriteAllBytes(sourceGraphPath,graphBefore.Bytes);if(data.IsVisible)data.Close();}
+        data=await OpenData();
+        CaptureTestWindow(data,"hud-game-data-meter");
+        Click(Find<Button>(data,"HudDataApply"));
+        await Until(()=>!data.IsVisible&&layer.Document!().Meters.Length==1&&Find<Button>(hud,"HudDataUndo").IsEnabled,
+            "Reviewed remote meter did not stage one exact HUD edit.");
+        var gameMeter=layer.Document!().Meters.Single();
+        if(gameMeter.Binding!=new HudBinding{Source=HudValueSource.SessionInt,SessionKey="Shared.Stock"}||
+            gameMeter.Minimum!=0||gameMeter.Maximum!=8||!layer.Document!().Texts.SequenceEqual(original.Texts)||
+            !layer.Document!().Buttons.SequenceEqual(original.Buttons))throw new Exception("HUD data binding changed unrelated fields.");
+        Click(Action(hud,"SaveNow"));await editing;
+        if(!SceneHud.Read(_currentScene!).Meters.SequenceEqual([gameMeter])||!UndoMenu.IsEnabled||
+            !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(targetBytes))throw new Exception("HUD data did not use ordinary scene history.");
+        MoveHistory(false);Unchanged();
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,source))?.Digest!=graphBefore.Digest)
+            throw new Exception("HUD data editing touched remote producer.");
+        (editing,hud)=await OpenEditor();
         var chooser=await OpenReuse(hud);
         Choose(chooser);
         Click(Find<Button>(chooser,"HudReuseCancel"));

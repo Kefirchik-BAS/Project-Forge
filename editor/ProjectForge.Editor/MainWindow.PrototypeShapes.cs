@@ -198,7 +198,7 @@ public partial class MainWindow
     private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose,
         bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null,int galleryTint=0xFFFFFF,
         PrototypeSpriteGalleryWindow.PlacementKind? galleryKind=null,bool authoringPlayer=false,string? nameOverride=null,
-        Size? worldOverride=null,double? playerSpeed=null,string? existingAsset=null,string? existingDigest=null)
+        Size? worldOverride=null,string? existingAsset=null,string? existingDigest=null,GamePlayerSetup? playerSetup=null,GamePlatformSetup? platformSetup=null)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
             !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||galleryTint is <0 or >0xFFFFFF||
@@ -211,7 +211,9 @@ public partial class MainWindow
                 shape!=PrototypeShape.Circle||obstacle.HasValue||goal.HasValue))||
             (nameOverride is not null&&(string.IsNullOrWhiteSpace(nameOverride)||nameOverride.Length>128))||
             (worldOverride is {} worldSize&&(!double.IsFinite(worldSize.Width)||!double.IsFinite(worldSize.Height)||worldSize.Width<=0||worldSize.Height<=0))||
-            (playerSpeed is double speed&&(!firstPlayer||!double.IsFinite(speed)||speed is <1 or >10000))||
+            (playerSetup is not null&&(!firstPlayer||!playerSetup.IsValid))||
+            (platformSetup is not null&&(!obstacle.HasValue||firstPlayer||goal.HasValue||galleryKind.HasValue||!platformSetup.IsValid||
+                (!platformSetup.OneWay&&!InspectorTransformRules.IsValid(pose with{PositionX=pose.PositionX+platformSetup.DeltaX,PositionY=pose.PositionY+platformSetup.DeltaY}))))||
             (obstacle is {} obstacleKind&&(!Enum.IsDefined(obstacleKind)||shape!=PrototypeShape.Square||goal.HasValue))||
             (goal is {} goalKind&&(!Enum.IsDefined(goalKind)||shape!=PrototypeGoalShape(goalKind)||!CanCreatePrototypeGoal(scene))))return;
         string? path=null;
@@ -270,8 +272,8 @@ public partial class MainWindow
                     {SetStatus(EditorLocalization.Format("PrototypeAssetOnly",path),warning:true);return;}
                     entity=ForgeSceneTransform2D.Write(entity,scaled);
                 }
-                var box=goal is {} triggerPreset?
-                    new SceneBox2D(size.Width,size.Height,IsTrigger:true,TriggerAction:PrototypeGoalAction(triggerPreset)):
+                var box=playerSetup is not null?playerSetup.Body(size):platformSetup is not null?platformSetup.Body(size):
+                    goal is {} triggerPreset?new SceneBox2D(size.Width,size.Height,IsTrigger:true,TriggerAction:PrototypeGoalAction(triggerPreset)):
                     new SceneBox2D(size.Width,size.Height,IsTrigger:galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Trigger,
                         Dynamic:galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Dynamic);
                 entity=SceneBox2D.Write(entity,box);
@@ -286,8 +288,9 @@ public partial class MainWindow
             var next=scene with{Entities=scene.Entities.Append(entity).ToArray()};
             if(firstPlayer)
             {
-                next=new ScenePlayer(entity.Id,playerSpeed??ScenePlayer.DefaultSpeed).Write(next);
-                next=new SceneCamera(entity.Id,1).Write(next);
+                next=new ScenePlayer(entity.Id,playerSetup?.Speed??ScenePlayer.DefaultSpeed).Write(next);
+                next=new SceneCamera(entity.Id,playerSetup?.Zoom??1).Write(next);
+                if(playerSetup is not null)next=SceneMovementKeys.Write(next,playerSetup.Keys);
             }
             if(firstPlayer||obstacle.HasValue||goal.HasValue||(galleryKind.HasValue&&galleryKind.Value!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))
                 ProjectService.ValidateLinkedPrefabScene(next.Entities);

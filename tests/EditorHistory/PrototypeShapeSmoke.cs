@@ -556,18 +556,123 @@ public partial class MainWindow
         Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text="Wizard player";
         Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text="120";Wizard<TextBox>(gameObjectWizard,"GameObjectY").Text="80";
         Wizard<TextBox>(gameObjectWizard,"GameObjectPlayerSpeed").Text="175";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectMovementKeys").Text="IIII";
+        await Until(()=>!Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Repeated movement keys enabled player creation.");
+        Wizard<TextBox>(gameObjectWizard,"GameObjectMovementKeys").Text="IJKL";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectCameraZoom").Text="1.25";
         await Until(()=>Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Configured player was not ready.");
         Click(Wizard<Button>(gameObjectWizard,"GameObjectCreate"));
         await Until(()=>!gameObjectWizard.IsVisible&&_currentScene!.Entities.Length==2,"Configured player was not created in a nonempty scene.");
         var wizardPlayer=_currentScene!.Entities.Single(e=>e.Name=="Wizard player");
         if(ScenePlayer.Read(_currentScene)!=new ScenePlayer(wizardPlayer.Id,175)||
-            SceneCamera.Read(_currentScene)!=new SceneCamera(wizardPlayer.Id,1)||
+            SceneCamera.Read(_currentScene)!=new SceneCamera(wizardPlayer.Id,1.25)||SceneMovementKeys.Read(_currentScene)!="IJKL"||
             ForgeSceneTransform2D.Read(wizardPlayer)!=new ForgeTransform2D(120,80,0,1,1)||
             ForgeSceneSprite2D.ReadAssetPath(wizardPlayer)!="Assets/Sprites/existing.png"||
             SceneBox2D.Read(wizardPlayer)!=new SceneBox2D(64,64)||!ReferenceEquals(emptyObject,_currentScene.Entities.Single(e=>e.Id==emptyObject.Id))||
             !Images().SequenceEqual(bootstrapBefore)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes))
             throw new Exception("Configured player did not preserve existing scene, source image or exact settings.");
         MoveHistory(false);await Until(()=>ReferenceEquals(plainScene,_currentScene),"Player creation was not one undo step.");
+
+        // Author a genuinely different game genre with the same wizard, without a template or separate collider command.
+        async Task<Window> OpenRole(GameObjectRole role)
+        {
+            var menu=await OpenLevelChecklist();
+            LevelRow(menu,"CreateObject").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Platform authoring did not open.");
+            var window=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+            var list=Wizard<ListBox>(window,"GameObjectRolePicker");
+            list.SelectedItem=list.Items.OfType<GameObjectChoice>().Single(c=>c.Role==role);
+            var art=Wizard<ComboBox>(window,"GameObjectArt");
+            art.SelectedItem=art.Items.OfType<GameObjectArt>().Single(c=>c.Path=="Assets/Sprites/existing.png");
+            return window;
+        }
+        var platformWizard=await OpenRole(GameObjectRole.Player);
+        Wizard<ComboBox>(platformWizard,"GameObjectMovementMode").SelectedIndex=1;
+        Wizard<TextBox>(platformWizard,"GameObjectName").Text="Wizard rider";
+        Wizard<TextBox>(platformWizard,"GameObjectJumpSpeed").Text="31";
+        await Until(()=>!Wizard<Button>(platformWizard,"GameObjectCreate").IsEnabled,"Invalid platform jump speed enabled creation.");
+        Wizard<TextBox>(platformWizard,"GameObjectJumpSpeed").Text="7.5";
+        Wizard<TextBox>(platformWizard,"GameObjectPlayerSpeed").Text="160";
+        Wizard<TextBox>(platformWizard,"GameObjectX").Text="0";
+        Wizard<TextBox>(platformWizard,"GameObjectY").Text="0";
+        Wizard<TextBox>(platformWizard,"GameObjectWidth").Text="40";
+        Wizard<TextBox>(platformWizard,"GameObjectHeight").Text="44";
+        await Until(()=>Wizard<Button>(platformWizard,"GameObjectCreate").IsEnabled,"Platform player was not ready.");
+        CaptureTestWindow(platformWizard,"prototype-game-platform-player");
+        Click(Wizard<Button>(platformWizard,"GameObjectCreate"));
+        await Until(()=>!platformWizard.IsVisible&&_currentScene!.Entities.Length==2,"Platform player was not created.");
+        var platformScene=_currentScene!;var rider=platformScene.Entities.Single(e=>e.Name=="Wizard rider");
+        if(ScenePlayer.Read(platformScene)!=new ScenePlayer(rider.Id,160)||SceneCamera.Read(platformScene)!=new SceneCamera(rider.Id,1)||
+            SceneBox2D.Read(rider)!=new SceneBox2D(64,64,Dynamic:true,FixedRotation:true,Platformer:true,JumpSpeed:7.5)||
+            ForgeSceneTransform2D.Read(rider)!=new ForgeTransform2D(0,0,0,.625,.6875))
+            throw new Exception("Platform player wizard did not author the actual physics and camera.");
+        var oneWayWizard=await OpenRole(GameObjectRole.OneWayPlatform);
+        Wizard<TextBox>(oneWayWizard,"GameObjectName").Text="Wizard one way";
+        Wizard<TextBox>(oneWayWizard,"GameObjectX").Text="0";Wizard<TextBox>(oneWayWizard,"GameObjectY").Text="100";
+        Click(Wizard<Button>(oneWayWizard,"GameObjectCreate"));
+        await Until(()=>!oneWayWizard.IsVisible&&_currentScene!.Entities.Length==3,"One-way platform was not created.");
+        var oneWayScene=_currentScene!;
+        if(SceneBox2D.Read(oneWayScene.Entities.Single(e=>e.Name=="Wizard one way"))!=new SceneBox2D(64,64,OneWay:true))
+            throw new Exception("One-way platform did not author its native collider.");
+        var routeWizard=await OpenRole(GameObjectRole.MovingPlatform);
+        Wizard<TextBox>(routeWizard,"GameObjectName").Text="Wizard moving";
+        Wizard<TextBox>(routeWizard,"GameObjectX").Text="200";Wizard<TextBox>(routeWizard,"GameObjectY").Text="100";
+        Wizard<TextBox>(routeWizard,"GameObjectTravelX").Text="0";Wizard<TextBox>(routeWizard,"GameObjectTravelY").Text="0";
+        await Until(()=>!Wizard<Button>(routeWizard,"GameObjectCreate").IsEnabled,"Empty platform motion enabled creation.");
+        Wizard<TextBox>(routeWizard,"GameObjectTravelX").Text="120";
+        Wizard<TextBox>(routeWizard,"GameObjectTravelY").Text="-60";
+        Wizard<TextBox>(routeWizard,"GameObjectTravelSeconds").Text="3";
+        await Until(()=>Wizard<Button>(routeWizard,"GameObjectCreate").IsEnabled,"Valid movement route did not enable creation.");
+        CaptureTestWindow(routeWizard,"prototype-game-moving-platform");
+        Click(Wizard<Button>(routeWizard,"GameObjectCreate"));
+        await Until(()=>!routeWizard.IsVisible&&_currentScene!.Entities.Length==4,"Moving platform was not created.");
+        var routeScene=_currentScene!;
+        if(SceneBox2D.Read(routeScene.Entities.Single(e=>e.Name=="Wizard moving"))!=new SceneBox2D(64,64,TravelX:120,TravelY:-60,TravelSeconds:3)||
+            !Images().SequenceEqual(bootstrapBefore))throw new Exception("Moving platform route or reusable assets changed incorrectly.");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+        {
+            // The authored fields drive the existing Box2D platform controller, not a local UI simulation.
+            using var platformWorld=new EngineRuntimeService(directory,routeScene.Entities);
+            platformWorld.ConfigureMovement(rider,160,SceneMovementKeys.Read(routeScene));
+            platformWorld.SetPaused(true);
+            for(int i=0;i<180;i++)platformWorld.Step();
+            double riderY=platformWorld.CaptureSnapshot().Single(e=>e.Id==rider.Id).Transform.PositionY;
+            var moving=routeScene.Entities.Single(e=>e.Name=="Wizard moving");
+            var endpoint=platformWorld.CaptureSnapshot().Single(e=>e.Id==moving.Id).Transform;
+            if(!platformWorld.PlatformControls||Math.Abs(riderY-62)>2||Math.Abs(endpoint.PositionX-320)>.1||Math.Abs(endpoint.PositionY-40)>.1)
+                throw new Exception("Wizard platform physics did not land or reach the configured endpoint: "+riderY);
+            platformWorld.SetPreviewFocus(true);platformWorld.SetJumpKey(true);platformWorld.Step();
+            if(platformWorld.PlayerBodyState().Y>-7)throw new Exception("Wizard platformer jump did not reach actual controller.");
+        }
+        var platformPickup=await OpenRole(GameObjectRole.Pickup);
+        Wizard<TextBox>(platformPickup,"GameObjectName").Text="Wizard platform pickup";
+        Wizard<TextBox>(platformPickup,"GameObjectX").Text="0";Wizard<TextBox>(platformPickup,"GameObjectY").Text="35";
+        Click(Wizard<Button>(platformPickup,"GameObjectCreate"));
+        await Until(()=>!platformPickup.IsVisible&&_currentScene!.Entities.Length==5,"Platform pickup creation unavailable.");
+        var pickupScene=_currentScene!;
+        var platformFinish=await OpenRole(GameObjectRole.Finish);
+        Wizard<TextBox>(platformFinish,"GameObjectName").Text="Wizard platform finish";
+        Wizard<TextBox>(platformFinish,"GameObjectX").Text="0";Wizard<TextBox>(platformFinish,"GameObjectY").Text="90";
+        Click(Wizard<Button>(platformFinish,"GameObjectCreate"));
+        await Until(()=>!platformFinish.IsVisible&&_currentScene!.Entities.Length==6,"Platform finish creation unavailable.");
+        var platformGame=_currentScene!;
+        if(SceneBox2D.Read(platformGame.Entities.Single(e=>e.Name=="Wizard platform pickup")) is not {IsTrigger:true,TriggerAction:1}||
+            SceneBox2D.Read(platformGame.Entities.Single(e=>e.Name=="Wizard platform finish")) is not {IsTrigger:true,TriggerAction:3})
+            throw new Exception("Platform goals did not retain the runtime trigger actions.");
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+        {
+            using var platformGoalWorld=new EngineRuntimeService(directory,platformGame.Entities);
+            platformGoalWorld.ConfigureMovement(rider,160,SceneMovementKeys.Read(platformGame));
+            platformGoalWorld.SetPaused(true);
+            for(int i=0;i<180&&!platformGoalWorld.GameEnded;i++)platformGoalWorld.Step();
+            if(platformGoalWorld.GoalCount!=1||platformGoalWorld.CollectedCount!=1||!platformGoalWorld.GameWon)
+                throw new Exception("Authored platform game did not collect and finish in the native controller.");
+        }
+        MoveHistory(false);if(!ReferenceEquals(pickupScene,_currentScene))throw new Exception("Platform finish not one Undo.");
+        MoveHistory(false);if(!ReferenceEquals(routeScene,_currentScene))throw new Exception("Platform pickup not one Undo.");
+        MoveHistory(false);if(!ReferenceEquals(oneWayScene,_currentScene))throw new Exception("Moving platform not one Undo.");
+        MoveHistory(false);if(!ReferenceEquals(platformScene,_currentScene))throw new Exception("One-way platform not one Undo.");
+        MoveHistory(false);if(!ReferenceEquals(plainScene,_currentScene))throw new Exception("Platform player not one Undo.");
         MoveHistory(false);
         await Until(()=>ReferenceEquals(before,_currentScene)&&emptyCommands.All(EmptyQuickHittable),
             "Undo did not restore the empty workspace.");

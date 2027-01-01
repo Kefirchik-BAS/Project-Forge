@@ -12,7 +12,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, Pickup, Finish, Decoration, Dynamic, Trigger, Light, Particles }
+    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, OneWayPlatform, MovingPlatform, Pickup, Finish, Decoration, Dynamic, Trigger, Light, Particles }
     private sealed record GameObjectChoice(GameObjectRole Role,string Caption,PrototypeShape Shape,Size Dimensions,
         string Description,PrototypeObstaclePreset? Obstacle=null,PrototypeGoalPreset? Goal=null,
         PrototypeSpriteGalleryWindow.PlacementKind? Gallery=null)
@@ -20,7 +20,27 @@ public partial class MainWindow
         public override string ToString()=>Caption;
     }
     private sealed record GameObjectArt(string? Path,string Caption,SpriteLibraryImporter.ReviewedSprite? Import=null) { public override string ToString()=>Caption; }
-    private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,double? Speed,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import);
+    private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,GamePlayerSetup? Player,
+        GamePlatformSetup? Platform,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import);
+
+    /// <summary>Actual runtime movement, camera and physical key settings for a newly authored player.</summary>
+    private sealed record GamePlayerSetup(bool Platformer,double Speed,double Jump,double Zoom,string Keys)
+    {
+        internal bool IsValid=>double.IsFinite(Speed)&&Speed is >=1 and <=10000&&double.IsFinite(Jump)&&Jump is >=.1 and <=30&&
+            double.IsFinite(Zoom)&&Zoom is >=.15 and <=4&&SceneMovementKeys.TryNormalize(Keys,out var keys)&&keys==Keys;
+        internal SceneBox2D Body(Size basis)=>Platformer
+            ?new(basis.Width,basis.Height,Dynamic:true,FixedRotation:true,Platformer:true,JumpSpeed:Jump)
+            :new(basis.Width,basis.Height);
+    }
+
+    /// <summary>Ordinary one-way or moving platform parameters, used by the existing native collider runtime.</summary>
+    private sealed record GamePlatformSetup(bool OneWay,double DeltaX,double DeltaY,double Seconds)
+    {
+        internal bool IsValid=>OneWay?DeltaX==0&&DeltaY==0:double.IsFinite(DeltaX)&&double.IsFinite(DeltaY)&&
+            double.IsFinite(Seconds)&&Math.Abs(DeltaX)<=10000&&Math.Abs(DeltaY)<=10000&&SceneBox2D.ValidRoute(DeltaX,DeltaY,Seconds);
+        internal SceneBox2D Body(Size basis)=>OneWay?new(basis.Width,basis.Height,OneWay:true):
+            new(basis.Width,basis.Height,TravelX:DeltaX,TravelY:DeltaY,TravelSeconds:Seconds);
+    }
 
     /// <summary>A player can be authored after the scene has objects or tiles, without replacing an authored player or camera.</summary>
     internal static bool CanAuthorGamePlayer(ForgeSceneManifest scene)=>
@@ -68,6 +88,10 @@ public partial class MainWindow
         Obstacle(GameObjectRole.Block,PrototypeObstaclePreset.Block);
         Obstacle(GameObjectRole.WallHorizontal,PrototypeObstaclePreset.Horizontal);
         Obstacle(GameObjectRole.WallVertical,PrototypeObstaclePreset.Vertical);
+        options.Add(new(GameObjectRole.OneWayPlatform,T("GameObjectOneWay"),PrototypeShape.Square,
+            PrototypeObstacleDimensions(PrototypeObstaclePreset.Horizontal),T("GameObjectOneWayHelp"),Obstacle:PrototypeObstaclePreset.Horizontal));
+        options.Add(new(GameObjectRole.MovingPlatform,T("GameObjectMoving"),PrototypeShape.Square,
+            PrototypeObstacleDimensions(PrototypeObstaclePreset.Horizontal),T("GameObjectMovingHelp"),Obstacle:PrototypeObstaclePreset.Horizontal));
         if(CanCreatePrototypeGoal(scene))
         {
             void Goal(GameObjectRole role,PrototypeGoalPreset preset)=>options.Add(new(role,T("PrototypeGoal"+preset),
@@ -83,7 +107,7 @@ public partial class MainWindow
         if(scene.Entities.Count(e=>SceneLighting2D.Read(e).HasValue)<SceneLighting2D.Limit)Gallery(GameObjectRole.Light,PrototypeShape.Lamp,PrototypeSpriteGalleryWindow.PlacementKind.Light,"PrototypePlacementHelpLight");
         if(scene.Entities.Count(e=>SceneParticleEmitter.Read(e).HasValue)<ParticleSimulation.EmitterLimit)Gallery(GameObjectRole.Particles,PrototypeShape.Star,PrototypeSpriteGalleryWindow.PlacementKind.Particles,"PrototypePlacementHelpParticles");
 
-        var dialog=new Window{Name="GameObjectWizardWindow",Title=T("GameObjectWizardTitle"),Width=740,Height=650,MinWidth=520,MinHeight=450,
+        var dialog=new Window{Name="GameObjectWizardWindow",Title=T("GameObjectWizardTitle"),Width=760,Height=700,MinWidth=520,MinHeight=450,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var picker=new ListBox{Name="GameObjectRolePicker",ItemsSource=options,SelectedItem=options.FirstOrDefault(c=>c.Role==preferred)??options[0]};
         var builtInArt=new GameObjectArt(null,T("GameObjectBuiltInArt"));
@@ -100,6 +124,13 @@ public partial class MainWindow
         var width=new TextBox{Name="GameObjectWidth",MaxLength=16};
         var height=new TextBox{Name="GameObjectHeight",MaxLength=16};
         var speed=new TextBox{Name="GameObjectPlayerSpeed",Text=ScenePlayer.DefaultSpeed.ToString(CultureInfo.InvariantCulture),MaxLength=16};
+        var movement=new ComboBox{Name="GameObjectMovementMode",ItemsSource=new[]{T("GameObjectTopDown"),T("GameObjectPlatformer")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var keys=new TextBox{Name="GameObjectMovementKeys",Text=SceneMovementKeys.Read(scene),MaxLength=16};
+        var jump=new TextBox{Name="GameObjectJumpSpeed",Text="6",MaxLength=16};
+        var cameraZoom=new TextBox{Name="GameObjectCameraZoom",Text="1",MaxLength=16};
+        var deltaX=new TextBox{Name="GameObjectTravelX",Text="240",MaxLength=16};
+        var deltaY=new TextBox{Name="GameObjectTravelY",Text="0",MaxLength=16};
+        var seconds=new TextBox{Name="GameObjectTravelSeconds",Text="2",MaxLength=16};
         var image=new Image{Name="GameObjectRolePreview",Stretch=Stretch.Fill,Width=64,Height=64};
         Bitmap? bitmap=null;
         string? artDigest=null;
@@ -115,7 +146,13 @@ public partial class MainWindow
             var grid=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=7,Children={a}};
             Grid.SetColumn(b,1);grid.Children.Add(b);return grid;
         }
-        var speedField=Field(T("PlayerSpeedLabel"),speed);
+        var jumpField=Field(T("GameObjectJumpSpeedLabel"),jump);
+        var controlPreview=new TextBlock{Name="GameObjectControlsPreview",TextWrapping=TextWrapping.Wrap,FontSize=12};
+        var playerFields=new StackPanel{Spacing=5,Children={Field(T("GameObjectMovement"),movement),
+            Pair(Field(T("PlayerSpeedLabel"),speed),Field(T("CameraZoomLabel"),cameraZoom)),
+            Field(T("GameObjectKeysLabel"),keys),jumpField,controlPreview}};
+        var platformFields=new StackPanel{Spacing=5,Children={Pair(Field(T("GameObjectTravelXLabel"),deltaX),Field(T("GameObjectTravelYLabel"),deltaY)),
+            Field(T("GameObjectTravelSecondsLabel"),seconds),new TextBlock{Text=T("GameObjectRouteExplanation"),TextWrapping=TextWrapping.Wrap,FontSize=12}}};
         // The owner is disabled while this modal is open. Check its exact snapshots, not the general non-modal command predicate.
         bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
             !_switching&&!_saving&&!_confirming&&_runtimeService is null&&!_boundPreviewBusy;
@@ -130,17 +167,36 @@ public partial class MainWindow
             var spriteBasis=SpritePreviewGeometry.BaseSize(bitmap.PixelSize);
             var pose=new ForgeTransform2D(px,py,0,w/spriteBasis.Width,h/spriteBasis.Height);
             if(!InspectorTransformRules.IsValid(pose))return null;
-            double? playerSpeed=null;
+            GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;
             if(choice.Role==GameObjectRole.Player)
             {
-                if(!CanAuthorGamePlayer(scene)||!Number(speed,out var value)||value is <1 or >10000)return null;
-                playerSpeed=value;
+                if(!CanAuthorGamePlayer(scene)||movement.SelectedIndex is not (0 or 1)||!Number(speed,out var value)||
+                    !Number(cameraZoom,out var zoom)||!SceneMovementKeys.TryNormalize(keys.Text,out var bindings))return null;
+                double jumpSpeed=6;
+                if(movement.SelectedIndex==1&&!Number(jump,out jumpSpeed))return null;
+                playerSetup=new(movement.SelectedIndex==1,value,jumpSpeed,zoom,bindings);
+                if(!playerSetup.IsValid)return null;
             }
-            if(choice.Goal.HasValue&&!CanCreatePrototypeGoal(scene))return null;
-            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSpeed,selectedArt.Path,artDigest,selectedArt.Import);
+            if(choice.Role==GameObjectRole.OneWayPlatform)platformSetup=new(true,0,0,2);
+            if(choice.Role==GameObjectRole.MovingPlatform)
+            {
+                if(!Number(deltaX,out var dx)||!Number(deltaY,out var dy)||!Number(seconds,out var time))return null;
+                platformSetup=new(false,dx,dy,time);
+            }
+            if(platformSetup is {IsValid:false}||platformSetup is {OneWay:false} path&&
+                !InspectorTransformRules.IsValid(pose with{PositionX=px+path.DeltaX,PositionY=py+path.DeltaY})||
+                choice.Goal.HasValue&&!CanCreatePrototypeGoal(scene))return null;
+            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSetup,platformSetup,selectedArt.Path,artDigest,selectedArt.Import);
         }
         void Review()
         {
+            jumpField.IsVisible=movement.SelectedIndex==1;
+            if(SceneMovementKeys.TryNormalize(keys.Text,out var bindings))
+            {
+                controlPreview.Text=movement.SelectedIndex==1?EditorLocalization.Format("GameControlsPlatform",bindings[1],bindings[3],bindings[2])+"\n"+T("JumpHint"):
+                    EditorLocalization.Format("GameControlsMovement",bindings[0],bindings[1],bindings[2],bindings[3]);
+            }
+            else controlPreview.Text=T("MovementKeysError");
             var plan=Read();apply.IsEnabled=plan is not null;
             importNote.Text=pickingArt?T("SpriteImporting"):art.SelectedItem is GameObjectArt {Import:not null}
                 ?T("GameObjectImportOnCreate"):string.Empty;
@@ -149,15 +205,19 @@ public partial class MainWindow
             var scale=130/Math.Max(plan.World.Width,plan.World.Height);
             image.Width=plan.World.Width*scale;image.Height=plan.World.Height*scale;
             exact.Text=EditorLocalization.Format("GameObjectExact",plan.Pose.PositionX,plan.Pose.PositionY,plan.World.Width,plan.World.Height);
+            if(plan.Platform is {OneWay:false} route)
+                exact.Text+="\n"+EditorLocalization.Format("GameObjectRouteExact",plan.Pose.PositionX+route.DeltaX,plan.Pose.PositionY+route.DeltaY,route.Seconds);
         }
         void Select()
         {
             if(picker.SelectedItem is not GameObjectChoice c)return;
             description.Text=c.Description;
-            name.Text=c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption;
+            name.Text=c.Role is GameObjectRole.OneWayPlatform or GameObjectRole.MovingPlatform?c.Caption:
+                c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption;
             width.Text=c.Dimensions.Width.ToString("G",CultureInfo.InvariantCulture);
             height.Text=c.Dimensions.Height.ToString("G",CultureInfo.InvariantCulture);
-            speedField.IsVisible=c.Role==GameObjectRole.Player;
+            playerFields.IsVisible=c.Role==GameObjectRole.Player;
+            platformFields.IsVisible=c.Role==GameObjectRole.MovingPlatform;
             LoadArt();
         }
         void LoadArt()
@@ -235,16 +295,17 @@ public partial class MainWindow
                 }
             }
         };
-        foreach(var field in new[]{name,x,y,width,height,speed})
+        movement.SelectionChanged+=(_,_)=>Review();
+        foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds})
             field.TextChanged+=(_,_)=>Review();
         apply.Click+=(_,_)=>{if(Read() is {} plan)dialog.Close(plan);else Review();};
         cancel.Click+=(_,_)=>dialog.Close(null);
         var artRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={art}};
         Grid.SetColumn(openArt,1);artRow.Children.Add(openArt);
-        var fields=new StackPanel{Spacing=8,Children={description,new Border{Background=Brush.Parse("#151C25"),Height=150,
+        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
             Child=new Grid{Children={image}}},Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}}),Field(T("GameObjectName"),name),
             Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
-            speedField,exact,guidance}};
+            exact,guidance}};
         var root=new Grid{Margin=new Thickness(10),ColumnDefinitions=new("225,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=8,RowSpacing=8};
         root.Children.Add(StudioDialog.Section(T("GameObjectRole"),picker));
         var editor=StudioDialog.Section(T("GameObjectSettings"),new ScrollViewer{Content=fields});Grid.SetColumn(editor,1);root.Children.Add(editor);
@@ -268,8 +329,8 @@ public partial class MainWindow
                 catch(Exception error){ReportError(T("SpriteImportFailed"),error);return;}
             }
             CreatePrototypeShape(c.Shape,project,scene,plan.Pose,firstPlayer:c.Role==GameObjectRole.Player,obstacle:c.Obstacle,goal:c.Goal,
-                galleryKind:c.Gallery,authoringPlayer:c.Role==GameObjectRole.Player,nameOverride:plan.Name,worldOverride:plan.World,playerSpeed:plan.Speed,
-                existingAsset:asset,existingDigest:plan.Digest);
+                galleryKind:c.Gallery,authoringPlayer:c.Role==GameObjectRole.Player,nameOverride:plan.Name,worldOverride:plan.World,
+                existingAsset:asset,existingDigest:plan.Digest,playerSetup:plan.Player,platformSetup:plan.Platform);
         }
         finally{image.Source=null;bitmap?.Dispose();}
     }

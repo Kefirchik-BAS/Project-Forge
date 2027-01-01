@@ -213,10 +213,11 @@ internal sealed partial class HudEditorWindow : Window
         var readyArt=Compact(Button("HudArtTitle",async()=>await AddReadyArtAsync()),"HudStudioReadyArtShort","HudAddReadyArt");
         readyArt.IsEnabled=projectDirectory is not null;
         ToolTip.SetTip(readyArt,T("HudArtHelp"));
-        var ready=new Grid {Name="HudStudioReadyGrid",ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto"),ColumnSpacing=4,RowSpacing=4};
+        var ready=new Grid {Name="HudStudioReadyGrid",ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto,Auto"),ColumnSpacing=4,RowSpacing=4};
         Grid.SetColumnSpan(genre,2);ready.Children.Add(genre);
         Grid.SetRow(readyControls,1);ready.Children.Add(readyControls);
         Grid.SetRow(readyArt,1);Grid.SetColumn(readyArt,1);ready.Children.Add(readyArt);
+        AddGameDataSourceTools(ready);
         var frameButton=Button("HudAddFrame",AddFrame);frameButton.Name="HudAddFrame";
         frameButton.IsEnabled=projectDirectory is not null;
         ToolTip.SetTip(frameButton,T("HudAddFrameHint"));listButtons.Children.Add(frameButton);
@@ -399,7 +400,7 @@ internal sealed partial class HudEditorWindow : Window
         RefreshHudStudioProperties(selected ? Items[index] : null);
         RefreshReadyButtonGuide(selected?Items[index] as HudButton:null);
         RefreshGroupLayoutTools();
-        RefreshInventoryCounterTools();
+        RefreshInventoryCounterTools();RefreshGameDataTools();
         _text.IsEnabled = _anchor.IsEnabled = _color.IsEnabled = _remove.IsEnabled = _apply.IsEnabled = selected;
         _duplicate.IsEnabled=selected&&CanDuplicate(Items[index]);
         foreach (var field in _numbers) field.IsEnabled = selected;

@@ -8,12 +8,13 @@ internal enum PrototypeGoalPreset { Pickup, Finish }
 
 public partial class MainWindow
 {
-    /// <summary>Require an explicitly assigned enabled top-down actor with an existing compatible solid shape.
-    /// The new default layer-1 triggers must reciprocally collide; never silently alter player physics.</summary>
+    /// <summary>Require an explicitly assigned enabled player (top-down or configured platformer) with a compatible solid shape.
+    /// Both existing controllers feed the same swept trigger dispatcher; never silently alter the player physics.</summary>
     private static bool CanCreatePrototypeGoal(ForgeSceneManifest scene) =>
         ScenePlayer.Read(scene).Id is Guid player &&
         scene.Entities.FirstOrDefault(candidate=>candidate.Id==player&&candidate.Enabled) is {} entity &&
-        SceneBox2D.Read(entity) is { IsTrigger:false,Dynamic:false,Platformer:false,Moving:false,OneWay:false } body &&
+        SceneBox2D.Read(entity) is { IsTrigger:false,Moving:false,OneWay:false } body &&
+        (body is {Dynamic:false,Platformer:false} or {Dynamic:true,Platformer:true,FixedRotation:true,Gravity:not 0}) &&
         body.CanCollide(new SceneBox2D(64,64,IsTrigger:true));
 
     /// <summary>Distinct neutral silhouettes and ordinary editable tint identify the two gameplay roles.</summary>
