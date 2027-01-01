@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Media.Imaging;
 
 namespace ProjectForge.Editor;
@@ -13,8 +14,12 @@ public partial class MainWindow
         if(!TryInspectorHeaderTarget(out var scene,out var entity)||_currentProject is not {} project||
             _fixedObjects.Contains(entity.Id)||_runtimeService is not null||_boundPreviewBusy||_hierarchyDrag is not null)return;
         var id=entity.Id;
-        Bitmap? bitmap=ForgeSceneSprite2D.ReadAssetPath(entity) is string path?GetSpriteBitmap(path):null;
-        var dialog=new ObjectLayerEditorWindow(entity,bitmap,TryComponentSpriteBounds(entity,out var basis)?basis:null);
+        Bitmap? bitmap=SceneSpriteAnimation.EditorSprite(entity) is string path?GetSpriteBitmap(path):null;
+        bool animated=ComponentBoundsCandidate(entity)&&SceneAnimationLibrary.Read(entity) is not null;
+        Size? ReviewFit()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
+            TryComponentSpriteBounds(entity,out var basis)?basis:null;
+        // A large animation does not read all frame headers just by opening the object editor.
+        var dialog=new ObjectLayerEditorWindow(entity,bitmap,animated?null:ReviewFit(),animated?ReviewFit:null);
         (ForgeSceneEntity Entity,SceneBox2D? Box)? result;
         _confirming=true;
         try{result=await dialog.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);}

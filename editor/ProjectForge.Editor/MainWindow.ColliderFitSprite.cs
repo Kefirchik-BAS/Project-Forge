@@ -9,11 +9,12 @@ public partial class MainWindow
     private void RefreshColliderFitSprite(ForgeSceneEntity? entity, SceneBox2D? shape, bool validPixels)
     {
         if (ColliderFitSpriteButton is null) return;
-        ColliderFitSpriteButton.IsVisible = StaticSizeCandidate(entity, out _);
-        ColliderFitSpriteButton.Content = EditorLocalization.Get(shape is null ? "ColliderFitCreate" : "SpriteBoundsFit");
+        ColliderFitSpriteButton.IsVisible = ComponentBoundsCandidate(entity);
+        bool animated=ColliderFitSpriteButton.IsVisible&&entity is not null&&SceneAnimationLibrary.Read(entity) is not null;
+        ColliderFitSpriteButton.Content = EditorLocalization.Get(animated?"SpriteBoundsAnimationFit":shape is null?"ColliderFitCreate":"SpriteBoundsFit");
         ColliderFitSpriteButton.IsEnabled = ColliderFitSpriteButton.IsVisible && entity is not null && validPixels &&
             !_fixedObjects.Contains(entity.Id) && !_hiddenObjects.Contains(entity.Id);
-        ToolTip.SetTip(ColliderFitSpriteButton, EditorLocalization.Get("ColliderFitHelp"));
+        ToolTip.SetTip(ColliderFitSpriteButton, EditorLocalization.Get(animated?"SpriteBoundsAnimationHelp":"ColliderFitHelp"));
     }
 
     /// <summary>One existing scene-history edit. Fit local geometry before the object's ordinary scale; never

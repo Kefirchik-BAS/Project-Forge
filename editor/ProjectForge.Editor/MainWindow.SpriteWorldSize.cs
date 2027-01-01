@@ -27,7 +27,18 @@ public partial class MainWindow
     /// No pixel buffer is decoded while reviewing dimensions; the actual image is checked on Apply.</summary>
     private bool TrySpriteSizeBasis(ForgeSceneEntity entity, string asset, out PixelSize pixels, out Size basis)
     {
-        pixels = default; basis = default;
+        basis=default;
+        if(!TrySpriteSourcePixels(asset,out pixels))return false;
+        var crop=SceneSpriteRegion.Read(entity);
+        if(crop is {} region&&!region.Fits(pixels))return false;
+        basis=SpritePreviewGeometry.BaseSize(crop is {} cell?new PixelSize(cell.Width,cell.Height):pixels);
+        return true;
+    }
+
+    /// <summary>Resolve and read a source image header from the actual project path; no retained pixel buffer.</summary>
+    private bool TrySpriteSourcePixels(string asset,out PixelSize pixels)
+    {
+        pixels=default;
         if (_currentProject is not { } project ||
             ProjectSpritePath.Resolve(Path.GetDirectoryName(project.ProjectFilePath)!, asset) is not { } path)
             return false;
@@ -39,9 +50,6 @@ public partial class MainWindow
             if (codec is null || codec.Info.Width is <= 0 or > 8192 || codec.Info.Height is <= 0 or > 8192 ||
                 (long)codec.Info.Width * codec.Info.Height > 64_000_000) return false;
             pixels = new PixelSize(codec.Info.Width, codec.Info.Height);
-            var crop = SceneSpriteRegion.Read(entity);
-            if (crop is { } region && !region.Fits(pixels)) return false;
-            basis = SpritePreviewGeometry.BaseSize(crop is { } cell ? new PixelSize(cell.Width, cell.Height) : pixels);
             return ProjectSpritePath.Resolve(Path.GetDirectoryName(project.ProjectFilePath)!, asset) == path &&
                 new FileInfo(path).Length == length;
         }

@@ -97,6 +97,7 @@ public partial class MainWindow
                 ("GroupEffectTitle",GroupEffectMenu,OnGroupEffectClick));
             Category("StudioSelectionPhysics",
                 ("GroupColliderTitle",GroupColliderMenu,OnGroupColliderClick),
+                ("GroupZoneTitle",GroupZoneMenu,OnGroupTriggerZoneClick),
                 ("GroupColliderRemoveTitle",GroupColliderRemoveMenu,OnGroupColliderRemoveClick),
                 ("GroupColliderCopyTitle",GroupColliderCopyMenu,OnGroupColliderCopyClick),
                 ("GroupGeometryTitle",GroupColliderGeometryMenu,OnGroupColliderGeometryClick),

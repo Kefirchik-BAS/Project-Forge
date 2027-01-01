@@ -26,6 +26,8 @@ internal sealed class ObjectLayerEditorWindow : Window
     private PointLight2D? _light;
     private ShadowBox2D? _shadow;
     private readonly Size? _fitBasis;
+    private readonly Func<Size?>? _reviewFit;
+    private Size? _usedFitBasis;
     private readonly Button _fitComponent = new() { Name = "ObjectLayerFitSprite", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly int _lightIndex, _shadowIndex, _zoneIndex;
     private readonly TextBlock _qualityLabel = new(){TextWrapping=TextWrapping.Wrap};
@@ -52,20 +54,21 @@ internal sealed class ObjectLayerEditorWindow : Window
     private readonly record struct ForgeTransformHolder(ForgeTransform2D Value);
 
     /// <summary>Build a local-axis view of the existing transform, sprite and collider.</summary>
-    internal ObjectLayerEditorWindow(ForgeSceneEntity entity, Bitmap? bitmap, Size? fitBasis = null)
+    internal ObjectLayerEditorWindow(ForgeSceneEntity entity, Bitmap? bitmap, Size? fitBasis = null,Func<Size?>? reviewFit=null)
     {
         Title = EditorLocalization.Get("EditObjectLayers") + " · " + entity.Name;
         Width=940;Height=640;MinWidth=650;MinHeight=450;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         _original = ForgeSceneTransform2D.Read(entity);
-        _pose = new(_original); _box = _originalBox=SceneBox2D.Read(entity); _bitmap = bitmap; _region = SceneSpriteRegion.Read(entity);
+        _pose = new(_original); _box = _originalBox=SceneBox2D.Read(entity); _bitmap = bitmap; _region = SceneSpriteRegion.Displayed(entity);
         _spriteSize = SpritePreviewGeometry.BaseSize(SceneSpriteRegion.Pixels(bitmap, _region));
         _fitBasis = fitBasis is { } exact && SpriteComponentBounds.Valid(exact) ? exact : null;
+        _reviewFit=reviewFit;
         _light = _originalLight = SceneLighting2D.Read(entity);
         _shadow = _originalShadow = SceneShadow2D.Read(entity);
         _zone = _originalZone = SceneTriggerZone2D.Read(entity);
         var labels = new List<string> { EditorLocalization.Get("ObjectLayerTransform") };
-        if (ForgeSceneSprite2D.ReadAssetPath(entity) is not null) labels.Add(EditorLocalization.Get("ObjectLayerSprite"));
+        if (SceneSpriteAnimation.EditorSprite(entity) is not null) labels.Add(EditorLocalization.Get("ObjectLayerSprite"));
         _colliderIndex = _box.HasValue ? labels.Count : -1;
         if (_box.HasValue) labels.Add(EditorLocalization.Get("ObjectLayerCollider"));
         _lightIndex = _light.HasValue ? labels.Count : -1;
@@ -91,7 +94,7 @@ internal sealed class ObjectLayerEditorWindow : Window
         for(int field=0;field<_fields.Length;field++){side.Children.Add(_labels[field]);side.Children.Add(_fields[field]);}
         _quality.ItemsSource=new[]{"LightQualityLegacy","LightQualityMedium","LightQualityHigh","LightQualityMax"}.Select(EditorLocalization.Get).ToArray();
         side.Children.Add(_qualityLabel);side.Children.Add(_quality);
-        _fitComponent.Content = EditorLocalization.Get("SpriteBoundsFit");
+        _fitComponent.Content = EditorLocalization.Get(_reviewFit is null?"SpriteBoundsFit":"SpriteBoundsAnimationFit");
         side.Children.Add(_fitComponent);side.Children.Add(reset);side.Children.Add(_warning);
         var settings=StudioDialog.Section(EditorLocalization.Get("ObjectLayerSelect"),new ScrollViewer{Content=side,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled});
         Grid.SetRow(settings,1);Grid.SetColumn(settings,2);grid.Children.Add(settings);
@@ -101,6 +104,8 @@ internal sealed class ObjectLayerEditorWindow : Window
         Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);grid.Children.Add(footer);Content=grid;
         _save.Click+=(_,_)=>{
             if(!ReadCurrent())return;
+            if(_usedFitBasis is {} previous&&_reviewFit is not null&&_reviewFit()!=previous)
+            {_warning.Text=EditorLocalization.Get("SpriteBoundsUnavailable");return;}
             var draft = ForgeSceneTransform2D.Write(entity,_pose.Value);
             if(_light != _originalLight) draft=SceneLighting2D.Write(draft,_light);
             if(_shadow != _originalShadow) draft=SceneShadow2D.Write(draft,_shadow);
@@ -119,12 +124,17 @@ internal sealed class ObjectLayerEditorWindow : Window
             SyncFields();Fit();
         };
         _fitComponent.Click+=(_,_)=>{
-            if(_drag||_fitBasis is not {} basis)return;
+            if(_drag)return;
+            var reviewed=_reviewFit is null?_fitBasis:_reviewFit();
+            if(reviewed is not {} basis||!SpriteComponentBounds.Valid(basis)||
+                (_usedFitBasis is {} previous&&_reviewFit is not null&&previous!=basis))
+            {_warning.Text=EditorLocalization.Get("SpriteBoundsUnavailable");return;}
             if(Layer==_colliderIndex&&_box is {} box)_box=SpriteComponentBounds.Collider(box,basis);
             else if(Layer==_lightIndex&&_light is {} light)_light=SpriteComponentBounds.Light(light,basis,_pose.Value);
             else if(Layer==_shadowIndex&&_shadow is {} shadow)_shadow=SpriteComponentBounds.Shadow(shadow,basis);
             else if(Layer==_zoneIndex&&_zone is {} zone)_zone=zone with{Width=basis.Width,Height=basis.Height,OffsetX=0,OffsetY=0};
             else return;
+            if(_reviewFit is not null)_usedFitBasis=basis;
             SyncFields();Fit();
         };
         _quality.SelectionChanged+=(_,_)=>{
@@ -170,8 +180,8 @@ internal sealed class ObjectLayerEditorWindow : Window
             _quality.SelectedIndex=light?_light!.Value.Quality:shadow?_shadow!.Value.Quality:0;
             ToolTip.SetTip(_quality,EditorLocalization.Get(light?"LightQualityHelp":"ShadowQualityHelp"));
             _fitComponent.IsVisible=collider||light||shadow||zone;
-            _fitComponent.IsEnabled=_fitBasis.HasValue&&_fitComponent.IsVisible;
-            ToolTip.SetTip(_fitComponent,EditorLocalization.Get(light?"SpriteBoundsLightHelp":shadow?"SpriteBoundsShadowHelp":"ColliderFitHelp"));
+            _fitComponent.IsEnabled=(_fitBasis.HasValue||_reviewFit is not null)&&_fitComponent.IsVisible;
+            ToolTip.SetTip(_fitComponent,EditorLocalization.Get(_reviewFit is not null?"SpriteBoundsAnimationHelp":light?"SpriteBoundsLightHelp":shadow?"SpriteBoundsShadowHelp":zone?"SpriteBoundsZoneHelp":"ColliderFitHelp"));
             _values.Text=collider?EditorLocalization.Get("ObjectLayerColliderExact"):
                 light?EditorLocalization.Get("LightHelp"):shadow?EditorLocalization.Get("ShadowHelp"):zone?EditorLocalization.Get("HelpTriggerZoneHeading"):
                 EditorLocalization.Format("ObjectLayerSharedPose",t.RotationDegrees);
