@@ -145,7 +145,8 @@ public partial class MainWindow
             {
                 // A plain sprite already has editable defaults; first setup is possible even before its component exists.
                 "SpritePresentationHeading" or "HeadingAnimation" => entity.PrefabInstance is null&&ForgeSceneSprite2D.IsValidAssetPath(ForgeSceneSprite2D.ReadAssetPath(entity)),
-                "PlayerHeading" or "ColliderHeader" => StaticSizeCandidate(entity,out _),
+                "PlayerHeading" => StaticSizeCandidate(entity,out _),
+                "ColliderHeader" => ComponentBoundsCandidate(entity),
                 _ => false
             }));
             bool revealed=identity is { } objectKey&&_openedParameters.IsRevealed(objectKey,key);

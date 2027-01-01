@@ -31,7 +31,10 @@ public partial class MainWindow
         ZoneRemove.IsEnabled=editable&&current.HasValue;
         ZoneOpenGraph.IsEnabled=entity is not null&&current.HasValue&&_groupSelection.Length<=1;
         ZoneConfigureScript.IsEnabled=ZoneOpenGraph.IsEnabled;
-        ZoneFitSprite.IsVisible=StaticSizeCandidate(entity,out _);
+        ZoneFitSprite.IsVisible=ComponentBoundsCandidate(entity);
+        bool animated=ZoneFitSprite.IsVisible&&entity is not null&&SceneAnimationLibrary.Read(entity) is not null;
+        ZoneFitSprite.Content=EditorLocalization.Get(animated?"SpriteBoundsAnimationFit":"SpriteBoundsFit");
+        Avalonia.Controls.ToolTip.SetTip(ZoneFitSprite,EditorLocalization.Get(animated?"SpriteBoundsAnimationHelp":"SpriteBoundsZoneHelp"));
         ZoneFitSprite.IsEnabled=editable&&ZoneFitSprite.IsVisible;
         ZoneStatus.Text=EditorLocalization.Get(entity is not null&&SceneBox2D.Read(entity) is {IsTrigger:true}?
             "TriggerZoneConflict":current.HasValue?"TriggerZoneConfigured":"TriggerZoneNone");

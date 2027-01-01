@@ -1375,6 +1375,28 @@ public partial class MainWindow
             !ReferenceEquals(zoneBaseline,_currentScene))throw new Exception("Zone layer fit damaged other settings or scene draft.");
         MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Zone fit should be one Undo.");
 
+        // One exact animation has both wide and tall atlas frames. Each component uses the entire envelope.
+        var clip=new SceneSpriteAnimation([squarePath,squarePath],12,true,Regions:[new TileSourceRect(32,0,32,64),new TileSourceRect(0,0,64,32)]);
+        var zoneBefore=new SceneTriggerZone2D(30,40,4,5,2,7);
+        RememberScene();_currentScene=_currentScene! with{Entities=_currentScene.Entities.Select(item=>item.Id==square.Id?
+            SceneTriggerZone2D.Write(SceneShadow2D.Write(SceneLighting2D.Write(clip.Write(item),oldLight),oldShadow),zoneBefore):item).ToArray()};
+        var animationBaseline=_currentScene!;RefreshHierarchy(square.Id);
+        colliderSection.IsExpanded=true;lightingSection.IsExpanded=true;zoneSection.IsExpanded=true;
+        await Until(()=>ColliderFitSpriteButton.IsEffectivelyVisible&&ColliderFitSpriteButton.IsEnabled&&
+            ZoneFitSprite.IsEnabled&&LightFitSpriteButton.IsEnabled&&ShadowFitSpriteButton.IsEnabled,"Animated bounds commands not enabled.");
+        if(!TryComponentSpriteBounds(Square(),out var animationBounds)||animationBounds!=new Size(128,128))
+            throw new Exception("Animation envelope ignored a non-default atlas frame.");
+        Click(ColliderFitSpriteButton);Click(LightFitSpriteButton);Click(ShadowFitSpriteButton);Click(ZoneFitSprite);
+        if(SceneBox2D.Read(Square())!=(rectangular with{Width=128,Height=128})||
+            SceneLighting2D.Read(Square())!=(oldLight with{Radius=102})||
+            SceneShadow2D.Read(Square())!=(oldShadow with{Width=128,Height=128,OffsetX=0,OffsetY=0})||
+            SceneTriggerZone2D.Read(Square())!=(zoneBefore with{Width=128,Height=128,OffsetX=0,OffsetY=0})||
+            !SceneAnimationLibrary.AllVisualFrames(Square()).SequenceEqual(clip.VisualFrames))
+            throw new Exception("Animated fit changed frame, physics, filter or envelope settings.");
+        for(int i=0;i<4;i++)MoveHistory(false);
+        if(!ReferenceEquals(animationBaseline,_currentScene))throw new Exception("Animated fits did not each have one Undo.");
+        MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Animation fixture undo failed.");
+
         await Task.Delay(120);CaptureEditorView("prototype-collider-fit");
         var expectedSquareBox=SceneBox2D.Read(Square());var expectedCircleBox=SceneBox2D.Read(Circle());
         if(!File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes)||

@@ -5,19 +5,41 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Resolve exact project-local image and crop dimensions, checking the actual decoded sprite as well.</summary>
+    /// <summary>Only ordinary, locally owned sprites/animations have editable component geometry.</summary>
+    private static bool ComponentBoundsCandidate(ForgeSceneEntity? entity)=>entity is not null&&entity.PrefabInstance is null&&
+        ForgeSceneSprite2D.IsValidAssetPath(SceneSpriteAnimation.EditorSprite(entity));
+
+    /// <summary>Resolve exact static dimensions or the centered envelope of the base sprite and every clip frame.
+    /// Headers are examined only on the explicit fit command; no whole animation is decoded into the bitmap cache.</summary>
     private bool TryComponentSpriteBounds(ForgeSceneEntity? entity, out Size basis)
     {
-        basis = default;
-        return entity is not null && StaticSizeCandidate(entity, out string asset) &&
-            TrySpriteSizeBasis(entity, asset, out var pixels, out basis) &&
-            GetSpriteBitmap(asset)?.PixelSize == pixels && SpriteComponentBounds.Valid(basis);
+        basis=default;
+        if(!ComponentBoundsCandidate(entity)||entity is null)return false;
+        if(SceneAnimationLibrary.Read(entity) is not {} library)
+            return StaticSizeCandidate(entity,out string asset)&&TrySpriteSizeBasis(entity,asset,out var pixels,out basis)&&
+                GetSpriteBitmap(asset)?.PixelSize==pixels&&SpriteComponentBounds.Valid(basis);
+        var frames=SceneAnimationLibrary.AllVisualFrames(library).AsEnumerable();
+        if(ForgeSceneSprite2D.ReadAssetPath(entity) is string baseAsset)
+            frames=frames.Append(new SpriteFrameReference(baseAsset,SceneSpriteRegion.Read(entity)));
+        string? displayed=SceneSpriteAnimation.EditorSprite(entity);
+        PixelSize? Pixels(string asset)
+        {
+            if(!TrySpriteSourcePixels(asset,out var pixels))return null;
+            // Keep the ordinary rendered frame checked against its real decoded image, without loading every other frame.
+            if(asset==displayed&&GetSpriteBitmap(asset)?.PixelSize!=pixels)return null;
+            return pixels;
+        }
+        return SpriteComponentBounds.TryEnvelope(frames,Pixels,out basis);
     }
 
     private void RefreshSpriteLightFit(ForgeSceneEntity? entity)
     {
         if (LightFitSpriteButton is null || ShadowFitSpriteButton is null) return;
-        bool visible = StaticSizeCandidate(entity, out _);
+        bool visible = ComponentBoundsCandidate(entity);
+        bool animated=visible&&entity is not null&&SceneAnimationLibrary.Read(entity) is not null;
+        LightFitSpriteButton.Content=ShadowFitSpriteButton.Content=EditorLocalization.Get(animated?"SpriteBoundsAnimationFit":"SpriteBoundsFit");
+        Avalonia.Controls.ToolTip.SetTip(LightFitSpriteButton,EditorLocalization.Get(animated?"SpriteBoundsAnimationHelp":"SpriteBoundsLightHelp"));
+        Avalonia.Controls.ToolTip.SetTip(ShadowFitSpriteButton,EditorLocalization.Get(animated?"SpriteBoundsAnimationHelp":"SpriteBoundsShadowHelp"));
         bool enabled = visible && entity is not null && !_fixedObjects.Contains(entity.Id) &&
             !_hiddenObjects.Contains(entity.Id) && _groupSelection.Length <= 1;
         LightFitSpriteButton.IsVisible = ShadowFitSpriteButton.IsVisible = visible;

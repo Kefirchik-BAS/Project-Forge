@@ -124,6 +124,7 @@
           </MenuItem>
           <MenuItem Header="{DynamicResource EditBodyGroup}">
           <MenuItem x:Name="GroupColliderMenu" Header="{DynamicResource GroupColliderTitle}" IsEnabled="False" Click="OnGroupColliderClick"/>
+          <MenuItem x:Name="GroupZoneMenu" Header="{DynamicResource GroupZoneTitle}" IsEnabled="False" Click="OnGroupTriggerZoneClick"/>
           <MenuItem x:Name="GroupColliderRemoveMenu" Header="{DynamicResource GroupColliderRemoveTitle}" IsEnabled="False" Click="OnGroupColliderRemoveClick"/>
           <MenuItem x:Name="GroupColliderCopyMenu" Header="{DynamicResource GroupColliderCopyTitle}" IsEnabled="False" Click="OnGroupColliderCopyClick"/>
           <MenuItem x:Name="GroupColliderGeometryMenu" Header="{DynamicResource GroupGeometryTitle}" IsEnabled="False" Click="OnGroupColliderGeometryClick"/>
@@ -922,12 +923,13 @@
                 </Grid>
               </Expander>
               <Expander x:Name="GroupPhysicsExpander" Header="{DynamicResource GroupDashboardPhysics}" IsExpanded="False" HorizontalContentAlignment="Stretch">
-                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupPhysicsExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
+                <Grid IsVisible="{Binding IsExpanded, ElementName=GroupPhysicsExpander}" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" ColumnSpacing="4" Margin="0,3,0,0">
                   <Button Grid.Column="0" Grid.Row="0" x:Name="GroupColliderButton" Content="{DynamicResource GroupColliderTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderHelp}"/>
                   <Button Grid.Column="1" Grid.Row="0" x:Name="GroupPhysicsButton" Content="{DynamicResource GroupPhysicsTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupPhysicsClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupPhysicsHelp}"/>
                   <Button Grid.Column="0" Grid.Row="1" x:Name="GroupColliderCopyButton" Content="{DynamicResource GroupColliderCopyTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderCopyClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderCopyHelp}"/>
                   <Button Grid.Column="1" Grid.Row="1" x:Name="GroupColliderGeometryButton" Content="{DynamicResource GroupGeometryShort}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderGeometryClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupGeometryHelp}"/>
                   <Button Grid.Column="0" Grid.Row="2" Grid.ColumnSpan="2" x:Name="GroupColliderRemoveButton" Content="{DynamicResource GroupColliderRemoveTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupColliderRemoveClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupColliderRemoveHelp}"/>
+                  <Button Grid.Column="0" Grid.Row="3" Grid.ColumnSpan="2" x:Name="GroupZoneButton" Content="{DynamicResource GroupZoneTitle}" IsVisible="False" IsEnabled="False" Click="OnGroupTriggerZoneClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" ContentTemplate="{StaticResource GroupDashboardCaption}" Padding="4,3" MinHeight="30" ToolTip.Tip="{DynamicResource GroupZoneHelp}"/>
                 </Grid>
               </Expander>
               <Expander x:Name="GroupLogicExpander" Header="{DynamicResource GroupDashboardLogic}" IsExpanded="False" HorizontalContentAlignment="Stretch">

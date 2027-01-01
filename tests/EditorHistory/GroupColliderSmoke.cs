@@ -266,6 +266,66 @@ public partial class MainWindow
             NoWrites(); MoveHistory(false); Unchanged(); MoveHistory(true);
             if (!ReferenceEquals(manual, _currentScene)) throw new Exception("Manual collider redo changed snapshot.");
             MoveHistory(false);
+            // Real group-zone entry, same static/atlas sources, exact existing filter and offset preservation.
+            var oldZone=new SceneTriggerZone2D(12,14,OffsetX:-5,OffsetY:7,Layer:3,CollidesWith:9);
+            RememberScene();_currentScene=before with{Entities=before.Entities.Select(e=>e.Id==dynamic.Id?SceneTriggerZone2D.Write(e,oldZone):e).ToArray()};
+            var zoneBefore=_currentScene!;
+            async Task<GroupTriggerZoneWindow> OpenZone(Guid[] ids)
+            {
+                RefreshHierarchy(selectionIds:ids);GroupPhysicsExpander.IsExpanded=true;
+                Click(GroupZoneButton);
+                await Until(()=>OwnedWindows.OfType<GroupTriggerZoneWindow>().Any(w=>w.IsVisible),"Group zone window did not open.");
+                return OwnedWindows.OfType<GroupTriggerZoneWindow>().Single(w=>w.IsVisible);
+            }
+            async Task ReviewZone(GroupTriggerZoneWindow modal,int count)
+            {
+                Click(Find<Button>(modal,"GroupZoneReview"));
+                await Until(()=>Find<ListBox>(modal,"GroupZoneRows").Items.Count==count&&Find<Button>(modal,"GroupZoneReview").IsEnabled,"Group zone review not ready.");
+            }
+            var zoneModal=await OpenZone([whole.Id,dynamic.Id,existing.Id]);
+            try
+            {
+                Find<ComboBox>(zoneModal,"GroupZoneScope").SelectedIndex=(int)GroupColliderScope.Both;
+                await ReviewZone(zoneModal,3);
+                if(Find<Button>(zoneModal,"GroupZoneApply").IsEnabled||Find<ListBox>(zoneModal,"GroupZoneRows").Items.OfType<GroupTriggerZoneRow>().Single(r=>r.Id==existing.Id).Blocked!="TriggerZoneConflict")
+                    throw new Exception("Group zone accepted legacy sensor or partial write.");
+                Click(Find<Button>(zoneModal,"GroupZoneCancel"));await Until(()=>!zoneModal.IsVisible&&!_confirming,"Blocked group zone did not close.");
+            }
+            finally{if(zoneModal.IsVisible)zoneModal.Close();}
+            if(!ReferenceEquals(zoneBefore,_currentScene))throw new Exception("Blocked group zone changed scene draft.");
+            zoneModal=await OpenZone([whole.Id,dynamic.Id]);
+            try
+            {
+                Find<ComboBox>(zoneModal,"GroupZoneScope").SelectedIndex=(int)GroupColliderScope.Both;
+                Find<ComboBox>(zoneModal,"GroupZoneLayer").SelectedIndex=4;
+                Find<TextBox>(zoneModal,"GroupZoneOffsetX").Text="4";Find<TextBox>(zoneModal,"GroupZoneOffsetY").Text="-3";
+                Find<CheckBox>(zoneModal,"GroupZoneFilter2").IsChecked=false;
+                await ReviewZone(zoneModal,2);
+                if(!Find<Button>(zoneModal,"GroupZoneApply").IsEnabled)throw new Exception("Valid group zone review was blocked.");
+                var reviewed=Find<ListBox>(zoneModal,"GroupZoneRows").Items.OfType<GroupTriggerZoneRow>().ToArray();
+                if(reviewed.Single(r=>r.Id==whole.Id).After!=new SceneTriggerZone2D(128,64,4,-3,5,253)||
+                    reviewed.Single(r=>r.Id==dynamic.Id).After!=(oldZone with{Width=64,Height=64}))throw new Exception("Exact zone preview dimensions, mask or offset differ.");
+                CaptureTestWindow(zoneModal,"group-trigger-zone-review");
+                Click(Find<Button>(zoneModal,"GroupZoneApply"));await Until(()=>!zoneModal.IsVisible&&!_confirming,"Reviewed group zone did not finish.");
+            }
+            finally{if(zoneModal.IsVisible)zoneModal.Close();}
+            var zonesApplied=_currentScene!;
+            var updatedZoneOwner=zonesApplied.Entities.Single(e=>e.Id==dynamic.Id);
+            if(SceneTriggerZone2D.Read(zonesApplied.Entities.Single(e=>e.Id==whole.Id))!=new SceneTriggerZone2D(128,64,4,-3,5,253)||
+                SceneTriggerZone2D.Read(updatedZoneOwner)!=(oldZone with{Width=64,Height=64})||SceneBox2D.Read(updatedZoneOwner)!=dynamicBox||
+                !updatedZoneOwner.Components.Where(c=>c.TypeId!=SceneTriggerZone2D.TypeId).SequenceEqual(zoneBefore.Entities.Single(e=>e.Id==dynamic.Id).Components.Where(c=>c.TypeId!=SceneTriggerZone2D.TypeId)))
+                throw new Exception("Group zone changed collider or unrelated component.");
+            NoWrites();MoveHistory(false);
+            if(!ReferenceEquals(zoneBefore,_currentScene))throw new Exception("Group zone did not use one Undo.");
+            MoveHistory(true);if(!ReferenceEquals(zonesApplied,_currentScene))throw new Exception("Group zone Redo changed exact snapshot.");
+            MoveHistory(false);MoveHistory(false);Unchanged();NoWrites();
+            // Scene-wide budget blocks every reviewed creation, including disabled/unselected owners.
+            var full=before with{Entities=[..before.Entities,..Enumerable.Range(0,SceneTriggerZone2D.Limit).Select(i=>SceneTriggerZone2D.Write(Make("Budget "+i),SceneTriggerZone2D.Default))]};
+            var tooMany=await GroupTriggerZonePlan.InspectAsync(directory,full,[full.Entities.Single(e=>e.Id==whole.Id),full.Entities.Single(e=>e.Id==crop.Id)],
+                new(GroupColliderScope.Missing,GroupTriggerZoneSizeMode.Fixed,64,64,0,0,1,255),new HashSet<Guid>(),new HashSet<Guid>(),CancellationToken.None);
+            if(tooMany.CanApply||tooMany.Error!="TriggerZoneLimit"||!ReferenceEquals(full,GroupTriggerZonePlan.Apply(full,tooMany)))
+                throw new Exception("Zone budget permitted partial group creation.");
+
         }
         finally { EditorLocalization.Apply("ru"); }
     }

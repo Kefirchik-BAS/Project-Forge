@@ -46,7 +46,8 @@ def scopes(paths):
         # Platformer goal changes require the real solver in the same authoring job, not a second Windows build.
         "studio_platform_authoring": "editor/ProjectForge.Editor/MainWindow.PrototypeGoals.cs" in paths,
         "studio_group": any(p in ("editor/ProjectForge.Editor/MainWindow.GroupDashboard.cs",
-                                   "tests/EditorHistory/InspectorHeaderSmoke.cs") for p in paths),
+                                   "tests/EditorHistory/InspectorHeaderSmoke.cs",
+                                   "tests/EditorHistory/GroupColliderSmoke.cs") for p in paths),
         "studio_graph": any(p in ("tests/EditorHistory/StudioGraphRuleStripSmoke.cs",
                                   "tests/EditorHistory/MultiStepDialogueSmoke.cs") for p in paths),
         "studio_graph_values": any(p in ("editor/ProjectForge.Editor/RuntimePreviewWindow.LogicNodeValues.cs",
