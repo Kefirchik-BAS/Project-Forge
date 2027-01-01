@@ -12,7 +12,7 @@ internal sealed class StagedQuestWindow:Window
 {
     private sealed record Choice(Guid Id,string Label){public override string ToString()=>Label;}
     private sealed record Input(string? Key,Guid? Button,string Label){public override string ToString()=>Label;}
-    private sealed record Row(Control Card,TextBox Title,TextBox Stock,TextBox Required,TextBox Reward,TextBox Amount);
+    private sealed record Row(Control Card,TextBox Title,TextBox Stock,TextBox Required,TextBox Reward,TextBox Amount,ComboBox StockPicker,ComboBox RewardPicker);
     private static string L(string key)=>EditorLocalization.Get(key);
     private static string F(string key,params object[] args)=>EditorLocalization.Format(key,args);
     private static TextBlock Caption(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
@@ -21,12 +21,14 @@ internal sealed class StagedQuestWindow:Window
     private static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Caption(title),control}};
     private static int Int(TextBox input)=>int.TryParse(input.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int n)?n:int.MinValue;
 
-    internal StagedQuestWindow(ForgeSceneManifest scene,GraphDocument source,ProjectSharedKeyReport report,ForgeSceneManifest[] targets)
+    internal StagedQuestWindow(ForgeSceneManifest scene,GraphDocument source,ProjectSharedKeyReport report,ForgeSceneManifest[] targets,StagedQuestEditShape? edit=null)
     {
-        Name="StagedQuestWindow";Title=L("ScriptStagedQuestTitle");Width=1060;Height=740;MinWidth=720;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var zoneOptions=MultiStepDialogueSettings.AvailableTriggers(scene,source).Select(e=>new Choice(e.Id,PortalRepairWindow.Destination.Safe(e.Name)+" · "+e.Id.ToString("D"))).ToArray();
-        var inputOptions=QuestTurnInSettings.AvailableKeys(scene,source).Select(k=>new Input(k,null,F("ScriptStagedQuestKey",k)))
-            .Concat(QuestTurnInSettings.AvailableButtons(scene,source).Select(b=>new Input(null,b.Id,F("ScriptStagedQuestButton",PortalRepairWindow.Destination.Safe(b.Text))+" · "+b.Id.ToString("D")))).ToArray();
+        Name="StagedQuestWindow";Title=L(edit is null?"ScriptStagedQuestTitle":"ScriptStagedQuestEditTitle");Width=1060;Height=740;MinWidth=720;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        if(edit is not null&&!ReferenceEquals(edit.Source,source))throw new InvalidOperationException(L("ScriptStagedQuestEditUnavailable"));
+        var availableSource=edit?.Remaining??source;
+        var zoneOptions=MultiStepDialogueSettings.AvailableTriggers(scene,availableSource).Select(e=>new Choice(e.Id,PortalRepairWindow.Destination.Safe(e.Name)+" · "+e.Id.ToString("D"))).ToArray();
+        var inputOptions=QuestTurnInSettings.AvailableKeys(scene,availableSource).Select(k=>new Input(k,null,F("ScriptStagedQuestKey",k)))
+            .Concat(QuestTurnInSettings.AvailableButtons(scene,availableSource).Select(b=>new Input(null,b.Id,F("ScriptStagedQuestButton",PortalRepairWindow.Destination.Safe(b.Text))+" · "+b.Id.ToString("D")))).ToArray();
         var destinationOptions=targets.Where(t=>t.SceneId!=scene.SceneId).DistinctBy(t=>t.SceneId).Select(t=>new Choice(t.SceneId,PortalRepairWindow.Destination.Safe(t.Name)+" · "+t.SceneId.ToString("D"))).ToArray();
         var destinations=destinationOptions.Select(t=>t.Id).ToHashSet();
         var zone=Pick("StagedQuestZone",zoneOptions,zoneOptions.Length==1?0:-1);
@@ -43,11 +45,11 @@ internal sealed class StagedQuestWindow:Window
         var complete=Entry("StagedQuestComplete",L("ScriptQuestDefaultSuccess"),160);
         var stageList=new StackPanel{Spacing=8};var rows=new List<Row>();
         string[] known=report.Rows.Select(r=>r.Key).Where(CollectibleScriptSettings.IsCounterKey).Order(StringComparer.Ordinal).ToArray();
-        Control KeyField(string label,TextBox entry,string name)
+        Control KeyField(string label,TextBox entry,string name,out ComboBox picker)
         {
             var knownPicker=Pick(name,new[]{L("ScriptStagedQuestPickKey")}.Concat(known).Cast<object>().ToArray(),0);
             knownPicker.SelectionChanged+=(_,_)=>{if(knownPicker.SelectedIndex>0){entry.Text=known[knownPicker.SelectedIndex-1];knownPicker.SelectedIndex=0;}};
-            return Field(label,new StackPanel{Spacing=3,Children={knownPicker,entry}});
+            picker=knownPicker;return Field(label,new StackPanel{Spacing=3,Children={knownPicker,entry}});
         }
         for(int i=0;i<6;i++)
         {
@@ -58,10 +60,10 @@ internal sealed class StagedQuestWindow:Window
             var reward=Entry("StagedQuestReward"+suffix,"",GraphSessionState.MaxKeyLength);
             var amount=Entry("StagedQuestRewardAmount"+suffix,"1",7);
             var card=new StackPanel{Spacing=5,Children={new TextBlock{Text=F("ScriptStagedQuestStep",i+1),FontWeight=FontWeight.Bold},
-                Field(L("ScriptStagedQuestName"),title),KeyField(L("ScriptStagedQuestStock"),stock,"StagedQuestStockPick"+suffix),
-                Field(L("ScriptStagedQuestRequire"),required),KeyField(L("ScriptStagedQuestReward"),reward,"StagedQuestRewardPick"+suffix),
+                Field(L("ScriptStagedQuestName"),title),KeyField(L("ScriptStagedQuestStock"),stock,"StagedQuestStockPick"+suffix,out var stockPicker),
+                Field(L("ScriptStagedQuestRequire"),required),KeyField(L("ScriptStagedQuestReward"),reward,"StagedQuestRewardPick"+suffix,out var rewardPicker),
                 Field(L("ScriptStagedQuestAward"),amount)}};
-            var surface=StudioAssetCatalog.Surface(card);rows.Add(new(surface,title,stock,required,reward,amount));stageList.Children.Add(surface);
+            var surface=StudioAssetCatalog.Surface(card);rows.Add(new(surface,title,stock,required,reward,amount,stockPicker,rewardPicker));stageList.Children.Add(surface);
         }
         var previewMessage=new TextBlock{Name="StagedQuestPreviewMessage",FontSize=17,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
         var previewStock=Entry("StagedQuestPreviewStock","0",11);var previewStockLabel=Caption("");
@@ -71,7 +73,7 @@ internal sealed class StagedQuestWindow:Window
         var previewReset=new Button{Name="StagedQuestPreviewReset",Content=L("ScriptStagedQuestReset")};
         var previewStatus=new TextBlock{Name="StagedQuestPreviewStatus",TextWrapping=TextWrapping.Wrap};
         var previewRoute=new SelectableTextBlock{Name="StagedQuestRoute",TextWrapping=TextWrapping.Wrap};
-        var apply=new Button{Name="StagedQuestApply",Content=L("ScriptStagedQuestApply"),HorizontalAlignment=HorizontalAlignment.Right};
+        var apply=new Button{Name="StagedQuestApply",Content=L(edit is null?"ScriptStagedQuestApply":"ScriptStagedQuestEditApply"),HorizontalAlignment=HorizontalAlignment.Right};
         var cancel=new Button{Name="StagedQuestCancel",Content=L("Cancel")};
         var status=new TextBlock{Name="StagedQuestStatus",TextWrapping=TextWrapping.Wrap};
         int stage=0;var balances=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -81,7 +83,9 @@ internal sealed class StagedQuestWindow:Window
                 string.IsNullOrEmpty(r.Reward.Text)?null:r.Reward.Text,string.IsNullOrEmpty(r.Reward.Text)?0:Int(r.Amount))).ToArray(),
             (input.SelectedItem as Input)?.Key,(input.SelectedItem as Input)?.Button,complete.Text??"",
             (QuestTurnInAction)action.SelectedIndex,action.SelectedIndex==2?(destination.SelectedItem as Choice)?.Id:null);
-        bool Available(StagedQuestSettings values)=>values.SourcesAvailable(scene,source,destinations)&&values.ProjectKeysAvailable(report);
+        bool ProjectAvailable(StagedQuestSettings values)=>edit is null?values.ProjectKeysAvailable(report):
+            edit.Accepts(values)&&MultiStepDialogueWindow.KeyAvailable(report,values.StateKey,scene.SceneId,edit.Stages.Length);
+        bool Available(StagedQuestSettings values)=>values.SourcesAvailable(scene,availableSource,destinations)&&ProjectAvailable(values);
         string Num(int v)=>v.ToString(CultureInfo.InvariantCulture);
         int Balance(string key)=>balances.GetValueOrDefault(key,report.Rows.FirstOrDefault(r=>r.Key==key)?.InitialValue??0);
         void RenderPreview(StagedQuestSettings values)
@@ -110,7 +114,7 @@ internal sealed class StagedQuestWindow:Window
             destinationField.IsVisible=action.SelectedIndex==2;
             var values=Values();apply.IsEnabled=Available(values);
             status.Text=report.Incomplete?L("ScriptMultiDialogueScanIncomplete"):!values.IsValid?L("ScriptStagedQuestInvalid"):
-                !values.ProjectKeysAvailable(report)?L("ScriptMultiDialogueKeyUnavailable"):!apply.IsEnabled?L("ScriptStagedQuestUnavailable"):L("ScriptStagedQuestReady");
+                !ProjectAvailable(values)?L("ScriptMultiDialogueKeyUnavailable"):!apply.IsEnabled?L("ScriptStagedQuestUnavailable"):L(edit is null?"ScriptStagedQuestReady":"ScriptStagedQuestEditReady");
             ResetPreview();
         }
         previewTry.Click+=(_,_)=>{
@@ -126,10 +130,10 @@ internal sealed class StagedQuestWindow:Window
         };
         previewReset.Click+=(_,_)=>ResetPreview();
         foreach(var picker in new[]{zone,input,count,action,destination})picker.SelectionChanged+=(_,_)=>Refresh();
-        foreach(var field in rows.SelectMany(r=>new[]{r.Title,r.Stock,r.Required,r.Reward,r.Amount}).Concat(new[]{state,complete}))field.TextChanged+=(_,_)=>Refresh();
+        foreach(var field in rows.SelectMany(r=>new[]{r.Title,r.Stock,r.Required,r.Reward,r.Amount}).Concat(new[]{state,complete}))field.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
         apply.Click+=(_,_)=>{var values=Values();if(Available(values))Close(values);else Refresh();};
         cancel.Click+=(_,_)=>Close(null);
-        var settings=new StackPanel{Spacing=7,Children={Caption(L("ScriptStagedQuestHelp")),Field(L("ScriptStagedQuestZone"),zone),Field(L("ScriptStagedQuestInput"),input),
+        var settings=new StackPanel{Spacing=7,Children={Caption(L(edit is null?"ScriptStagedQuestHelp":"ScriptStagedQuestEditHelp")),Field(L("ScriptStagedQuestZone"),zone),Field(L("ScriptStagedQuestInput"),input),
             Field(L("ScriptStagedQuestState"),state),Field(L("ScriptStagedQuestCount"),count),stageList,Field(L("ScriptStagedQuestOutcome"),action),
             destinationField,Field(L("ScriptStagedQuestCompletion"),complete)}};
         var preview=new StackPanel{Spacing=9,Children={Caption(L("ScriptStagedQuestPreviewHelp")),previewMessage,previewStockLabel,previewStock,rewardPreviewField,
@@ -138,6 +142,22 @@ internal sealed class StagedQuestWindow:Window
         grid.Children.Add(new ScrollViewer{Content=settings});var right=new ScrollViewer{Content=StudioAssetCatalog.Surface(preview)};Grid.SetColumn(right,2);grid.Children.Add(right);
         var bottom=new StackPanel{Spacing=5,Children={status,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
         var layout=new DockPanel{Margin=new Thickness(14),LastChildFill=true};DockPanel.SetDock(bottom,Dock.Bottom);layout.Children.Add(bottom);layout.Children.Add(grid);Content=layout;
+        if(edit is not null)
+        {
+            var initial=edit.Initial;
+            zone.SelectedItem=zoneOptions.SingleOrDefault(x=>x.Id==initial.TriggerId);zone.IsEnabled=false;
+            input.SelectedItem=inputOptions.SingleOrDefault(x=>x.Key==initial.Key&&x.Button==initial.Button);input.IsEnabled=false;
+            state.Text=initial.StateKey;state.IsReadOnly=true;count.SelectedItem=initial.Steps.Length;count.IsEnabled=false;
+            action.SelectedIndex=(int)initial.Action;action.IsEnabled=false;
+            destination.SelectedItem=destinationOptions.SingleOrDefault(x=>x.Id==initial.Destination);destination.IsEnabled=false;
+            complete.Text=initial.CompletionText;
+            for(int i=0;i<initial.Steps.Length;i++)
+            {
+                var step=initial.Steps[i];var row=rows[i];row.Title.Text=step.Title;row.Stock.Text=step.StockKey;row.Required.Text=Num(step.Required);
+                row.Reward.Text=step.RewardKey??"";row.Amount.Text=Num(step.RewardAmount);row.Stock.IsReadOnly=true;row.Reward.IsReadOnly=true;
+                row.StockPicker.IsEnabled=false;row.RewardPicker.IsEnabled=false;
+            }
+        }
         Refresh();
     }
 }
