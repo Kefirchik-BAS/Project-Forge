@@ -59,6 +59,30 @@ public partial class MainWindow
         try
         {
             await Task.Delay(100);
+            string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
+            string Constant(int v)=>EditorLocalization.Format("GraphIntConstant",v.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            string setSummary="Int32 · "+Constant(5)+" → "+Variable("Очки");
+            string addSummary="Int32 · "+Variable("Очки")+" + "+Variable("Бонус")+" → "+Variable("Очки");
+            string Caption(Guid id)=>Card(id).GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Name=="GraphIntegerBindingCaption").Text??"";
+            var phrase=Find<WrapPanel>("StudioGraphRulePhrase");
+            bool RuleShows(Guid id,string summary)=>phrase.Children.OfType<Button>().Any(b=>Equals(b.Tag,id)&&b.Content is TextBlock text&&text.Text?.Contains(summary,StringComparison.Ordinal)==true);
+            var addNode=draft.Find(add)!;
+            var comparison=addNode with {NodeTypeId=GraphNodeTypes.BranchIntGe};
+            var bad=new Dictionary<string,System.Text.Json.JsonElement>(addNode.Properties);
+            var missing=Guid.NewGuid();bad["operand_variable_id"]=System.Text.Json.JsonSerializer.SerializeToElement(missing);
+            var missingCaption=window.IntegerBindingSummary(addNode with {Properties=bad});
+            bad["operand_variable_id"]=System.Text.Json.JsonSerializer.SerializeToElement("bad-id");
+            var invalidCaption=window.IntegerBindingSummary(addNode with {Properties=bad});
+            bad["value"]=System.Text.Json.JsonSerializer.SerializeToElement(5);
+            var conflictCaption=window.IntegerBindingSummary(addNode with {Properties=bad});
+            if(Caption(set)!=setSummary||Caption(add)!=addSummary||!RuleShows(set,setSummary)||!RuleShows(add,addSummary)||
+                window.IntegerBindingSummary(comparison)!="Int32 · "+Variable("Очки")+" ≥ "+Variable("Бонус")||
+                !missingCaption.Contains(EditorLocalization.Get("GraphMissing"))||!missingCaption.Contains(missing.ToString("N")[..8])||
+                !invalidCaption.Contains(EditorLocalization.Get("GraphIntInvalidReference"))||
+                !conflictCaption.Contains(EditorLocalization.Get("GraphIntConflictingSources"))||
+                !before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>("GraphUndoButton").IsEnabled)
+                throw new Exception("Int32 source/destination captions diverged or modified graph on open.");
+            CaptureTestWindow(window,"studio-graph-integer-bindings");
             Click(Find<ToggleButton>("GraphSidebarDataTab"));
             var picker=Find<ComboBox>("GraphVariableSource");
             picker.SelectedItem=picker.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("Очки =",StringComparison.Ordinal));
