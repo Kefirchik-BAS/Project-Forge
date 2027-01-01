@@ -180,6 +180,7 @@ public partial class MainWindow
             return;
         }
         await VerifyStudioVariableFocusAsync(root);
+        await VerifyMultiStepDialogueAsync(root);
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x => x.Name == name) ??
                 throw new Exception($"Missing visual control {name} ({typeof(T).Name}).");
