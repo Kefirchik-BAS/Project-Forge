@@ -112,10 +112,10 @@ internal sealed class SpriteBatchLayoutWindow:Window
             spanField.IsVisible=mode==SpriteBatchMode.Arc;
             Invalidate();
         }
-        _mode.SelectionChanged+=(_,_)=>FormationChanged();
-        foreach(var box in new[]{_columns,_gap,_x,_y,_radius,_start,_span})box.TextChanged+=(_,_)=>Invalidate();
-        _repeat.TextChanged+=(_,_)=>{UpdateCount();Invalidate();};
-        _collider.Content=T("BatchSpriteCollider");ToolTip.SetTip(_collider,T("BatchSpriteColliderHelp"));_collider.IsCheckedChanged+=(_,_)=>Invalidate();
+        _mode.PropertyChanged+=(_,change)=>{if(change.Property==ComboBox.SelectedIndexProperty)FormationChanged();};
+        foreach(var box in new[]{_columns,_gap,_x,_y,_radius,_start,_span})box.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Invalidate();};
+        _repeat.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty){UpdateCount();Invalidate();}};
+        _collider.Content=T("BatchSpriteCollider");ToolTip.SetTip(_collider,T("BatchSpriteColliderHelp"));_collider.PropertyChanged+=(_,change)=>{if(change.Property==CheckBox.IsCheckedProperty)Invalidate();};
         _placeholder.Text=T("BatchSpritePreviewFirst");
         var planPanel=new Grid{Children={new Viewbox{Stretch=Stretch.Uniform,Child=_scheme},_placeholder}};
         _rows.ItemTemplate=new FuncDataTemplate<SpriteBatchRow>((row,_)=>
@@ -140,7 +140,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
         _mySets.IsEnabled=_templates is not null;
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={_mySets,cancel,_reviewButton,_apply}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
-        _search.TextChanged+=(_,_)=>Filter();_available.SelectionChanged+=(_,change)=>SelectionChanged(_available,change);
+        _search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Filter();};_available.SelectionChanged+=(_,change)=>SelectionChanged(_available,change);
         _basket.SelectionChanged+=(_,change)=>SelectionChanged(_basket,change);_rows.SelectionChanged+=(_,_)=>Highlight();
         _add.Click+=(_,_)=>Add(false);_addAll.Click+=(_,_)=>Add(true);
         _remove.Click+=(_,_)=>{var selected=SelectedBasket();_chosen.RemoveAll(e=>selected.Contains(e.RelativePath));RefreshBasket();};

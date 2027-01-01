@@ -763,8 +763,10 @@ public partial class MainWindow
                 Field<ComboBox>(direct,"BatchSpriteMode").SelectedIndex!=(int)SpriteBatchMode.Row||Field<Button>(direct,"BatchSpriteApply").IsEnabled||
                 Field<ListBox>(direct,"BatchSpriteBasket").Items.OfType<ProjectResourceEntry>().Single().RelativePath!=square)
                 throw new Exception("Restored template changed centre, lost ordered paths or reused old approval.");
+            await Until(()=>Field<Button>(direct,"BatchSpriteReview").IsEnabled,"Restored set review button disabled.");
             Click(Field<Button>(direct,"BatchSpriteReview"));
-            await Until(()=>Field<Button>(direct,"BatchSpriteApply").IsEnabled,"Restored set not reviewable at new centre.");
+            try{await Until(()=>Field<Button>(direct,"BatchSpriteApply").IsEnabled,"Restored set not reviewable at new centre.");}
+            catch(Exception error){throw new Exception("Restored set review: "+Field<SelectableTextBlock>(direct,"BatchSpriteReport").Text,error);}
             var restored=Field<ListBox>(direct,"BatchSpriteRows").Items.OfType<SpriteBatchRow>().ToArray();
             if(restored.Length!=4||restored.Any(r=>r.Asset.Entry.RelativePath!=square||r.Transform.PositionY!=-88)||
                 Math.Abs(restored.Average(r=>r.Transform.PositionX)-137)>1e-8)
