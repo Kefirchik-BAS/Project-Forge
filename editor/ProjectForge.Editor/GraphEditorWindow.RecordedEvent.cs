@@ -88,12 +88,17 @@ internal sealed partial class GraphEditorWindow
         foreach(var value in values)
         {
             var result=value.Condition is bool pass ? " · "+T(pass?"RuleThen":"RuleElse") : "";
-            string operand=value.Operand is int number ? " · "+T("StudioOperand")+" "+number : "";
+            string operand=GraphNodeValuePresentation.Operand(value) is string observed?" · "+observed:"";
             var line=Label("#"+value.Step+"  "+value.Subject+"  "+value.Before+" → "+value.After+operand+result);
             line.Name="StudioRecordedValue";
             if(value.Step==_eventIndex+1)line.Foreground=Brushes.Gold;
             ToolTip.SetTip(line,value.VariableId?.ToString("D")??value.Subject);
             panel.Children.Add(line);
+            var owner=Label(GraphNodeValuePresentation.Owner(value,ownerId=>_scene.Entities.FirstOrDefault(e=>e.Id==ownerId)?.Name));
+            owner.Name="StudioRecordedOwner";
+            if(value.EventEntryId!=Guid.Empty)ToolTip.SetTip(owner,value.EventEntryId.ToString("D")+
+                (value.EventOwnerId is Guid ownerId?"\n"+ownerId.ToString("D"):""));
+            panel.Children.Add(owner);
         }
         if(values.Length==0)panel.Children.Add(Label(T("StudioNoRecordedValue")));
         if(snapshot.OmittedNodeValues>0)panel.Children.Add(Label(T("StudioOmittedValues")+" "+snapshot.OmittedNodeValues));

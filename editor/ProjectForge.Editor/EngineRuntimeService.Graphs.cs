@@ -85,6 +85,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     private void InitializeLogic(CompiledGraph? graph)
     {
         _logic = graph?.Instantiate(session: SessionState);
+        _latestNodeValues = null;
         UpdateLogicFunctionTraceCapture();
         if (_logic is { } instance) instance.CaptureNodeValues = LogicNodeValueTraceEnabled;
         HasLogicGraph = graph is not null;
@@ -450,6 +451,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
             _logicClipId = sourceClipId;
             _logicMarkerId = sourceMarkerId;
             LogicRevision++;
+            ObserveLatestNodeValues(result,eventType);
         }
         if (result.Message is not null) _logicMessage = result.Message;
         // Only a successful event publishes commands. The first terminal outcome wins.

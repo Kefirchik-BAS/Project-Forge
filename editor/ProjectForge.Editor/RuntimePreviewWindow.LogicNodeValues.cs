@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using System.Text;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -22,12 +23,27 @@ internal sealed partial class RuntimePreviewWindow
     }
     private bool _refreshingNodeValues;
     private LogicDebugSnapshot? _nodeValueSnapshot;
+    private readonly CheckBox _latestNodeMode = new() { Name="GraphNodeValueLatestMode", Margin=new Thickness(0,4) };
+    private LatestLogicNodeValue[] _latestNodeRows=[];
+    private bool _nodeValueRetained;
+    private bool ShowLatestNodeValues => !_nodeValueRetained&&_runtimeService.LogicNodeValueTraceEnabled&&_latestNodeMode.IsChecked==true;
+
+    /// <summary>Match the runtime's supported integer observation kinds, including nodes not yet executed.</summary>
+    private static bool CanObserveNode(string type) => GraphNodeTypes.IsInteger(type)||GraphNodeTypes.IsSession(type)||
+        GraphNodeTypes.IsSessionDirect(type)||GraphNodeTypes.IsSpeedRead3D(type)||type is
+        GraphNodeTypes.ReadGameInt or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D or GraphNodeTypes.ReadTransform2D or
+        GraphNodeTypes.ReadAnimationState or GraphNodeTypes.ReadTileRouteLength2D or GraphNodeTypes.ReadSphereCount3D;
 
     /// <summary>Optional focused event inspection; exported games never expose these controls.</summary>
     private void BuildLogicNodeValues(StackPanel content)
     {
         _logicNodeValuePanel.Children.Add(_logicNodeValueTitle);
+        _latestNodeMode.IsCheckedChanged+=(_,_)=>{
+            if(!_refreshingNodeValues&&!_gameMode&&_logicDebugPanel.IsVisible)
+                RefreshLogicNodeValues(_nodeValueSnapshot,_nodeValueRetained);
+        };
         var selection = new WrapPanel { Orientation = Avalonia.Layout.Orientation.Horizontal };
+        selection.Children.Add(_latestNodeMode);
         selection.Children.Add(_logicNodeValuePicker);
         selection.Children.Add(_logicNodeValueSourceOpen);
         _logicNodeValuePanel.Children.Add(selection);
@@ -64,15 +80,27 @@ internal sealed partial class RuntimePreviewWindow
     private void RefreshLogicNodeValues(LogicDebugSnapshot? snapshot, bool retained)
     {
         _nodeValueSnapshot = snapshot;
+        _nodeValueRetained = retained;
+        _latestNodeMode.Content=EditorLocalization.Get("GraphNodeValueLatestMode");
+        ToolTip.SetTip(_latestNodeMode,EditorLocalization.Get("GraphNodeValueLatestHelp"));
+        _latestNodeMode.IsEnabled=!retained&&_runtimeService.LogicNodeValueTraceEnabled;
+        _latestNodeRows=ShowLatestNodeValues?_runtimeService.InspectLatestLogicNodeValues():[];
         _logicNodeValuePanel.IsVisible = _runtimeService.LogicNodeValueTraceEnabled || (retained && snapshot is { NodeValues.Length: > 0 });
         _logicNodeValueHelp.IsVisible = !_logicNodeValuePanel.IsVisible && _logicDebuggerSection == LogicDebuggerSection.Values;
         if (!_logicNodeValuePanel.IsVisible) { _logicNodeValueReport.Text = null; RefreshLogicSourceButton(); return; }
-        _logicNodeValueTitle.Text = EditorLocalization.Get("GraphNodeValueTitle");
+        _logicNodeValueTitle.Text = EditorLocalization.Get(ShowLatestNodeValues?"GraphNodeValueLatestTitle":"GraphNodeValueTitle");
         if (!_logicNodeValuePicker.IsDropDownOpen)
         {
             Guid? selected = (_logicNodeValuePicker.SelectedItem as NodeValueChoice)?.Node;
             var choices = new List<NodeValueChoice> { new(null, EditorLocalization.Get("GraphNodeValueAll")) };
-            if (snapshot is not null)
+            if(ShowLatestNodeValues)
+            {
+                var catalog=_runtimeService.InspectLogicNodes().Where(n=>CanObserveNode(n.Type))
+                    .Concat(_latestNodeRows.Select(row=>new GraphTraceNode(row.Value.NodeId,row.NodeType))).DistinctBy(n=>n.Id);
+                foreach(var node in catalog)
+                    choices.Add(new(node.Id,GraphEditorWindow.NodeLabel(node.Type)+" · "+node.Id.ToString("D")));
+            }
+            else if (snapshot is not null)
             {
                 var nodes = new HashSet<Guid>();
                 foreach (var value in snapshot.NodeValues)
@@ -95,9 +123,18 @@ internal sealed partial class RuntimePreviewWindow
     }
 
     /// <summary>All-values and stale selections cannot open an approximate node; require an actual observation.</summary>
-    private Guid? SelectedValueSource() => _logicNodeValuePanel.IsVisible &&
-        _logicNodeValuePicker.SelectedItem is NodeValueChoice { Node: Guid id } &&
-        _nodeValueSnapshot?.NodeValues.Any(value => value.NodeId == id) == true ? id : null;
+    private Guid? SelectedValueSource()
+    {
+        if(!_logicNodeValuePanel.IsVisible||_logicNodeValuePicker.SelectedItem is not NodeValueChoice {Node:Guid id}||
+            _nodeValueSnapshot is not { } snapshot)return null;
+        // Never open the graph pretending an earlier observation belongs to the currently displayed event.
+        return (ShowLatestNodeValues
+            ? _latestNodeRows.Any(row=>row.Value.NodeId==id&&snapshot.NodeValues.Contains(row.Value))
+            : snapshot.NodeValues.Any(value=>value.NodeId==id))?id:null;
+    }
+
+    /// <summary>Use the exact runtime UUID, not a name search, when an object still exists in the current world.</summary>
+    private string? ValueOwnerName(Guid id)=>_runtimeService.InspectLogicOwnerName(id);
 
     /// <summary>Display real before/after values and comparison outcomes; unsupported nodes are not fabricated.</summary>
     private void RenderLogicNodeValues()
@@ -108,25 +145,37 @@ internal sealed partial class RuntimePreviewWindow
         var text = new StringBuilder();
         if (snapshot?.Error is not null) text.AppendLine(EditorLocalization.Get("GraphNodeValueFault"));
         bool any = false;
-        if (snapshot is not null)
+        void AppendValue(GraphNodeValueTrace value,string type)
         {
-            foreach (var value in snapshot.NodeValues)
-            {
-                if (selected is Guid id && id != value.NodeId) continue;
-                any = true;
-                string type = snapshot.Trace.FirstOrDefault(node => node.Id == value.NodeId).Type;
-                text.Append('#').Append(value.Step).Append(" · ").Append(GraphEditorWindow.NodeLabel(type)).Append(" · ")
-                    .Append(EditorLocalization.Get(value.IsSession ? "GraphNodeValueSession" : "GraphNodeValueLocal"))
-                    .Append(' ').Append(value.Subject);
-                if (value.VariableId is Guid variable) text.Append(" [").Append(variable.ToString("N")[..8]).Append(']');
-                text.Append(": ").Append(value.Before).Append(" → ").Append(value.After);
-                if (value.Operand is int operand) text.Append(" · ").Append(EditorLocalization.Format("GraphNodeValueOperand", operand));
-                if (value.Condition is bool condition) text.Append(" · ").Append(EditorLocalization.Get(condition ? "GraphNodeValueTrue" : "GraphNodeValueFalse"));
-                text.AppendLine();
-            }
-            if (snapshot.OmittedNodeValues != 0) text.AppendLine(EditorLocalization.Format("GraphNodeValueOmitted", snapshot.OmittedNodeValues));
+            if(selected is Guid id&&id!=value.NodeId)return;
+            any=true;
+            text.Append('#').Append(value.Step).Append(" · ").Append(GraphEditorWindow.NodeLabel(type)).Append(" · ")
+                .Append(EditorLocalization.Get(value.IsSession?"GraphNodeValueSession":"GraphNodeValueLocal")).Append(' ').Append(value.Subject);
+            if(value.VariableId is Guid variable)text.Append(" [").Append(variable.ToString("N")[..8]).Append(']');
+            text.Append(": ").Append(value.Before).Append(" → ").Append(value.After);
+            if(GraphNodeValuePresentation.Operand(value) is string operand)text.Append(" · ").Append(operand);
+            if(value.Condition is bool condition)text.Append(" · ").Append(EditorLocalization.Get(condition?"GraphNodeValueTrue":"GraphNodeValueFalse"));
+            text.AppendLine().Append("  ").Append(GraphNodeValuePresentation.Owner(value,ValueOwnerName));
+            if(value.EventEntryId!=Guid.Empty)text.Append(" · ").Append(value.EventEntryId.ToString("N")[..8]);
+            text.AppendLine();
         }
-        if (!any) text.AppendLine(EditorLocalization.Get("GraphNodeValueNone"));
+        if(ShowLatestNodeValues)
+        {
+            foreach(var row in _latestNodeRows)
+            {
+                if(selected is Guid id&&id!=row.Value.NodeId)continue;
+                text.AppendLine(EditorLocalization.Format("GraphNodeValueLastEvent",EditorLocalization.Get(row.EventType),row.Tick,row.Revision));
+                AppendValue(row.Value,row.NodeType);
+            }
+            if(snapshot is { OmittedNodeValues:>0 })text.AppendLine(EditorLocalization.Format("GraphNodeValueOmitted",snapshot.OmittedNodeValues));
+        }
+        else if(snapshot is not null)
+        {
+            foreach(var value in snapshot.NodeValues)
+                AppendValue(value,snapshot.Trace.FirstOrDefault(node=>node.Id==value.NodeId).Type);
+            if(snapshot.OmittedNodeValues!=0)text.AppendLine(EditorLocalization.Format("GraphNodeValueOmitted",snapshot.OmittedNodeValues));
+        }
+        if(!any)text.AppendLine(EditorLocalization.Get(ShowLatestNodeValues?"GraphNodeValueNotObserved":"GraphNodeValueNone"));
         _logicNodeValueReport.Text = text.ToString().TrimEnd();
         RefreshLogicSourceButton();
     }

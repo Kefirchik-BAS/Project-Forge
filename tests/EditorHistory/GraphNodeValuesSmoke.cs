@@ -174,8 +174,25 @@ public partial class MainWindow
         var functionInstance = GraphCompiler.Compile(functionDraft.Document).Instantiate(); functionInstance.CaptureNodeValues = true;
         var functionValue = functionInstance.Start().NodeValues.Single();
         if (functionValue.NodeId != body || functionValue.VariableId != output || functionValue.Subject != "Result" ||
-            functionValue.Before != 1 || functionValue.Operand != 4 || functionValue.After != 5 || functionInstance.InspectVariables().Length != 0)
+            functionValue.Before != 1 || functionValue.Operand != 4 || functionValue.After != 5 ||
+            !functionValue.OperandFromVariable || functionValue.OperandVariableId!=input || functionValue.OperandVariableName!="Argument" ||
+            functionValue.EventEntryId!=functionDraft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id ||
+            functionValue.EventOwnerId.HasValue || functionInstance.InspectVariables().Length != 0)
             throw new Exception($"Function parameter observation or public variable isolation failed: {functionValue}, expected node {body}, variable {output}, public count {functionInstance.InspectVariables().Length}");
+
+        // The same physical key can invoke two distinct authored owners in one transaction.
+        // Zero is a real observed operand, not lack of an observation.
+        var ownerA=Guid.NewGuid();var ownerB=Guid.NewGuid();
+        var owned=SceneGraphDraft.Create("Owned observations",[],sceneEntities:[ownerA,ownerB]);
+        var zero=owned.AddVariable("Zero",0);
+        var ownedA=owned.CreateObjectBranch(ownerA,"First",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,true,zero,GraphNodeTypes.BranchIntGe,0,null);
+        var ownedB=owned.CreateObjectBranch(ownerB,"Second",GraphNodeTypes.KeyDown,"K",GraphNodeTypes.SetVisible,0,true,zero,GraphNodeTypes.BranchIntGe,0,null);
+        var ownedInstance=owned.Compile().Instantiate();ownedInstance.CaptureNodeValues=true;ownedInstance.Start();
+        var actualOwned=ownedInstance.KeyChanged("K",true,GraphCompiler.MaxNodes).NodeValues;
+        if(actualOwned.Length!=2||!actualOwned.Any(v=>v.EventEntryId==ownedA&&v.EventOwnerId==ownerA)||
+            !actualOwned.Any(v=>v.EventEntryId==ownedB&&v.EventOwnerId==ownerB)||
+            actualOwned.Any(v=>v.Operand!=0||v.Before!=0||v.OperandFromVariable||v.Condition!=true||!v.EventOwnershipKnown))
+            throw new Exception("Captured values lost the actual listener owner or confused zero with missing data");
 
         var project = await _projectService.CreateAsync(root.FullName, "Graph node values");
         var scene = await _projectService.LoadMainSceneAsync(project);
@@ -235,6 +252,12 @@ public partial class MainWindow
             if (world.InspectLogic()!.NodeValues.Length != 0 || !world.LogicNodeValueTraceEnabled || valuesTab.IsChecked != true ||
                 Find<TextBlock>("GraphNodeValueHelp").IsEffectivelyVisible)
                 throw new Exception("Node values fabricated before recording");
+            var latestMode=Find<CheckBox>("GraphNodeValueLatestMode");
+            latestMode.IsChecked=true;
+            picker.SelectedItem=picker.ItemsSource!.Cast<object>().Single(x=>x.ToString()!.Contains(add.ToString("D")));
+            if(world.InspectLatestLogicNodeValues().Length!=0||!(report.Text??"").Contains(EditorLocalization.Get("GraphNodeValueNotObserved")))
+                throw new Exception("Unexecuted input appeared as a zero");
+            latestMode.IsChecked=false;picker.SelectedIndex=0;
             world.Step(); preview.Render(world.CaptureSnapshot());
             var first = world.InspectLogic()!.NodeValues;
             if (first.Length != 3 || first[0].NodeId != add || first[0].Before != 1 || first[0].After != 2 ||
@@ -300,13 +323,30 @@ public partial class MainWindow
             if (!visible) throw new Exception($"Visible value report not reachable without scrolling: offset={scroll.Offset}, viewport={scroll.Viewport}, report={report.Bounds}");
             CaptureTestWindow(preview, "graph-node-values-focused");
             toggle.IsChecked = false;
-            if (world.InspectLogic()!.NodeValues.Length != 0 || !(report.Text ?? "").Contains("1 → 2"))
+            if (world.InspectLogic()!.NodeValues.Length != 0 || world.InspectLatestLogicNodeValues().Length!=0 || !(report.Text ?? "").Contains("1 → 2"))
                 throw new Exception("Disabling capture retained live values or destroyed history");
             historyPicker.SelectedIndex = 0;
             world.Step(); preview.Render(world.CaptureSnapshot());
             if (world.InspectLogic()!.NodeValues.Length != 0 || world.InspectLogic()!.Variables.Single(v => v.Id == count).Value != 4 ||
                 world.InspectLogicHistory().Length != 3 || world.InspectLogicHistory().Last().Snapshot.EventType != "GraphTimer")
                 throw new Exception("Stopping capture or debugger navigation changed graph execution");
+            // Latest mode retains an actual earlier value while a non-numeric event is executed later.
+            toggle.IsChecked=true;latestMode.IsChecked=true;
+            if(world.InspectLatestLogicNodeValues().Length!=0)throw new Exception("Old observations survived re-enabling capture");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            var last=world.InspectLatestLogicNodeValues().Single(v=>v.Value.NodeId==add);
+            picker.SelectedItem=picker.ItemsSource!.Cast<object>().Single(x=>x.ToString()!.Contains(add.ToString("D")));
+            if(last.Value.Operand!=1||last.Value.EventEntryId!=timer||last.Value.EventOwnerId.HasValue||
+                !(report.Text??"").Contains(EditorLocalization.Get("GraphNodeValueOwnerScene")))
+                throw new Exception("Latest input or scene owner not shown");
+            // Key A contains no observed integer nodes; it must not discard the timer's actual value.
+            world.SetPreviewFocus(true);
+            if(!world.SetGraphKey("A",true))throw new Exception("Latest-value fixture could not queue key");
+            world.Step();preview.Render(world.CaptureSnapshot());
+            if(!world.InspectLatestLogicNodeValues().Any(v=>v.Value.NodeId==add&&v.Value.After>=last.Value.After))
+                throw new Exception("Latest value disappeared after unrelated event");
+            toggle.IsChecked=false;
+            if(world.InspectLatestLogicNodeValues().Length!=0)throw new Exception("Latest cache survived disabling capture");
         }
         finally { preview.Close(); }
         if ((await ProjectService.ReadSceneGraphSourceAsync(project, scene))?.Digest != graph.Digest)
