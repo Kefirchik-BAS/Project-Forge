@@ -23,7 +23,7 @@ internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
         bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
-        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null)
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null,int initialRecipe=0,bool lockRecipe=false)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
@@ -58,8 +58,9 @@ internal sealed class TriggerScriptPickerWindow : Window
             Name = "TriggerScriptRecipe", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = new[] { EditorLocalization.Get("ScriptCustom"), EditorLocalization.Get("ScriptLoot"),
                 EditorLocalization.Get("ScriptLevel"), EditorLocalization.Get("ScriptInteraction"),
-                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation"), EditorLocalization.Get("ScriptBranchConversation"), EditorLocalization.Get("ScriptChoicePortal"),EditorLocalization.Get("ScriptCraft"),EditorLocalization.Get("ScriptStorage") }, SelectedIndex = 0
+                EditorLocalization.Get("ScriptCollectible"), EditorLocalization.Get("ScriptObjective"), EditorLocalization.Get("ScriptQuest"), EditorLocalization.Get("ScriptLockedPortal"), EditorLocalization.Get("ScriptExchange"), EditorLocalization.Get("ScriptSharedSwitch"), EditorLocalization.Get("ScriptCompositeGate"), EditorLocalization.Get("ScriptProgressZone"), EditorLocalization.Get("ScriptTimedActivation"), EditorLocalization.Get("ScriptStagedConversation"), EditorLocalization.Get("ScriptBranchConversation"), EditorLocalization.Get("ScriptChoicePortal"),EditorLocalization.Get("ScriptCraft"),EditorLocalization.Get("ScriptStorage") }, SelectedIndex = Math.Clamp(initialRecipe,0,17),IsEnabled=!lockRecipe
         };
+        if(lockRecipe)body.Children.Add(new TextBlock{Text=EditorLocalization.Get("PresetGuidedRecipeLocked"),TextWrapping=TextWrapping.Wrap});
         body.Children.Add(recipes);
         var options = new StackPanel { Spacing = 6, IsVisible = false };
         var defaults = InteractionScriptSettings.Default;
@@ -343,6 +344,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
+            if(lockRecipe&&recipe!=initialRecipe)return null;
             if (recipe is < 0 or > 17) return null;
             if(recipe==17)
             {
@@ -605,6 +607,7 @@ internal sealed class TriggerScriptPickerWindow : Window
         recipes.SelectionChanged+=(_,_)=>{if((recipes.SelectedIndex is 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 16 or 17)&&Height<650)Height=650;};
         cancel.Click += (_, _) => Close();
         apply.Click += (_, _) => { if (Read() is { } result) Close(result); };
+        if(initialRecipe is 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 16 or 17)Height=Math.Max(Height,650);
         Content = grid; Validate();
     }
 

@@ -59,9 +59,9 @@ public partial class MainWindow
     }
 
     /// <summary>Author a reusable once-per-session item through the catalog and graph; verify immutable edits, runtime and copies.</summary>
-    private async Task VerifyCollectibleRecipeAsync(DirectoryInfo root)
+    private async Task VerifyCollectibleRecipeAsync(DirectoryInfo root,bool guidedOnly=false)
     {
-        await VerifyCollectiblePickerAsync();
+        if(!guidedOnly)await VerifyCollectiblePickerAsync();
         const string count = "Inventory.Crystals", preserved = "Original.Start";
         var project = await _projectService.CreateAsync(root.FullName, "Collectible recipe");
         string directory = Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -97,22 +97,83 @@ public partial class MainWindow
 
         await _projectService.SaveSceneAsync(project,scene);
         await ShowProjectAsync(project); RefreshHierarchy(first.Id); ResetHistory(); RefreshHierarchy(first.Id);
-        var browse = ShowMechanicsAsync();
-        MechanicsWindow? window = null;
-        try
+        var beforeGuided=_currentScene!;byte[] beforeGuidedBytes=File.ReadAllBytes(beforeGuided.SceneFilePath);
+        async Task UntilGuided(Func<bool> ready,string error)
+        {for(int i=0;i<200;i++){if(ready())return;await Task.Delay(20);}throw new Exception(error);}
+        static T GuidedFind<T>(Avalonia.Controls.Window window,string name) where T:Control=>
+            window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        foreach(bool proceed in new[]{false,true})
         {
-            for(int i=0;i<100 && window is null;i++)
-            { window=OwnedWindows.OfType<MechanicsWindow>().SingleOrDefault(w=>w.IsVisible); if(window is null) await Task.Delay(20); }
-            if(window is null) throw new Exception("Collectible catalog window missing");
-            var list=window.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="MechanicList");
-            list.SelectedItem=preset; await Task.Delay(80);
-            var apply=window.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="MechanicApply");
-            if(!apply.IsEnabled || SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==first.Id)) is not null)
-                throw new Exception("Collectible catalog mutated before apply");
-            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await browse;
+            var browse=ShowMechanicsAsync();MechanicsWindow? window=null;TriggerScriptPickerWindow? picker=null;
+            Avalonia.Controls.Window? saveReview=null;GraphEditorWindow? graph=null;
+            try
+            {
+                await UntilGuided(()=>(window=OwnedWindows.OfType<MechanicsWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
+                    "Collectible catalog window missing");
+                GuidedFind<ListBox>(window!,"MechanicList").SelectedItem=preset;
+                var guided=GuidedFind<Button>(window!,"MechanicGuidedScript");
+                await UntilGuided(()=>guided.IsEnabled&&guided.IsEffectivelyVisible,"Guided collectible setup unavailable.");
+                guided.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await UntilGuided(()=>(picker=OwnedWindows.OfType<TriggerScriptPickerWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
+                    "Selected mechanic did not open its actual configuration.");
+                var recipePicker=GuidedFind<ComboBox>(picker!,"TriggerScriptRecipe");
+                if(recipePicker.SelectedIndex!=4||recipePicker.IsEnabled||!ReferenceEquals(beforeGuided,_currentScene)||
+                    !beforeGuidedBytes.SequenceEqual(File.ReadAllBytes(beforeGuided.SceneFilePath))||UndoMenu.IsEnabled)
+                    throw new Exception("Guided recipe lost selected identity or mutated scene before confirmation.");
+                if(!proceed)
+                {
+                    GuidedFind<Button>(picker!,"TriggerScriptCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await browse;
+                    if(!ReferenceEquals(beforeGuided,_currentScene)||UndoMenu.IsEnabled)
+                        throw new Exception("Cancelled guided setup created a collider.");
+                    continue;
+                }
+                // The exact chosen configuration is prepared before any source write.
+                GuidedFind<TextBox>(picker!,"TriggerCollectibleCounter").Text=count;
+                GuidedFind<TextBox>(picker!,"TriggerCollectibleAmount").Text="2";
+                GuidedFind<TextBox>(picker!,"TriggerCollectiblePrefix").Text="Crystals: ";
+                await UntilGuided(()=>GuidedFind<Button>(picker!,"TriggerScriptApply").IsEnabled,"Guided fields invalid.");
+                if(guidedOnly)CaptureTestWindow(picker!,"prototype-guided-mechanic-configuration");
+                GuidedFind<Button>(picker!,"TriggerScriptApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await UntilGuided(()=>(saveReview=OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="MechanicGuidedSaveReview")) is not null,
+                    "Guided trigger did not offer explicit save review.");
+                if(!ReferenceEquals(beforeGuided,_currentScene)||!beforeGuidedBytes.SequenceEqual(File.ReadAllBytes(beforeGuided.SceneFilePath)))
+                    throw new Exception("Guided review saved before authorization.");
+                GuidedFind<Button>(saveReview!,"MechanicGuidedSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await UntilGuided(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
+                    "Guided setup did not open the prepared real graph.");
+                var prepared=graph!.ObjectScriptDocumentForSmoke;
+                if(GuidedMechanicScript.ExistingEntry(prepared,first.Id) is null||!GuidedFind<Button>(graph,"GraphUndoButton").IsEnabled||
+                    HasChanges||await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null||
+                    SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==first.Id)) is not{IsTrigger:true,TriggerAction:0})
+                    throw new Exception("Guided setup did not retain an undoable graph draft and explicitly saved collider.");
+                if(guidedOnly)
+                {
+                    CaptureTestWindow(graph,"prototype-guided-mechanic-graph");
+                    graph.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(await Task.WhenAny(browse,Task.Delay(5000))!=browse)throw new Exception("Guided graph Save did not complete.");
+                    await browse;
+                    var published=await ProjectService.LoadSceneGraphAsync(project,_currentScene!)??throw new Exception("Guided graph Save did not publish.");
+                    if(GuidedMechanicScript.ExistingEntry(published.Document,first.Id)!=GuidedMechanicScript.ExistingEntry(prepared,first.Id))
+                        throw new Exception("Guided graph Save changed the authored event identity.");
+                    using var world=Start(_currentScene!,published.Compiled);
+                    Move(world,3,100);
+                    if(world.SessionState.Read(count)!=2||world.SessionState.Read(flag1)!=1||Visible(world,first.Id)||
+                        world.ReadHudValue(hud.Texts[0].Binding!)!=2)
+                        throw new Exception("Saved guided mechanic did not actually collect and update the HUD.");
+                    return;
+                }
+                graph.Close(false);await browse;
+                if(await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null)
+                    throw new Exception("Closing guided graph draft published it without Save.");
+            }
+            finally
+            {
+                if(graph?.IsVisible==true)graph.Close(false);if(saveReview?.IsVisible==true)saveReview.Close(false);
+                if(picker?.IsVisible==true)picker.Close(null);if(window?.IsVisible==true)window.Close();await browse;
+            }
         }
-        finally { if(window?.IsVisible==true)window.Close(); await browse; }
         if (SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==first.Id)) is not {IsTrigger:true,TriggerAction:0})
             throw new Exception("Collectible catalog did not create passive zone");
         MoveHistory(false);

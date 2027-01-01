@@ -84,6 +84,21 @@ internal static class SpriteImageValidation
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (input.Length <= 0 || input.Length > maxFileBytes)
             throw new InvalidDataException("Image file is empty or exceeds its allowed size.");
+        ValidateStream(input, requiredExtension);
+    }
+
+    /// <summary>Validate the exact encoded snapshot that will be shown and eventually imported.</summary>
+    internal static void ValidateEncoded(byte[] encoded, long maxFileBytes, string requiredExtension)
+    {
+        if (encoded.Length <= 0 || encoded.LongLength > maxFileBytes)
+            throw new InvalidDataException("Image file is empty or exceeds its allowed size.");
+        using var input = new MemoryStream(encoded, writable: false);
+        ValidateStream(input, requiredExtension);
+    }
+
+    /// <summary>Inspect the complete pixel data, sharing format and size checks for files and snapshots.</summary>
+    private static void ValidateStream(Stream input, string? requiredExtension)
+    {
         using var codec = SKCodec.Create(input) ?? throw new InvalidDataException("The image could not be decoded.");
         if (requiredExtension is not null)
         {
