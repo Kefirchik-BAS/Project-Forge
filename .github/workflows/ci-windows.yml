@@ -2,8 +2,6 @@ name: Сборка и тесты Windows и Linux
 run-name: "Движок и редактор · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
     paths:
@@ -390,7 +388,7 @@ jobs:
 
 
   windows-recipes:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'd6a67514dcaff79f4f058ffa8a2b4c429bb6eead')
+    if: github.event_name == 'workflow_dispatch'
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22
@@ -443,7 +441,7 @@ jobs:
 
 
   windows-build:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'd6a67514dcaff79f4f058ffa8a2b4c429bb6eead')
+    if: github.event_name == 'workflow_dispatch'
     name: Windows 2022 / x64
     runs-on: windows-2022
     timeout-minutes: 30
@@ -720,7 +718,7 @@ jobs:
 
 
   linux-build:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'd6a67514dcaff79f4f058ffa8a2b4c429bb6eead')
+    if: github.event_name == 'workflow_dispatch'
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
