@@ -1062,9 +1062,58 @@ internal static class BehaviourRuntimeSmoke
         }
     }
 
+    /// <summary>Fixed-step authored two-dimensional routes, exact turns, safe clipping and return-to-origin.</summary>
+    internal static void VerifyEncounterRoute()
+    {
+        var route=new[]{new EncounterPatrolPoint(10,0),new EncounterPatrolPoint(10,10)};
+        foreach(bool ping in new[]{false,true})
+        {
+            var world=new TestLifetime();var npcId=new EntityId(Guid.NewGuid());var targetId=new EntityId(Guid.NewGuid());
+            world.Generations[npcId]=world.Generations[targetId]=1;
+            var origin=new Transform2D(-10,-20,15,2,1);
+            world.TryWrite(npcId,1,origin);world.TryWrite(targetId,1,new Transform2D(500,500,0,1,1));
+            using var runtime=new BehaviourRuntime(world);
+            var mutable=route.ToArray();
+            var npc=new EncounterDecoration(targetId,40,100,80,100,0,stateKey:"Npc.State",route:mutable,routePingPong:ping);
+            mutable[0]=new(-100,0); // Constructor retained a value copy.
+            runtime.Attach(npcId,1,npc);runtime.FixedUpdate(.25f);
+            if(npc.Entity.Get<Transform2D>()!=(origin with{X=0}))throw new Exception("Encounter route first point or immutable input.");
+            runtime.FixedUpdate(.25f);
+            if(npc.Entity.Get<Transform2D>()!=(origin with{X=0,Y=-10}))throw new Exception("Encounter route second point.");
+            runtime.FixedUpdate(.25f);
+            var third=npc.Entity.Get<Transform2D>();
+            if(ping?third!=(origin with{X=0}):Math.Abs(third.X-(-10+10-10/Math.Sqrt(2)))>1e-6||
+                Math.Abs(third.Y-(-20+10-10/Math.Sqrt(2)))>1e-6)
+                throw new Exception("Encounter loop and ping-pong paths are not distinct.");
+            world.TryWrite(targetId,1,new Transform2D(0,-10,0,1,1));runtime.FixedUpdate(.25f);
+            if(world.Session.Read("Npc.State")!=1)throw new Exception("Encounter route did not approach live target.");
+            world.Generations.Remove(targetId);runtime.FixedUpdate(.25f);
+            if(npc.Entity.Get<Transform2D>()!=origin||world.Session.Read("Npc.State")!=0)
+                throw new Exception("Encounter route did not return exactly to authored origin.");
+            runtime.FixedUpdate(.25f);
+            if(npc.Entity.Get<Transform2D>()!=(origin with{X=0}))throw new Exception("Encounter route did not restart from its first point.");
+        }
+        // Clipping at the world boundary collapses all three waypoints to a single origin. No unbounded loop or NaN.
+        var edgeWorld=new TestLifetime();var edgeId=new EntityId(Guid.NewGuid());var missing=new EntityId(Guid.NewGuid());
+        edgeWorld.Generations[edgeId]=1;var edge=new Transform2D(10000,10000,0,1,1);edgeWorld.TryWrite(edgeId,1,edge);
+        using(var runtime=new BehaviourRuntime(edgeWorld))
+        {
+            var npc=new EncounterDecoration(missing,1000,100,100,100,0,route:[new(1,0),new(2,0),new(2,1)],routePingPong:true);
+            runtime.Attach(edgeId,1,npc);runtime.FixedUpdate(.25f);
+            if(npc.Entity.Get<Transform2D>()!=edge||runtime.DrainDiagnostics().Length!=0)throw new Exception("Collapsed edge route failed.");
+        }
+        foreach(var invalid in new[]{new[]{new EncounterPatrolPoint(0,0)},new[]{new EncounterPatrolPoint(500,1)},
+            new[]{new EncounterPatrolPoint(1,0),new EncounterPatrolPoint(1,0)},Enumerable.Repeat(new EncounterPatrolPoint(1,0),9).ToArray()})
+        {
+            try{_ = new EncounterDecoration(missing,40,100,80,100,0,route:invalid);throw new Exception("Invalid encounter route accepted.");}
+            catch(ArgumentOutOfRangeException){}
+        }
+    }
+
     internal static void Run()
     {
         VerifyEncounter();
+        VerifyEncounterRoute();
         VerifySessionIntegers();
         VerifySessionRotation();
         VerifyContactCallbacks();

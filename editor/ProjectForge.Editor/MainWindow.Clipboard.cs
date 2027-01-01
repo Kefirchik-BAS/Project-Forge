@@ -9,6 +9,7 @@ public partial class MainWindow
     // Scene edits replace entity records, so the clipboard retains the original snapshot.
     private ForgeSceneEntity[] _objectClipboard = [];
     private Guid? _clipboardScene;
+    private bool _clipboardCut;
     private readonly Scene3DClipboard _scene3DClipboard=new();
 
     /// <summary>Project-relative asset references must not cross project boundaries.</summary>
@@ -16,6 +17,7 @@ public partial class MainWindow
     {
         _objectClipboard = [];
         _clipboardScene = null;
+        _clipboardCut = false;
         _scene3DClipboard.Clear();
         ClearInspectorTransformClipboard();
         PasteObjectsMenu.IsEnabled = PasteOriginalMenu.IsEnabled = false;
@@ -51,7 +53,14 @@ public partial class MainWindow
         _objectClipboard = items;
         _clipboardScene = _currentScene.SceneId;
         PasteObjectsMenu.IsEnabled = PasteOriginalMenu.IsEnabled = true;
-        if (cut) OnDeleteObjectClick(this, new RoutedEventArgs());
+        _clipboardCut=false;
+        if(cut)
+        {
+            OnDeleteObjectClick(this,new RoutedEventArgs());
+            // Only a genuinely removed source may retain its output on the first same-scene paste.
+            var afterCut=_currentScene;
+            _clipboardCut=afterCut is not null&&items.All(item=>!afterCut.Entities.Any(e=>e.Id==item.Id));
+        }
         SetStatus(EditorLocalization.Format(cut ? "ObjectsCut" : "ObjectsCopied", items.Length));
     }
 
@@ -116,7 +125,13 @@ public partial class MainWindow
             if (anchor.HasValue && delta != (x, y))
             { SetStatus(EditorLocalization.Get("PasteObjectsHereBounds"), warning: true); return; }
         }
-        var copies = CopyObjects(sources, delta);
+        // Ordinary paste always duplicates; a verified first same-scene cut/paste is a move.
+        // An undo of Cut restores the original IDs and therefore invalidates this exception.
+        var destinationEntities=_currentScene.Entities;
+        bool moving=_clipboardCut&&_clipboardScene==_currentScene.SceneId&&
+            sources.All(source=>!destinationEntities.Any(e=>e.Id==source.Id))&&
+            EncounterCopyPolicy.CanPreserveCutOutput(sources,destinationEntities);
+        var copies = CopyObjects(sources, delta,preserveEncounterOutput:moving);
         var entities = _currentScene.Entities.Concat(copies).ToArray();
         if (anchor.HasValue)
         {
@@ -139,8 +154,11 @@ public partial class MainWindow
         }
         RememberScene();
         _currentScene = _currentScene with { Entities = entities };
+        _clipboardCut=false; // Further paste is a new independent copy; failed reviews do not consume the move.
         RefreshHierarchy(selectionIds: copies.Select(e => e.Id).ToArray());
         SceneCanvas.Focus();
-        SetStatus(EditorLocalization.Format("ObjectsPasted", copies.Length));
+        var message=EditorLocalization.Format("ObjectsPasted",copies.Length);
+        if(!moving&&sources.Any(e=>e.PrefabInstance is null&&EncounterCopyPolicy.HasOutput(e)))message+=" "+EditorLocalization.Get("EncounterCopyOutputCleared");
+        SetStatus(message);
     }
 }

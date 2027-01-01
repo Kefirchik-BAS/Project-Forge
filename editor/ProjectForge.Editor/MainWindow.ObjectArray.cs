@@ -52,7 +52,9 @@ public partial class MainWindow
             RememberScene();
             _currentScene = scene with { Entities = entities };
             RefreshHierarchy(selectionIds: copies.Select(copy => copy.Id).ToArray());
-            SetStatus(EditorLocalization.Format("ObjectArrayDone", copies.Length));
+            var message=EditorLocalization.Format("ObjectArrayDone",copies.Length);
+            if(review.Rows.Any(row=>EncounterCopyPolicy.HasOutput(row.Source)))message+=" "+EditorLocalization.Get("EncounterCopyOutputCleared");
+            SetStatus(message);
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("ObjectArrayTitle"), error); }
         finally { _confirming = false; }

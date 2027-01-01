@@ -43,6 +43,14 @@ def scopes(paths):
         "studio_session_defaults": any(p in ("editor/ProjectForge.Editor/ProjectService.SessionDefaults.cs",
                                               "editor/ProjectForge.Editor/SessionDefaultsWindow.cs",
                                               "tests/EditorHistory/AdventureExportSmoke.cs") for p in paths),
+        # NPC-specific native and authoring flow shares the existing Windows editor build.
+        "studio_npc": any(p in ("editor/ProjectForge.Editor/EncounterCopyPolicy.cs",
+                                "editor/ProjectForge.Editor/EncounterPatrolRoute.cs",
+                                "editor/ProjectForge.Editor/EncounterRouteWindow.cs",
+                                "editor/ProjectForge.Editor/MainWindow.DecorBehaviours.cs",
+                                "editor/ProjectForge.Editor/SceneDecorBehaviour.cs",
+                                "engine/managed/ProjectForge.ManagedRuntime/EncounterDecoration.cs",
+                                "engine/managed/ProjectForge.ManagedRuntime/EncounterPatrolPoint.cs") for p in paths),
         # Platformer goal changes require the real solver in the same authoring job, not a second Windows build.
         "studio_platform_authoring": any(p in ("editor/ProjectForge.Editor/MainWindow.PrototypeGoals.cs",
                                                 "tests/EditorHistory/GameZoneAuthoringSmoke.cs") for p in paths),

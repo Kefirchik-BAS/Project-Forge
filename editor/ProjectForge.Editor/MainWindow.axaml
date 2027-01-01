@@ -1173,7 +1173,9 @@
               <TextBlock Text="{DynamicResource DecorSessionHelp}" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
             <StackPanel x:Name="DecorEncounterFields" IsVisible="False" IsEnabled="False" Spacing="6">
-              <TextBlock Text="{DynamicResource PresetPatrolDistance}" FontSize="11" TextWrapping="Wrap"/>
+              <Button x:Name="DecorEncounterRoute" Content="{DynamicResource DecorRouteEdit}" Click="OnDecorEncounterRouteClick" HorizontalAlignment="Stretch"/>
+              <TextBlock x:Name="DecorEncounterRouteSummary" Text="{DynamicResource DecorRouteLegacy}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBlock x:Name="DecorEncounterDistanceLabel" Text="{DynamicResource PresetPatrolDistance}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="DecorEncounterDistance" Text="120" MaxLength="20"/>
               <TextBlock Text="{DynamicResource DecorEncounterApproach}" FontSize="11" TextWrapping="Wrap"/>
               <TextBox x:Name="DecorEncounterSpeed" Text="100" MaxLength="20"/>

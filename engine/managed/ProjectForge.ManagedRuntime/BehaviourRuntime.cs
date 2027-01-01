@@ -776,6 +776,15 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
         EnqueueDiagnostic(Guid.Empty, entity, type, "Constructor", error);
     }
 
+    /// <summary>Record a bounded host configuration warning for a live binding without faulting or disabling it.</summary>
+    public void RecordConfigurationWarning(Guid binding,string message)
+    {
+        VerifyAccess();
+        if(Find(binding) is not {} entry)return;
+        _revision++;
+        EnqueueDiagnostic(entry.Id,entry.Behaviour.Entity.Id,entry.Behaviour.GetType(),"Configuration",new InvalidOperationException(message));
+    }
+
     /// <summary>Changes enable state; faulted instances stay quarantined until destroyed.</summary>
     public bool SetEnabled(Guid binding, bool enabled)
     {

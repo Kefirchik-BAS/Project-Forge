@@ -124,6 +124,8 @@ internal sealed class ObjectArrayWindow : Window
         _preview.ItemsSource = review.Rows;
         _apply.IsEnabled = review.CanApply;
         _status.Text = review.Error is null ? EditorLocalization.Format("ObjectArrayCount", _selection.Count, review.Rows.Length) : T(review.Error);
+        if(review.CanApply&&_scene.Entities.Any(e=>_selection.Contains(e.Id)&&EncounterCopyPolicy.HasOutput(e)))
+            _status.Text+=" "+T("EncounterCopyOutputCleared");
         RenderScheme(review);
     }
 

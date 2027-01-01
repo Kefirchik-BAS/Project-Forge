@@ -209,18 +209,20 @@ public partial class MainWindow
         await ProjectService.SaveSceneGraphAsync(project,scene,authored,saved.Digest);
         if(!sceneBefore.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath)))throw new Exception("Dialogue graph changed scene/HUD file.");
         // One actual native world: approach the author-selected zone, use HUD then key, and leave the terminal.
-        using var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,
-            scene.Entities.Single(e=>e.Id==player.Id),180,SceneMovementKeys.Read(scene),graph:compiled,hud:SceneHud.Read(scene));
-        world.SetPreviewFocus(true);world.SetPaused(true);
-        if(world.IsHudVisible(caption.Id)||world.QueueHudClick(a.Id))throw new Exception("Dialogue was active on distant new world.");
-        world.SetMovementKey(3,true);for(int i=0;i<40;i++)world.Step();world.SetMovementKey(3,false);
-        if(!world.IsHudVisible(caption.Id)||!world.QueueHudClick(a.Id))throw new Exception("Player did not reach available dialogue zone.");
-        world.Step();
-        if(world.SessionState.Read(key)!=1||world.IsHudVisible(b.Id)||world.QueueHudClick(b.Id))throw new Exception("Native HUD branch failed.");
-        world.SetGraphKey("E",true);world.Step();world.SetGraphKey("E",false);
-        if(world.SessionState.Read(key)!=3||world.IsHudVisible(a.Id)||world.IsHudVisible(b.Id))throw new Exception("Native terminal did not disable choices.");
-        world.SetMovementKey(3,true);for(int i=0;i<50;i++)world.Step();world.SetMovementKey(3,false);
-        if(world.IsHudVisible(caption.Id)||world.SessionState.Read(key)!=3)throw new Exception("Leaving native zone did not preserve ending.");
+        using (var world=EngineRuntimeService.StartScene(Path.GetDirectoryName(project.ProjectFilePath)!,scene.Entities,
+            scene.Entities.Single(e=>e.Id==player.Id),180,SceneMovementKeys.Read(scene),graph:compiled,hud:SceneHud.Read(scene)))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);
+            if(world.IsHudVisible(caption.Id)||world.QueueHudClick(a.Id))throw new Exception("Dialogue was active on distant new world.");
+            world.SetMovementKey(3,true);for(int i=0;i<40;i++)world.Step();world.SetMovementKey(3,false);
+            if(!world.IsHudVisible(caption.Id)||!world.QueueHudClick(a.Id))throw new Exception("Player did not reach available dialogue zone.");
+            world.Step();
+            if(world.SessionState.Read(key)!=1||world.IsHudVisible(b.Id)||world.QueueHudClick(b.Id))throw new Exception("Native HUD branch failed.");
+            world.SetGraphKey("E",true);world.Step();world.SetGraphKey("E",false);
+            if(world.SessionState.Read(key)!=3||world.IsHudVisible(a.Id)||world.IsHudVisible(b.Id))throw new Exception("Native terminal did not disable choices.");
+            world.SetMovementKey(3,true);for(int i=0;i<50;i++)world.Step();world.SetMovementKey(3,false);
+            if(world.IsHudVisible(caption.Id)||world.SessionState.Read(key)!=3)throw new Exception("Leaving native zone did not preserve ending.");
+        }
         await VerifyStagedQuestAsync(root);
         await VerifyEncounterAnimationAsync(root);
     }

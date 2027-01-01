@@ -17869,6 +17869,62 @@ public partial class MainWindow
         var encounterSaved=await _projectService.LoadMainSceneAsync(project);
         if(SceneDecorBehaviour.Read(encounterSaved.Entities.Single(e=>e.Id==spin.Id))!=encounter)
             throw new Exception("Encounter scene did not reload");
+
+        // Use the real inspector entry point and modal route window. Local edits never save the scene.
+        async Task<EncounterRouteWindow> OpenRoute()
+        {
+            OnDecorEncounterRouteClick(DecorEncounterRoute,new RoutedEventArgs());
+            for(int i=0;i<200;i++)
+            {
+                if(OwnedWindows.OfType<EncounterRouteWindow>().SingleOrDefault(w=>w.IsVisible) is {} window)return window;
+                await Task.Delay(20);
+            }
+            throw new Exception("NPC route editor did not open.");
+        }
+        static T RouteControl<T>(EncounterRouteWindow window,string name) where T:Control=>
+            window.GetLogicalDescendants().OfType<T>().Single(c=>c.Name==name);
+        async Task RouteClosed(EncounterRouteWindow window)
+        {
+            for(int i=0;i<200;i++){if(!window.IsVisible&&IsEnabled)return;await Task.Delay(20);}
+            throw new Exception("NPC route editor did not close.");
+        }
+        var routeBytes=File.ReadAllBytes(encounterAfter.SceneFilePath);
+        var routeWindow=await OpenRoute();
+        RouteControl<Button>(routeWindow,"EncounterRouteCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await RouteClosed(routeWindow);
+        if(!ReferenceEquals(encounterAfter,_currentScene)||_encounterRoute!=""||!File.ReadAllBytes(encounterAfter.SceneFilePath).SequenceEqual(routeBytes))
+            throw new Exception("Cancelling route editor changed authored state.");
+        routeWindow=await OpenRoute();
+        RouteControl<TextBox>(routeWindow,"EncounterRouteX").Text="-80";
+        RouteControl<TextBox>(routeWindow,"EncounterRouteY").Text="60";
+        var routeAdd=RouteControl<Button>(routeWindow,"EncounterRouteAdd");
+        var routeUse=RouteControl<Button>(routeWindow,"EncounterRouteApply");
+        for(int i=0;i<200&&(!routeAdd.IsEnabled||routeUse.IsEnabled);i++)await Task.Delay(20);
+        if(!routeAdd.IsEnabled||routeUse.IsEnabled)throw new Exception("Uncommitted route coordinates were not protected.");
+        routeAdd.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RouteControl<ComboBox>(routeWindow,"EncounterRouteMode").SelectedIndex=0;
+        for(int i=0;i<200&&!routeUse.IsEnabled;i++)await Task.Delay(20);
+        if(!routeUse.IsEnabled)throw new Exception("Valid 2D route could not be used.");
+        await Task.Delay(100);CaptureTestWindow(routeWindow,"npc-patrol-route");
+        routeUse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await RouteClosed(routeWindow);
+        for(int i=0;i<200&&_encounterRoute!="120,0;-80,60";i++)await Task.Delay(20);
+        if(!ReferenceEquals(encounterAfter,_currentScene)||_encounterRoute!="120,0;-80,60"||_encounterRoutePingPong||
+            DecorEncounterDistance.IsVisible||!File.ReadAllBytes(encounterAfter.SceneFilePath).SequenceEqual(routeBytes))
+            throw new Exception("Route choice was not an inspector-only preview.");
+        OnDecorBehaviourClick(ApplyDecor,new RoutedEventArgs());
+        var routeScene=_currentScene!;
+        var routeActor=routeScene.Entities.Single(e=>e.Id==spin.Id);
+        if(SceneDecorBehaviour.Read(routeActor)!=(encounter!.Value with{Route="120,0;-80,60",RoutePingPong=false})||
+            routeActor.Components.Single(c=>c.TypeId==SceneDecorBehaviour.TypeId).SchemaVersion!=8||
+            !File.ReadAllBytes(encounterAfter.SceneFilePath).SequenceEqual(routeBytes))
+            throw new Exception("Route authoring changed unrelated settings or auto-saved.");
+        await _projectService.SaveSceneAsync(project,routeScene);
+        if(SceneDecorBehaviour.Read((await _projectService.LoadMainSceneAsync(project)).Entities.Single(e=>e.Id==spin.Id))!=SceneDecorBehaviour.Read(routeActor))
+            throw new Exception("Authored route did not survive re-open.");
+        MoveHistory(false);
+        if(!ReferenceEquals(encounterAfter,_currentScene)||_encounterRoute!=""||!DecorEncounterDistance.IsVisible)
+            throw new Exception("Route change was not one undo.");
         MoveHistory(false);
         if(!ReferenceEquals(encounterBefore,_currentScene)||_history.CanUndo)throw new Exception("Encounter authoring not one Undo");
     }
@@ -17886,6 +17942,22 @@ public partial class MainWindow
             (encounter with{StopDistance=180}).IsValid||(encounter with{StateKey=encounter.ActivationKey}).IsValid||
             MechanicPreset.All.Single(p=>p.Id=="Encounter").CreateDecoration(80,90,encounter)!=(encounter with{Rate=80,Amplitude=90}))
             throw new Exception("Encounter schema, key roles or ready settings");
+        var route=EncounterPatrolRoute.Format([new ProjectForge.ManagedRuntime.EncounterPatrolPoint(-50,0),new(0,50),new(50,0)]);
+        var routed=encounter with{Route=route,RoutePingPong=true};
+        var routeEntity=routed.Write(encounterEntity);
+        var routeReload=System.Text.Json.JsonSerializer.Deserialize<ForgeSceneEntity>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(routeEntity))!;
+        if(route!="-50,0;0,50;50,0"||SceneDecorBehaviour.Read(routeReload)!=routed||
+            routeReload.Components.Single().SchemaVersion!=8||
+            SceneDecorBehaviour.Read(encounterEntity)!=encounter||encounterEntity.Components.Single().SchemaVersion!=7||
+            !EncounterPatrolRoute.TryParse(route,out var points)||points.Length!=3||EncounterPatrolRoute.Format(points)!=route||
+            (routed with{Route=""}).IsValid||(routed with{Route="0,0"}).IsValid||
+            (routed with{Route="1,0;1,0"}).IsValid||(routed with{Route="+1,0"}).IsValid)
+            throw new Exception("Encounter route version, canonical equality or validation incorrect.");
+        var routeComponent=routeReload.Components.Single();
+        routeComponent.Data["route_points"]=System.Text.Json.JsonSerializer.SerializeToElement(new[]{new{x=1.5,y=0}});
+        try{_=SceneDecorBehaviour.Read(routeReload);throw new Exception("Encounter route accepted fractional point.");}
+        catch(InvalidDataException){}
+
     }
 
     /// <summary>Flush an exact nested checkpoint for timeout diagnosis without changing the tested operation.</summary>
@@ -25293,13 +25365,21 @@ public partial class MainWindow
             EditorLocalization.Apply("ru");
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-authoring")
             {
-                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_SESSION_DEFAULTS")=="true")
-                    await TraceSmokeStageAsync(nameof(VerifyEditedAdventureExportAsync),()=>VerifyEditedAdventureExportAsync(root));
-                await TraceSmokeStageAsync(nameof(VerifyPrototypeShapeCreationAsync),()=>VerifyPrototypeShapeCreationAsync(root));
-                await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync),()=>VerifyExportReadinessAsync(root));
-                await TraceSmokeStageAsync(nameof(VerifyGameZoneAuthoringAsync),()=>VerifyGameZoneAuthoringAsync(root));
-                await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync),()=>VerifyCollectibleRecipeAsync(root,guidedOnly:true));
-                await TraceSmokeStageAsync(nameof(VerifyHudReuseAsync),()=>VerifyHudReuseAsync(root));
+                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_AUTHORING")!="false")
+                {
+                    if(Environment.GetEnvironmentVariable("FORGE_STUDIO_SESSION_DEFAULTS")=="true")
+                        await TraceSmokeStageAsync(nameof(VerifyEditedAdventureExportAsync),()=>VerifyEditedAdventureExportAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyPrototypeShapeCreationAsync),()=>VerifyPrototypeShapeCreationAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync),()=>VerifyExportReadinessAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyGameZoneAuthoringAsync),()=>VerifyGameZoneAuthoringAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync),()=>VerifyCollectibleRecipeAsync(root,guidedOnly:true));
+                    await TraceSmokeStageAsync(nameof(VerifyHudReuseAsync),()=>VerifyHudReuseAsync(root));
+                }
+                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_NPC")=="true")
+                {
+                    await TraceSmokeStageAsync(nameof(VerifyEncounterCopyAndRuntimeAsync),()=>VerifyEncounterCopyAndRuntimeAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyDecorBehavioursAsync),()=>VerifyDecorBehavioursAsync(root));
+                }
                 result=0;
                 return;
             }
