@@ -739,6 +739,10 @@ public partial class MainWindow
                     throw new Exception("Saved sprite arrangement lost exact path, count, shape or missing asset guard.");
                 Field<TextBox>(sets,"SpriteBatchTemplateName").Text="ряд квадратов";
                 await Until(()=>!Field<Button>(sets,"SpriteBatchTemplateSave").IsEnabled,"Duplicate set name could overwrite.");
+                await Until(()=>savedList.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==savedTemplate.Name&&x.IsEffectivelyVisible)&&
+                    Field<ListBox>(sets,"SpriteBatchTemplatePaths").GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text==square&&x.IsEffectivelyVisible),
+                    "Saved sprite arrangement name or path not rendered.");
+                await Task.Delay(150);
                 CaptureTestWindow(sets,"studio-group-dashboard-sprite-set");
                 Click(Field<Button>(sets,"SpriteBatchTemplateClose"));
                 await Until(()=>!sets.IsVisible,"Saved-set dialog did not close.");
