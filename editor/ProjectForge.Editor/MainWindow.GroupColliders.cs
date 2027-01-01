@@ -4,24 +4,25 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    /// <summary>Group creation is separate from changing existing collider/physics parameters.</summary>
+    /// <summary>Expose creation and sprite fitting without mixing them with arbitrary physics parameters.</summary>
     private void RefreshGroupColliderActions(bool group, bool editable)
     {
         bool missing = group && _currentScene is { } scene &&
             scene.Entities.Any(entity => IsSelected(entity.Id) && !entity.Components.Any(c => c.TypeId == SceneBox2D.TypeId));
-        GroupColliderButton.IsVisible = group && missing;
-        GroupColliderButton.IsEnabled = GroupColliderMenu.IsEnabled = editable && missing;
         bool present=group&&_currentScene is {} current&&current.Entities.Any(entity=>IsSelected(entity.Id)&&entity.Components.Any(c=>c.TypeId==SceneBox2D.TypeId));
+        GroupColliderButton.IsVisible=group&&(missing||present);
+        GroupColliderButton.IsEnabled=GroupColliderMenu.IsEnabled=editable&&(missing||present);
         GroupColliderRemoveButton.IsVisible=present;
         GroupColliderRemoveButton.IsEnabled=GroupColliderRemoveMenu.IsEnabled=editable&&present;
     }
 
-    /// <summary>Evaluate the same exact target group and asset snapshots before committing newly created boxes.</summary>
+    /// <summary>Evaluate the same target group and asset snapshots before creating or individually fitting rectangles.</summary>
     private async void OnGroupColliderClick(object? sender, RoutedEventArgs args)
     {
-        if (!TryGroupEditTargets(out var project, out var scene, out var selected) ||
+        if (!CanUseSceneSelectionSets() || !TryGroupEditTargets(out var project, out var scene, out var selected) ||
             _runtimeService is not null || _boundPreviewBusy || _bindingBusy || _hierarchyDrag is not null ||
-            _isPanning || _placementAsset is not null || _spritePickerMode || _dockPointer is not null || _importingSprites) return;
+            _isPanning || _placementAsset is not null || _prefabPlacement is not null || _spritePickerMode || _dockPointer is not null ||
+            _brushStroke is not null || _eraseOperation is not null || _importingSprites) return;
         if (selected.Length > GroupColliderPlan.Limit)
         { SetStatus(EditorLocalization.Get("GroupColliderInvalid"), warning: true); return; }
         var ids = selected.Select(e => e.Id).ToHashSet();
@@ -30,7 +31,8 @@ public partial class MainWindow
         bool ScopeValid() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
             ids.SetEquals(SelectedIds()) && locked.SetEquals(_fixedObjects) && hidden.SetEquals(_hiddenObjects) &&
             !_saving && !_switching && !_dragEntityId.HasValue && _marquee is null && _hierarchyDrag is null &&
-            !_isPanning && _placementAsset is null && !_spritePickerMode && _dockPointer is null && !_importingSprites &&
+            !_isPanning && _placementAsset is null && _prefabPlacement is null && !_spritePickerMode && _dockPointer is null &&
+            _brushStroke is null && _eraseOperation is null && !_importingSprites &&
             _runtimeService is null && !_boundPreviewBusy && !_bindingBusy;
         async Task<GroupColliderReview> Inspect(GroupColliderRequest request, CancellationToken token)
         {
@@ -42,17 +44,21 @@ public partial class MainWindow
         _confirming = true;
         try
         {
-            var review = await new GroupColliderWindow(selected.Length, Inspect).ShowDialog<GroupColliderReview?>(this);
+            var initialScope=selected.All(e=>SceneBox2D.Read(e).HasValue)?GroupColliderScope.Existing:GroupColliderScope.Missing;
+            var review = await new GroupColliderWindow(selected.Length, Inspect, initialScope).ShowDialog<GroupColliderReview?>(this);
             if (review is null) return;
             var current = await Inspect(review.Request, CancellationToken.None);
             if (!ScopeValid() || !current.CanApply || !review.Rows.SequenceEqual(current.Rows))
             { SetStatus(EditorLocalization.Get("GroupColliderChanged"), warning: true); return; }
             var next = GroupColliderPlan.Apply(scene, current);
             if (ReferenceEquals(next, scene)) return;
+            ProjectService.ValidateLinkedPrefabScene(next.Entities);
             RememberScene();
             _currentScene = next;
             RefreshHierarchy(selectionIds: selected.Select(e => e.Id).ToArray());
-            SetStatus(EditorLocalization.Format("GroupColliderDone", current.Rows.Count(row => row.Box.HasValue)));
+            int added=current.Rows.Count(row=>row.Box.HasValue&&!row.Existing),fitted=current.Rows.Count(row=>row.Box.HasValue&&row.Existing);
+            SetStatus(current.Request.Scope==GroupColliderScope.Missing?EditorLocalization.Format("GroupColliderDone",added):
+                EditorLocalization.Format("GroupColliderRefitDone",added,fitted));
         }
         catch (Exception error) { ReportError(EditorLocalization.Get("GroupColliderTitle"), error); }
         finally { _confirming = false; }

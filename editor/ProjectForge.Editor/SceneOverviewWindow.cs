@@ -8,8 +8,18 @@ using Avalonia.Media;
 
 namespace ProjectForge.Editor;
 
+/// <summary>Independent roles derived from the authored components, not names or runtime behavior.</summary>
+[Flags]
+internal enum SceneOverviewRole
+{
+    All=0,Player=1,Camera=2,SolidCollider=4,Trigger=8,PhysicsBody=16,Sprite=32,Animation=64,Behaviour=128,
+    Light=256,Particles=512,CSharp=1024
+}
 /// <summary>One authored object origin and its exact selection identity; not a collision or visual outline.</summary>
-internal sealed record SceneOverviewPoint(Guid Id,string Name,Point Origin,bool Hidden,bool Locked,bool Enabled,bool Collider,bool Player,bool Camera);
+internal sealed record SceneOverviewPoint(Guid Id,string Name,Point Origin,bool Hidden,bool Locked,bool Enabled,bool Collider,bool Player,bool Camera,SceneOverviewRole Roles=SceneOverviewRole.All)
+{
+    internal bool HasRole(SceneOverviewRole role)=>role==SceneOverviewRole.All||Roles.HasFlag(role);
+}
 internal sealed record SceneOverviewTileRegion(Rect Bounds,int Count,int Solid);
 internal sealed record SceneOverviewChoice(Point Center,Guid? SelectId,Guid[]? SelectIds=null,Rect? FitBounds=null,ViewportBookmark? Bookmark=null);
 internal sealed record SceneOverviewSnapshot(SceneOverviewPoint[] Points,SceneOverviewTileRegion[] Tiles,Rect World,Rect Viewport);
@@ -23,8 +33,29 @@ internal static class SceneOverviewPlan
         var points=scene.Entities.Select(e=>
         {
             var pose=ForgeSceneTransform2D.Read(e);
+            var box=SceneBox2D.Read(e);
+            var roles=SceneOverviewRole.All;
+            if(e.Id==player)roles|=SceneOverviewRole.Player;
+            if(e.Id==camera)roles|=SceneOverviewRole.Camera;
+            if(box is {} collider)
+            {
+                roles|=collider.IsTrigger?SceneOverviewRole.Trigger:SceneOverviewRole.SolidCollider;
+                if(collider.Dynamic||collider.Moving||collider.Platformer||collider.OneWay)roles|=SceneOverviewRole.PhysicsBody;
+            }
+            // The scene loader already validates component data. Inspect identities in one pass, without decoding animation frames.
+            foreach(var component in e.Components)
+                roles|=component.TypeId switch
+                {
+                    "forge.sprite2d"=>SceneOverviewRole.Sprite,
+                    SceneSpriteAnimation.TypeId=>SceneOverviewRole.Animation,
+                    SceneDecorBehaviour.TypeId=>SceneOverviewRole.Behaviour,
+                    SceneLighting2D.TypeId=>SceneOverviewRole.Light,
+                    SceneParticleEmitter.TypeId=>SceneOverviewRole.Particles,
+                    SceneCSharpBehaviour.TypeId=>SceneOverviewRole.CSharp,
+                    _=>SceneOverviewRole.All
+                };
             return new SceneOverviewPoint(e.Id,e.Name,new Point(pose.PositionX,pose.PositionY),hidden.Contains(e.Id),locked.Contains(e.Id),
-                e.Enabled,SceneBox2D.Read(e).HasValue,e.Id==player,e.Id==camera);
+                e.Enabled,box.HasValue,e.Id==player,e.Id==camera,roles);
         }).Where(p=>double.IsFinite(p.Origin.X)&&double.IsFinite(p.Origin.Y)).ToArray();
         var tileMap=SceneTileMap.Read(scene);
         // Summaries preserve occupied bounds and counts. Coarsen highly dispersed maps so drawing stays bounded.
@@ -199,6 +230,9 @@ internal sealed class SceneOverviewWindow:Window
     private readonly SceneOverviewMap _map;
     private readonly TextBox _search=new(){Name="SceneOverviewSearch",MaxLength=256};
     private readonly ComboBox _filter=new(){Name="SceneOverviewFilter",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private static readonly SceneOverviewRole[] Roles=Enum.GetValues<SceneOverviewRole>();
+    private readonly ComboBox _role=new(){Name="SceneOverviewRole",HorizontalAlignment=HorizontalAlignment.Stretch};
+    private readonly Button _selectFound=new(){Name="SceneOverviewSelectFound",HorizontalAlignment=HorizontalAlignment.Stretch,IsEnabled=false};
     private readonly ListBox _list=new(){Name="SceneOverviewObjects"};
     private readonly TextBlock _count=new(){Name="SceneOverviewCount",TextWrapping=TextWrapping.Wrap,FontSize=11};
     private readonly TextBlock _destination=new(){Name="SceneOverviewDestination",TextWrapping=TextWrapping.Wrap};
@@ -213,7 +247,7 @@ internal sealed class SceneOverviewWindow:Window
     private Rect? _region;
     private Guid[] _regionIds=[];
     private string _shownQuery="";
-    private int _shownFilter;
+    private int _shownFilter,_shownRole;
     private bool _refreshing;
     private static string T(string key)=>EditorLocalization.Get(key);
     internal SceneOverviewWindow(SceneOverviewSnapshot snapshot,Guid? selected,ViewportBookmark[]? bookmarks=null,bool bookmarksUnavailable=false)
@@ -223,13 +257,18 @@ internal sealed class SceneOverviewWindow:Window
         _search.PlaceholderText=T("SceneOverviewSearchHint");
         _filter.ItemsSource=new[]{"SceneOverviewAll","SceneOverviewVisible","SceneOverviewHidden","SceneOverviewDisabled","SceneOverviewColliders"}.Select(T).ToArray();
         _filter.SelectedIndex=0;
+        _role.ItemsSource=Roles.Select(role=>EditorLocalization.Format("SceneOverviewRoleCount",T("SceneOverviewRole"+role),snapshot.Points.Count(p=>p.HasRole(role)))).ToArray();
+        _role.SelectedIndex=0;
+        ToolTip.SetTip(_role,T("SceneOverviewRoleHelp"));
+        ToolTip.SetTip(_selectFound,T("SceneOverviewSelectFoundHelp"));
         _list.ItemTemplate=new FuncDataTemplate<SceneOverviewPoint>((p,_)=>
         {
             if(p is null)return null;
-            return new StackPanel{Spacing=3,Margin=new Thickness(3),Children={
+            var row=new StackPanel{Spacing=3,Margin=new Thickness(3),Children={
                 new TextBlock{Text=p.Name,TextWrapping=TextWrapping.Wrap,FontWeight=FontWeight.SemiBold},
                 new TextBlock{Text=EditorLocalization.Format("SceneOverviewPosition",p.Origin.X,p.Origin.Y)+" · "+State(p),FontSize=11,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=p.Id.ToString("D"),FontSize=10,Opacity=.7,TextWrapping=TextWrapping.Wrap}}};
+            if(p.Roles!=SceneOverviewRole.All)ToolTip.SetTip(row,string.Join(" · ",Roles.Where(role=>role!=SceneOverviewRole.All&&p.HasRole(role)).Select(role=>T("SceneOverviewRole"+role))));return row;
         });
         // Coordinates are independent from object filters and remain drafts until their explicit navigation command.
         var cx=new TextBox{Name="SceneOverviewExactX",Text=snapshot.Viewport.Center.X.ToString("0.########",CultureInfo.InvariantCulture),MaxLength=24};
@@ -274,9 +313,12 @@ internal sealed class SceneOverviewWindow:Window
             Content=new StackPanel{Spacing=5,Children={coordinateRow,exactStatus,exact,
                 new TextBlock{Text=T("SceneOverviewSavedViews"),FontWeight=FontWeight.SemiBold},bookmarkList,bookmarkInfo,bookmarkGo}}};
         ReviewExact();ReviewBookmark();
-        var objects=new Grid{RowDefinitions=new("Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
-        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(navigation,2);objects.Children.Add(navigation);
-        Grid.SetRow(_list,3);objects.Children.Add(_list);Grid.SetRow(_count,4);objects.Children.Add(_count);
+        var roleLabel=new TextBlock{Text=T("SceneOverviewRoleLabel"),FontSize=11,Opacity=.85};
+        var roleFilter=new StackPanel{Spacing=3,Children={roleLabel,_role}};
+        var objects=new Grid{RowDefinitions=new("Auto,Auto,Auto,Auto,*,Auto,Auto"),RowSpacing=5,Children={_search}};
+        Grid.SetRow(_filter,1);objects.Children.Add(_filter);Grid.SetRow(roleFilter,2);objects.Children.Add(roleFilter);
+        Grid.SetRow(navigation,3);objects.Children.Add(navigation);Grid.SetRow(_list,4);objects.Children.Add(_list);
+        Grid.SetRow(_count,5);objects.Children.Add(_count);Grid.SetRow(_selectFound,6);objects.Children.Add(_selectFound);
         var mapBody=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=6};
         _regionMode.Content=T("SceneOverviewRegionMode");
         ToolTip.SetTip(_regionMode,T("SceneOverviewRegionHelp"));
@@ -294,7 +336,8 @@ internal sealed class SceneOverviewWindow:Window
         var cancel=new Button{Name="SceneOverviewCancel",Content=T("Cancel"),IsCancel=true};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_fit,_select,_move}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
-        _search.TextChanged+=(_,_)=>Filter();_filter.SelectionChanged+=(_,_)=>Filter();
+        _search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Filter();};
+        _filter.SelectionChanged+=(_,_)=>Filter();_role.SelectionChanged+=(_,_)=>Filter();
         _list.SelectionChanged+=(_,_)=>{
             if(_refreshing||_list.SelectedItem is not SceneOverviewPoint p)return;
             if(_regionMode.IsChecked==true)
@@ -315,7 +358,17 @@ internal sealed class SceneOverviewWindow:Window
             try{_list.SelectedItem=null;}finally{_refreshing=false;}
             ReviewRegion();RefreshTarget();
         };
-        bool CurrentFilter()=>_shownQuery==(_search.Text?.Trim()??"")&&_shownFilter==_filter.SelectedIndex;
+        bool CurrentFilter()=>_shownQuery==(_search.Text?.Trim()??"")&&_shownFilter==_filter.SelectedIndex&&_shownRole==_role.SelectedIndex;
+        _selectFound.Click+=(_,_)=>{
+            if(!CurrentFilter()){Filter();return;}
+            if(_visible.Length is <1 or >RegionSelectionLimit)return;
+            var ids=_visible.Select(p=>p.Id).ToArray();
+            if(ids.Distinct().Count()!=ids.Length)return;
+            // Deliberately keep the existing zoom; center on the entire filtered result, not a stale map region.
+            var center=new Point((_visible.Min(p=>p.Origin.X)+_visible.Max(p=>p.Origin.X))/2,
+                (_visible.Min(p=>p.Origin.Y)+_visible.Max(p=>p.Origin.Y))/2);
+            Close(new SceneOverviewChoice(center,null,ids));
+        };
         cancel.Click+=(_,_)=>Close(null);
         _fit.Click+=(_,_)=>{
             if(!CurrentFilter()){Filter();return;}
@@ -337,21 +390,25 @@ internal sealed class SceneOverviewWindow:Window
     {
         var states=new List<string>();
         if(p.Hidden)states.Add(T("SceneOverviewHidden"));if(p.Locked)states.Add(T("SceneOverviewLocked"));
-        if(!p.Enabled)states.Add(T("SceneOverviewDisabled"));if(p.Collider)states.Add(T("SceneOverviewCollider"));
+        if(!p.Enabled)states.Add(T("SceneOverviewDisabled"));if(p.Collider)states.Add(T(p.HasRole(SceneOverviewRole.Trigger)?"SceneOverviewRoleTrigger":"SceneOverviewCollider"));
         if(p.Player)states.Add(T("SceneOverviewPlayer"));if(p.Camera)states.Add(T("SceneOverviewCamera"));
         return states.Count==0?T("SceneOverviewNormal"):string.Join(" · ",states);
     }
     /// <summary>Search exact IDs or names and filter the displayed points; total map extent stays fixed.</summary>
     private void Filter()
     {
-        string query=_search.Text?.Trim()??"";_shownQuery=query;_shownFilter=_filter.SelectedIndex;
+        string query=_search.Text?.Trim()??"";_shownQuery=query;_shownFilter=_filter.SelectedIndex;_shownRole=_role.SelectedIndex;
+        var role=_shownRole>=0&&_shownRole<Roles.Length?Roles[_shownRole]:SceneOverviewRole.All;
         _visible=_snapshot.Points.Where(p=>(query.Length==0||p.Name.Contains(query,StringComparison.CurrentCultureIgnoreCase)||p.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase))&&
-            (_filter.SelectedIndex switch{1=>p.Enabled&&!p.Hidden,2=>p.Hidden,3=>!p.Enabled,4=>p.Collider,_=>true})).ToArray();
+            p.HasRole(role)&&(_shownFilter switch{1=>p.Enabled&&!p.Hidden,2=>p.Hidden,3=>!p.Enabled,4=>p.Collider,_=>true})).ToArray();
         _refreshing=true;
         try{_list.ItemsSource=_visible;_list.SelectedItem=_id is {} id?_visible.FirstOrDefault(p=>p.Id==id):null;}
         finally{_refreshing=false;}
         if(_id.HasValue&&_list.SelectedItem is null){_target=null;_id=null;}
-        _count.Text=EditorLocalization.Format("SceneOverviewCount",_visible.Length,_snapshot.Points.Length,_snapshot.Tiles.Sum(r=>r.Count));
+        _count.Text=EditorLocalization.Format("SceneOverviewCount",_visible.Length,_snapshot.Points.Length,_snapshot.Tiles.Sum(r=>r.Count))+
+            (_visible.Length>RegionSelectionLimit?" · "+T("SceneOverviewRegionLimit"):"");
+        _selectFound.IsEnabled=_visible.Length is >=1 and <=RegionSelectionLimit;
+        _selectFound.Content=EditorLocalization.Format("SceneOverviewSelectFound",_visible.Length);
         ReviewRegion();RefreshTarget();
     }
     /// <summary>Store a pending destination and optional precise identity in the dialog only.</summary>

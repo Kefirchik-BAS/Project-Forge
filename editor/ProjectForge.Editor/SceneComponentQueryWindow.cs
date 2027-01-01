@@ -42,6 +42,31 @@ internal readonly record struct SceneQueryArea(SceneQueryAreaKind Kind,double X,
     }
 }
 
+/// <summary>One built-in filter recipe, composed only of existing stable component identifiers.</summary>
+internal sealed record SceneComponentQueryPreset(string Key,KeyValuePair<string,bool>[] Requirements)
+{
+    internal static SceneComponentQueryPreset[] All()
+    {
+        static KeyValuePair<string,bool> Has(string type)=>new(type,true);
+        static KeyValuePair<string,bool> Missing(string type)=>new(type,false);
+        const string sprite="forge.sprite2d",collider="forge.collider2d.box",material="forge.material2d",
+            animation="forge.sprite_animation2d",script="forge.csharp_behaviour2d",light="forge.point_light2d",
+            particles="forge.particle_emitter2d",region="forge.sprite_region2d";
+        return [
+            new("Clear",[]),
+            new("SpriteNoCollider",[Has(sprite),Missing(collider)]),
+            new("ColliderNoSprite",[Has(collider),Missing(sprite)]),
+            new("SpriteNoAnimation",[Has(sprite),Missing(animation)]),
+            new("SpriteNoMaterial",[Has(sprite),Missing(material)]),
+            new("Animated",[Has(animation)]),
+            new("Script",[Has(script)]),
+            new("Light",[Has(light)]),
+            new("Particles",[Has(particles)]),
+            new("Atlas",[Has(region)])
+        ];
+    }
+}
+
 /// <summary>Review authored components by stable type IDs, including unknown extension components.</summary>
 internal sealed class SceneComponentQueryWindow : Window
 {
@@ -73,6 +98,23 @@ internal sealed class SceneComponentQueryWindow : Window
         var search=new TextBox { PlaceholderText=T("HierarchySearch"), MaxLength=160 };
         ToolTip.SetTip(search,T("HierarchySearchHelp"));
         var filters=new StackPanel { Spacing=4 };
+        var presets=SceneComponentQueryPreset.All();
+        var presetList=new ComboBox{Name="ComponentQueryPresets",ItemsSource=presets.Select(p=>T("ComponentQueryPreset"+p.Key)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var presetApply=new Button{Name="ComponentQueryPresetUse",Content=T("ComponentQueryPresetUse")};
+        var presetDescription=new TextBlock{Name="ComponentQueryPresetDescription",FontSize=11,TextWrapping=TextWrapping.Wrap,Opacity=.85};
+        var presetRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5,Children={presetList}};
+        Grid.SetColumn(presetApply,1);presetRow.Children.Add(presetApply);
+        var presetSection=new StackPanel{Spacing=4,Children={new TextBlock{Text=T("ComponentQueryPresetTitle"),FontWeight=FontWeight.SemiBold},presetRow,presetDescription}};
+        void PresetDescription()
+        {
+            presetApply.IsEnabled=presetList.SelectedIndex>=0&&presetList.SelectedIndex<presets.Length;
+            if(!presetApply.IsEnabled){presetDescription.Text="";return;}
+            var preset=presets[presetList.SelectedIndex];
+            presetDescription.Text=(preset.Requirements.Length==0?T("ComponentQueryPresetClearHelp"):
+                string.Join(" · ",preset.Requirements.Select(r=>SceneSimilarSelectionWindow.ComponentLabel(r.Key)+": "+T(r.Value?"ComponentQueryHas":"ComponentQueryMissing"))))+
+                "\n"+T("ComponentQueryPresetPreserve");
+        }
+        presetList.SelectionChanged+=(_,_)=>PresetDescription();PresetDescription();
         var areaMode=new ComboBox { Name="ComponentQueryAreaMode",ItemsSource=new[]{T("ComponentQueryAreaNone"),
             T("ComponentQueryAreaRectangle"),T("ComponentQueryAreaCircle")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch };
         var coordinates=Enumerable.Range(0,4).Select(i=>new TextBox{Name="ComponentQueryAreaValue"+i,MaxLength=24,
@@ -107,7 +149,7 @@ internal sealed class SceneComponentQueryWindow : Window
         filters.Children.Add(areaSection);
         var requirements=new Dictionary<string,bool>(StringComparer.Ordinal);
         var counts=new Dictionary<string,TextBlock>();
-        var fields=new List<ComboBox>();
+        var fields=new Dictionary<string,ComboBox>(StringComparer.Ordinal);
         var choices=new[]{T("ComponentQueryAny"),T("ComponentQueryHas"),T("ComponentQueryMissing")};
         var mode=new ComboBox { ItemsSource=new[]{T("SimilarSceneApply"),T("ComponentQueryAdd"),T("ComponentQueryRemove")},
             SelectedIndex=0, HorizontalAlignment=HorizontalAlignment.Stretch };
@@ -136,6 +178,10 @@ internal sealed class SceneComponentQueryWindow : Window
         void Review()
         {
             if(resetting)return;
+            // Read the exact current control state, even before a queued selection event has arrived.
+            requirements.Clear();
+            foreach(var (type,field) in fields)
+                if(field.SelectedIndex is 1 or 2)requirements[type]=field.SelectedIndex==1;
             if(!TryArea(out var area))
             {
                 foreach(var label in counts.Values)label.Text="–";
@@ -165,15 +211,24 @@ internal sealed class SceneComponentQueryWindow : Window
             var field=new ComboBox { ItemsSource=choices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch };
             Avalonia.Automation.AutomationProperties.SetName(field,label);
             ToolTip.SetTip(title,type);
-            counts.Add(type,count); fields.Add(field);
-            field.SelectionChanged+=(_,_)=>{
-                if(field.SelectedIndex<=0)requirements.Remove(type);
-                else requirements[type]=field.SelectedIndex==1;
-                Review();
-            };
+            counts.Add(type,count); fields.Add(type,field);
+            field.SelectionChanged+=(_,_)=>Review();
             row.Children.Add(title);Grid.SetColumn(count,1);row.Children.Add(count);
             Grid.SetColumn(field,2);row.Children.Add(field);filters.Children.Add(row);
         }
+        presetApply.Click+=(_,_)=>{
+            if(presetList.SelectedIndex<0||presetList.SelectedIndex>=presets.Length)return;
+            var preset=presets[presetList.SelectedIndex];
+            if(preset.Requirements.Any(pair=>!fields.ContainsKey(pair.Key)))return;
+            resetting=true;
+            try
+            {
+                var wanted=preset.Requirements.ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
+                foreach(var (type,field) in fields)field.SelectedIndex=wanted.TryGetValue(type,out bool present)?(present?1:2):0;
+            }
+            finally{resetting=false;}
+            Review();
+        };
         // Change mode or recenter intentionally; never rewrite coordinates during an ordinary preview.
         void ResetArea()
         {
@@ -200,19 +255,21 @@ internal sealed class SceneComponentQueryWindow : Window
         foreach(var coordinate in coordinates)coordinate.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Review();};
         reset.Click+=(_,_)=>{
             resetting=true;
-            foreach(var field in fields)field.SelectedIndex=0;
+            foreach(var field in fields.Values)field.SelectedIndex=0;
+            presetList.SelectedIndex=0;
             requirements.Clear();search.Text="";areaMode.SelectedIndex=0;areaSection.IsExpanded=false;ResetArea();
             resetting=false;Review();
         };
         search.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Review();};
         scope.IsCheckedChanged+=(_,_)=>Review();exclude.IsCheckedChanged+=(_,_)=>Review();
         mode.SelectionChanged+=(_,_)=>Review();
-        apply.Click+=(_,_)=>{if(apply.IsEnabled)Close(result);};
+        apply.Click+=(_,_)=>{Review();if(apply.IsEnabled)Close(result);};
         cancel.Click+=(_,_)=>Close(null);
         var layout=new Grid { Margin=new Thickness(12),ColumnDefinitions=new("350,6,*"),RowDefinitions=new("*,Auto"),RowSpacing=8,ColumnSpacing=6 };
         layout.ColumnDefinitions[0].MinWidth=275;layout.ColumnDefinitions[2].MinWidth=260;
         var left=new Grid { RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=5 };
         left.Children.Add(scope);Grid.SetRow(exclude,1);left.Children.Add(exclude);
+        filters.Children.Insert(0,presetSection);
         var scroll=new ScrollViewer { Content=filters,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll,2);left.Children.Add(scroll);Grid.SetRow(reset,3);left.Children.Add(reset);
         layout.Children.Add(StudioDialog.Section(T("ComponentQueryTitle"),left));

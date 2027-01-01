@@ -124,6 +124,17 @@ public partial class MainWindow
             for(int i=0;i<100&&!OwnedWindows.OfType<SceneComponentQueryWindow>().Any(w=>w.IsVisible);i++)await Task.Delay(25);
             var query=OwnedWindows.OfType<SceneComponentQueryWindow>().Single(w=>w.IsVisible);
             T QueryField<T>(string name) where T:Control=>query.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==name);
+            var recipe=QueryField<ComboBox>("ComponentQueryPresets");
+            var recipeUse=QueryField<Button>("ComponentQueryPresetUse");
+            recipe.SelectedIndex=Array.FindIndex(SceneComponentQueryPreset.All(),p=>p.Key=="SpriteNoCollider");
+            Click(recipeUse);
+            if(!QueryField<ListBox>("ComponentQueryResults").Items.OfType<ForgeSceneEntity>().Select(e=>e.Id).SequenceEqual(new[]{c.Id})||
+                !QueryField<Button>("ComponentQueryApply").IsEnabled)throw new Exception("Ready query did not locate the exact sprite without collider.");
+            await Task.Delay(100);CaptureTestWindow(query,"studio-group-dashboard-component-query-presets");
+            recipe.SelectedIndex=Array.FindIndex(SceneComponentQueryPreset.All(),p=>p.Key=="ColliderNoSprite");Click(recipeUse);
+            if(!QueryField<ListBox>("ComponentQueryResults").Items.OfType<ForgeSceneEntity>().Select(e=>e.Id).SequenceEqual(new[]{a.Id,b.Id}))
+                throw new Exception("Ready query did not replace previous component requirements.");
+            recipe.SelectedIndex=0;Click(recipeUse);
             QueryField<Expander>("ComponentQueryAreaSection").IsExpanded=true;
             QueryField<ComboBox>("ComponentQueryAreaMode").SelectedIndex=2;
             QueryField<TextBox>("ComponentQueryAreaValue2").Text="-1";
@@ -338,7 +349,7 @@ public partial class MainWindow
         var scene=await _projectService.LoadMainSceneAsync(project);
         var a=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Стена"},new ForgeTransform2D(200,-100,0,1,1)),new SceneBox2D(32,32));
         var b=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Стена",Enabled=false},new ForgeTransform2D(-220,120,0,1,1));
-        var c=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,200,0,1,1));
+        var c=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,200,0,1,1)),new SceneBox2D(32,32,IsTrigger:true));
         var asset=PrototypeShapeAsset.Create(Path.GetDirectoryName(project.ProjectFilePath)!,PrototypeShape.TerrainBrick);
         var tileMap=new SceneTileMap(32,[new TileCell(-4,2,asset,true),new TileCell(17,0,asset,false,1)]);
         await _projectService.SaveSceneAsync(project,tileMap.Write(scene with{Entities=[a,b,c]}));await ShowProjectAsync(project);
@@ -534,6 +545,28 @@ public partial class MainWindow
                 store.Read().Digest!=viewSnapshot.Digest)throw new Exception("Map bookmark recall changed source scene, group or saved views.");
         }
         finally{_viewportBookmarksTestRoot=storedRoot;}
+        dialog=await Open();
+        try
+        {
+            var role=Field<ComboBox>(dialog,"SceneOverviewRole");
+            var list=Field<ListBox>(dialog,"SceneOverviewObjects");
+            var selectFound=Field<Button>(dialog,"SceneOverviewSelectFound");
+            role.SelectedIndex=Array.IndexOf(Enum.GetValues<SceneOverviewRole>(),SceneOverviewRole.Trigger);
+            await Until(()=>list.Items.OfType<SceneOverviewPoint>().Select(p=>p.Id).SequenceEqual(new[]{c.Id})&&selectFound.IsEnabled,"Map trigger filter was not exact.");
+            await Task.Delay(100);CaptureTestWindow(dialog,"studio-group-dashboard-map-trigger-filter");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=2;Click(selectFound);
+            await Until(()=>!selectFound.IsEnabled&&dialog.IsVisible,"Map role selection executed stale result.");
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=1;role.SelectedIndex=0;
+            Field<ComboBox>(dialog,"SceneOverviewFilter").SelectedIndex=4;
+            await Until(()=>list.Items.OfType<SceneOverviewPoint>().Select(p=>p.Id).SequenceEqual(new[]{a.Id,c.Id})&&selectFound.IsEnabled,"Map collider filter lost exact authored roles.");
+            await Task.Delay(100);CaptureTestWindow(dialog,"studio-group-dashboard-map-role-filter");
+            Click(selectFound);await Until(()=>!_confirming&&!dialog.IsVisible,"Map filtered group selection did not finish.");
+            if(!SelectedIds().ToHashSet().SetEquals(new[]{a.Id,c.Id})||_cameraZoom!=.75||_cameraOffset!=new Point(-75,-37.5)||
+                !ReferenceEquals(before,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||HasChanges||
+                !_hiddenObjects.Contains(b.Id)||!_fixedObjects.Contains(b.Id))
+                throw new Exception("Map batch role selection modified scene or protections.");
+        }
+        finally{if(dialog.IsVisible)dialog.Close(null);}
 
     }
 
@@ -965,7 +998,7 @@ public partial class MainWindow
         }
         var project=await _projectService.CreateAsync(root.FullName,"Комната");
         var scene=await _projectService.LoadMainSceneAsync(project);
-        var existing=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,0,0,1,1));
+        var existing=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Декор"},new ForgeTransform2D(0,0,0,1,1)),new SceneBox2D(40,20,OffsetX:170,OffsetY:-50));
         await _projectService.SaveSceneAsync(project,scene with{Entities=[existing]});await ShowProjectAsync(project);
         var before=_currentScene!;byte[] saved=File.ReadAllBytes(before.SceneFilePath);
         var menu=CreateViewportCreationMenu()??throw new Exception("Room creation menu unavailable.");
@@ -994,9 +1027,14 @@ public partial class MainWindow
             if(!apply.IsEnabled||!Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(expanded.Walls)||
                 !Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomFloor>().SequenceEqual(expanded.Floors)||
                 Field<Image>(dialog,"RoomLayoutWallMaterialPreview").Source is null||Field<Image>(dialog,"RoomLayoutFloorMaterialPreview").Source is null||
-                !(Field<TextBlock>(dialog,"RoomLayoutReport").Text??"").Contains(EditorLocalization.Format("RoomLayoutExisting",1,0)))
+                !(Field<TextBlock>(dialog,"RoomLayoutReport").Text??"").Contains(EditorLocalization.Format("RoomLayoutExisting",1,0))||Field<TextBlock>(dialog,"RoomLayoutCollisionReport").Text!=EditorLocalization.Format("RoomLayoutColliderSummary",1,1))
                 throw new Exception("Room creation preview differs from exact geometry.");
-            CaptureTestWindow(dialog,"studio-group-dashboard-room-layout");
+            await Task.Delay(100);CaptureTestWindow(dialog,"studio-group-dashboard-room-layout");
+            var showMaterials=Field<CheckBox>(dialog,"RoomLayoutShowMaterials");showMaterials.IsChecked=false;
+            await Task.Delay(80);CaptureTestWindow(dialog,"studio-group-dashboard-room-collider-diagram");
+            if(!apply.IsEnabled||!Field<ListBox>(dialog,"RoomLayoutWalls").Items.OfType<RoomWall>().SequenceEqual(expanded.Walls))
+                throw new Exception("Changing the room visual preview altered the exact geometry.");
+            showMaterials.IsChecked=true;
             Click(apply);await Until(()=>!_confirming&&!ReferenceEquals(before,_currentScene),"Room creation did not apply.");
         }
         finally{if(dialog.IsVisible)dialog.Close(null);}

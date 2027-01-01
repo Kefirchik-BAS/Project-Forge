@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
 using SkiaSharp;
 
 namespace ProjectForge.Editor;
@@ -8,10 +9,13 @@ namespace ProjectForge.Editor;
 public partial class MainWindow
 {
     /// <summary>Actual group inspector review, fitted/manual boxes, protected and existing components, exact history.</summary>
-    private async Task VerifyGroupColliderAsync(DirectoryInfo root)
+    private async Task VerifyGroupColliderAsync(DirectoryInfo root,bool includeRelated=true)
     {
-        await VerifyGroupColliderCopyAsync(root);
-        await VerifyGroupEffectCopyAsync(root);
+        if(includeRelated)
+        {
+            await VerifyGroupColliderCopyAsync(root);
+            await VerifyGroupEffectCopyAsync(root);
+        }
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetLogicalDescendants().OfType<T>().Single(x => x.Name == name);
@@ -41,13 +45,17 @@ public partial class MainWindow
         var crop = SceneSpriteRegion.Write(Sprite("Atlas"), new TileSourceRect(8, 4, 8, 8));
         var plain = Make("Plain");
         var animated = new SceneSpriteAnimation([asset, alternate], 8, true).Write(Sprite("Animated"));
-        var oldTrigger = new SceneBox2D(30, 14, Layer: 2, CollidesWith: 7, IsTrigger: true, TriggerAction: 6);
+        var oldTrigger = new SceneBox2D(30,14,OffsetX:5,OffsetY:-2,Layer:2,CollidesWith:7,IsTrigger:true,TriggerAction:6);
         var existing = SceneBox2D.Write(Sprite("Existing trigger"), oldTrigger);
-        var dynamic = SceneBox2D.Write(Sprite("Existing dynamic"), new SceneBox2D(10, 11, Dynamic: true));
+        var dynamicBox=new SceneBox2D(10,11,OffsetX:-3,Layer:3,CollidesWith:9,Dynamic:true,Friction:.7,
+            LinearDamping:.2,InitialVelocityX:4,InitialAngularVelocity:1);
+        // Collider remains between sprite and crop components, exercising exact slot retention.
+        var dynamic=SceneSpriteRegion.Write(SceneBox2D.Write(Sprite("Existing dynamic"),dynamicBox),new TileSourceRect(8,4,8,8));
+        var masked=SceneBox2D.Write(Sprite("Masked"),new SceneBox2D(31,18,"1"+new string('0',1023)));
         var hidden = Sprite("Hidden"); var locked = Sprite("Locked"); var unrelated = Sprite("Unrelated");
         string prefab = await _projectService.CreatePrefabAsync(project, "Collider linked", Sprite("Linked"));
         var linked = await _projectService.InstantiateLinkedPrefabAsync(project, prefab);
-        await _projectService.SaveSceneAsync(project, scene with { Entities = [whole, crop, plain, animated, existing, dynamic, hidden, locked, unrelated, linked] });
+        await _projectService.SaveSceneAsync(project, scene with { Entities = [whole, crop, plain, animated, existing, dynamic, hidden, locked, unrelated, linked, masked] });
         await ShowProjectAsync(project);
         var before = _currentScene!;
         _hiddenObjects.Add(hidden.Id); _fixedObjects.Add(locked.Id);
@@ -173,10 +181,63 @@ public partial class MainWindow
                 !ReferenceEquals(Entity(unrelated.Id), before.Entities.Single(e => e.Id == unrelated.Id)) ||
                 !Entity(crop.Id).Components.Where(c => c.TypeId != SceneBox2D.TypeId)
                     .SequenceEqual(before.Entities.Single(e => e.Id == crop.Id).Components) ||
-                !SelectedIds().SequenceEqual(selection) || !HasChanges || !UndoMenu.IsEnabled || GroupColliderButton.IsVisible)
-                throw new Exception("Fit changed non-target fields/objects or failed to hide completed operation.");
+                !SelectedIds().SequenceEqual(selection) || !HasChanges || !UndoMenu.IsEnabled || !GroupColliderButton.IsVisible)
+                throw new Exception("Fit changed non-target fields/objects or failed to expose completed group for refitting.");
             NoWrites(); MoveHistory(false); Unchanged(); MoveHistory(true);
             if (!ReferenceEquals(fitted, _currentScene)) throw new Exception("Fitted collider redo changed snapshot.");
+            MoveHistory(false);
+
+            // A group of existing rectangles opens directly in individual refit mode. Masked shapes are never replaced.
+            RefreshHierarchy(selectionIds:[existing.Id,masked.Id]);
+            dialog=await Open();
+            if(Find<ComboBox>(dialog,"GroupColliderScope").SelectedIndex!=(int)GroupColliderScope.Existing||
+                Find<ComboBox>(dialog,"GroupColliderMode").IsEnabled||Find<ComboBox>(dialog,"GroupColliderLayer").IsEnabled)
+                throw new Exception("Existing-only group did not open with safe default refit scope.");
+            await Review(dialog,false,EditorLocalization.Get("GroupColliderRefitMask"));
+            await Finish(dialog,"GroupColliderCancel");Unchanged();NoWrites();
+
+            RefreshHierarchy(selectionIds:[existing.Id,dynamic.Id,whole.Id]);
+            dialog=await Open();
+            var scope=Find<ComboBox>(dialog,"GroupColliderScope");
+            scope.SelectedIndex=(int)GroupColliderScope.Existing;
+            await Review(dialog,true,EditorLocalization.Format("GroupColliderRefitCounts",0,2,1,0));
+            if(!Report(dialog).Contains(EditorLocalization.Get("GroupColliderRefitSkipped"))||
+                !Report(dialog).Contains(EditorLocalization.Format("GroupColliderRefitGeometry",30,14,5,-2,128,64,2,7)))
+                throw new Exception("The refit review did not describe exact old geometry and unchanged filter.");
+            scope.SelectedIndex=(int)GroupColliderScope.Both;
+            Click(Find<Button>(dialog,"GroupColliderApply"));
+            if(!dialog.IsVisible)throw new Exception("Changed scope accepted an old review.");
+            await Review(dialog,true,EditorLocalization.Format("GroupColliderRefitCounts",1,2,0,0));
+            var rows=Find<ListBox>(dialog,"GroupColliderRows");
+            rows.SelectedItem=rows.Items.OfType<GroupColliderRow>().Single(r=>r.Id==existing.Id);
+            await Until(()=>rows.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.Text?.Contains(existing.Id.ToString("D"))==true),
+                "Refit review row did not render.");
+            await Task.Delay(150);CaptureTestWindow(dialog,"studio-group-dashboard-group-collider-refit-review");
+            Image(asset,SKColors.Yellow);
+            await Finish(dialog,"GroupColliderApply");
+            if(StatusText.Text?.Contains(EditorLocalization.Get("GroupColliderChanged"))!=true)
+                throw new Exception("Changed source bytes did not invalidate an existing refit.");
+            Unchanged();File.WriteAllBytes(Path.Combine(directory,asset),imageBytes);NoWrites();
+
+            dialog=await Open();Find<ComboBox>(dialog,"GroupColliderScope").SelectedIndex=(int)GroupColliderScope.Both;
+            Find<ComboBox>(dialog,"GroupColliderLayer").SelectedIndex=5;
+            await Review(dialog,true,EditorLocalization.Format("GroupColliderRefitCounts",1,2,0,0));
+            await Finish(dialog,"GroupColliderApply");
+            var refitted=_currentScene!;
+            var oldDynamic=before.Entities.Single(e=>e.Id==dynamic.Id);
+            var newDynamic=Entity(dynamic.Id);
+            var oldCollider=oldDynamic.Components.Single(c=>c.TypeId==SceneBox2D.TypeId);
+            var newCollider=newDynamic.Components.Single(c=>c.TypeId==SceneBox2D.TypeId);
+            if(Box(existing.Id)!=(oldTrigger with{Width=128,Height=64,OffsetX=0,OffsetY=0})||
+                Box(dynamic.Id)!=(dynamicBox with{Width=64,Height=64,OffsetX=0,OffsetY=0})||
+                Box(whole.Id)!=new SceneBox2D(128,64,Layer:6)||
+                oldCollider.SchemaVersion!=newCollider.SchemaVersion||
+                !newDynamic.Components.Select(c=>c.TypeId).SequenceEqual(oldDynamic.Components.Select(c=>c.TypeId))||
+                !newDynamic.Components.Where(c=>c.TypeId!=SceneBox2D.TypeId).SequenceEqual(oldDynamic.Components.Where(c=>c.TypeId!=SceneBox2D.TypeId))||
+                !ReferenceEquals(Entity(masked.Id),before.Entities.Single(e=>e.Id==masked.Id))||!UndoMenu.IsEnabled)
+                throw new Exception("Refit did not preserve existing collider schema, other properties/slots or unrelated objects.");
+            NoWrites();MoveHistory(false);Unchanged();MoveHistory(true);
+            if(!ReferenceEquals(refitted,_currentScene))throw new Exception("Refit redo changed snapshot.");
             MoveHistory(false);
 
             EditorLocalization.Apply("en");
