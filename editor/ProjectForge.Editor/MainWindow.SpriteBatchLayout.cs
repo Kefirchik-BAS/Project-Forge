@@ -72,6 +72,16 @@ public partial class MainWindow
                 throw;
             }
         }
+        async Task<SpriteBatchSelectionCard> InspectSelected(ProjectResourceEntry resource,CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if(!ScopeValid()||resource.Kind!=ProjectResourceKind.Sprite)
+                throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
+            var data=await SceneSpriteSwap.ReadTargetAsync(root,resource);
+            token.ThrowIfCancellationRequested();
+            if(!ScopeValid())throw new InvalidDataException(EditorLocalization.Get("BatchSpriteChanged"));
+            return new(new(resource,data.Digest,data.Size),SpriteBatchVisualReview.DecodeThumbnail(data.Bytes,data.Size));
+        }
         _confirming = true;
         bool suspendMain = owner != this && !owner.IsDialog && IsEnabled;
         if (suspendMain) IsEnabled = false;
@@ -79,7 +89,7 @@ public partial class MainWindow
         {
             var entries = await Task.Run(() => ProjectResourceCatalog.Scan(root).Entries.Where(e => e.Kind == ProjectResourceKind.Sprite).ToArray());
             if (!ScopeValid()) return;
-            var review = await new SpriteBatchLayoutWindow(entry,entries,center.Value.PositionX,center.Value.PositionY,(request,token)=>Inspect(request,token,true))
+            var review = await new SpriteBatchLayoutWindow(entry,entries,center.Value.PositionX,center.Value.PositionY,(request,token)=>Inspect(request,token,true),InspectSelected)
                 .ShowDialog<SpriteBatchReview?>(owner);
             if (review is null) return;
             using var current=await Inspect(review.Request,CancellationToken.None,false);

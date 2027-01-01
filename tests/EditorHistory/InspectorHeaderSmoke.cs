@@ -571,6 +571,15 @@ public partial class MainWindow
             Click(Field<Button>(dialog,"BatchSpriteReview"));
             await Until(()=>apply.IsEnabled,"Sprite batch reviewed plan unavailable.");
             var rows=Field<ListBox>(dialog,"BatchSpriteRows");reviewed=rows.Items.OfType<SpriteBatchRow>().ToArray();
+            var preview=Field<Image>(dialog,"BatchSpriteSelectionImage");
+            basket.SelectedItems!.Clear();
+            basket.SelectedItems.Add(basket.Items.OfType<ProjectResourceEntry>().Single(e=>e.RelativePath==square));
+            basket.SelectedItems.Add(basket.Items.OfType<ProjectResourceEntry>().Single(e=>e.RelativePath==circle));
+            await Until(()=>preview.Source is not null&&Equals(preview.Tag,circle),"Latest sprite preview lost rapid selection.");
+            if(!apply.IsEnabled||!rows.Items.OfType<SpriteBatchRow>().SequenceEqual(reviewed))
+                throw new Exception("Browsing a reviewed sprite changed its exact plan.");
+            basket.SelectedItems.Clear();basket.SelectedItems.Add(diamondEntry);
+            await Until(()=>preview.Source is not null&&Equals(preview.Tag,diamond),"Basket sprite preview did not restore exact selection.");
             var canvas=Field<Canvas>(dialog,"BatchSpriteScheme");rows.SelectedIndex=1;
             var markers=canvas.Children.OfType<Border>().ToArray();
             if(!reviewed.Select(r=>r.Asset.Entry.RelativePath).SequenceEqual(assets)||markers.Length!=3||markers[1].BorderThickness!=new Thickness(2)||
@@ -690,6 +699,14 @@ public partial class MainWindow
                 throw new Exception("Direct sprite placement guessed an initial source.");
             Field<TextBox>(direct,"BatchSpriteSearch").Text=Path.GetFileName(square);
             await Until(()=>Field<ListBox>(direct,"BatchSpriteAvailable").ItemCount==1,"Direct sprite catalog search failed.");
+            var available=Field<ListBox>(direct,"BatchSpriteAvailable");
+            available.SelectedIndex=0;
+            var spritePreview=Field<Image>(direct,"BatchSpriteSelectionImage");
+            await Until(()=>spritePreview.Source is not null&&Equals(spritePreview.Tag,square),"Exact selected sprite preview failed.");
+            if(Field<TextBlock>(direct,"BatchSpriteSelectionTitle").Text!=EditorLocalization.Get(PrototypeShapeAsset.NameKey(PrototypeShape.Square))||
+                Field<Button>(direct,"BatchSpriteApply").IsEnabled||Field<ListBox>(direct,"BatchSpriteBasket").ItemCount!=0)
+                throw new Exception("Visual source preview lost the verified readable name or modified the basket.");
+            CaptureTestWindow(direct,"studio-group-dashboard-sprite-selection");
             Click(Field<Button>(direct,"BatchSpriteAddAll"));
             Field<TextBox>(direct,"BatchSpriteRepeat").Text="4";
             Field<ComboBox>(direct,"BatchSpriteMode").SelectedIndex=(int)SpriteBatchMode.Row;
