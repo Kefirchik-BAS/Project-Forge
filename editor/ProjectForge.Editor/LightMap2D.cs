@@ -18,7 +18,9 @@ internal sealed class LightMap2D
     private ShadowCaster2D[] _casters = [];
     private byte[]? _pixels, _uniformPixels;
     private int _uniformAmbient = -1;
-    private readonly double[] _sampleX = new double[Width], _sampleY = new double[Height];
+    internal int PixelWidth { get; private set; } = Width;
+    internal int PixelHeight { get; private set; } = Height;
+    private double[] _sampleX = new double[Width], _sampleY = new double[Height];
     private PixelTotals[]? _totals;
 
     private struct PixelTotals
@@ -38,11 +40,22 @@ internal sealed class LightMap2D
             throw new ArgumentOutOfRangeException(nameof(view), "Invalid light map input.");
         if (_ambient == ambient && _view == view && _sources.SequenceEqual(sources) && _casters.SequenceEqual(casters)) return _pixels;
         _ambient = ambient; _view = view; _sources = sources.ToArray(); _casters = casters.ToArray();
-        if (!sources.Any(s => CanAffect(s.Settings, ambient))) return _pixels = Uniform(ambient);
+        bool anySource=sources.Any(s=>CanAffect(s.Settings,ambient));
+        // A shared mask uses the highest active authored quality; all channels stay in one ordered compositing pass.
+        int quality=anySource?Math.Max(sources.Where(s=>CanAffect(s.Settings,ambient)).Max(s=>s.Settings.Quality),
+            casters.Length==0?0:casters.Max(c=>c.Quality)):0;
+        int width=quality switch{1=>240,2=>320,3=>480,_=>Width};
+        int height=quality switch{1=>150,2=>200,3=>300,_=>Height};
+        if(width!=PixelWidth||height!=PixelHeight)
+        {
+            PixelWidth=width;PixelHeight=height;_sampleX=new double[width];_sampleY=new double[height];
+            _totals=null;_uniformPixels=null;_uniformAmbient=-1;
+        }
+        if(!anySource) return _pixels=Uniform(ambient);
 
         // Sample coordinates use exactly the same ordering of floating-point operations as the original raster.
-        for (int x = 0; x < Width; x++) _sampleX[x] = view.X + (x + .5) * view.Width / Width;
-        for (int y = 0; y < Height; y++) _sampleY[y] = view.Y + (y + .5) * view.Height / Height;
+        for (int x = 0; x < PixelWidth; x++) _sampleX[x] = view.X + (x + .5) * view.Width / PixelWidth;
+        for (int y = 0; y < PixelHeight; y++) _sampleY[y] = view.Y + (y + .5) * view.Height / PixelHeight;
         bool active = false;
         foreach (var source in sources)
         {
@@ -55,7 +68,7 @@ internal sealed class LightMap2D
             if (left == right || top == bottom) continue;
             if (!active)
             {
-                _totals ??= new PixelTotals[Width * Height];
+                _totals ??= new PixelTotals[PixelWidth * PixelHeight];
                 Array.Clear(_totals);
                 active = true;
             }
@@ -63,7 +76,7 @@ internal sealed class LightMap2D
         }
         if (!active) return _pixels = Uniform(ambient);
 
-        var pixels = new byte[Width * Height * 4];
+        var pixels = new byte[PixelWidth * PixelHeight * 4];
         // Unlit pixels already have the exact ambient color; avoid per-pixel arithmetic there.
         Uniform(ambient)?.CopyTo(pixels, 0);
         for (int i = 0; i < _totals!.Length; i++)
@@ -95,7 +108,7 @@ internal sealed class LightMap2D
         if (ambient == 100) return null;
         if (_uniformAmbient == ambient && _uniformPixels is not null) return _uniformPixels;
         byte alpha = Byte((1 - ambient / 100.0) * 255);
-        byte[] pixels = new byte[Width * Height * 4];
+        byte[] pixels = new byte[PixelWidth * PixelHeight * 4];
         for (int i = 3; i < pixels.Length; i += 4) pixels[i] = alpha;
         _uniformAmbient = ambient;
         return _uniformPixels = pixels;
@@ -139,15 +152,26 @@ internal sealed class LightMap2D
                         angular = t * t * (3 - 2 * t);
                     }
                 }
-                bool shadow = false;
-                // Address the readonly array element directly instead of copying a ray box per sample.
-                for (int i = 0; i < blockers.Length; i++)
-                    if (blockers[i].Blocks(wx, wy)) { shadow = true; break; }
-                if (shadow) continue;
+                double transmission=1;
+                // Quality zero keeps the original exact binary ray test. Only opt-in casters use feathering.
+                for(int i=0;i<blockers.Length;i++)
+                {
+                    if(blockers[i].Feather<=0)
+                    {
+                        if(blockers[i].Blocks(wx,wy)){transmission=0;break;}
+                    }
+                    else
+                    {
+                        transmission*=blockers[i].Transmission(wx,wy);
+                        if(transmission<=0)break;
+                    }
+                }
+                if (transmission<=0) continue;
                 double strength = fall * fall * s.Intensity / 100;
+                if(transmission!=1)strength*=transmission;
                 if (directional) strength *= angular;
                 double tint = strength * s.Tint / 100;
-                ref var total = ref _totals![y * Width + x];
+                ref var total = ref _totals![y * PixelWidth + x];
                 total.Illumination += strength;
                 total.TintWeight += tint;
                 total.Red += tint * red;

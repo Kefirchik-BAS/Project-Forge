@@ -3,11 +3,11 @@ using System.Runtime.CompilerServices;
 namespace ProjectForge.Editor;
 
 /// <summary>World rectangle corresponding to a visible authored caster in the current ECS snapshot.</summary>
-internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWidth, double HalfHeight, double Cos, double Sin)
+internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWidth, double HalfHeight, double Cos, double Sin, int Quality = 0)
 {
     internal bool IsValid => double.IsFinite(X) && double.IsFinite(Y) &&
         double.IsFinite(HalfWidth) && double.IsFinite(HalfHeight) && HalfWidth > 0 && HalfHeight > 0 &&
-        double.IsFinite(Cos) && double.IsFinite(Sin) && Math.Abs(Cos * Cos + Sin * Sin - 1) < 1e-8;
+        double.IsFinite(Cos) && double.IsFinite(Sin) && Math.Abs(Cos * Cos + Sin * Sin - 1) < 1e-8 && Quality is >= 0 and <= 3;
 
     /// <summary>Projects a world point onto the rotated rectangle axes.</summary>
     internal (double X, double Y) Local(double x, double y)
@@ -23,14 +23,28 @@ internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWi
         if (Contains(x, y)) return null; // a light inside a caster is self-emissive, not entirely extinguished
         double dx = Math.Max(0, Math.Abs(x) - HalfWidth), dy = Math.Max(0, Math.Abs(y) - HalfHeight);
         if (dx * dx + dy * dy >= (double)source.Settings.Radius * source.Settings.Radius) return null;
-        return new(this, x, y);
+        if (Quality == 0) return new(this, x, y);
+        // Find tangent rays of the oriented rectangle in its local frame once per light.
+        double min = double.PositiveInfinity, max = double.NegativeInfinity;
+        double ax=0, ay=0, bx=0, by=0;
+        for (int i=0;i<4;i++)
+        {
+            double vx=(i%2==0?-HalfWidth:HalfWidth)-x, vy=(i<2?-HalfHeight:HalfHeight)-y;
+            double angle=Math.Atan2(-x*vy+y*vx,-x*vx-y*vy);
+            double length=Math.Sqrt(vx*vx+vy*vy);
+            if(length<=0||!double.IsFinite(length))continue;
+            if(angle<min){min=angle;ax=vx/length;ay=vy/length;}
+            if(angle>max){max=angle;bx=vx/length;by=vy/length;}
+        }
+        double feather=Math.Min(Quality*6.0,Math.Max(2,Math.Min(HalfWidth,HalfHeight)*.5));
+        return min<max ? new(this,x,y,ax,ay,bx,by,feather) : new(this,x,y);
     }
 
     internal bool Contains(double x, double y) => Math.Abs(x) <= HalfWidth && Math.Abs(y) <= HalfHeight;
 }
 
 /// <summary>Per-light cached local source position for a bounded oriented rectangular shadow.</summary>
-internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double SourceX, double SourceY)
+internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double SourceX, double SourceY, double EdgeAX=0, double EdgeAY=0, double EdgeBX=0, double EdgeBY=0, double Feather=0)
 {
     /// <summary>
     /// Tests only the open segment from light to a world sample. Samples on/inside the surface remain lit
@@ -49,6 +63,18 @@ internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double Source
         double enter = 0, exit = 1;
         return ClipAxis(SourceX, x - SourceX, Box.HalfWidth, ref enter, ref exit) &&
             ClipAxis(SourceY, y - SourceY, Box.HalfHeight, ref enter, ref exit) && enter < exit - 1e-9;
+    }
+
+    /// <summary>Deterministic inward feather along the two geometric silhouette rays; quality zero remains binary.</summary>
+    internal double Transmission(double worldX,double worldY)
+    {
+        if(!Blocks(worldX,worldY))return 1;
+        if(Feather<=0)return 0;
+        var (x,y)=Box.Local(worldX,worldY);
+        x-=SourceX;y-=SourceY;
+        double distance=Math.Min(Math.Abs(EdgeAX*y-EdgeAY*x),Math.Abs(EdgeBX*y-EdgeBY*x));
+        double t=Math.Clamp(distance/Feather,0,1);
+        return 1-t*t*(3-2*t);
     }
 
     /// <summary>Intersects a parametric segment interval with a single local rectangle slab.</summary>

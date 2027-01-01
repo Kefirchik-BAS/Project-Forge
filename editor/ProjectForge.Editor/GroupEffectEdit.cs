@@ -71,9 +71,11 @@ internal static class GroupEffectEditPlan
                 if(blocked is null&&removeLight){next=SceneLighting2D.Write(next,null);changes.Add("GroupEffectRemoveLight");removes=true;}
                 if(blocked is null&&removeParticles){next=SceneParticleEmitter.Write(next,null);changes.Add("GroupEffectRemoveParticles");removes=true;}
                 if(blocked is null&&removeShadow){next=SceneShadow2D.Write(next,null);changes.Add("GroupEffectRemoveShadow");removes=true;}
-                if(blocked is null&&Applies(request.LightMode,oldLight.HasValue)&&oldLight!=request.Light)
+                // The group profile dialog does not overwrite existing per-object quality.
+                var light=request.Light with{Quality=oldLight?.Quality??request.Light.Quality};
+                if(blocked is null&&Applies(request.LightMode,oldLight.HasValue)&&oldLight!=light)
                 {
-                    next=PreserveSlot(next,SceneLighting2D.Write(next,request.Light),SceneLighting2D.TypeId);
+                    next=PreserveSlot(next,SceneLighting2D.Write(next,light),SceneLighting2D.TypeId);
                     changes.Add("GroupEffectLight");
                 }
                 if(blocked is null&&Applies(request.ParticleMode,oldParticles.HasValue)&&oldParticles!=request.Particles)
@@ -83,12 +85,12 @@ internal static class GroupEffectEditPlan
                 }
                 if(blocked is null&&Applies(request.ShadowMode,oldShadow.HasValue))
                 {
-                    var shadow=request.Shadow;
+                    var shadow=request.Shadow with{Quality=oldShadow?.Quality??request.Shadow.Quality};
                     if(request.ShadowFromCollider)
                     {
                         if(SceneBox2D.Read(entity) is {} box)
                             shadow=new((int)Math.Round(box.Width),(int)Math.Round(box.Height),
-                                (int)Math.Round(box.OffsetX),(int)Math.Round(box.OffsetY));
+                                (int)Math.Round(box.OffsetX),(int)Math.Round(box.OffsetY),shadow.Quality);
                         else blocked="GroupEffectEditNoCollider";
                     }
                     if(blocked is null&&!shadow.IsValid)blocked="ShadowInvalid";

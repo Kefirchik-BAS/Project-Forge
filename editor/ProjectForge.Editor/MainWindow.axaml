@@ -25,9 +25,9 @@
   </Window.Styles>
   <Grid RowDefinitions="Auto,Auto,*,Auto">
     <!-- One compact Studio header. Secondary commands remain in the menu or the persistent workspace strip. -->
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Background="{DynamicResource ForgeTop}">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,*" Background="{DynamicResource ForgeTop}">
       <Border x:Name="MenuBarBorder" Background="Transparent" BorderBrush="{DynamicResource ForgeLine}" BorderThickness="0,0,0,1" Padding="10,4">
-        <Grid ColumnDefinitions="Auto,Auto,*,*" ColumnSpacing="8">
+        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" HorizontalAlignment="Left">
           <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Image Width="19" Height="19" Source="avares://ProjectForge.Editor/Assets/project-forge-icon.png"/>
             <TextBlock Text="FORGE" Foreground="{DynamicResource ForgeAccent}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -160,18 +160,18 @@
         </MenuItem>
       </Menu>
           </StackPanel>
-          <TextBlock Grid.Column="2" Text="{Binding Text,ElementName=ProjectNameText}" TextTrimming="CharacterEllipsis" 
-                     VerticalAlignment="Center" FontWeight="SemiBold" ToolTip.Tip="{Binding Text,ElementName=ProjectPathText}"/>
-              <TextBlock Grid.Column="3" Text="{DynamicResource StudioEditorBreadcrumb}" TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource ForgeAccent}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          <Grid Grid.Column="2" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+            <TextBlock Text="{Binding Text,ElementName=ProjectNameText}" TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center" FontWeight="SemiBold" ToolTip.Tip="{Binding Text,ElementName=ProjectPathText}"/>
+            <TextBlock Grid.Column="1" Text="{DynamicResource StudioEditorBreadcrumb}"
+                       Foreground="{DynamicResource ForgeAccent}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+          </Grid>
+          <Button Grid.Column="3" x:Name="StudioSaveProject" Classes="studio" Click="OnSaveProjectClick"  ToolTip.Tip="{DynamicResource HintSave}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.6" Data="M3,3 H18 L21,6 V21 H3 Z M7,3 V10 H17 V3 M7,21 V14 H17 V21"/><TextBlock Text="{DynamicResource ButtonSave}" VerticalAlignment="Center"/></StackPanel></Button>
         </Grid>
       </Border>
-      <Border x:Name="ToolbarBorder" Grid.Column="1" Background="Transparent" BorderBrush="{DynamicResource ForgeLine}" BorderThickness="0,0,0,1" Padding="4,4,10,4">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="3">
-          <Button Classes="studio" Click="OnSaveProjectClick"  ToolTip.Tip="{DynamicResource HintSave}"><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.6" Data="M3,3 H18 L21,6 V21 H3 Z M7,3 V10 H17 V3 M7,21 V14 H17 V21"/><TextBlock Text="{DynamicResource ButtonSave}" VerticalAlignment="Center"/></StackPanel></Button>
-          <Button Classes="studio" x:Name="StudioUndo" Content="↶" IsEnabled="{Binding IsEnabled,ElementName=UndoMenu}" Click="OnStudioHistoryClick" ToolTip.Tip="{DynamicResource MenuUndo}" AutomationProperties.Name="{DynamicResource MenuUndo}"/>
-          <Button Classes="studio" x:Name="StudioRedo" Content="↷" IsEnabled="{Binding IsEnabled,ElementName=RedoMenu}" Click="OnStudioHistoryClick" ToolTip.Tip="{DynamicResource MenuRedo}" AutomationProperties.Name="{DynamicResource MenuRedo}"/>
-          <Border Width="1" Background="{DynamicResource ForgeLine}" Margin="4,5"/>
+      <Border Grid.Column="1" Background="Transparent" BorderBrush="{DynamicResource ForgeLine}" BorderThickness="0,0,0,1" Padding="6,4"
+              IsVisible="{Binding IsVisible,ElementName=ToolbarBorder}">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="3">
           <Button Classes="primary" Padding="12,5" MinHeight="30" x:Name="RunPreviewButton" Content="{DynamicResource ButtonRun}" IsEnabled="False" Click="OnRunClick" ToolTip.Tip="{DynamicResource HintRun}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Fill="#231A0F" Stroke="#231A0F" StrokeThickness="1.6" Data="M6,3 L21,12 6,21 Z"/><TextBlock Text="{Binding}" VerticalAlignment="Center"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
           <!-- Playback transport is contextual: the idle toolbar exposes only the launch command. -->
           <StackPanel x:Name="StudioPlaybackControls" Orientation="Horizontal" Spacing="3"
@@ -180,6 +180,12 @@
         <Button Classes="studio" x:Name="StepRuntimeButton" Content="{DynamicResource ButtonStep}" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" IsEnabled="False" Click="OnStepRuntimeClick" ToolTip.Tip="{DynamicResource HintStep}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.6" Data="M3,4 L16,12 3,20 Z M19,4 V20"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
         <Button Classes="studio" x:Name="StopRuntimeButton" Content="{DynamicResource ButtonStop}" AutomationProperties.Name="{Binding Content,RelativeSource={RelativeSource Self}}" IsEnabled="False" Click="OnStopClick" ToolTip.Tip="{DynamicResource HintStop}"><Button.ContentTemplate><DataTemplate><StackPanel Orientation="Horizontal" Spacing="6"><Path Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource ForgeAccent}" StrokeThickness="1.6" Data="M5,5 H19 V19 H5 Z"/></StackPanel></DataTemplate></Button.ContentTemplate></Button>
           </StackPanel>
+        </StackPanel>
+      </Border>
+      <Border x:Name="ToolbarBorder" Grid.Column="2" Background="Transparent" BorderBrush="{DynamicResource ForgeLine}" BorderThickness="0,0,0,1" Padding="4,4,10,4">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="3">
+          <Button Classes="studio" x:Name="StudioUndo" Content="↶" IsEnabled="{Binding IsEnabled,ElementName=UndoMenu}" Click="OnStudioHistoryClick" ToolTip.Tip="{DynamicResource MenuUndo}" AutomationProperties.Name="{DynamicResource MenuUndo}"/>
+          <Button Classes="studio" x:Name="StudioRedo" Content="↷" IsEnabled="{Binding IsEnabled,ElementName=RedoMenu}" Click="OnStudioHistoryClick" ToolTip.Tip="{DynamicResource MenuRedo}" AutomationProperties.Name="{DynamicResource MenuRedo}"/>
           <Border Width="1" Background="{DynamicResource ForgeLine}" Margin="4,5"/>
           <Button x:Name="StudioCommandSearch" AutomationProperties.Name="{DynamicResource PaletteTitle}" Click="OnPaletteClick" Background="{DynamicResource ForgePaper}" BorderBrush="#394557" Padding="10,5" FontSize="12" ToolTip.Tip="{DynamicResource PaletteTitle}">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -1441,6 +1447,7 @@
                   <ContentControl x:Name="LightColorInputChip" Grid.Column="1"/>
                 </Grid>
               </Grid>
+              <Button x:Name="LightFitSpriteButton" Content="{DynamicResource SpriteBoundsFit}" ToolTip.Tip="{DynamicResource SpriteBoundsLightHelp}" IsVisible="False" IsEnabled="False" HorizontalAlignment="Stretch" ContentTemplate="{StaticResource SidebarCaption}" Click="OnFitLightSpriteClick"/>
               <Grid ColumnDefinitions="*,72" ColumnSpacing="6">
                 <TextBlock Text="{DynamicResource LightTintLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <TextBox x:Name="LightTintInput" Grid.Column="1" Text="25" MaxLength="3" IsEnabled="False"/>
@@ -1448,6 +1455,15 @@
               <Grid ColumnDefinitions="*,72" ColumnSpacing="6" ToolTip.Tip="{DynamicResource LightConeHelp}">
                 <TextBlock Text="{DynamicResource LightConeLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
                 <TextBox x:Name="LightConeInput" Grid.Column="1" Text="360" MaxLength="3" IsEnabled="False"/>
+              </Grid>
+              <Grid ColumnDefinitions="*,112" ColumnSpacing="6">
+                <TextBlock Text="{DynamicResource LightQualityLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <ComboBox x:Name="LightQualityInput" Grid.Column="1" SelectedIndex="0" IsEnabled="False" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource LightQualityHelp}">
+                  <ComboBoxItem Content="{DynamicResource LightQualityLegacy}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityMedium}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityHigh}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityMax}"/>
+                </ComboBox>
               </Grid>
               <Button x:Name="ReadyPointLightButton" Content="{DynamicResource LightPresetTitle}" Click="OnPointLightPresetClick" IsEnabled="False"/>
               <TextBlock x:Name="LightStatus" Text="{DynamicResource LightNone}" FontSize="11" TextWrapping="Wrap"/>
@@ -1468,6 +1484,16 @@
                 <TextBlock Text="{DynamicResource ShadowOffsetYLabel}" Grid.Row="3" FontSize="11" VerticalAlignment="Center"/>
                 <TextBox x:Name="ShadowOffsetYInput" Grid.Row="3" Grid.Column="1" Text="0" MaxLength="5" IsEnabled="False"/>
               </Grid>
+              <Grid ColumnDefinitions="*,112" ColumnSpacing="6">
+                <TextBlock Text="{DynamicResource ShadowQualityLabel}" FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <ComboBox x:Name="ShadowQualityInput" Grid.Column="1" SelectedIndex="0" IsEnabled="False" HorizontalAlignment="Stretch" ToolTip.Tip="{DynamicResource ShadowQualityHelp}">
+                  <ComboBoxItem Content="{DynamicResource LightQualityLegacy}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityMedium}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityHigh}"/>
+                  <ComboBoxItem Content="{DynamicResource LightQualityMax}"/>
+                </ComboBox>
+              </Grid>
+              <Button x:Name="ShadowFitSpriteButton" Content="{DynamicResource SpriteBoundsFit}" ToolTip.Tip="{DynamicResource SpriteBoundsShadowHelp}" IsVisible="False" IsEnabled="False" HorizontalAlignment="Stretch" ContentTemplate="{StaticResource SidebarCaption}" Click="OnFitShadowSpriteClick"/>
               <Button x:Name="ShadowFromCollider" Content="{DynamicResource ShadowCopyCollider}" Click="OnShadowFromColliderClick" IsEnabled="False"/>
               <TextBlock x:Name="ShadowStatus" Text="{DynamicResource ShadowNone}" FontSize="11" TextWrapping="Wrap"/>
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">

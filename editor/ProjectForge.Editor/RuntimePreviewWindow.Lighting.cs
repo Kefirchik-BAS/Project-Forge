@@ -56,13 +56,19 @@ internal sealed partial class RuntimePreviewWindow
             _lightOverlay = null;
             return;
         }
-        _lightBitmap ??= new WriteableBitmap(new PixelSize(LightMap2D.Width, LightMap2D.Height),
-            new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        int width=_lightMap.PixelWidth,height=_lightMap.PixelHeight;
+        if(_lightBitmap is null||_lightBitmap.PixelSize.Width!=width||_lightBitmap.PixelSize.Height!=height)
+        {
+            var old=_lightBitmap;
+            _lightBitmap=new WriteableBitmap(new PixelSize(width,height),new Vector(96,96),PixelFormat.Bgra8888,AlphaFormat.Premul);
+            if(_lightOverlay is not null)_lightOverlay.Source=_lightBitmap;
+            old?.Dispose();_avaloniaLightPixels=null;_premultipliedLightBuffer=null;
+        }
         bool changed = !ReferenceEquals(pixels, _avaloniaLightPixels);
         if (changed)
         {
-            int stride = LightMap2D.Width * 4;
-            var premul = _premultipliedLightBuffer ??= new byte[LightMap2D.Width * LightMap2D.Height * 4];
+            int stride = width * 4;
+            var premul = _premultipliedLightBuffer ??= new byte[width * height * 4];
             for (int i = 0; i < pixels.Length; i += 4)
             {
                 int alpha = pixels[i + 3];
@@ -72,7 +78,7 @@ internal sealed partial class RuntimePreviewWindow
                 premul[i + 3] = (byte)alpha;
             }
             using (var buffer = _lightBitmap.Lock())
-                for (int row = 0; row < LightMap2D.Height; row++)
+                for (int row = 0; row < height; row++)
                     Marshal.Copy(premul, row * stride, IntPtr.Add(buffer.Address, row * buffer.RowBytes), stride);
             _avaloniaLightPixels = pixels;
         }
@@ -101,7 +107,7 @@ internal sealed partial class RuntimePreviewWindow
         if (ReferenceEquals(pixels, _nativeLightPixels) && _nativeLightTexture != 0) return _nativeLightTexture;
         if (_textureBytes + 2L * pixels.Length > 256L * 1024 * 1024)
             throw new InvalidOperationException("GPU preview texture budget exceeded by the light mask.");
-        ulong next = _runtimeService.UploadSprite(LightMap2D.Width, LightMap2D.Height, pixels);
+        ulong next = _runtimeService.UploadSprite((uint)_lightMap.PixelWidth, (uint)_lightMap.PixelHeight, pixels);
         try
         {
             if (_nativeLightTexture != 0) _runtimeService.ReleaseSpriteTexture(_nativeLightTexture);

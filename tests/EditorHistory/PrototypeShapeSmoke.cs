@@ -1307,15 +1307,50 @@ public partial class MainWindow
         MoveHistory(false);if(!ReferenceEquals(beforeTriggerFit,_currentScene))throw new Exception("Trigger fit not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Trigger fit redo mismatch.");
 
-        // An existing authored mask requires the ordinary mask tool; quick fit must never silently erase it.
+        // Fitting existing mask bounds preserves its grid, physics and reciprocal filters.
         RefreshHierarchy(square.Id);var rectangular=SceneBox2D.Read(Square())!.Value;
+        var mask=new string('1',1024);
         RememberScene();_currentScene=_currentScene! with{Entities=_currentScene.Entities.Select(item=>item.Id==square.Id?
-            SceneBox2D.Write(item,rectangular with{Mask=new string('1',1024)}):item).ToArray()};
+            SceneBox2D.Write(item,rectangular with{Mask=mask,Width=40,Height=20,OffsetX=4,OffsetY=-3}):item).ToArray()};
         var masked=_currentScene!;RefreshHierarchy(square.Id);
-        if(ColliderFitSpriteButton.IsEnabled)throw new Exception("Quick rectangle fit exposed for authored mask.");
+        if(!ColliderFitSpriteButton.IsEnabled)throw new Exception("Masked collider bounds cannot fit.");
         Click(ColliderFitSpriteButton);
-        if(!ReferenceEquals(masked,_currentScene))throw new Exception("Quick fit replaced an authored mask.");
+        if(SceneBox2D.Read(Square())!=(rectangular with{Mask=mask,Width=64,Height=128,OffsetX=0,OffsetY=0}))
+            throw new Exception("Quick fit changed authored mask or physics.");
+        MoveHistory(false);if(!ReferenceEquals(masked,_currentScene))throw new Exception("Mask fit undo.");
         MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Mask fixture undo.");
+
+        // Actual inspector commands use the same local atlas geometry, but light radius is world-space.
+        var oldLight=new PointLight2D(210,64,0xCC8844,12,100,2);
+        var oldShadow=new ShadowBox2D(42,32,-3,8,3);
+        RememberScene();_currentScene=_currentScene! with{Entities=_currentScene.Entities.Select(item=>item.Id==square.Id?
+            SceneShadow2D.Write(SceneLighting2D.Write(item,oldLight),oldShadow):item).ToArray()};
+        var lightingBaseline=_currentScene!;
+        RefreshHierarchy(square.Id);
+        var lightingSection=InspectorScrollViewer.GetLogicalDescendants().OfType<Expander>().Single(section=>Equals(section.Tag,"LightHeading"));
+        lightingSection.IsExpanded=true;
+        await Until(()=>LightFitSpriteButton.IsEffectivelyVisible&&LightFitSpriteButton.IsEnabled&&ShadowFitSpriteButton.IsEnabled,
+            "Light/shadow fit commands unavailable.");
+        Click(LightFitSpriteButton);Click(ShadowFitSpriteButton);
+        if(SceneLighting2D.Read(Square())!=(oldLight with{Radius=58})||
+            SceneShadow2D.Read(Square())!=(oldShadow with{Width=64,Height=128,OffsetX=0,OffsetY=0})||
+            SceneBox2D.Read(Square())!=rectangular)throw new Exception("Sprite bounds lost authored lighting or collision settings.");
+        MoveHistory(false);MoveHistory(false);
+        if(!ReferenceEquals(lightingBaseline,_currentScene))throw new Exception("Each fit should be one Undo.");
+
+        // Detached object editor: selection and fitting are private until Save; quality survives a fit.
+        var layerWindow=new ObjectLayerEditorWindow(Square(),GetSpriteBitmap(ForgeSceneSprite2D.ReadAssetPath(Square())!),new Size(64,128));
+        var layerResult=layerWindow.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);
+        await Until(()=>layerWindow.IsVisible,"Object editing window did not open.");
+        var picker=layerWindow.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="ObjectLayerPicker");
+        var fitLayer=layerWindow.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="ObjectLayerFitSprite");
+        picker.SelectedIndex=3;Click(fitLayer);picker.SelectedIndex=4;Click(fitLayer);
+        Click(layerWindow.GetVisualDescendants().OfType<Button>().Single(c=>c.Name=="ObjectLayerSave"));
+        var result=await layerResult;
+        if(result is not {} layerEdit||SceneLighting2D.Read(layerEdit.Entity)!=(oldLight with{Radius=58})||
+            SceneShadow2D.Read(layerEdit.Entity)!=(oldShadow with{Width=64,Height=128,OffsetX=0,OffsetY=0})||
+            !ReferenceEquals(lightingBaseline,_currentScene))throw new Exception("Object layer fit lost draft or mutated scene before save.");
+        MoveHistory(false);if(!ReferenceEquals(triggerFit,_currentScene))throw new Exception("Lighting fixture undo.");
         await Task.Delay(120);CaptureEditorView("prototype-collider-fit");
         var expectedSquareBox=SceneBox2D.Read(Square());var expectedCircleBox=SceneBox2D.Read(Circle());
         if(!File.ReadAllBytes(squareFile).SequenceEqual(squareBytes)||!File.ReadAllBytes(Path.Combine(directory,path)).SequenceEqual(circleBytes)||

@@ -10,14 +10,14 @@ public partial class MainWindow
     {
         if (ColliderFitSpriteButton is null) return;
         ColliderFitSpriteButton.IsVisible = StaticSizeCandidate(entity, out _);
-        ColliderFitSpriteButton.Content = EditorLocalization.Get(shape is null ? "ColliderFitCreate" : "ColliderFitResize");
+        ColliderFitSpriteButton.Content = EditorLocalization.Get(shape is null ? "ColliderFitCreate" : "SpriteBoundsFit");
         ColliderFitSpriteButton.IsEnabled = ColliderFitSpriteButton.IsVisible && entity is not null && validPixels &&
-            shape?.Mask is null && !_fixedObjects.Contains(entity.Id) && !_hiddenObjects.Contains(entity.Id);
-        ToolTip.SetTip(ColliderFitSpriteButton, EditorLocalization.Get(shape?.Mask is null ? "ColliderFitHelp" : "ColliderFitMask"));
+            !_fixedObjects.Contains(entity.Id) && !_hiddenObjects.Contains(entity.Id);
+        ToolTip.SetTip(ColliderFitSpriteButton, EditorLocalization.Get("ColliderFitHelp"));
     }
 
     /// <summary>One existing scene-history edit. Fit local geometry before the object's ordinary scale; never
-    /// apply unsaved unrelated inspector fields, replace a mask, change a body/trigger, or prune a joint.</summary>
+    /// apply unsaved unrelated inspector fields, replace mask cells, change a body/trigger, or prune a joint.</summary>
     private void OnFitColliderSpriteClick(object? sender, RoutedEventArgs args)
     {
         if (!ColliderFitSpriteButton.IsEnabled || !ColliderFitSpriteButton.IsEffectivelyVisible ||
@@ -25,20 +25,17 @@ public partial class MainWindow
             !TryInspectorTransformTarget(true, out var scene, out var entity, out var identity) ||
             _hiddenObjects.Contains(identity.Entity)) return;
         var before = SceneBox2D.Read(entity);
-        if (!StaticSizeCandidate(entity, out var asset) || before?.Mask is not null ||
-            !TrySpriteSizeBasis(entity, asset, out var pixels, out var basis) ||
-            GetSpriteBitmap(asset)?.PixelSize != pixels || basis.Width < .1 || basis.Height < .1)
-        { SetStatus(EditorLocalization.Get("ColliderFitUnavailable"), warning: true); return; }
+        if (!TryComponentSpriteBounds(entity, out var basis))
+        { SetStatus(EditorLocalization.Get("SpriteBoundsUnavailable"), warning: true); return; }
 
-        var next = (before ?? new SceneBox2D(basis.Width, basis.Height)) with
-        { Width = basis.Width, Height = basis.Height, OffsetX = 0, OffsetY = 0 };
+        var next = SpriteComponentBounds.Collider(before ?? new SceneBox2D(basis.Width, basis.Height), basis);
         if (before == next) { SetStatus(EditorLocalization.Get("InspectorTransformUnchanged")); return; }
         try
         {
             var changed = SceneBox2D.Write(entity, next);
             // Insist on the existing typed geometry writer's exact roundtrip and retain an existing component slot.
             if (SceneBox2D.Read(changed) != next)
-                throw new InvalidDataException(EditorLocalization.Get("ColliderFitUnavailable"));
+                throw new InvalidDataException(EditorLocalization.Get("SpriteBoundsUnavailable"));
             if (before.HasValue)
             {
                 var collider = changed.Components.Single(component => component.TypeId == SceneBox2D.TypeId);
