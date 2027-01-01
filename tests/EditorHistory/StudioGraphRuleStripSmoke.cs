@@ -49,10 +49,12 @@ public partial class MainWindow
         draft.SetProperties(loose, "Несвязанный узел", null, 0);
         var linkedDoor = draft.AddNode(GraphNodeTypes.SetVisible,3550,2500);
         draft.SetProperties(linkedDoor,"",door.Id,0,visible:true);
-        // Keep both nodes unreachable for navigation tests, but give each a valid exit
-        // so that preparing a rule can compile the complete candidate graph.
+        // Independent, unowned event keeps navigation separate from the main branch
+        // while allowing the rule preview to compile all paths.
+        var independent = draft.AddNode(GraphNodeTypes.KeyDown, 2700, 2500);
         var detachedEnd = draft.AddNode(GraphNodeTypes.End, 4000, 2500);
-        draft.Connect(loose, "out", detachedEnd);
+        draft.Connect(independent, "out", loose);
+        draft.Connect(loose, "out", linkedDoor);
         draft.Connect(linkedDoor, "out", detachedEnd);
         draft.Move(start, 30, 30);
         draft.Move(yes, 570, 30);
