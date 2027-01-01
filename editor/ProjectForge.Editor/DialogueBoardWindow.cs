@@ -1,0 +1,230 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+using ProjectForge.VisualLogic;
+using System.Text.Json;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Portable editable source. One-based destinations allow convergence and repeat visits, zero ends the conversation.</summary>
+internal sealed class DialoguePlan
+{
+    public string Key {get;set;}="E";
+    public string Condition {get;set;}="";
+    public int Required {get;set;}=1;
+    public List<Page> Pages {get;set;}=[new()];
+    internal sealed class Page
+    {
+        public string Speaker {get;set;}="";
+        public string Line {get;set;}="";
+        public List<Answer> Answers {get;set;}=[new()];
+        public string Caption()=>(Speaker.Length>0?Speaker+" · ":"")+Line+"\n"+
+            string.Join("\n",Answers.Select((a,i)=>(i+1)+". "+a.Text));
+    }
+    internal sealed class Answer
+    {
+        public string Text {get;set;}="→";
+        public int Next {get;set;}
+        public List<Effect> Actions {get;set;}=[];
+    }
+    internal sealed class Effect
+    {
+        public string Key {get;set;}="";
+        public string Operation {get;set;}="set";
+        public int Amount {get;set;}=1;
+    }
+
+    /// <summary>Bound imported documents before constructing controls. Partial drafts may still be saved.</summary>
+    internal void Check(bool draft=false)
+    {
+        if(Pages.Count is <1 or >24 || Key.Length>8 || Condition.Length>48 ||
+           !draft && (!GraphInputKeys.IsSupported(Key)||Key.Any(char.IsDigit)||Condition.Length>0&&!GraphSessionState.IsValidKey(Condition)))
+            throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
+        foreach(var p in Pages)
+        {
+            if(p.Answers.Count is <1 or >9 || p.Speaker.Length>64 || p.Line.Length>300 ||
+               !draft&&(string.IsNullOrWhiteSpace(p.Line)||p.Caption().Length>300))
+                throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
+            foreach(var a in p.Answers)
+            {
+                if(a.Text.Length>120||!draft&&string.IsNullOrWhiteSpace(a.Text)||a.Next<0||a.Next>Pages.Count||a.Actions.Count>6||
+                   a.Actions.Any(e=>e.Key.Length>48||!draft&&!GraphSessionState.IsValidKey(e.Key)||e.Operation is not ("add" or "set" or "subtract")))
+                    throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
+            }
+        }
+    }
+}
+
+internal sealed class DialogueBoardWindow : Window
+{
+    private DialoguePlan _plan=new();
+    private readonly Canvas _board=new();
+    private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
+    private readonly StackPanel _bar=new(){Orientation=Orientation.Horizontal,Spacing=6};
+    private readonly ScrollViewer _scroll=new(){HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto};
+    private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
+
+    /// <summary>Keep editing and file operations separate from graph insertion.</summary>
+    internal DialogueBoardWindow()
+    {
+        Title=EditorLocalization.Get("DialogueBoard");Width=1160;Height=740;MinWidth=740;MinHeight=450;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
+        _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
+        grid.Children.Add(new ScrollViewer{Content=_bar,HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Auto});
+        grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
+        _status.Text=L("Начало с блока 1. Клавиши 1–9 выбирают ответ. Пустое условие — всегда. До 300 знаков на блок с ответами.",
+            "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
+        RenderBoard();
+    }
+
+    private Button Cmd(string label,Action run)
+    {
+        var b=new Button{Content=label,Padding=new Thickness(7,4)};
+        b.Click+=(_,_)=>{try{run();}catch(Exception ex){_status.Text=ex.Message;}};
+        return b;
+    }
+    private static TextBox Field(string text,string hint,int width,int max,Action<string> edit)
+    {
+        var box=new TextBox{Text=text,Watermark=hint,Width=width,MaxLength=max,HorizontalAlignment=HorizontalAlignment.Left};
+        ToolTip.SetTip(box,hint);box.TextChanged+=(_,_)=>edit(box.Text??"");return box;
+    }
+    private static NumericUpDown Number(int value,Action<int> change)
+    {
+        var input=new NumericUpDown{Minimum=int.MinValue,Maximum=int.MaxValue,Value=value,Width=110,FormatString="0"};
+        input.ValueChanged+=(_,_)=>{if(input.Value is decimal v)change((int)v);};return input;
+    }
+
+    /// <summary>Rebuild only on structural edits. Arrow endpoints follow each individual response row.</summary>
+    private void RenderBoard()
+    {
+        _bar.Children.Clear();_board.Children.Clear();
+        _bar.Children.Add(Cmd(L("Открыть","Open"),async()=>await FileAsync(false)));
+        _bar.Children.Add(Cmd(L("Сохранить…","Save as…"),async()=>await FileAsync(true)));
+        _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
+        _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim()));
+        _bar.Children.Add(Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,s=>_plan.Condition=s.Trim()));
+        _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
+        _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
+        _bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
+        var insert=Cmd(L("Добавить в граф","Insert into graph"),()=>{_plan.Check();Close(_plan);});
+        insert.Classes.Add("primary");_bar.Children.Add(insert);
+        var links=new List<(int From,int To,Control Row)>();
+        var cards=new List<Border>();
+        foreach(var p in _plan.Pages)
+        {
+            int index=cards.Count;
+            var body=new StackPanel{Spacing=5};
+            var header=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
+            header.Children.Add(new TextBlock{Text="◆ "+(index+1),Foreground=Brushes.Gold,VerticalAlignment=VerticalAlignment.Center});
+            header.Children.Add(Field(p.Speaker,L("Кто говорит","Speaker"),245,64,s=>p.Speaker=s));
+            if(index>0)header.Children.Add(Cmd("×",()=>{
+                if(_plan.Pages.SelectMany(x=>x.Answers).Any(a=>a.Next==index+1))
+                {_status.Text=L("Сначала перенаправьте входящие ответы.","Redirect incoming answers first.");return;}
+                _plan.Pages.RemoveAt(index);foreach(var a in _plan.Pages.SelectMany(x=>x.Answers))if(a.Next>index+1)a.Next--;RenderBoard();
+            }));
+            body.Children.Add(header);
+            var line=Field(p.Line,L("Реплика","Line"),352,300,s=>p.Line=s);
+            line.AcceptsReturn=true;line.TextWrapping=TextWrapping.Wrap;line.Height=76;body.Children.Add(line);
+            foreach(var a in p.Answers)
+            {
+                var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
+                row.Children.Add(new TextBlock{Text=(p.Answers.IndexOf(a)+1)+".",Foreground=Brushes.MediumAquamarine,VerticalAlignment=VerticalAlignment.Center});
+                row.Children.Add(Field(a.Text,L("Ответ","Reply"),158,120,s=>a.Text=s));
+                var target=new ComboBox{Width=92,ItemsSource=new[]{L("Конец","End")}.Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray(),SelectedIndex=a.Next};
+                target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex){a.Next=target.SelectedIndex;RenderBoard();}};
+                row.Children.Add(target);
+                var add=Cmd("+ ↗",()=>Append(a));ToolTip.SetTip(add,L("Новая связанная реплика","New linked line"));row.Children.Add(add);
+                if(p.Answers.Count>1)row.Children.Add(Cmd("×",()=>{p.Answers.Remove(a);RenderBoard();}));
+                body.Children.Add(row);if(a.Next>0)links.Add((index,a.Next-1,row));
+                foreach(var effect in a.Actions)
+                {
+                    var action=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
+                    action.Children.Add(Field(effect.Key,L("Ключ сессии","Session key"),133,48,s=>effect.Key=s.Trim()));
+                    string[] ops=["set","add","subtract"];
+                    var op=new ComboBox{ItemsSource=new[]{"=","+","−"},SelectedIndex=Array.IndexOf(ops,effect.Operation),Width=58};
+                    op.SelectionChanged+=(_,_)=>{if(op.SelectedIndex>=0)effect.Operation=ops[op.SelectedIndex];};
+                    action.Children.Add(op);action.Children.Add(Number(effect.Amount,v=>effect.Amount=v));
+                    action.Children.Add(Cmd("×",()=>{a.Actions.Remove(effect);RenderBoard();}));body.Children.Add(action);
+                }
+                if(a.Actions.Count<6)body.Children.Add(Cmd(L("+ Действие","+ Action"),()=>{a.Actions.Add(new());RenderBoard();}));
+            }
+            if(p.Answers.Count<9)body.Children.Add(Cmd(L("+ Ответ","+ Reply"),()=>{p.Answers.Add(new());RenderBoard();}));
+            var card=new Border{Child=body,Padding=new Thickness(10),Width=398,Background=Brush.Parse("#222936"),
+                BorderBrush=Brush.Parse(p.Answers.Count>1?"#56CFA7":"#E5AE54"),BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(8)};
+            cards.Add(card);_board.Children.Add(card);
+        }
+        ArrangeBoard(cards,links);
+    }
+
+    private void Append(DialoguePlan.Answer? answer)
+    {
+        if(_plan.Pages.Count>=24){_status.Text=L("До 24 блоков","Up to 24 blocks");return;}
+        _plan.Pages.Add(new());if(answer!=null)answer.Next=_plan.Pages.Count;
+        RenderBoard();var card=_board.Children.OfType<Border>().Last();
+        Avalonia.Threading.Dispatcher.UIThread.Post(()=>card.BringIntoView(),Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Lay out branches by depth and draw connections behind the cards.</summary>
+    private void ArrangeBoard(List<Border> cards,List<(int From,int To,Control Row)> links)
+    {
+        int[] depth=Enumerable.Repeat(-1,cards.Count).ToArray();depth[0]=0;
+        var queue=new Queue<int>();queue.Enqueue(0);
+        while(queue.TryDequeue(out int from))
+            foreach(var link in links.Where(x=>x.From==from&&depth[x.To]<0))
+            {depth[link.To]=depth[from]+1;queue.Enqueue(link.To);}
+        var heights=new double[cards.Count];
+        for(int i=0;i<cards.Count;i++)
+        {
+            int column=Math.Max(0,depth[i]);var c=cards[i];c.Measure(new Size(398,double.PositiveInfinity));
+            Canvas.SetLeft(c,32+column*500);Canvas.SetTop(c,30+heights[column]);heights[column]+=c.DesiredSize.Height+42;
+        }
+        _board.Width=500*(depth.Max()+1);_board.Height=heights.Max()+70;
+        Avalonia.Threading.Dispatcher.UIThread.Post(()=>{
+            if(!_board.Children.Contains(cards[0]))return;
+            foreach(var (src,dst,row) in links)
+            {
+                var left=cards[src];var right=cards[dst];
+                double x=Canvas.GetLeft(left)+398,y=row.TranslatePoint(new Point(0,row.Bounds.Height/2),_board)?.Y??Canvas.GetTop(left)+100;
+                double u=Canvas.GetLeft(right),v=Canvas.GetTop(right)+26;
+                var path=new Avalonia.Controls.Shapes.Polyline{Stroke=Brushes.MediumAquamarine,StrokeThickness=2,IsHitTestVisible=false};
+                double mid=x+28+src%5*6;
+                path.Points.Add(new Point(x,y));path.Points.Add(new Point(mid,y));
+                if(u<x){path.Points.Add(new Point(mid,v-40));path.Points.Add(new Point(u-16,v-40));path.Points.Add(new Point(u-16,v));}
+                else path.Points.Add(new Point(mid,v));
+                path.Points.Add(new Point(u,v));path.Points.Add(new Point(u-7,v-5));path.Points.Add(new Point(u,v));path.Points.Add(new Point(u-7,v+5));
+                _board.Children.Insert(0,path);
+            }
+        },Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Use explicit user-selected files, independent of the graph and project save cycle.</summary>
+    private async Task FileAsync(bool save)
+    {
+        try
+        {
+            if(save)
+            {
+                _plan.Check(true);
+                var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title=Title??"",SuggestedFileName="dialogue.forge-dialogue.json"});
+                if(file==null)return;
+                byte[] data=JsonSerializer.SerializeToUtf8Bytes(_plan);
+                await using var stream=await file.OpenWriteAsync();stream.SetLength(0);await stream.WriteAsync(data);
+            }
+            else
+            {
+                var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title=Title??"",AllowMultiple=false});
+                if(files.Count==0)return;
+                await using var stream=await files[0].OpenReadAsync();
+                if(stream.Length>1048576)throw new InvalidOperationException("1 MiB");
+                var loaded=await JsonSerializer.DeserializeAsync<DialoguePlan>(stream,new JsonSerializerOptions{UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow});
+                if(loaded==null)return;
+                loaded.Check(true);_plan=loaded;RenderBoard();
+            }
+            _status.Text=EditorLocalization.Get("DialogueBoard")+" ✓";
+        }
+        catch(Exception ex){_status.Text=ex.Message;}
+    }
+}

@@ -56,7 +56,7 @@ internal sealed partial class HudEditorWindow : Window
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
-        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null)
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false)
     {
         HudLayout.Validate(document);
         _reuseContext = reuseContext;
@@ -292,6 +292,7 @@ internal sealed partial class HudEditorWindow : Window
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        if(!isolatedScreen)actions.Children.Add(Button("HudScreens",async()=>await ManageScreensAsync(variables)));
         var saveHud=Button("SaveNow", () => { if (Apply()) Close(_draft); });
         saveHud.Classes.Add("primary");actions.Children.Add(saveHud);
         actions.Children.Add(Button("Cancel", () => Close(null)));

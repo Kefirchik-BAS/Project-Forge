@@ -34,6 +34,12 @@ public record HudText
     public double Rotation { get; init; }
     [JsonPropertyName("hidden_at_start")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HiddenAtStart { get; init; }
+    [JsonPropertyName("screen")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Screen { get; init; }
+    [JsonPropertyName("show_key")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ShowKey { get; init; }
+    [JsonPropertyName("show_value")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ShowValue { get; init; }
     [JsonPropertyName("binding")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HudBinding? Binding { get; init; }
 }
@@ -95,7 +101,9 @@ public static class HudLayout
         var ids = new HashSet<Guid>();
         foreach (var item in document.Texts.Concat(document.Images).Concat(document.Meters).Concat(document.Buttons))
         {
-            if (item is null || item.Id == Guid.Empty || !ids.Add(item.Id) ||
+            if (item is null || item.Screen is { } screen && (screen.Length > 60 || string.IsNullOrWhiteSpace(screen)) ||
+                item.ShowKey is { } show && (show.Length is 0 or > 48 || !show.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) ||
+                item.Id == Guid.Empty || !ids.Add(item.Id) ||
                 (item.Binding is null ? string.IsNullOrWhiteSpace(item.Text) : item.Text is null || item.Text.Length > 280) || item.Text.Length > 300 ||
                 !InRange(item.Rotation, -180, 180) || !Enum.IsDefined(item.Anchor) || !InRange(item.Width, 32, ReferenceWidth) ||
                 !InRange(item.Height, 16, ReferenceHeight) || !InRange(item.FontSize, 10, 64) ||
