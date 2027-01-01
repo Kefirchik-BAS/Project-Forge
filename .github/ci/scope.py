@@ -46,6 +46,10 @@ def scopes(paths):
         # Inventory-specific authoring and native item-use checks share the existing Windows editor build.
         "studio_inventory": any(p in ("editor/ProjectForge.Editor/InventorySlotsPlan.cs",
                                       "editor/ProjectForge.Editor/InventorySlotsWindow.cs",
+                                      "editor/ProjectForge.Editor/InventorySlotsPreviewSession.cs",
+                                      "editor/ProjectForge.Editor/SceneGraphDraft.InventorySlotsEdit.cs",
+                                      "editor/ProjectForge.Editor/GraphEditorWindow.InventorySlotsEdit.cs",
+                                      "tests/EditorHistory/InventorySlotsEditSmoke.cs",
                                       "editor/ProjectForge.Editor/MainWindow.InventorySlots.cs",
                                       "editor/ProjectForge.Editor/SceneGraphDraft.InventorySlots.cs",
                                       "tests/EditorHistory/InventorySlotsSmoke.cs") for p in paths),

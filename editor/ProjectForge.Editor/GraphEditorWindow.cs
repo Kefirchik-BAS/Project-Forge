@@ -1501,6 +1501,7 @@ internal sealed partial class GraphEditorWindow : Window
             bindObject.Click+=async(_,_)=>await ShowObjectBindingAsync(node.Id);menu.Items.Add(bindObject);
         }
         InstallEventCommands(node,card,summary,menu);
+        InstallInventorySlotsEditMenu(node,menu);
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));

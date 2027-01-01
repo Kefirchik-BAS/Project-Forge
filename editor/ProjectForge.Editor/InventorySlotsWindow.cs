@@ -87,16 +87,37 @@ internal sealed class InventorySlotsWindow:Window
             if(!iconReviews.TryGetValue(path,out var task))iconReviews[path]=task=Load(path);
             return task;
         }
-        var preview=new HudPreviewCanvas{ReadImage=path=>iconReviews.TryGetValue(path,out var task)&&task.IsCompletedSuccessfully?task.Result?.Preview:null,ReadValue=b=>b.Source==ProjectForge.GameUI.HudValueSource.SessionInt?
-            report.Rows.FirstOrDefault(r=>r.Key==b.SessionKey)?.InitialValue??0:null};
-        var frame=new Border{Background=Brush.Parse("#161F30"),ClipToBounds=true,MinHeight=320,Child=preview};
+        InventorySlotsPreviewSession? rehearsal=null;
+        int Initial(string quantityKey)=>report.Rows.FirstOrDefault(r=>r.Key==quantityKey)?.InitialValue??0;
+        var preview=new HudPreviewCanvas{Name="InventorySlotsPreviewCanvas",ReadImage=path=>iconReviews.TryGetValue(path,out var task)&&task.IsCompletedSuccessfully?task.Result?.Preview:null,ReadValue=b=>b.Source==ProjectForge.GameUI.HudValueSource.SessionInt&&b.SessionKey is string quantityKey?
+            rehearsal?.ReadQuantity(quantityKey)??Initial(quantityKey):null};
+        // The fixed inventory occupies the central part of the authored 16:9 screen.
+        // Crop around that area at a larger scale so the real buttons remain usable in a narrow wizard.
+        var crop=new Canvas{ClipToBounds=true,Children={preview}};
+        crop.SizeChanged+=(_,_)=>
+        {
+            double width=Math.Max(1,Math.Min(crop.Bounds.Width*2.15,crop.Bounds.Height*3.1));
+            preview.Width=width;preview.Height=width*9/16;
+            Canvas.SetLeft(preview,(crop.Bounds.Width-preview.Width)/2);
+            Canvas.SetTop(preview,(crop.Bounds.Height-preview.Height)/2);
+        };
+        var frame=new Border{Background=Brush.Parse("#161F30"),ClipToBounds=true,Height=335,Child=crop};
         var detail=Caption("");detail.Name="InventorySlotsPreviewDetails";
         var status=Caption("");status.Name="InventorySlotsStatus";
         var apply=new Button{Name="InventorySlotsApply",Content=L("InventorySlotsApply")};apply.Classes.Add("primary");
         var cancel=new Button{Name="InventorySlotsCancel",Content=L("Cancel")};
         var settings=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsHelp")),Field(L("InventorySlotsScreen"),screen),
             Field(L("InventorySlotsCount"),count),Field(L("InventorySlotsToggle"),key),cards}};
-        var previewBody=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsPreviewHelp")),frame,detail}};
+        var previewStock=Pick("InventorySlotsPreviewStock",[L("InventorySlotsPreviewInitial"),L("InventorySlotsPreviewEnough"),L("InventorySlotsPreviewEmpty")],0);
+        var previewHealth=Pick("InventorySlotsPreviewHealth",["40 / 100","100 / 100","0 / 100"],0);
+        var previewRun=new Button{Name="InventorySlotsPreviewRun",Content=L("InventorySlotsPreviewRun"),IsEnabled=false};
+        var previewToggle=new Button{Name="InventorySlotsPreviewToggle",Content=L("InventorySlotsPreviewToggle"),IsEnabled=false};
+        var previewStatus=Caption(L("InventorySlotsPreviewInactive"));previewStatus.Name="InventorySlotsPreviewStatus";
+        var rehearsalControls=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};
+        rehearsalControls.Children.Add(Field(L("InventorySlotsPreviewStock"),previewStock));
+        var healthField=Field(L("InventorySlotsPreviewHealth"),previewHealth);Grid.SetColumn(healthField,1);rehearsalControls.Children.Add(healthField);
+        var previewBody=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsPreviewHelp")),rehearsalControls,
+            new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,Children={previewRun,previewToggle}},previewStatus,frame,detail}};
         var grid=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};grid.Children.Add(new ScrollViewer{Content=settings});
         var right=new ScrollViewer{Content=StudioAssetCatalog.Surface(previewBody)};Grid.SetColumn(right,1);grid.Children.Add(right);
         var footer=new StackPanel{Spacing=6,Children={status,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
@@ -111,13 +132,64 @@ internal sealed class InventorySlotsWindow:Window
                     action==InventorySlotAction.Heal?Number(r.Healing):0);
             }).ToArray());
         InventorySlotsPlan? candidate=null;
+        // The rehearsal is recreated only on explicit request; form edits always discard it.
+        void ShowRehearsal()
+        {
+            if(rehearsal is not {} run)return;
+            preview.IsElementVisible=run.IsVisible;
+            preview.SetDocument(run.VisualDocument);
+            preview.RefreshValues();preview.RefreshVisibility();
+            previewStatus.Text=F(run.IsOpen?"InventorySlotsPreviewOpen":"InventorySlotsPreviewClosed",run.Health);
+        }
+        void StopRehearsal()
+        {
+            rehearsal=null;preview.Activated=null;previewToggle.IsEnabled=false;
+            previewStatus.Text=L("InventorySlotsPreviewInactive");
+        }
+        void RehearsalFailed()
+        {
+            StopRehearsal();previewStatus.Text=L("InventorySlotsPreviewUnavailable");
+            preview.ClearDocument();
+            if(candidate is not {} valid)return;
+            var ids=valid.Elements.ToHashSet();preview.IsElementVisible=ids.Contains;preview.SetDocument(valid.Hud);preview.RefreshVisibility();
+        }
+        previewRun.Click+=(_,_)=>
+        {
+            if(candidate is not {} valid)return;
+            try
+            {
+                int health=previewHealth.SelectedIndex switch{1=>100,2=>0,_=>40};
+                int Stock(string quantityKey)=>previewStock.SelectedIndex switch
+                {
+                    1=>Math.Max(1,2*valid.Slots.Single(s=>s.Spec.Key==quantityKey).Spec.Cost),
+                    2=>0,_=>Initial(quantityKey)
+                };
+                rehearsal=InventorySlotsPreviewSession.Create(scene,valid,Stock,health);
+                rehearsal.Toggle();
+                preview.ClearDocument();preview.Activated=id=>
+                {
+                    if(rehearsal is not {} active)return;
+                    try{if(active.Click(id))ShowRehearsal();}
+                    catch(InvalidOperationException){RehearsalFailed();}
+                };
+                previewToggle.IsEnabled=true;ShowRehearsal();
+            }
+            catch(Exception error) when(error is InvalidOperationException or InvalidDataException or ArgumentException)
+            {RehearsalFailed();}
+        };
+        previewToggle.Click+=(_,_)=>
+        {
+            if(rehearsal is not {} active)return;
+            try{active.Toggle();ShowRehearsal();}
+            catch(InvalidOperationException){RehearsalFailed();}
+        };
         async void Refresh()
         {
             long request=++generation;
             foreach(var (row,index) in rows.Select((r,i)=>(r,i)))
             {row.Card.IsVisible=index<Count();row.Cost.IsEnabled=row.Effect.SelectedIndex>0;row.Healing.IsEnabled=row.Effect.SelectedIndex==2;}
-            var values=Values();candidate=null;apply.IsEnabled=false;
-            preview.ClearDocument();detail.Text="";
+            var values=Values();candidate=null;apply.IsEnabled=false;previewRun.IsEnabled=false;
+            StopRehearsal();preview.ClearDocument();detail.Text="";
             bool available=values.SourcesAvailable(scene,source,report,assetSet),invalidIcons=false;
             if(available)
             {
@@ -143,7 +215,7 @@ internal sealed class InventorySlotsWindow:Window
                     try{candidate=InventorySlotsPlan.Create(hud,values) with{IconDigests=digests};}catch(InvalidOperationException){}catch(InvalidDataException){}
             }
             if(closed||request!=generation)return;
-            apply.IsEnabled=candidate is not null;
+            apply.IsEnabled=candidate is not null;previewRun.IsEnabled=candidate is not null;
             status.Text=candidate is not null?L("InventorySlotsReady"):invalidIcons?L("InventorySlotsInvalidIcons"):report.Incomplete?L("ScriptMultiDialogueScanIncomplete"):
                 known.Length<2?L("InventorySlotsNeedsKeys"):assets.Length==0?L("InventorySlotsNeedsIcons"):L("InventorySlotsUnavailable");
             var selected=candidate?.Elements.ToHashSet()??[];
@@ -153,7 +225,7 @@ internal sealed class InventorySlotsWindow:Window
         }
         Closed+=(_,_)=>
         {
-            closed=true;generation++;preview.ClearDocument();
+            closed=true;generation++;StopRehearsal();preview.ClearDocument();
             foreach(var task in iconReviews.Values)
                 if(task.IsCompletedSuccessfully)task.Result?.Dispose();
             iconReviews.Clear();

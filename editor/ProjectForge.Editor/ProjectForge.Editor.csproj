@@ -93,6 +93,7 @@
     <Compile Include="../../tests/EditorHistory/ObjectiveGateSmoke.cs" Link="ObjectiveGateSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ConsumableRecipeSmoke.cs" Link="ConsumableRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InventorySlotsSmoke.cs" Link="InventorySlotsSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/InventorySlotsEditSmoke.cs" Link="InventorySlotsEditSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/MissionHudRecipeSmoke.cs" Link="MissionHudRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/QuestTurnInSmoke.cs" Link="QuestTurnInSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ContactSoundRecipeSmoke.cs" Link="ContactSoundRecipeSmoke.cs" />

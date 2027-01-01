@@ -63,6 +63,21 @@ public partial class MainWindow
         _=Click(plan.Slots[1].Selector);_=Click(plan.Use);_=Click(plan.Use);
         _=Click(plan.Slots[2].Selector);_=Click(plan.Use);
         if(session.Read(InventoryTestCoins)!=0||session.Read("Inventory.Gems")!=5||!Visibility(Click(plan.Close),false))throw new Exception("Inventory resource/view-only/close failed.");
+        // The interactive rehearsal uses the ordinary compiled graph, not duplicated effect arithmetic.
+        var trial=InventorySlotsPreviewSession.Create(scene,plan,key=>key==InventoryTestMedkits?4:2,40);
+        if(trial.IsOpen||trial.Click(plan.Use))throw new Exception("Inventory rehearsal accepts hidden input.");
+        trial.Toggle();if(!trial.IsOpen||!trial.Click(plan.Slots[0].Selector)||!trial.Click(plan.Use)||trial.Health!=65||trial.ReadQuantity(InventoryTestMedkits)!=2)
+            throw new Exception("Inventory rehearsal did not execute the authored effect.");
+        trial.Click(plan.Use);trial.Click(plan.Use);
+        if(trial.Health!=90||trial.ReadQuantity(InventoryTestMedkits)!=0)throw new Exception("Inventory rehearsal did not respect empty stock.");
+        trial.Click(plan.Close);if(trial.IsOpen||trial.Click(plan.Use))throw new Exception("Inventory rehearsal close did not gate input.");
+        trial.Toggle();if(!trial.IsOpen||trial.ReadQuantity(InventoryTestMedkits)!=0||trial.Health!=90)throw new Exception("Inventory rehearsal lost its detached state.");
+        var reset=InventorySlotsPreviewSession.Create(scene,plan,_=>4,100);reset.Toggle();reset.Click(plan.Slots[0].Selector);reset.Click(plan.Use);
+        if(reset.Health!=100||reset.ReadQuantity(InventoryTestMedkits)!=4||trial.Health!=90||
+            !original.Events.All(e=>authored.Events.Contains(e))||plan.Hud.Texts.Single(t=>t.Id==plan.Detail).Text!=EditorLocalization.Get("InventorySlotChoose"))
+            throw new Exception("Inventory rehearsal reset or full health protection failed.");
+        VerifyInventorySlotsEditCoreForSmoke();
+
     }
 
     /// <summary>Open the real authoring wizard, verify explicit scene+graph save, then use the authored slots in the actual native world.</summary>
@@ -106,7 +121,24 @@ public partial class MainWindow
         Pick<ComboBox>(modal,"InventorySlotEffect0").SelectedIndex=2;Pick<TextBox>(modal,"InventorySlotCost0").Text="2";Pick<TextBox>(modal,"InventorySlotHealing0").Text="25";
         Pick<ComboBox>(modal,"InventorySlotEffect1").SelectedIndex=1;
         var apply=Pick<Button>(modal,"InventorySlotsApply");await Until(()=>apply.IsEnabled,"Reviewed inventory preview unavailable.");
-        await Task.Delay(100);CaptureTestWindow(modal,"inventory-item-slots");Click(apply);
+        Pick<ComboBox>(modal,"InventorySlotsPreviewStock").SelectedIndex=1;
+        Click(Pick<Button>(modal,"InventorySlotsPreviewRun"));
+        var rehearsalCanvas=Pick<HudPreviewCanvas>(modal,"InventorySlotsPreviewCanvas");
+        await Until(()=>rehearsalCanvas.Children.OfType<Button>().Any(b=>b.Content?.ToString()=="Medkit"&&b.IsVisible),"Inventory rehearsal buttons unavailable.");
+        Button PreviewButton(string text)=>rehearsalCanvas.Children.OfType<Button>().Single(b=>b.Content?.ToString()==text);
+        Click(PreviewButton("Medkit"));Click(PreviewButton(EditorLocalization.Get("InventorySlotUse")));
+        if(Pick<TextBlock>(modal,"InventorySlotsPreviewStatus").Text?.Contains("65/100",StringComparison.Ordinal)!=true||
+            !rehearsalCanvas.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.Text=="Medkit × 2"))
+            throw new Exception("Inventory interactive preview did not update health or count.");
+        await Task.Delay(100);CaptureTestWindow(modal,"inventory-item-slots");
+        Click(Pick<Button>(modal,"InventorySlotsPreviewToggle"));
+        if(rehearsalCanvas.Children.OfType<Button>().Any(b=>b.IsVisible))throw new Exception("Inventory rehearsal failed to close.");
+        Click(Pick<Button>(modal,"InventorySlotsPreviewToggle"));
+        if(!rehearsalCanvas.Children.OfType<Button>().Any(b=>b.IsVisible))throw new Exception("Inventory rehearsal failed to reopen.");
+        if(!ReferenceEquals(scene,_currentScene)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=originalDigest)
+            throw new Exception("Inventory rehearsal touched the authored project.");
+        Click(apply);
         await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Inventory graph draft missing.");
         var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
         var generated=graph.ObjectScriptDocumentForSmoke;
@@ -122,6 +154,35 @@ public partial class MainWindow
         Click(save);await Until(()=>!graph.IsVisible&&!_confirming,"Inventory Save Together did not finish.");
         var saved=await _projectService.LoadMainSceneAsync(project);var graphAsset=await ProjectService.LoadSceneGraphAsync(project,saved)??throw new Exception("Saved inventory graph missing.");
         if(!GraphJson.Serialize(generated).SequenceEqual(graphAsset.Bytes)||!_history.CanUndo||!ReferenceEquals(_currentScene,_savedScene))throw new Exception("Inventory did not preserve graph or scene history.");
+
+        // Reopen the saved inventory and edit one existing slot through the actual graph command.
+        byte[] savedSceneBytes=File.ReadAllBytes(saved.SceneFilePath);
+        OnSceneGraphClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Saved inventory graph did not reopen.");
+        graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        MenuItem? EditMenu()=>graph.GetVisualDescendants().OfType<Border>().Where(c=>c.ContextMenu is not null)
+            .SelectMany(c=>c.ContextMenu!.Items.OfType<MenuItem>()).FirstOrDefault(m=>m.Name=="GraphInventorySlotsEditMenu");
+        await Until(()=>EditMenu() is not null,"Saved inventory contextual edit command unavailable.");
+        EditMenu()!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>graph.OwnedWindows.OfType<InventorySlotsEditWindow>().Any(w=>w.IsVisible),"Inventory edit window missing.");
+        var editWindow=graph.OwnedWindows.OfType<InventorySlotsEditWindow>().Single(w=>w.IsVisible);
+        Pick<TextBox>(editWindow,"InventorySlotsEditCost0").Text="1";
+        Pick<TextBox>(editWindow,"InventorySlotsEditHeal0").Text="30";
+        await Task.Delay(100);CaptureTestWindow(editWindow,"inventory-edit-existing-slots");
+        Click(Pick<Button>(editWindow,"InventorySlotsEditApply"));
+        await Until(()=>!editWindow.IsVisible&&!GraphJson.Serialize(generated).SequenceEqual(GraphJson.Serialize(graph.ObjectScriptDocumentForSmoke)),
+            "Existing inventory edit did not change the graph.");
+        var editedGraph=graph.ObjectScriptDocumentForSmoke;
+        if(!editedGraph.Nodes.Select(n=>n.Id).SequenceEqual(generated.Nodes.Select(n=>n.Id))||
+           !editedGraph.Connections.SequenceEqual(generated.Connections)||
+           !editedGraph.Variables.SequenceEqual(generated.Variables)||
+           !savedSceneBytes.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath)))
+            throw new Exception("Existing inventory edit changed identities, scene, or links.");
+        Click(Pick<Button>(graph,"GraphSaveButton"));
+        await Until(()=>!graph.IsVisible&&!_confirming,"Edited existing inventory save did not finish.");
+        graphAsset=await ProjectService.LoadSceneGraphAsync(project,saved)??throw new Exception("Edited inventory graph missing.");
+        if(!GraphJson.Serialize(editedGraph).SequenceEqual(graphAsset.Bytes)||!savedSceneBytes.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath)))
+            throw new Exception("Existing inventory graph was not saved independently of scene.");
         var hud=SceneHud.Read(saved);var screen=hud.Texts.Single(t=>t.Binding?.SessionKey==InventoryTestMedkits).Screen;
         Guid[] items=SceneHud.Elements(saved).Where(e=>e.Screen==screen).Select(e=>e.Id).ToArray();
         Guid selectMedkit=hud.Buttons.Single(b=>b.Screen==screen&&b.Text=="Medkit").Id,selectCoin=hud.Buttons.Single(b=>b.Screen==screen&&b.Text=="Coin").Id;
@@ -138,8 +199,8 @@ public partial class MainWindow
             if(world.SessionState.Read(InventoryTestMedkits)!=2||world.PlayerHealth!=100)throw new Exception("Full health or no selection consumed stock.");
             world.SetMovementKey(3,true);for(int i=0;i<120;i++)world.Step();world.SetMovementKey(3,false);
             if(world.PlayerHealth!=40)throw new Exception("Inventory fixture damage missing.");
-            Tap(use);if(world.PlayerHealth!=65||world.SessionState.Read(InventoryTestMedkits)!=0)throw new Exception("Healing slot did not commit exact cost/effect.");
-            Tap(selectCoin);Tap(use);Tap(use);if(world.SessionState.Read(InventoryTestCoins)!=0||world.PlayerHealth!=65)throw new Exception("Resource slot wrong.");
+            Tap(use);if(world.PlayerHealth!=70||world.SessionState.Read(InventoryTestMedkits)!=1)throw new Exception("Edited healing slot did not commit exact cost/effect.");
+            Tap(selectCoin);Tap(use);Tap(use);if(world.SessionState.Read(InventoryTestCoins)!=0||world.PlayerHealth!=70)throw new Exception("Resource slot wrong.");
             if(!world.QueueHudClick(close)||!world.QueueHudClick(use))throw new Exception("Queue close/use rejected.");world.Step();
             if(items.Any(world.IsHudVisible)||world.QueueHudClick(use)||world.SessionState.Read(InventoryTestCoins)!=0)throw new Exception("Closed inventory failed to gate following clicks.");
         }
