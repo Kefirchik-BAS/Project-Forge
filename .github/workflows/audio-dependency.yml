@@ -1,8 +1,6 @@
 name: Сборка и проверка аудиобэкенда
 run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
     paths:
@@ -24,12 +22,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   audio:
-    if: github.event_name != 'push' || (github.event_name == 'push' && github.event.before == 'e8dfd3ad561b2c5f5403e6ea414d477c8a9e9f01')
     name: Аудио / ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name != 'pull_request' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -81,7 +78,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.before == 'e8dfd3ad561b2c5f5403e6ea414d477c8a9e9f01')) && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
