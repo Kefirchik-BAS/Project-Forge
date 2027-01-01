@@ -61,7 +61,7 @@ internal sealed class PointLightPresetWindow : Window
             _previewLabel,
             new TextBlock{Text=T("LightPresetPreviewAmbient")},_ambientPreview,
             new TextBlock{Text=T("LightPresetPreviewAngle")},_anglePreview,reset}};
-        Control previews=StudioAssetCatalog.Surface(_preview);
+        Control previews;
         if(_current is not null)
         {
             var compare=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=6};
@@ -69,6 +69,7 @@ internal sealed class PointLightPresetWindow : Window
             var after=StudioDialog.Section(T("LightPresetAfter"),_preview);
             compare.Children.Add(before);Grid.SetColumn(after,1);compare.Children.Add(after);previews=compare;
         }
+        else previews=StudioAssetCatalog.Surface(_preview);
         var detailPanel=new StackPanel{Spacing=5,Children={_currentDetails,_details}};
         var right=new StackPanel{Spacing=8,Children={previews,StudioAssetCatalog.Surface(settings),StudioAssetCatalog.Surface(detailPanel)}};
         var filters=new StackPanel{Spacing=5,Children={_search,_filter,_sort,_favoriteOnly,_favorite}};
