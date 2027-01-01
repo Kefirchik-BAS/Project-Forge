@@ -221,5 +221,147 @@ public partial class MainWindow
         if(world.SessionState.Read(key)!=3||world.IsHudVisible(a.Id)||world.IsHudVisible(b.Id))throw new Exception("Native terminal did not disable choices.");
         world.SetMovementKey(3,true);for(int i=0;i<50;i++)world.Step();world.SetMovementKey(3,false);
         if(world.IsHudVisible(caption.Id)||world.SessionState.Read(key)!=3)throw new Exception("Leaving native zone did not preserve ending.");
+        await VerifyStagedQuestAsync(root);
+    }
+
+    /// <summary>Use the actual quest wizard, then execute its saved graph with persistent stock, progression and guarded reward.</summary>
+    private async Task VerifyStagedQuestAsync(DirectoryInfo root)
+    {
+        const string progress="Quest.Ordered",a="Inventory.A",b="Inventory.B",coins="Inventory.Coins";
+        var project=await _projectService.CreateAsync(root.FullName,"Staged quest");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var destination=await _projectService.CreateSceneAsync(project,"Quest destination");
+        ForgeSceneEntity Entity(string name,double x,SceneBox2D box)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),box);
+        var player=Entity("Игрок",0,new(20,20));var zone=SceneTriggerZone2D.Write(Entity("Задания",100,new(20,20,OffsetY:100)),new(70,80));
+        scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,zone]});
+        await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing quest scene"),null);
+        var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+        var before=saved.Bytes.ToArray();var window=new GraphEditorWindow(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),catalog);
+        var opening=window.ShowDialog<bool>(this);GraphDocument authored;
+        static T Find<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<200&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        try
+        {
+            await Until(()=>window.IsVisible,"Quest graph window missing.");
+            async Task Configure(bool apply)
+            {
+                Click(Find<Button>(window,"GraphStagedQuestButton"));
+                await Until(()=>window.OwnedWindows.OfType<StagedQuestWindow>().Any(w=>w.IsVisible),"Staged quest wizard missing.");
+                var modal=window.OwnedWindows.OfType<StagedQuestWindow>().Single(w=>w.IsVisible);
+                try
+                {
+                    Find<ComboBox>(modal,"StagedQuestCount").SelectedItem=3;
+                    Find<TextBox>(modal,"StagedQuestState").Text=progress;
+                    for(int i=0;i<3;i++)
+                    {
+                        Find<TextBox>(modal,"StagedQuestTitle"+i).Text="Задание "+i;
+                        Find<TextBox>(modal,"StagedQuestStock"+i).Text=i==1?b:a;
+                        Find<TextBox>(modal,"StagedQuestRequired"+i).Text=(i==0?2:i==1?3:1).ToString();
+                    }
+                    Find<TextBox>(modal,"StagedQuestReward2").Text=coins;
+                    Find<TextBox>(modal,"StagedQuestRewardAmount2").Text="7";
+                    Find<ComboBox>(modal,"StagedQuestOutcome").SelectedIndex=2;
+                    var dest=Find<ComboBox>(modal,"StagedQuestDestination");
+                    dest.SelectedItem=dest.Items.Cast<object>().Single(x=>x.ToString()!.Contains(destination.SceneId.ToString("D")));
+                    var ready=Find<Button>(modal,"StagedQuestApply");
+                    Find<TextBox>(modal,"StagedQuestState").Text=a;
+                    await Until(()=>!ready.IsEnabled,"Quest accepted progress as stock.");
+                    Find<TextBox>(modal,"StagedQuestState").Text=progress;
+                    await Until(()=>ready.IsEnabled,"Valid staged quest not accepted.");
+                    var tryStep=Find<Button>(modal,"StagedQuestPreviewTry");
+                    Find<TextBox>(modal,"StagedQuestPreviewStock").Text="1";Click(tryStep);
+                    if(!Find<TextBlock>(modal,"StagedQuestPreviewMessage").Text!.Contains("Задание 0"))throw new Exception("Preview skipped an unpaid stage.");
+                    Find<TextBox>(modal,"StagedQuestPreviewStock").Text="3";Click(tryStep);
+                    if(!Find<TextBlock>(modal,"StagedQuestPreviewMessage").Text!.Contains("Задание 1"))throw new Exception("Preview did not advance one stage.");
+                    Find<TextBox>(modal,"StagedQuestPreviewStock").Text="3";Click(tryStep);
+                    if(Find<TextBox>(modal,"StagedQuestPreviewStock").Text!="1")throw new Exception("Preview did not retain repeated stock balance.");
+                    Find<TextBox>(modal,"StagedQuestPreviewReward").Text=int.MaxValue.ToString();Click(tryStep);
+                    if(!tryStep.IsEnabled)throw new Exception("Overflow preview advanced final stage.");
+                    Find<TextBox>(modal,"StagedQuestPreviewReward").Text="0";Click(tryStep);
+                    if(tryStep.IsEnabled)throw new Exception("Preview did not finish exact chain.");
+                    Click(Find<Button>(modal,"StagedQuestPreviewReset"));
+                    if(apply)CaptureTestWindow(modal,"studio-staged-quest");
+                    Click(apply?ready:Find<Button>(modal,"StagedQuestCancel"));
+                    await Until(()=>!modal.IsVisible,"Quest wizard did not close.");
+                }
+                finally{if(modal.IsVisible)modal.Close();}
+            }
+            await Configure(false);
+            if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>(window,"GraphUndoButton").IsEnabled)
+                throw new Exception("Cancelled quest modified graph.");
+            await Configure(true);
+            await Until(()=>Find<Button>(window,"GraphUndoButton").IsEnabled,"Quest draft not inserted.");
+            authored=window.ObjectScriptDocumentForSmoke;
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest insertion was not one Undo.");
+            Click(window.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("GraphRedo"))));
+            if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest redo lost identity.");
+            var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            if(disk is null||!before.SequenceEqual(disk.Bytes))throw new Exception("Quest wizard auto-saved.");
+        }
+        finally{window.Close(false);await opening;}
+        var reopened=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(authored)),ProjectService.GraphTriggers(scene),
+            ProjectService.GraphSceneTargets(scene,catalog),ProjectService.GraphEntities(scene));
+        VerifyStagedQuestRuntime(reopened.Compile(),zone.Id,destination.SceneId);
+    }
+
+    /// <summary>Run the same graph invariant checks locally without the window or native runtime.</summary>
+    internal static void VerifyStagedQuestCoreForSmoke()
+    {
+        const string progress="Quest.Ordered",a="Inventory.A",b="Inventory.B",coins="Inventory.Coins";
+        ForgeSceneEntity Entity(string name,double x,SceneBox2D box)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),box);
+        var player=Entity("Player",0,new(20,20));var zone=SceneTriggerZone2D.Write(Entity("Quest",100,new(20,20,OffsetY:100)),new(70,80));
+        var scene=new ScenePlayer(player.Id,180).Write(new ForgeSceneManifest{SceneId=Guid.NewGuid(),Entities=[player,zone]});
+        Guid destination=Guid.NewGuid();
+        var draft=new SceneGraphDraft(MessageGraph("Existing quest"),ProjectService.GraphTriggers(scene),new HashSet<Guid>{destination},ProjectService.GraphEntities(scene));
+        var options=new StagedQuestSettings(zone.Id,progress,[new("A",a,2,null,0),new("B",b,3,null,0),new("A",a,1,coins,7)],
+            "E",null,"Complete",QuestTurnInAction.ChangeScene,destination);
+        var report=new ProjectSharedKeyReport([],1,1,0,false);
+        if(!options.ProjectKeysAvailable(report)||options.ProjectKeysAvailable(report with{UnreadableGraphs=1})||
+            options.ProjectKeysAvailable(report with{Rows=[new(progress,[],1)]})||
+            (options with{StateKey=a}).IsValid)throw new Exception("Staged quest accepted unsafe project state.");
+        draft.AttachStagedQuest(scene,options);
+        VerifyStagedQuestRuntime(draft.Compile(),zone.Id,destination);
+    }
+
+    /// <summary>Check exact input, carried state, stock, overflow, terminal command and atomic rollback.</summary>
+    private static void VerifyStagedQuestRuntime(CompiledGraph compiled,Guid zone,Guid destination)
+    {
+        const string progress="Quest.Ordered",a="Inventory.A",b="Inventory.B",coins="Inventory.Coins";
+        var session=GraphSessionState.FromValues([new(a,1),new(b,3)]);
+        var graph=compiled.Instantiate(session:session);graph.Start();
+        GraphDispatchResult Press(){graph.KeyChanged("E",false,256);return graph.KeyChanged("E",true,256);}
+        if(Press().Commands.Length!=0||session.Read(a)!=1||session.Read(progress)!=0)throw new Exception("Outside quest changed stock.");
+        graph.Enter(zone);Press();
+        if(session.Read(a)!=1||session.Read(progress)!=0)throw new Exception("Insufficient stock was consumed.");
+        session.TryWrite(a,3);Press();
+        if(session.Read(a)!=1||session.Read(b)!=3||session.Read(progress)!=1)throw new Exception("One input spent multiple stages.");
+        graph.Exit(zone);Press();
+        if(session.Read(progress)!=1||session.Read(b)!=3)throw new Exception("Outside second stage consumed stock.");
+        graph.Enter(zone);Press();
+        if(session.Read(progress)!=2||session.Read(b)!=0)throw new Exception("Second stage missed exact stock.");
+        session=session.Clone();graph=compiled.Instantiate(session:session);graph.Start();graph.Enter(zone);
+        session.TryWrite(coins,int.MaxValue-6);Press();
+        if(session.Read(progress)!=2||session.Read(a)!=1||session.Read(coins)!=int.MaxValue-6)throw new Exception("Overflow consumed final stock.");
+        session.TryWrite(coins,0);var result=Press();
+        if(session.Read(progress)!=3||session.Read(a)!=0||session.Read(coins)!=7||
+            result.Commands.Count(c=>c.Kind==GraphGameCommandKind.ChangeScene&&c.SceneId==destination)!=1)
+            throw new Exception("Quest finish did not atomically reward and transition.");
+        graph=compiled.Instantiate(session:session.Clone());graph.Start();graph.Enter(zone);
+        if(Press().Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeScene))throw new Exception("Completed quest repeated terminal action.");
+        var unknown=GraphSessionState.FromValues([new(progress,99),new(a,10)]);
+        graph=compiled.Instantiate(session:unknown);graph.Start();graph.Enter(zone);Press();
+        if(unknown.Read(progress)!=99||unknown.Read(a)!=10)throw new Exception("Unknown quest state was overwritten.");
+        var full=GraphSessionState.FromValues([new(progress,2),new(a,1)]);
+        for(int i=0;i<GraphSessionState.MaxKeys-2;i++)full.TryWrite("Fill."+i,0);
+        graph=compiled.Instantiate(session:full);graph.Start();graph.Enter(zone);
+        try{Press();throw new Exception("Missing reward slot did not fault.");}catch(GraphDiagnosticException){}
+        if(full.Read(a)!=1||full.Read(progress)!=2||full.Read(coins)!=0||full.Count!=GraphSessionState.MaxKeys)
+            throw new Exception("Reward quota did not roll back whole stage.");
     }
 }
