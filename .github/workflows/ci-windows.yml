@@ -42,6 +42,7 @@ jobs:
     outputs:
       studio_group: ${{ steps.scope.outputs.studio_group }}
       studio_authoring: ${{ steps.scope.outputs.studio_authoring }}
+      studio_session_defaults: ${{ steps.scope.outputs.studio_session_defaults }}
       studio_platform_authoring: ${{ steps.scope.outputs.studio_platform_authoring }}
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
       studio_graph_values: ${{ steps.scope.outputs.studio_graph_values }}
@@ -116,6 +117,7 @@ jobs:
         shell: pwsh
         run: |
           $env:FORGE_WINDOW_PART = 'studio-authoring'
+          $env:FORGE_STUDIO_SESSION_DEFAULTS = '${{ needs.quick.outputs.studio_session_defaults }}'
           if ('${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true') { $env:FORGE_TEST_BOX2D = '1' }
           $env:FORGE_CAPTURE_WINDOWS = '1'
           $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-authoring.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-authoring.err"
@@ -139,6 +141,8 @@ jobs:
             out/editor-views/prototype-guided-mechanic-*.png
             out/editor-views/hud-game-data-*.png
             out/editor-views/export-readiness-*.png
+            out/editor-views/game-session-defaults.png
+            out/editor-views/adventure-edited-*.png
           if-no-files-found: warn
           retention-days: 7
 
