@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace ProjectForge.Editor;
 
 /// <summary>A bounded, independent rectangular proximity zone owned by one existing 2D entity.
-/// It is observed by the controlled-player trigger system and never creates a physical body.</summary>
+/// It is observed by the controlled-player and exact graph-pair trigger systems and never creates a physical body.</summary>
 internal readonly record struct SceneTriggerZone2D(double Width,double Height,double OffsetX=0,double OffsetY=0,
     int Layer=1,int CollidesWith=255)
 {

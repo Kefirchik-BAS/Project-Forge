@@ -18,6 +18,9 @@ public partial class MainWindow
             if(!done())throw new Exception(error);
         }
         VerifyIndependentTriggerZoneRuntime(root.FullName);
+        VerifyIndependentZonePairBindings();
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+            VerifyIndependentZonePairRuntime(root.FullName);
         var project=await _projectService.CreateAsync(root.FullName,"Game zones");
         var first=await _projectService.CreateSceneAsync(project,"Level A");
         var second=await _projectService.CreateSceneAsync(project,"Level B");
@@ -388,5 +391,107 @@ public partial class MainWindow
             events.Any(e=>e.Other==denied.Id)||world.CollectedCount!=1||
             world.CaptureSnapshot().Single(e=>e.Id==actor.Id).Transform.PositionX is <=32 or >=40)
             throw new Exception("Independent zone did not preserve reciprocal filters and legacy events.");
+    }
+
+    /// <summary>Observe exact directed independent zones against a non-player compound dynamic body.</summary>
+    private static void VerifyIndependentZonePairRuntime(string directory)
+    {
+        ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            {Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
+        string row=new string('1',8)+new string('0',16)+new string('1',8);
+        var visitorShape=new SceneBox2D(32,32,Mask:string.Concat(Enumerable.Repeat(row,32)),
+            CollidesWith:1,Dynamic:true,Gravity:0,FixedRotation:true);
+        // This visitor owns another zone too: importing a script for its visitor role must not swap the pair.
+        var visitor=SceneTriggerZone2D.Write(SceneBox2D.Write(Object("Visitor",0),visitorShape),
+            new SceneTriggerZone2D(8,8,OffsetY:100));
+        var moving=SceneTriggerZone2D.Write(Object("Moving zone",100),new SceneTriggerZone2D(4,4));
+        var solidOwner=SceneTriggerZone2D.Write(SceneBox2D.Write(Object("Solid owner",200),new SceneBox2D(8,8)),
+            new SceneTriggerZone2D(4,4,OffsetX:-188));
+        var denied=SceneTriggerZone2D.Write(Object("Filtered zone",12),new SceneTriggerZone2D(4,4,Layer:2));
+        var legacy=SceneBox2D.Write(Object("Legacy sensor",500),new SceneBox2D(4,4,IsTrigger:true));
+        var entities=new[]{visitor,moving,solidOwner,denied,legacy};
+        var ids=entities.Select(e=>e.Id).ToHashSet();
+        var sensors=new HashSet<Guid>{visitor.Id,moving.Id,solidOwner.Id,denied.Id,legacy.Id};
+        var solids=new HashSet<Guid>{visitor.Id,solidOwner.Id};
+        SceneGraphDraft Draft(string name)=>SceneGraphDraft.Create(name,sensors,sceneEntities:ids,
+            dynamicBodies:[visitor.Id],solidBodies:solids,transformTargets:[moving.Id],nativeSensors:[legacy.Id]);
+        var draft=Draft("Exact pairs");
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid AddEdge(string type,Guid owner,string name)
+        {
+            var counter=draft.AddVariable(name,0);
+            var entry=draft.AddNode(type,10,360);draft.SetProperties(entry,"",owner,0,otherEntity:visitor.Id);
+            var add=draft.AddNode(GraphNodeTypes.AddInt,240,360);draft.SetProperties(add,"",counter,1);
+            draft.Connect(entry,"out",add);draft.Connect(add,"out",end);
+            return counter;
+        }
+        var entries=AddEdge(GraphNodeTypes.SensorEnter,moving.Id,"Entered");
+        var exits=AddEdge(GraphNodeTypes.SensorExit,moving.Id,"Exited");
+        var solidEntry=AddEdge(GraphNodeTypes.SensorEnter,solidOwner.Id,"Solid zone");
+        var blockedEntry=AddEdge(GraphNodeTypes.SensorEnter,denied.Id,"Denied zone");
+        void MoveOn(string key,int x)
+        {
+            var entry=draft.AddNode(GraphNodeTypes.KeyDown,10,720);draft.SetProperties(entry,key,null,0);
+            var move=draft.AddNode(GraphNodeTypes.SetPosition2D,240,720);draft.SetProperties(move,"",moving.Id,x,secondaryValue:0);
+            draft.Connect(entry,"out",move);draft.Connect(move,"out",end);
+        }
+        MoveOn("E",0);MoveOn("R",12);MoveOn("T",100);
+        using var world=EngineRuntimeService.StartScene(directory,entities,null,60,"WASD",graph:draft.Compile());
+        world.SetPaused(true);world.SetPreviewFocus(true);world.Step();
+        int Count(Guid id)=>world.InspectLogic()!.Variables.Single(v=>v.Id==id).Value;
+        if(Count(entries)!=0||Count(solidEntry)!=1||Count(blockedEntry)!=0)
+            throw new Exception("Independent pair initial overlap, solid owner or reciprocal filter.");
+        void Press(string key)
+        {
+            if(!world.SetGraphKey(key,true))throw new Exception("Independent pair graph key rejected.");
+            world.Step();world.SetGraphKey(key,false);world.Step();
+        }
+        Press("E");
+        if(Count(entries)!=0)throw new Exception("Independent pair used collider rectangle instead of mask.");
+        Press("R");
+        if(Count(entries)!=1||Count(exits)!=0||world.InspectLogic() is not
+            {EventType:"GraphSensorEnter",EntityId:var zoneId,OtherEntityId:var visitorId}||
+            zoneId!=moving.Id||visitorId!=visitor.Id)
+            throw new Exception("Independent pair did not enter with exact directed identities.");
+        world.Step();if(Count(entries)!=1)throw new Exception("Independent pair repeated a resting enter.");
+        Press("T");
+        if(Count(exits)!=1||Count(entries)!=1||Count(blockedEntry)!=0||Count(solidEntry)!=1||
+            world.InspectLogic()?.Error is not null)
+            throw new Exception("Independent pair exit or reciprocal filtering failed.");
+
+    }
+
+    /// <summary>Portable v6 retains both directed zone roles and lawful simultaneous solid membership.</summary>
+    private static void VerifyIndependentZonePairBindings()
+    {
+        Guid origin=Guid.NewGuid(),originSensor=Guid.NewGuid(),visitor=Guid.NewGuid(),moving=Guid.NewGuid();
+        var source=SceneGraphDraft.Create("Portable pair",[originSensor],sceneEntities:[origin,originSensor],
+            dynamicBodies:[origin],solidBodies:[origin]);
+        var rule=source.CreateObjectRule(origin,"Visitor rule",GraphNodeTypes.SensorEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,pairOther:originSensor);
+        var package=source.ExportObjectScript(rule,origin,"Visitor rule");
+        var receiver=SceneGraphDraft.Create("Attached pair",[visitor,moving],sceneEntities:[visitor,moving],
+            dynamicBodies:[visitor],solidBodies:[visitor],nativeSensors:[]);
+        var attached=receiver.AttachObjectScript(package,visitor,pairBindings:new Dictionary<Guid,Guid>{{originSensor,moving}});
+        var node=receiver.Document.Nodes.Single(n=>n.Id==attached);
+        if(SceneGraphDraft.ReadId(node,"entity_id")!=moving||SceneGraphDraft.ReadId(node,"other_entity_id")!=visitor)
+            throw new Exception("Portable sensor pair swapped independent-zone owner and visitor.");
+
+        var both=SceneGraphDraft.Create("Dual role",[origin],sceneEntities:[origin,originSensor],
+            dynamicBodies:[origin,originSensor],solidBodies:[origin,originSensor],nativeSensors:[]);
+        var enter=both.CreateObjectRule(origin,"Zone enter",GraphNodeTypes.SensorEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:true)],[],null,"",0,pairOther:originSensor);
+        var contact=both.CreateObjectRule(origin,"Solid contact",GraphNodeTypes.ContactEnter,"",
+            [new(GraphNodeTypes.SetVisible,Visible:false)],[],null,"",0,pairOther:originSensor);
+        var dual=both.ExportObjectScript(enter,origin,"Dual role",[contact]);
+        var next=SceneGraphDraft.Create("Dual role receiver",[visitor],sceneEntities:[visitor,moving],
+            dynamicBodies:[visitor,moving],solidBodies:[visitor,moving],nativeSensors:[]);
+        next.AttachObjectScript(dual,visitor,pairBindings:new Dictionary<Guid,Guid>{{originSensor,moving}});
+        var executor=next.Compile().Instantiate();executor.Start();
+        if(executor.ContactChanged(GraphContactPair.Create(visitor,moving,true),true,GraphCompiler.MaxNodes).Commands.Single() is not
+            {Kind:GraphGameCommandKind.SetVisible,Visible:true,EntityId:var zone}||zone!=visitor||
+            executor.ContactChanged(GraphContactPair.Create(visitor,moving),true,GraphCompiler.MaxNodes).Commands.Single() is not
+            {Kind:GraphGameCommandKind.SetVisible,Visible:false,EntityId:var body}||body!=visitor)
+            throw new Exception("Independent zone and solid events lost their distinct roles.");
     }
 }

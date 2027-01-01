@@ -86,7 +86,9 @@ internal sealed partial class GraphEditorWindow
         }
         foreach(string type in profile.EventTypes.Where(type=>!SceneGraphDraft.IsKeyEvent(type)))
         {
-            bool? ready=entity is null?null:_draft.ObjectEventAvailable(entity.Id,type);
+            bool? ready=entity is null?null:SceneGraphDraft.IsContactEvent(type)
+                ?profile.PairSlots.Where(slot=>slot.Uses.Any(use=>use.Type==type)).All(slot=>_draft.ObjectPairBindingChoices(entity.Id,slot).Length>0)
+                :_draft.ObjectEventAvailable(entity.Id,type);
             Row("ObjectScriptRequirementEvent"+host.Children.Count,NodeLabel(type)+" · "+T(ready switch
                 {true=>"ObjScriptRequirementEventAvailable",false=>"ObjScriptRequirementEventUnavailable",_=>"ObjScriptRequirementNeeded"}),ready);
         }

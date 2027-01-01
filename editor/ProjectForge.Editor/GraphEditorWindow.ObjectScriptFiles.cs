@@ -326,7 +326,7 @@ internal sealed partial class GraphEditorWindow
         // Precompute package-wide requirements once, rather than reparsing its slots for every scene object.
         var candidates=_scene.Entities.Where(other=>other.Id!=entity.Id&&
                 _draft.MissingObjectScriptComponents(required,other.Id)==GraphObjectScriptPackageFile.Components.None&&
-                eventTypes.All(type=>_draft.ObjectEventAvailable(other.Id,type))&&
+                eventTypes.All(type=>SceneGraphDraft.IsContactEvent(type)||_draft.ObjectEventAvailable(other.Id,type))&&
                 animationSlots.All(slot=>_draft.ObjectAnimationBindingChoices(other.Id,slot).Length>0)&&
                 pairSlots.All(slot=>_draft.ObjectPairBindingChoices(other.Id,slot).Length>0))
             .OrderBy(other=>other.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(other=>other.Id)

@@ -1430,9 +1430,9 @@ public static class GraphCompiler
                 if (first == second || (sceneEntities is not null && (!sceneEntities.Contains(first) || !sceneEntities.Contains(second))) ||
                     (dynamicBodies is not null && !dynamicBodies.Contains(sensor ? second : first)) ||
                     (solidBodies is not null && (!solidBodies.Contains(second) || (!sensor && !solidBodies.Contains(first)))) ||
-                    (sensor && (sceneNativeSensors ?? sceneTriggers) is { } sensors && !sensors.Contains(first)))
+                    (sensor && (sceneTriggers ?? sceneNativeSensors) is { } sensors && !sensors.Contains(first)))
                     throw Error("GRAPH_REFERENCE", node.Id, sensor
-                        ? "Sensor event needs an enabled sensor and a different dynamic visitor."
+                        ? "Sensor event needs an enabled sensor or independent zone and a different dynamic visitor."
                         : "Contact event needs a dynamic body and a different enabled solid body.");
             }
             else if (node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)

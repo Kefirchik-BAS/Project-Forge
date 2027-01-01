@@ -1033,7 +1033,7 @@ internal sealed partial class GraphEditorWindow
         var pairSlots=SceneGraphDraft.IsContactEvent(entry.NodeTypeId)
             ?GraphObjectScriptPairBindings.Read(_draft.ExportObjectScript(entry.Id,source,"Pair copy",animationCaptions:sourceCaptions,pairCaptions:ScriptPairCaptions()))
             :Array.Empty<GraphObjectScriptPairBindings.Slot>();
-        var targets = _scene.Entities.Where(e => e.Id != source && _draft.ObjectEventAvailable(e.Id, entry.NodeTypeId)&&
+        var targets = _scene.Entities.Where(e => e.Id != source && (SceneGraphDraft.IsContactEvent(entry.NodeTypeId)||_draft.ObjectEventAvailable(e.Id, entry.NodeTypeId))&&
             slots.All(slot=>_draft.ObjectAnimationBindingChoices(e.Id,slot).Length>0)&&
             pairSlots.All(slot=>_draft.ObjectPairBindingChoices(e.Id,slot).Length>0)).ToArray();
         var pick = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,

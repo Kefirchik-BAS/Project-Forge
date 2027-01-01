@@ -49,7 +49,7 @@ public sealed partial class ProjectService
         scene.Entities.Where(entity => SceneBox2D.Read(entity) is { IsTrigger: true } || SceneTriggerZone2D.Read(entity).HasValue)
             .Select(entity => entity.Id).ToHashSet();
 
-    /// <summary>Native pair sensor events require the actual native collider, not a separate controlled-player zone.</summary>
+    /// <summary>Legacy native sensor membership, independent from the full authored trigger family.</summary>
     internal static HashSet<Guid> GraphNativeSensors(ForgeSceneManifest scene) =>
         scene.Entities.Where(entity=>SceneBox2D.Read(entity) is {IsTrigger:true}).Select(entity=>entity.Id).ToHashSet();
 

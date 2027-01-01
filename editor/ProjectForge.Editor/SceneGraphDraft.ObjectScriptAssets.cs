@@ -231,7 +231,7 @@ internal sealed partial class SceneGraphDraft
         var missing=MissingObjectScriptComponents(profile.Components,target);
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             return EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing));
-        if(profile.EventTypes.Any(type=>!ObjectEventAvailable(target,type))||
+        if(profile.EventTypes.Any(type=>!IsContactEvent(type)&&!ObjectEventAvailable(target,type))||
             Document.Events.Length+profile.EventCount>64||Document.Nodes.Length+profile.NodeCount>GraphCompiler.MaxNodes)
             return EditorLocalization.Get("ObjScriptLibraryEventsUnavailable");
         if(!ObjectScriptRequirements.HasDistinctAssignments(profile.PairSlots.Select(slot=>ObjectPairBindingChoices(target,slot)).ToArray()))
@@ -256,7 +256,7 @@ internal sealed partial class SceneGraphDraft
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
-        if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
+        if(package.Events.Any(e=>!IsContactEvent(e.EventTypeId)&&!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
             Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes||GraphNodeNotes.Read(Document) is not {} notes)
             throw GraphObjectScriptPackageFile.Invalid();
         if(IsKeyEvent(evt.EventTypeId))
@@ -305,8 +305,10 @@ internal sealed partial class SceneGraphDraft
                     props[p.Key]=JsonSerializer.SerializeToElement(p.Value.EnumerateObject().ToDictionary(binding=>variables[Guid.Parse(binding.Name)].ToString("D"),binding=>BindingValue(binding.Value)));
             if(IsContactEvent(n.NodeTypeId))
             {
-                Guid source=ReadId(n,"entity_id")==GraphObjectScriptPackageFile.Self?ReadId(n,"other_entity_id")!.Value:ReadId(n,"entity_id")!.Value;
-                var binding=ObjectPairTargets(target,n.NodeTypeId).Single(p=>p.Other==pairBindings![source]);
+                if(!TryPairParticipant(n,GraphObjectScriptPackageFile.Self,out var source,out bool ownerFirst))
+                    throw GraphObjectScriptPackageFile.Invalid();
+                bool sensor=GraphNodeTypes.IsSensorEvent(n.NodeTypeId);
+                var binding=ObjectPairTargets(target,n.NodeTypeId,sensor?ownerFirst:null).Single(p=>p.Other==pairBindings![source]);
                 props["entity_id"]=JsonSerializer.SerializeToElement(binding.First);
                 props["other_entity_id"]=JsonSerializer.SerializeToElement(binding.Second);
             }
@@ -654,7 +656,7 @@ internal sealed partial class SceneGraphDraft
                         ReadValue(localNode,"key") is {} localKey) preferred.TryAdd(original,localKey);
                 foreach (var ev in newEvents)
                 {
-                    if (!ObjectEventAvailable(link.Owner,ev.EventTypeId)) return false;
+                    if (!IsContactEvent(ev.EventTypeId)&&!ObjectEventAvailable(link.Owner,ev.EventTypeId)) return false;
                     if (IsKeyEvent(ev.EventTypeId))
                     {
                         string original=ReadValue(source[ev.EntryNodeId],"key") ?? "";
@@ -673,7 +675,7 @@ internal sealed partial class SceneGraphDraft
                         if(!TryPairParticipant(incoming,GraphObjectScriptPackageFile.Self,out var symbolic,out bool sourceFirst)||
                             !pairBindings.TryGetValue(symbolic,out var localParticipant))return false;
                         bool sensor=GraphNodeTypes.IsSensorEvent(ev.EventTypeId);
-                        var binding=ObjectPairTargets(link.Owner,ev.EventTypeId).SingleOrDefault(p=>p.Other==localParticipant&&
+                        var binding=ObjectPairTargets(link.Owner,ev.EventTypeId,sensor?sourceFirst:null).SingleOrDefault(p=>p.Other==localParticipant&&
                             (!sensor||(p.First==link.Owner)==sourceFirst));
                         if(binding is null||!candidatePairs.Add((ev.EventTypeId,GraphContactPair.Create(binding.First,binding.Second,sensor))))return false;
                         chosenPairs.Add(ev.EntryNodeId,binding);

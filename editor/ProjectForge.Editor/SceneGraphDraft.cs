@@ -549,7 +549,7 @@ internal sealed partial class SceneGraphDraft
         else if (IsContactEvent(type))
         {
             bool sensor = GraphNodeTypes.IsSensorEvent(type);
-            var firstIds = sensor ? _nativeSensors.Where(_sceneEntities.Contains) : _dynamicBodies.Where(_solidBodies.Contains);
+            var firstIds = sensor ? _triggers.Where(_sceneEntities.Contains) : _dynamicBodies.Where(_solidBodies.Contains);
             var secondIds = sensor ? _dynamicBodies.Where(_solidBodies.Contains) : _solidBodies;
             var candidate = (from first in firstIds.OrderBy(id => id)
                              from second in secondIds.OrderBy(id => id)
@@ -1074,7 +1074,7 @@ internal sealed partial class SceneGraphDraft
             bool sensor = GraphNodeTypes.IsSensorEvent(node.NodeTypeId);
             if (reference is not Guid first || otherEntity is not Guid second || first == second ||
                 !_dynamicBodies.Contains(sensor ? second : first) || !_solidBodies.Contains(second) ||
-                (sensor ? !_nativeSensors.Contains(first) || !_sceneEntities.Contains(first) : !_solidBodies.Contains(first)) ||
+                (sensor ? !_triggers.Contains(first) || !_sceneEntities.Contains(first) : !_solidBodies.Contains(first)) ||
                 ContactPairUsed(node.NodeTypeId, first, second, id))
                 throw new InvalidOperationException(EditorLocalization.Get(sensor ? "GraphSensorInvalid" : "GraphContactInvalid"));
             properties["entity_id"] = JsonSerializer.SerializeToElement(first);
