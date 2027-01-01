@@ -72,7 +72,16 @@ internal sealed class ReadyHudArtWindow:Window
                 }}
             }
         });
-        var filters=new StackPanel{Spacing=5,Children={_search,_kind,_favoriteOnly}};
+        var reset=new Button{Name="ReadyHudArtReset",Content=T("ObjFileResetFilters")};
+        var options=new WrapPanel{Children={_favoriteOnly,reset}};
+        var filters=new StackPanel{Spacing=5,Children={_search,_kind,options}};
+        reset.Click+=(_,_)=>{
+            // Broaden the selection without changing the current artwork or its tint.
+            _favoriteOnly.IsChecked=false;
+            _kind.SelectedIndex=0;
+            _search.Text="";
+            _search.Focus();
+        };
         var header=new TextBlock{Text=T(target is null?"HudArtHelp":"HudArtReplaceHelp"),TextWrapping=TextWrapping.Wrap};
         var swatches=new WrapPanel{ItemWidth=34,ItemHeight=30};
         foreach(string hex in new[]{"FFFFFF","F8B84E","F45959","42CB8B","48B5F1","AD90FA","22272F"})
@@ -81,7 +90,7 @@ internal sealed class ReadyHudArtWindow:Window
                 CornerRadius=new CornerRadius(3),Background=Brush.Parse("#"+hex)}};
             ToolTip.SetTip(swatch,"#"+hex);swatch.Click+=(_,_)=>_tint.Text="#"+hex;swatches.Children.Add(swatch);
         }
-        _colors.Children.Add(_tint);_colors.Children.Add(swatches);
+        _colors.Children.Add(ForgeColorPicker.Row(this,_tint,includeHash:true));_colors.Children.Add(swatches);
         var colorSection=StudioDialog.Section(T("PrototypeGalleryTintLabel"),_colors);_colorSection=colorSection;
         var detail=new StackPanel{Spacing=8,Children={StudioAssetCatalog.Surface(_preview),_favorite,_favoriteStatus,colorSection,StudioAssetCatalog.Surface(_detail),StudioAssetCatalog.Surface(_hint)}};
         _add.Classes.Add("primary");
@@ -100,11 +109,11 @@ internal sealed class ReadyHudArtWindow:Window
     /// <summary>Filter on both localized labels and stable source IDs.</summary>
     private Row[] CurrentRows()
     {
-        string query=_search.Text?.Trim()??"";
+        var words=(_search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
         int index=_kind.SelectedIndex;
         return _rows.Where(r=>(_favoriteOnly.IsChecked!=true||_favorites.Contains(r.Entry.Id))&&(index!=1||r.Entry.IsFrame)&&(index!=2||!r.Entry.IsFrame)&&
             (index<3||r.Entry.Shape is PrototypeShape shape&&PrototypeShapeAsset.Category(shape)==SpriteCategories[index-3])&&
-            (r.Title.Contains(query,StringComparison.OrdinalIgnoreCase)||r.Entry.Id.Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
+            words.All(word=>r.Title.Contains(word,StringComparison.OrdinalIgnoreCase)||r.Entry.Id.Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
     }
     private void Refresh()
     {
