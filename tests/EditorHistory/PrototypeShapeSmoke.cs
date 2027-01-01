@@ -10,6 +10,71 @@ using SkiaSharp;
 namespace ProjectForge.Editor;
 public partial class MainWindow
 {
+    /// <summary>Open the actual ready asset gallery, filter by role, bookmark across openings, and never write project assets.</summary>
+    private async Task VerifyReadySpriteBookmarkFilterAsync(DirectoryInfo root)
+    {
+        static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
+        static async Task Until(Func<bool> done,string error)
+        {
+            for(int i=0;i<250;i++){if(done())return;await Task.Delay(20);}
+            throw new Exception(error);
+        }
+        var project=await _projectService.CreateAsync(root.FullName,"Ready sprite bookmarks");
+        await ShowProjectAsync(project);project=_currentProject!;var scene=_currentScene!;
+        string folder=Path.Combine(Path.GetDirectoryName(project.ProjectFilePath)!,"Assets","Sprites");
+        string[] Images()=>Directory.GetFiles(folder).Order(StringComparer.Ordinal).ToArray();
+        await Until(()=>CanCreatePrototypeShape(),"Ready sprite catalog unavailable.");
+        var original=Images();var originalScene=File.ReadAllBytes(scene.SceneFilePath);var originalProject=File.ReadAllBytes(project.ProjectFilePath);
+        var bookmarks=ReadySpriteBookmarks.Shared;bool prior=bookmarks.Contains(PrototypeShape.PressurePlate);
+        if(prior)bookmarks.Toggle(PrototypeShape.PressurePlate);
+        async Task<Window> Open()
+        {
+            PrototypeGalleryMenu.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            await Until(()=>OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Any(w=>w.IsVisible&&w.GetVisualDescendants().OfType<ListBox>().Any(c=>c.Name=="PrototypeGalleryList"&&c.Items.Count>0)),
+                "Ready sprite catalog did not render.");
+            return OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
+        }
+        void Unchanged()
+        {
+            if(!ReferenceEquals(scene,_currentScene)||UndoMenu.IsEnabled||HasChanges||!Images().SequenceEqual(original)||
+                !File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(originalScene)||!File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(originalProject))
+                throw new Exception("Bookmark or filter wrote an asset, history or project files.");
+        }
+        async Task CloseGallery(Window dialog)
+        {
+            Click(Find<Button>(dialog,"PrototypeGalleryCancel"));
+            await Until(()=>!dialog.IsVisible&&CanCreatePrototypeShape(),"Gallery did not close.");
+        }
+        var gallery=await Open();var list=Find<ListBox>(gallery,"PrototypeGalleryList");
+        int total=list.Items.Count;
+        var role=Find<ComboBox>(gallery,"PrototypeGallerySuggestedRole");
+        role.SelectedIndex=3;
+        await Until(()=>list.Items.Count>1&&list.Items.Count<total,"Trigger filter did not reduce the actual gallery.");
+        Find<TextBox>(gallery,"PrototypeGallerySearch").Text="pressure plate";
+        string title=EditorLocalization.Get("PrototypeNamePressurePlate");
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==title&&
+            Find<Image>(gallery,"PrototypeGalleryPreview").Source is not null,"Multi-term trigger search did not identify pressure plate.");
+        Click(Find<Button>(gallery,"PrototypeGalleryFavorite"));
+        await Until(()=>bookmarks.Contains(PrototypeShape.PressurePlate)&&(Find<Button>(gallery,"PrototypeGalleryFavorite").Content as string)==EditorLocalization.Get("DockUnstar"),
+            "Ready sprite bookmark did not attach to the exact built-in asset.");
+        Find<CheckBox>(gallery,"PrototypeGalleryFavoritesOnly").IsChecked=true;
+        await Until(()=>list.GetVisualDescendants().OfType<TextBlock>().Any(x=>x.IsEffectivelyVisible&&x.Bounds.Width>0&&x.Bounds.Height>0&&x.Text=="★ "+title),
+            "Favorite sprite row did not render.");
+        await Task.Delay(150);CaptureTestWindow(gallery,"studio-group-dashboard-ready-sprite-bookmarks");
+        await CloseGallery(gallery);Unchanged();
+        gallery=await Open();list=Find<ListBox>(gallery,"PrototypeGalleryList");
+        Find<CheckBox>(gallery,"PrototypeGalleryFavoritesOnly").IsChecked=true;
+        Find<TextBox>(gallery,"PrototypeGallerySearch").Text="pressure plate";
+        await Until(()=>list.Items.Count==1&&Find<TextBlock>(gallery,"PrototypeGallerySelected").Text==title,
+            "Favorite was not shared across gallery openings.");
+        Click(Find<Button>(gallery,"PrototypeGalleryFavorite"));
+        await Until(()=>!bookmarks.Contains(PrototypeShape.PressurePlate)&&list.Items.Count==0&&!Find<Button>(gallery,"PrototypeGalleryImport").IsEnabled,
+            "Removed bookmark remained in favorite-only results.");
+        await CloseGallery(gallery);Unchanged();
+        if(prior)bookmarks.Toggle(PrototypeShape.PressurePlate);
+    }
+
     /// <summary>Exercise the five configured placement roles in the canonical ready-asset gate, not each backend.</summary>
     private async Task VerifyReadyObjectRolesAsync(DirectoryInfo root)
     {

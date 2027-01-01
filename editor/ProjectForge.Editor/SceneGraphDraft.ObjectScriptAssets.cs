@@ -222,21 +222,26 @@ internal sealed partial class SceneGraphDraft
             (_dynamicBodies.Contains(target)?GraphObjectScriptPackageFile.Components.DynamicBody:0)|
             (_angularBodies.Contains(target)?GraphObjectScriptPackageFile.Components.AngularBody:0));
 
-    /// <summary>Report immediate incompatibilities only; exact slot/value choices still require full validation.</summary>
-    internal string? ObjectScriptAvailability(GraphDocument package,Guid target)
+    /// <summary>Report immediate incompatibilities only; exact slot/value choices still require full validation.
+    /// Distinct-slot feasibility matches the existing attachment validators, never choosing a target for the user.</summary>
+    internal string? ObjectScriptAvailability(GraphDocument package,Guid target,ObjectScriptRequirements? requirements=null,
+        Func<GraphObjectScriptAnimationBindings.Slot,Guid[]>? animationChoices=null)
     {
-        var missing=MissingObjectScriptComponents(package,target);
+        var profile=requirements??ObjectScriptRequirements.Read(package);
+        var missing=MissingObjectScriptComponents(profile.Components,target);
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             return EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing));
-        if(package.Events.Any(e=>!ObjectEventAvailable(target,e.EventTypeId))||
-            Document.Events.Length+package.Events.Length>64||Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes)
+        if(profile.EventTypes.Any(type=>!ObjectEventAvailable(target,type))||
+            Document.Events.Length+profile.EventCount>64||Document.Nodes.Length+profile.NodeCount>GraphCompiler.MaxNodes)
             return EditorLocalization.Get("ObjScriptLibraryEventsUnavailable");
-        if(GraphObjectScriptPairBindings.Read(package).Any(slot=>ObjectPairBindingChoices(target,slot).Length==0))
+        if(!ObjectScriptRequirements.HasDistinctAssignments(profile.PairSlots.Select(slot=>ObjectPairBindingChoices(target,slot)).ToArray()))
             return EditorLocalization.Get("ObjPairBindingInvalid");
-        if(GraphObjectScriptAnimationBindings.Read(package).Any(slot=>ObjectAnimationBindingChoices(target,slot).Length==0))
+        // Distinct clip IDs and distinct marker IDs are required independently, exactly as ValidateAnimationBindings.
+        if(profile.AnimationSlots.GroupBy(slot=>slot.Key.Field).Any(group=>!ObjectScriptRequirements.HasDistinctAssignments(
+            group.Select(slot=>animationChoices?.Invoke(slot)??ObjectAnimationBindingChoices(target,slot)).ToArray())))
             return EditorLocalization.Get("ObjAnimationBindingInvalid");
-        foreach(var group in package.Events.Where(e=>IsKeyEvent(e.EventTypeId)).GroupBy(e=>e.EventTypeId))
-            if(group.Count()>FreeInputKeys(target,group.Key).Length)
+        foreach(var group in profile.Keys)
+            if(group.Count>FreeInputKeys(target,group.Type).Length)
                 return EditorLocalization.Get("GraphKeyInvalid");
         return null;
     }

@@ -6,10 +6,13 @@ namespace ProjectForge.Editor;
 internal sealed partial class GraphEditorWindow
 {
     /// <summary>Human captions come from the entity's exact animation library; IDs still define all choices.</summary>
-    private static Dictionary<GraphObjectScriptAnimationBindings.Key,string> ScriptAnimationCaptions(ForgeSceneEntity entity)
+    private static Dictionary<GraphObjectScriptAnimationBindings.Key,string> ScriptAnimationCaptions(ForgeSceneEntity entity)=>
+        ScriptAnimationCaptions(SceneAnimationLibrary.Read(entity));
+
+    private static Dictionary<GraphObjectScriptAnimationBindings.Key,string> ScriptAnimationCaptions(SceneAnimationLibrary? library)
     {
         var result=new Dictionary<GraphObjectScriptAnimationBindings.Key,string>();
-        if(SceneAnimationLibrary.Read(entity) is not {} library)return result;
+        if(library is null)return result;
         foreach(var clip in library.Clips)
         {
             result[new("clip_id",clip.Id)]=GraphNodeNotes.Preview(clip.Name,160);
@@ -18,6 +21,12 @@ internal sealed partial class GraphEditorWindow
         }
         return result;
     }
+
+    /// <summary>Exact choices presented by Configure, including the non-looping completion requirement and typed captions.</summary>
+    private Guid[] AvailableAnimationBindingChoices(ForgeSceneEntity target,GraphObjectScriptAnimationBindings.Slot slot,
+        SceneAnimationLibrary? library,IReadOnlyDictionary<GraphObjectScriptAnimationBindings.Key,string> captions)=>
+        _draft.ObjectAnimationBindingChoices(target.Id,slot).Where(id=>!slot.Completion||library?.Find(id) is {Clip.Loop:false})
+            .Where(id=>captions.ContainsKey(new(slot.Key.Field,id))).ToArray();
 
     /// <summary>Each symbolic slot has an explicit, typed target chooser; no name or ID is preselected.</summary>
     private Dictionary<GraphObjectScriptAnimationBindings.Key,ComboBox> AnimationBindingRows(StackPanel panel,
@@ -28,12 +37,10 @@ internal sealed partial class GraphEditorWindow
         panel.Children.Add(Label(T("ObjAnimationBindings"),true));
         panel.Children.Add(Label(T("ObjAnimationBindingHelp")));
         var library=SceneAnimationLibrary.Read(target);
-        var captions=ScriptAnimationCaptions(target);
+        var captions=ScriptAnimationCaptions(library);
         foreach(var slot in slots)
         {
-            var allowed=_draft.ObjectAnimationBindingChoices(target.Id,slot);
-            var choices=allowed.Where(id=>!slot.Completion||library?.Find(id) is {Clip.Loop:false})
-                .Where(id=>captions.ContainsKey(new(slot.Key.Field,id)))
+            var choices=AvailableAnimationBindingChoices(target,slot,library,captions)
                 .Select(id=>new Choice(id,captions[new(slot.Key.Field,id)]+" ["+id.ToString("N")[..8]+"]")).ToArray();
             panel.Children.Add(Label(T(slot.Key.Field=="clip_id"?"GraphAnimationClip":"GraphAnimationMarker")+
                 " · "+slot.Caption+" ["+slot.Key.Source.ToString("N")[..8]+"]"));
