@@ -1420,28 +1420,8 @@ internal sealed partial class GraphEditorWindow : Window
         {
             void EditDefault()
             {
-                if (content.Children.OfType<TextBox>().Any()) return;
-                var field = new TextBox { Text = variable.DefaultValue?.ToString() ?? "0",
-                    Width = Math.Min(156, width - 18), Height = 32, MaxLength = 11, Name = "InlineVariableDefault" };
-                Canvas.SetLeft(field, 6);
-                Canvas.SetTop(field, Math.Max(0, (height - 36) / 2));
-                ToolTip.SetTip(field, T("ForgeInitial") + " · " + variable.Name);
-                field.KeyDown += (_, e) =>
-                {
-                    if (e.Key == Key.Escape) content.Children.Remove(field);
-                    else if (e.Key == Key.Enter)
-                    {
-                        if (int.TryParse(field.Text, out int value))
-                            TryEdit(() => { _draft.UpdateVariable(variable.Id, variable.Name, value); Refresh(); });
-                        else field.BorderBrush = Brushes.OrangeRed;
-                    }
-                    else return;
-                    e.Handled = true;
-                };
-                field.LostFocus += (_, _) => content.Children.Remove(field);
-                content.Children.Add(field);
-                field.Focus();
-                field.SelectAll();
+                EditCardInteger(content,width,height,"InlineVariableDefault",variable.DefaultValue?.ToString()??"0",
+                    T("ForgeInitial")+" · "+variable.Name,value=>_draft.UpdateVariable(variable.Id,variable.Name,value));
             }
             ToolTip.SetTip(summary, T("ForgeInitial") + " · " + variable.Name + " = " + (variable.DefaultValue?.ToString() ?? "0"));
             if (!nodeLiteral) summary.DoubleTapped += (_, e) => { EditDefault(); e.Handled = true; };
@@ -1454,24 +1434,10 @@ internal sealed partial class GraphEditorWindow : Window
             {
                 if(content.Children.OfType<TextBox>().Any()||_draft.Find(node.Id) is not { } current||
                     !SceneGraphDraft.TryReadInlineLiteral(current,out int currentLiteral))return;
-                var field=new TextBox {Name=GraphNodeTypes.IsSessionDirect(node.NodeTypeId)||node.NodeTypeId==GraphNodeTypes.SendBehaviourInt?"InlineSessionLiteral":"InlineNodeLiteral",
-                    Text=currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    Width=Math.Min(156,width-18),Height=32,MaxLength=11};
-                Canvas.SetLeft(field,6);Canvas.SetTop(field,Math.Max(0,(height-36)/2));
-                field.KeyDown+=(_,e)=>
-                {
-                    if(e.Key==Key.Escape)content.Children.Remove(field);
-                    else if(e.Key==Key.Enter)
-                    {
-                        if(int.TryParse(field.Text,out int literal))
-                            TryEdit(()=>{_draft.SetInlineLiteral(current,literal);Refresh();});
-                        else field.BorderBrush=Brushes.OrangeRed;
-                    }
-                    else return;
-                    e.Handled=true;
-                };
-                field.LostFocus+=(_,_)=>content.Children.Remove(field);
-                content.Children.Add(field);field.Focus();field.SelectAll();
+                string name=GraphNodeTypes.IsSessionDirect(node.NodeTypeId)||node.NodeTypeId==GraphNodeTypes.SendBehaviourInt
+                    ?"InlineSessionLiteral":"InlineNodeLiteral";
+                EditCardInteger(content,width,height,name,currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    T("GraphSessionLiteralEdit"),value=>_draft.SetInlineLiteral(current,value));
             }
             ToolTip.SetTip(summary,T("GraphSessionLiteralEdit"));
             summary.DoubleTapped+=(_,e)=>{_selected=node.Id;EditLiteral();e.Handled=true;};
@@ -3231,6 +3197,69 @@ internal sealed partial class GraphEditorWindow : Window
     private static string TintHex(GraphNode node) =>
         int.TryParse(SceneGraphDraft.ReadValue(node, "rgb"), out int rgb) && rgb is >= 0 and <= GraphNodeTypes.MaxSpriteTint
             ? rgb.ToString("X6", System.Globalization.CultureInfo.InvariantCulture) : "FFFFFF";
+
+    /// <summary>Stage integer changes on the card. Only Enter commits the draft, in one undo step.</summary>
+    private void EditCardInteger(Canvas content,double width,double height,string name,string initial,string label,Action<int> commit)
+    {
+        if(content.Children.OfType<TextBox>().Any() || TopLevel.GetTopLevel(content) is null)return;
+        var source=_draft.Document;
+        var culture=System.Globalization.CultureInfo.InvariantCulture;
+        double span=Math.Clamp(width-12,96,220),left=(width-span)/2,top=Math.Max(0,(height-32)/2);
+        var field=new TextBox{Name=name,Text=initial,Width=span-60,Height=32,MinWidth=0,MaxLength=11,
+            Padding=new Thickness(4,2),VerticalContentAlignment=VerticalAlignment.Center};
+        var normal=field.BorderBrush;
+        string help=label+"\n↑ ↓  ±1   ·   Shift  ±10   ·   Ctrl  ±100\nEnter — "+T("WorkspaceProfileApply")+"   ·   Esc — "+T("Cancel");
+        ToolTip.SetTip(field,help);
+        Avalonia.Automation.AutomationProperties.SetName(field,label);
+        bool Read(out int value)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,culture,out value);
+        void Step(int delta)
+        {
+            if(!Read(out int value)){field.BorderBrush=Brushes.OrangeRed;return;}
+            field.Text=Math.Clamp((long)value+delta,int.MinValue,int.MaxValue).ToString(culture);
+            field.SelectAll();
+        }
+        Button Adjust(int direction)
+        {
+            var button=new Button{Name=name+(direction<0?"Minus":"Plus"),Content=direction<0?"−":"+",
+                Width=28,Height=32,MinWidth=0,Padding=new Thickness(0),Focusable=false,
+                HorizontalContentAlignment=HorizontalAlignment.Center};
+            string caption=T(direction<0?"BuiltinScriptDecrement":"BuiltinScriptIncrement");
+            Avalonia.Automation.AutomationProperties.SetName(button,caption);
+            ToolTip.SetTip(button,caption+" · "+label);
+            button.Click+=(_,_)=>Step(direction);
+            return button;
+        }
+        var minus=Adjust(-1);var plus=Adjust(1);
+        void Place(Control control,double x)
+        {
+            Canvas.SetLeft(control,x);Canvas.SetTop(control,top);content.Children.Add(control);
+        }
+        void Dismiss()
+        {
+            content.Children.Remove(minus);content.Children.Remove(plus);content.Children.Remove(field);
+        }
+        field.TextChanged+=(_,_)=>field.BorderBrush=Read(out _)?normal:Brushes.OrangeRed;
+        field.AddHandler(InputElement.KeyDownEvent,(_,e)=>
+        {
+            if(e.Key==Key.Escape)Dismiss();
+            else if(e.Key==Key.Enter)
+            {
+                if(!ReferenceEquals(source,_draft.Document)){Dismiss();e.Handled=true;return;}
+                if(Read(out int value))TryEdit(()=>{commit(value);Refresh();});
+                else field.BorderBrush=Brushes.OrangeRed;
+            }
+            else if((e.Key is Key.Up or Key.Down)&&!e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+            {
+                int step=e.KeyModifiers.HasFlag(KeyModifiers.Control)?100:e.KeyModifiers.HasFlag(KeyModifiers.Shift)?10:1;
+                Step(e.Key==Key.Up?step:-step);
+            }
+            else return;
+            e.Handled=true;
+        },Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        field.LostFocus+=(_,_)=>Dismiss();
+        Place(minus,left);Place(field,left+30);Place(plus,left+span-28);
+        field.Focus();field.SelectAll();
+    }
 
     private void TryEdit(Action action)
     {

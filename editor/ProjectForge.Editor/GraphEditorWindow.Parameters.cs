@@ -63,24 +63,10 @@ internal sealed partial class GraphEditorWindow
             .Where(item=>item.Binding.ValueKind==JsonValueKind.Undefined||item.Binding.ValueKind==JsonValueKind.Number&&item.Binding.TryGetInt32(out _)).ToArray();
         void Edit(GraphFunctionParameter parameter,JsonElement binding)
         {
-            if(content.Children.OfType<TextBox>().Any())return;
-            var field=new TextBox {Name="InlineCallLiteral",Text=(binding.ValueKind==JsonValueKind.Number?binding.GetInt32():parameter.DefaultValue).ToString(System.Globalization.CultureInfo.InvariantCulture),
-                Width=Math.Min(156,width-18),Height=32,MaxLength=11};
-            Canvas.SetLeft(field,6);Canvas.SetTop(field,Math.Max(0,(height-36)/2));
-            ToolTip.SetTip(field,EditorLocalization.Format("GraphInlineCallLiteral",parameter.Name));
-            field.KeyDown+=(_,e)=>
-            {
-                if(e.Key==Key.Escape)content.Children.Remove(field);
-                else if(e.Key==Key.Enter)
-                {
-                    if(int.TryParse(field.Text,out var value))TryEdit(()=>{_draft.SetCallLiteral(node.Id,parameter.Id,value);Refresh();});
-                    else field.BorderBrush=Brushes.OrangeRed;
-                }
-                else return;
-                e.Handled=true;
-            };
-            field.LostFocus+=(_,_)=>content.Children.Remove(field);
-            content.Children.Add(field);field.Focus();field.SelectAll();
+            int value=binding.ValueKind==JsonValueKind.Number?binding.GetInt32():parameter.DefaultValue;
+            EditCardInteger(content,width,height,"InlineCallLiteral",value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                EditorLocalization.Format("GraphInlineCallLiteral",parameter.Name),
+                updated=>_draft.SetCallLiteral(node.Id,parameter.Id,updated));
         }
         foreach(var item in literals)
         {

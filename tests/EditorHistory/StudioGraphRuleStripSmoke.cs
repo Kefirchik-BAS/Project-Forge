@@ -723,6 +723,35 @@ public partial class MainWindow
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Variable creation did not undo as one transaction.");
 
+            // Exercise the real card menu, staged changes, saturation, cancellation and history.
+            async Task<TextBox> TimerField()
+            {
+                var menu=Card(timer).ContextMenu!;
+                menu.Items.OfType<MenuItem>().Single(item=>Equals(item.Header,EditorLocalization.Get("GraphSessionLiteralEdit")))
+                    .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                await Task.Delay(80);
+                return Find<TextBox>(Card(timer),"InlineNodeLiteral");
+            }
+            static void PressNumber(TextBox field,Key key,KeyModifiers modifiers=KeyModifiers.None)=>
+                field.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=key,KeyModifiers=modifiers});
+            var ticksField=await TimerField();
+            ticksField.Text="2147483647";
+            PressNumber(ticksField,Key.Up);
+            if(ticksField.Text!="2147483647")throw new Exception("Inline step overflowed Int32.");
+            PressNumber(ticksField,Key.Escape);
+            ticksField=await TimerField();
+            Click(Find<Button>(Card(timer),"InlineNodeLiteralPlus"));
+            PressNumber(ticksField,Key.Up,KeyModifiers.Control);
+            PressNumber(ticksField,Key.Down,KeyModifiers.Shift);
+            if(ticksField.Text!="93"||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception($"Inline timer expected 93, got {ticksField.Text}. Graph changes before Enter are forbidden.");
+            PressNumber(ticksField,Key.Enter);
+            if(!SceneGraphDraft.TryReadInlineLiteral(window.ObjectScriptDocumentForSmoke.Nodes.Single(x=>x.Id==timer),out int stagedTicks)||stagedTicks!=93)
+                throw new Exception("Inline timer commit failed.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Inline timer edit was not one undo step.");
+
 
         }
         finally { window.Close(false); await opened; }
