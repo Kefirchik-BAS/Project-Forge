@@ -202,7 +202,7 @@ public partial class MainWindow
             choices.Add(new("OwnParameters",EditorLocalization.Get("OwnParameters"),"OwnHint",parameters,InspectorComponentState.Tool,true));
         }
         var canAdd = menu.Items.Count > 0;
-        if(identity is {} catalogIdentity&&choices.Count>0)
+        if(identity is {} catalogIdentity&&choices.Count>0&&(!searching||canAdd))
         {
             var catalog=new MenuItem{Name="InspectorComponentCatalog",Header=EditorLocalization.Get("InspectorComponentCatalogTitle")};
             ToolTip.SetTip(catalog,EditorLocalization.Get("InspectorComponentCatalogHelp"));
@@ -232,12 +232,13 @@ public partial class MainWindow
                     choice.Command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 if(favoritesChanged)RefreshParameterMenu(actual);
             };
-            menu.Items.Insert(0,new Separator());menu.Items.Insert(0,catalog);
+            if(canAdd)menu.Items.Insert(0,new Separator());
+            menu.Items.Insert(0,catalog);
         }
         InspectorSearchStatus.IsVisible = (searching || favoritesOnly) && visibleMatches == 0;
         InspectorSearchStatus.Text = EditorLocalization.Get(favoritesOnly && !InspectorWorkspacePreferences.FavoriteSections.Any(_openedParameters.IsFavorite)
             ? "InspectorFavoritesEmpty" : canAdd ? "InspectorSearchAddMatch" : favoritesOnly ? "InspectorFavoritesNoMatch" : "InspectorSearchNoMatch");
-        if (identity is { } selected && _openedParameters.HasOverrides(selected))
+        if (!searching && identity is { } selected && _openedParameters.HasOverrides(selected))
         {
             if (canAdd) menu.Items.Add(new Separator());
             var reset = new MenuItem { Header = EditorLocalization.Get("InspectorResetReveals") };
