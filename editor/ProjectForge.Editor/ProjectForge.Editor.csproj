@@ -109,6 +109,8 @@
     <Compile Include="../../tests/EditorHistory/LightingSmoke.cs" Link="LightingSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CameraShelfSmoke.cs" Link="CameraShelfSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpritePresentationShelfSmoke.cs" Link="SpritePresentationShelfSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ReadyMaterialShelfSmoke.cs" Link="ReadyMaterialShelfSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/ReadyMaskShelfSmoke.cs" Link="ReadyMaskShelfSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/NightGardenSmoke.cs" Link="NightGardenSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/LightGraphSmoke.cs" Link="LightGraphSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ShadowSmoke.cs" Link="ShadowSmoke.cs" />

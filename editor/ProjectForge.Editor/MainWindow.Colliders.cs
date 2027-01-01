@@ -401,6 +401,8 @@ public partial class MainWindow
         var apply = new Button { Name = "CommitMask", Content = EditorLocalization.Get("MaskApply") };
         var erase = new CheckBox { Content = EditorLocalization.Get("Eraser") };
         var process = new Button { Content = EditorLocalization.Get("MaskProcess"), Name = "ProcessMask" };
+        var readyPresets=new Button{Name="OpenReadyMaskShelf",Content=EditorLocalization.Get("ReadyMaskOpen"),Margin=new Thickness(2)};
+        bool readyPresetBusy=false;
         var vertices = new List<Point>();
         var overlay = new Canvas { Width = board.Width, Height = board.Height, IsHitTestVisible = false };
         board.Children.Add(overlay);
@@ -428,6 +430,7 @@ public partial class MainWindow
             surface.InvalidateVisual();
             apply.IsEnabled = cells.Contains('1') && vertices.Count == 0;
             if(!painting)status.Text=EditorLocalization.Format("StudioMaskCount",cells.Count(cell=>cell=='1'),cells.Length);
+            readyPresets.IsEnabled=!readyPresetBusy&&!painting&&vertices.Count==0;
         }
         // Show the pending contour above the mask without committing intermediate points.
         void RedrawContour()
@@ -450,6 +453,7 @@ public partial class MainWindow
             process.IsEnabled = vertices.Count == 0;
             finish.IsEnabled = vertices.Count >= 3;
             apply.IsEnabled = vertices.Count == 0 && cells.Contains('1');
+            readyPresets.IsEnabled=!readyPresetBusy&&!painting&&vertices.Count==0;
         }
         mode.SelectionChanged += (_, _) =>
         {
@@ -500,6 +504,22 @@ public partial class MainWindow
         tools=editTools;
         Tool("ClearShape", () => { SaveStroke(); Array.Fill(cells, '0'); Refresh(); });
         Tool("FillShape", () => { SaveStroke(); Array.Fill(cells, '1'); Refresh(); });
+        editTools.Children.Add(readyPresets);
+        readyPresets.Click += async (_, _) =>
+        {
+            if(painting||vertices.Count!=0||readyPresetBusy||!dialog.IsVisible)return;
+            var before=(char[])cells.Clone();readyPresetBusy=true;readyPresets.IsEnabled=false;
+            try
+            {
+                var choice=await new ReadyMaskShelfWindow(before,ratio).ShowDialog<string?>(dialog);
+                if(choice is null||!dialog.IsVisible||painting||vertices.Count!=0||
+                    !cells.SequenceEqual(before)||choice.Length!=cells.Length||
+                    choice.Any(c=>c is not ('0' or '1'))||choice.SequenceEqual(cells))return;
+                SaveStroke();cells=choice.ToCharArray();Refresh();
+            }
+            catch(Exception ex){ReportError(EditorLocalization.Get("ReadyMaskTitle"),ex);}
+            finally{readyPresetBusy=false;readyPresets.IsEnabled=dialog.IsVisible&&!painting&&vertices.Count==0;}
+        };
         // Polygon points are provisional until the contour is closed.
         void UndoStroke()
         {
@@ -637,6 +657,7 @@ public partial class MainWindow
             SaveStroke();
             baseline = mode.SelectedIndex >= 3 ? history[^1] : null;
             lastX = -1; painting = true;
+            readyPresets.IsEnabled=false;
             e.Pointer.Capture(board);
             Paint(e.GetPosition(board));
         };
