@@ -2133,7 +2133,9 @@ internal sealed partial class GraphEditorWindow : Window
         _inspector.Children.Add(BuildStudioInspectorHeading(node));
         AddRecordedValues(id);
         AddVariableLinks(node);
-        BuildLinkedObjectCards(node);
+        // Keep typed target fields and their Apply action above the longer reference review.
+        bool editableObject=GraphObjectContextIndex.HasPrimary2D(node.NodeTypeId);
+        if(!editableObject)BuildLinkedObjectCards(node);
         var owner = _draft.FunctionScope(id);
         if(owner is not null && owner.EntryNodeId!=id)
         {
@@ -2149,6 +2151,7 @@ internal sealed partial class GraphEditorWindow : Window
         // Primary editable properties first: notes, connections and extraction are supporting tools.
         // Build the selected node's complete typed panel before appending them, even for special node kinds.
         BuildNodeProperties(node,id);
+        if(editableObject)BuildLinkedObjectCards(node);
         BuildConnectedNodeNavigation(node);
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);
@@ -3088,7 +3091,8 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(number);
         }
         if (text is null && reference is null && number is null && keyChoice is null) return;
-        _inspector.Children.Add(MakeButton("GraphApply", () => TryEdit(() =>
+        AddObjectTargetPicker(node,reference,otherChoice);
+        var apply=MakeButton("GraphApply", () => TryEdit(() =>
         {
             int value = 0, secondaryValue = 0, tertiaryValue = 0, areaWidth = 0, areaHeight = 0, jointHertz = 40, jointDamping = 70;
             Guid? operand = (operandChoice?.SelectedItem as Choice)?.Id;
@@ -3123,7 +3127,8 @@ internal sealed partial class GraphEditorWindow : Window
                 throw new InvalidOperationException(T("GraphIntInvalid"));
             _draft.SetProperties(id, (keyChoice?.SelectedItem as KeyOption)?.Key ?? text?.Text ?? "", (reference?.SelectedItem as Choice)?.Id, value, repeatTimer?.IsChecked == true, operand, visualFlag?.IsChecked == true, loopAudio?.IsChecked == true, animationClipId: (clipChoice?.SelectedItem as Choice)?.Id, secondaryValue: secondaryValue, otherEntity: (otherChoice?.SelectedItem as Choice)?.Id, areaHalfWidth: areaWidth, areaHalfHeight: areaHeight, jointHertzTenths: jointHertz, jointDampingPercent: jointDamping, jointCollideConnected: jointCollideFlag?.IsChecked == true, secondaryOperandVariable:secondaryOperand, tertiaryValue:tertiaryValue, tertiaryOperandVariable:tertiaryOperand, animationMarkerId:(markerChoice?.SelectedItem as Choice)?.Id, sessionOperation:(sessionOperationChoice?.SelectedItem as KeyOption)?.Key);
             Refresh();
-        })));
+        }));
+        apply.Name="GraphApplyProperties";_inspector.Children.Add(apply);
     }
 
     /// <summary>Shows validation failure and selects its source node; does not execute or save the graph.</summary>
