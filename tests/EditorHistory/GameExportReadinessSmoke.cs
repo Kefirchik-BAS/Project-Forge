@@ -423,10 +423,59 @@ public partial class MainWindow
         Directory.CreateDirectory(Path.GetDirectoryName(graph)!);
         File.WriteAllText(graph, "not a graph");
         byte[] invalidGraph = File.ReadAllBytes(graph);
+        // A later failure must not hide an earlier scene's exact compiler node (or vice versa).
+        string firstGraph=Path.Combine(directory,ProjectService.SceneGraphRelative(first.SceneId));
+        var semantic=MessageGraph("Ready");
+        var badNode=semantic.Nodes.Single(n=>n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.Message);
+        semantic=semantic with{Nodes=semantic.Nodes.Select(n=>n.Id==badNode.Id?n with{
+            Properties=new Dictionary<string,System.Text.Json.JsonElement>{{"text",System.Text.Json.JsonSerializer.SerializeToElement("")}}}:n).ToArray()};
+        byte[] semanticBytes=ProjectForge.VisualLogic.GraphJson.Serialize(semantic);
+        File.WriteAllBytes(firstGraph,semanticBytes);
         var graphBlocked = await Scan(active);
-        if (graphBlocked.CanExport || !graphBlocked.HasProjectIssues || !File.ReadAllBytes(graph).SequenceEqual(invalidGraph))
-            throw new Exception("Invalid graph preflight failed or changed graph.");
-        File.Delete(graph);
+        var exactIssue=graphBlocked.Issues.SingleOrDefault(i=>i.InspectionTarget is {Kind:ProjectInspectionTargetKind.GraphNode} target&&target.SceneId==first.SceneId);
+        if (graphBlocked.CanExport || !graphBlocked.HasProjectIssues || graphBlocked.Audio is not null ||
+            exactIssue?.InspectionTarget is not {} exact||exact.ItemId!=badNode.Id||exact.Active||
+            exact.GraphDigest!=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(semanticBytes))||
+            !graphBlocked.Issues.Any(i=>i.InspectionTarget is {Kind:ProjectInspectionTargetKind.Scene} target&&target.SceneId==second.SceneId&&target.Active)||
+            !File.ReadAllBytes(graph).SequenceEqual(invalidGraph)||!File.ReadAllBytes(firstGraph).SequenceEqual(semanticBytes))
+            throw new Exception("Multi-scene graph readiness failed, hid a blocker or changed graph.");
+        var blockedReview=new GameExportReadinessWindow(_=>Task.FromResult(graphBlocked),false,project.Name,active.Name);
+        var blockedDecision=blockedReview.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            var issues=Find<ListBox>(blockedReview,"ExportReadinessIssueRows");
+            var openIssue=Find<Button>(blockedReview,"ExportReadinessOpenIssue");
+            await Until(()=>issues.Items.OfType<GameExportIssue>().Any(i=>ReferenceEquals(i,exactIssue)),"Exact graph issue did not render.");
+            issues.SelectedItem=exactIssue;
+            await Until(()=>openIssue.IsEnabled,"Exact node navigation was unavailable.");
+            Find<TextBox>(blockedReview,"ExportReadinessIssueSearch").Text="__not_current_issue__";
+            Click(openIssue);
+            if(!blockedReview.IsVisible)throw new Exception("A stale filtered issue opened a graph node.");
+            Find<TextBox>(blockedReview,"ExportReadinessIssueSearch").Text="";
+            await Until(()=>issues.Items.OfType<GameExportIssue>().Any(i=>ReferenceEquals(i,exactIssue)),"Issue filter did not restore the typed node.");
+            issues.SelectedItem=exactIssue;
+            await Until(()=>openIssue.IsEnabled,"Restored graph node did not permit navigation.");
+            Click(openIssue);
+            if((await blockedDecision)?.InspectionTarget!=exact)throw new Exception("Export node repair lost its exact typed target.");
+        }
+        finally{if(blockedReview.IsVisible)blockedReview.Close();await blockedDecision;}
+        var dirtyReview=new GameExportReadinessWindow(_=>Task.FromResult(graphBlocked),true,project.Name,active.Name);
+        var dirtyDecision=dirtyReview.ShowDialog<GameExportReadinessDecision?>(this);
+        try
+        {
+            var issues=Find<ListBox>(dirtyReview,"ExportReadinessIssueRows");
+            await Until(()=>issues.Items.OfType<GameExportIssue>().Any(i=>ReferenceEquals(i,exactIssue)),"Dirty report did not render.");
+            issues.SelectedItem=exactIssue;
+            if(Find<Button>(dirtyReview,"ExportReadinessOpenIssue").IsEnabled||
+                !Find<TextBlock>(dirtyReview,"ExportReadinessContext").Text!.Contains(EditorLocalization.Get("ExportReadinessDraftState")))
+                throw new Exception("Dirty export report offered unsafe graph navigation or concealed draft state.");
+            Click(Find<Button>(dirtyReview,"ExportReadinessSaveRecheck"));
+            if((await dirtyDecision) is not {SaveAndRecheck:true,Entry:null}||
+                !File.ReadAllBytes(second.SceneFilePath).SequenceEqual(beforeScene))
+                throw new Exception("Save/recheck decision itself wrote scene bytes or approved export.");
+        }
+        finally{if(dirtyReview.IsVisible)dirtyReview.Close();await dirtyDecision;}
+        File.Delete(firstGraph);File.Delete(graph);
 
         WriteRuntimeFixtureManifest(runtime, "nested\\notice.txt");
         ready = await Scan(active);

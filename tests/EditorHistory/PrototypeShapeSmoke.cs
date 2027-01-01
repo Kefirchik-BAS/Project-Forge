@@ -513,6 +513,41 @@ public partial class MainWindow
         var assignment=OwnedWindows.OfType<PrototypeSpriteGalleryWindow>().Single(w=>w.IsVisible);
         Click(assignment.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="PrototypeGalleryCancel"));
         await Until(()=>!assignment.IsVisible&&ReferenceEquals(plainScene,_currentScene),"Cancelling blank-object sprite gallery changed the object.");
+        // The unified player tool remains available even after a novice creates another object first.
+        var nonEmptyChecklist=await OpenLevelChecklist();
+        LevelRow(nonEmptyChecklist,"Player").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Creating a player after an ordinary object is unavailable.");
+        var gameObjectWizard=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+        T Wizard<T>(Window window,string id) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==id);
+        var availableRoles=Wizard<ListBox>(gameObjectWizard,"GameObjectRolePicker");
+        if(availableRoles.SelectedItem is not GameObjectChoice {Role:GameObjectRole.Player}||
+            availableRoles.Items.OfType<GameObjectChoice>().Any(c=>c.Role is GameObjectRole.Pickup or GameObjectRole.Finish))
+            throw new Exception("Object wizard showed incompatible goal roles or no player.");
+        Click(Wizard<Button>(gameObjectWizard,"GameObjectCancel"));
+        await Until(()=>!gameObjectWizard.IsVisible,"Object wizard did not cancel.");
+        if(!ReferenceEquals(plainScene,_currentScene)||!Images().SequenceEqual(bootstrapBefore))
+            throw new Exception("Cancelling game object creation changed scene or resources.");
+        nonEmptyChecklist=await OpenLevelChecklist();
+        LevelRow(nonEmptyChecklist,"Player").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Player authoring did not reopen.");
+        gameObjectWizard=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+        var playerArt=Wizard<ComboBox>(gameObjectWizard,"GameObjectArt");
+        playerArt.SelectedItem=playerArt.Items.OfType<GameObjectArt>().Single(c=>c.Path=="Assets/Sprites/existing.png");
+        Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text="Wizard player";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text="120";Wizard<TextBox>(gameObjectWizard,"GameObjectY").Text="80";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectPlayerSpeed").Text="175";
+        await Until(()=>Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Configured player was not ready.");
+        Click(Wizard<Button>(gameObjectWizard,"GameObjectCreate"));
+        await Until(()=>!gameObjectWizard.IsVisible&&_currentScene!.Entities.Length==2,"Configured player was not created in a nonempty scene.");
+        var wizardPlayer=_currentScene!.Entities.Single(e=>e.Name=="Wizard player");
+        if(ScenePlayer.Read(_currentScene)!=new ScenePlayer(wizardPlayer.Id,175)||
+            SceneCamera.Read(_currentScene)!=new SceneCamera(wizardPlayer.Id,1)||
+            ForgeSceneTransform2D.Read(wizardPlayer)!=new ForgeTransform2D(120,80,0,1,1)||
+            ForgeSceneSprite2D.ReadAssetPath(wizardPlayer)!="Assets/Sprites/existing.png"||
+            SceneBox2D.Read(wizardPlayer)!=new SceneBox2D(64,64)||!ReferenceEquals(emptyObject,_currentScene.Entities.Single(e=>e.Id==emptyObject.Id))||
+            !Images().SequenceEqual(bootstrapBefore)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes))
+            throw new Exception("Configured player did not preserve existing scene, source image or exact settings.");
+        MoveHistory(false);await Until(()=>ReferenceEquals(plainScene,_currentScene),"Player creation was not one undo step.");
         MoveHistory(false);
         await Until(()=>ReferenceEquals(before,_currentScene)&&emptyCommands.All(EmptyQuickHittable),
             "Undo did not restore the empty workspace.");
@@ -678,8 +713,8 @@ public partial class MainWindow
         var levelChecklist=await OpenLevelChecklist();
         if(!Equals(LevelRow(levelChecklist,"Summary").Header,EditorLocalization.Format("FirstLevelSummary",4))||
             !LevelRow(levelChecklist,"Run").IsEnabled||!LevelRow(levelChecklist,"Save").IsEnabled||
-            LevelRow(levelChecklist,"Export").IsEnabled)
-            throw new Exception("Complete unsaved level checklist reported wrong elements or export state.");
+            !LevelRow(levelChecklist,"Export").IsEnabled)
+            throw new Exception("Complete unsaved level checklist did not expose save and export readiness.");
         await Task.Delay(120);CaptureEditorView("prototype-first-level-checklist");
         var checklistOffset=_cameraOffset;var checklistZoom=_cameraZoom;
         LevelRow(levelChecklist,"Pickup").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -687,6 +722,37 @@ public partial class MainWindow
         if(!ReferenceEquals(withGame,_currentScene)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved)||
             !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest))
             throw new Exception("Checklist navigation mutated authored data.");
+        // Create a configured solid obstacle through the actual unified authoring window; preserve everything else.
+        var objectMenu=await OpenLevelChecklist();LevelRow(objectMenu,"CreateObject").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Unified game object tool did not open.");
+        gameObjectWizard=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+        availableRoles=Wizard<ListBox>(gameObjectWizard,"GameObjectRolePicker");
+        if(availableRoles.Items.OfType<GameObjectChoice>().Any(c=>c.Role==GameObjectRole.Player)||
+            !availableRoles.Items.OfType<GameObjectChoice>().Any(c=>c.Role==GameObjectRole.Pickup))
+            throw new Exception("Object wizard ignored current player assignment.");
+        availableRoles.SelectedItem=availableRoles.Items.OfType<GameObjectChoice>().Single(c=>c.Role==GameObjectRole.Block);
+        var objectArt=Wizard<ComboBox>(gameObjectWizard,"GameObjectArt");
+        Wizard<TextBox>(gameObjectWizard,"GameObjectArtSearch").Text="existing.png";
+        objectArt.SelectedItem=objectArt.Items.OfType<GameObjectArt>().Single(c=>c.Path=="Assets/Sprites/existing.png");
+        await Until(()=>Wizard<Image>(gameObjectWizard,"GameObjectRolePreview").Source is not null,"Existing sprite was not previewed in the object wizard.");
+        var preWizardAssets=Images();
+        Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text="Custom solid";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text="333";Wizard<TextBox>(gameObjectWizard,"GameObjectY").Text="-444";
+        Wizard<TextBox>(gameObjectWizard,"GameObjectWidth").Text="0";
+        await Until(()=>!Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Invalid object width did not block creation.");
+        Wizard<TextBox>(gameObjectWizard,"GameObjectWidth").Text="96";Wizard<TextBox>(gameObjectWizard,"GameObjectHeight").Text="48";
+        await Until(()=>Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Valid custom object settings did not enable creation.");
+        CaptureTestWindow(gameObjectWizard,"prototype-game-object-wizard");
+        Click(Wizard<Button>(gameObjectWizard,"GameObjectCreate"));
+        await Until(()=>!gameObjectWizard.IsVisible&&_currentScene!.Entities.Length==5,"Configured object was not created.");
+        var customSolid=_currentScene!.Entities.Single(e=>e.Name=="Custom solid");
+        if(ForgeSceneTransform2D.Read(customSolid)!=new ForgeTransform2D(333,-444,0,1.5,.75)||
+            SceneBox2D.Read(customSolid)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(customSolid)!="Assets/Sprites/existing.png"||
+            !Images().SequenceEqual(preWizardAssets)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes)||
+            !ReferenceEquals(withGame.Settings,_currentScene.Settings)||
+            withGame.Entities.Any(e=>!ReferenceEquals(e,_currentScene.Entities.Single(n=>n.Id==e.Id))))
+            throw new Exception("Custom game object changed unrelated authored values or lost exact dimensions.");
+        MoveHistory(false);await Until(()=>ReferenceEquals(withGame,_currentScene),"Custom game object did not undo as one step.");
         _cameraOffset=checklistOffset;_cameraZoom=checklistZoom;RenderScene();
         try
         {

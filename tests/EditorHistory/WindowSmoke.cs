@@ -25235,6 +25235,13 @@ public partial class MainWindow
         {
             await Task.Delay(150);
             EditorLocalization.Apply("ru");
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-authoring")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyPrototypeShapeCreationAsync),()=>VerifyPrototypeShapeCreationAsync(root));
+                await TraceSmokeStageAsync(nameof(VerifyExportReadinessAsync),()=>VerifyExportReadinessAsync(root));
+                result=0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-group")
             {
                 await TraceSmokeStageAsync(nameof(VerifyStudioGroupDashboardAsync),()=>VerifyStudioGroupDashboardAsync(root));

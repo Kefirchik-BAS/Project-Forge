@@ -12,6 +12,16 @@ def scopes(paths):
                                      "Directory.", ".github/ci/")) or p in ("global.json", "NuGet.config", ".github/workflows/ci-windows.yml") for p in paths),
         "graph": graph,
         # Only changed, explicit authoring surfaces request real window captures; unrelated edits do not.
+        # Real authoring and export readiness share one existing Windows editor build.
+        "studio_authoring": any(p in ("editor/ProjectForge.Editor/MainWindow.GameObjectWizard.cs",
+                                      "editor/ProjectForge.Editor/MainWindow.FirstLevelChecklist.cs",
+                                      "editor/ProjectForge.Editor/MainWindow.PrototypeShapes.cs",
+                                      "editor/ProjectForge.Editor/GameExport.cs",
+                                      "editor/ProjectForge.Editor/GameExport.Validation.cs",
+                                      "editor/ProjectForge.Editor/GameExportReadinessWindow.cs",
+                                      "editor/ProjectForge.Editor/ProjectService.Graphs.cs",
+                                      "tests/EditorHistory/PrototypeShapeSmoke.cs",
+                                      "tests/EditorHistory/GameExportReadinessSmoke.cs") for p in paths),
         "studio_group": any(p in ("editor/ProjectForge.Editor/MainWindow.GroupDashboard.cs",
                                    "tests/EditorHistory/InspectorHeaderSmoke.cs") for p in paths),
         "studio_graph": any(p == "tests/EditorHistory/StudioGraphRuleStripSmoke.cs" for p in paths),
