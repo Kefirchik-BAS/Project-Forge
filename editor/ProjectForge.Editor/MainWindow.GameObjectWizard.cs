@@ -182,6 +182,8 @@ public partial class MainWindow
         var portalStatus=new TextBlock{Name="GameObjectPortalStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
         GamePortalTarget[]? destinations=null;
         bool loadingDestinations=false;
+        bool dialogClosed=false;
+        dialog.Closed+=(_,_)=>dialogClosed=true;
         string? portalFailure=null;
         var image=new Image{Name="GameObjectRolePreview",Stretch=Stretch.Fill,Width=64,Height=64};
         Bitmap? bitmap=null;
@@ -216,7 +218,7 @@ public partial class MainWindow
             CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
         GameObjectPlan? Read()
         {
-            if(!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
+            if(dialogClosed||!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
                 name.Text.Trim().Length>128||!Number(x,out var px)||!Number(y,out var py)||!Number(width,out var w)||!Number(height,out var h)||
                 w<=0||h<=0)return null;
             if(art.SelectedItem is not GameObjectArt selectedArt||selectedArt!=loadedArt||bitmap is null)return null;
@@ -260,6 +262,7 @@ public partial class MainWindow
         }
         void Review()
         {
+            if(dialogClosed)return;
             jumpField.IsVisible=movement.SelectedIndex==1;
             if(SceneMovementKeys.TryNormalize(keys.Text,out var bindings))
             {
@@ -294,13 +297,13 @@ public partial class MainWindow
         }
         async Task LoadDestinationsAsync()
         {
-            if(destinations is not null||loadingDestinations||!Current())return;
+            if(dialogClosed||destinations is not null||loadingDestinations||!Current())return;
             loadingDestinations=true;portalFailure=null;Review();
             try
             {
                 await ProjectService.VerifyProjectRevisionAsync(project);
                 var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
-                if(!Current())return;
+                if(dialogClosed||!Current())return;
                 destinations=catalog.Where(level=>level.SceneId!=scene.SceneId)
                     .Select(GamePortalTarget.From).OfType<GamePortalTarget>().ToArray();
                 destination.ItemsSource=destinations;
@@ -311,11 +314,11 @@ public partial class MainWindow
                 Log(error.Message);
                 portalFailure=EditorLocalization.Format("GameObjectPortalReadFailed",error.Message);
             }
-            finally{loadingDestinations=false;if(Current())Review();}
+            finally{loadingDestinations=false;if(!dialogClosed&&Current())Review();}
         }
         void Select()
         {
-            if(picker.SelectedItem is not GameObjectChoice c)return;
+            if(dialogClosed||picker.SelectedItem is not GameObjectChoice c)return;
             description.Text=c.Description;
             name.Text=c.Role is GameObjectRole.OneWayPlatform or GameObjectRole.MovingPlatform?c.Caption:
                 c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption;
@@ -330,6 +333,7 @@ public partial class MainWindow
         }
         void LoadArt()
         {
+            if(dialogClosed)return;
             image.Source=null;bitmap?.Dispose();bitmap=null;loadedArt=null;artDigest=null;
             if(art.SelectedItem is not GameObjectArt choice||picker.SelectedItem is not GameObjectChoice role){Review();return;}
             try
@@ -362,6 +366,7 @@ public partial class MainWindow
         art.SelectionChanged+=(_,_)=>{if(!filteringArt)LoadArt();};
         void FilterArt(GameObjectArt? selected=null)
         {
+            if(dialogClosed)return;
             var previous=selected??art.SelectedItem as GameObjectArt;
             var filter=artSearch.Text?.Trim()??"";
             var visible=arts.Where(a=>a.Path is null||a.Caption.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
@@ -373,7 +378,7 @@ public partial class MainWindow
         }
         artSearch.TextChanged+=(_,_)=>FilterArt();
         openArt.Click+=async (_,_)=>{
-            if(pickingArt||!Current())return;
+            if(dialogClosed||pickingArt||!Current())return;
             pickingArt=true;openArt.IsEnabled=false;Review();
             string? failure=null;
             try
@@ -425,6 +430,7 @@ public partial class MainWindow
         {
             Select();
             var plan=await dialog.ShowDialog<GameObjectPlan?>(this);
+            dialogClosed=true;
             if(plan is null||!Current()||!CanCreatePrototypeShape())return;
             var c=plan.Choice;
             if(plan.Trigger?.Target is {} reviewedTarget)
@@ -461,6 +467,6 @@ public partial class MainWindow
                 scene.Entities.All(e=>e.Id!=id)&&created.Entities.Any(e=>e.Id==id&&SceneBox2D.Read(e) is {IsTrigger:true,TriggerAction:0}))
                 await ShowMechanicsAsync();
         }
-        finally{image.Source=null;bitmap?.Dispose();}
+        finally{dialogClosed=true;image.Source=null;bitmap?.Dispose();bitmap=null;loadedArt=null;artDigest=null;}
     }
 }

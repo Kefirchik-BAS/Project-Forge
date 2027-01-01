@@ -7,6 +7,20 @@ internal sealed record PanelSizes(double Left = 235, double Right = 270, double 
     bool Snap = false, bool Visible = true, bool Hierarchy = true, bool Inspector = true, bool Output = true,
     bool SwapSides = false, bool OutputAcrossWidth = false, bool ResourceTab = false, double ResourceHeight = 228)
 {
+    /// <summary>Limit actual dock sizes without overwriting preferred sizes. Zero bounds precede the first arrange.</summary>
+    internal (double Tree, double Inspector, double Bottom) DockLimits(double width, double height)
+    {
+        // Reserve 360 logical pixels for the scene, plus both six-pixel splitters.
+        // Share the remaining space above the two minimum widths.
+        double extra = Hierarchy && Inspector && double.IsFinite(width) && width > 0
+            ? Math.Clamp(Math.Floor(width) - 360 - 12 - 220 - 255, 0, 255) : 255;
+        double treeExtra = Math.Floor(extra * 130 / 255);
+        double maximum = ResourceTab ? 335 : 310;
+        double bottom = double.IsFinite(height) && height > 0
+            ? Math.Clamp(Math.Floor(height) - 250 - 6, ResourceTab ? 195 : 85, maximum) : maximum;
+        return (220 + treeExtra, 255 + extra - treeExtra, bottom);
+    }
+
     /// <summary>Keep the scene usable even if a preference was saved with an old or invalid size.</summary>
     internal PanelSizes Normalized() => this with
     {

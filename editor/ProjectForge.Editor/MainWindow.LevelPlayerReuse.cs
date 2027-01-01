@@ -70,7 +70,8 @@ public partial class MainWindow
             var apply=new Button{Name="LevelPlayerApply",Content=T("LevelPlayerApply"),IsEnabled=false,IsDefault=true};apply.Classes.Add("primary");
             var cancel=new Button{Name="LevelPlayerCancel",Content=T("Cancel"),IsCancel=true};
             Bitmap? bitmap=null;LevelPlayerSource? previewed=null;string? digest=null;
-            bool changing=false;
+            bool changing=false,dialogClosed=false;
+            dialog.Closed+=(_,_)=>dialogClosed=true;
             static Control Field(string title,Control input)=>new StackPanel{Spacing=3,Children={new TextBlock{Text=title,FontSize=12},input}};
             var coords=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=6,Children={Field("X",x)}};
             var yField=Field("Y",y);Grid.SetColumn(yField,1);coords.Children.Add(yField);
@@ -84,7 +85,7 @@ public partial class MainWindow
                 CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
             LevelPlayerPlan? Read()
             {
-                if(!Current()||list.SelectedItem is not LevelPlayerSource source||!ReferenceEquals(source,previewed)||digest is null||
+                if(dialogClosed||!Current()||list.SelectedItem is not LevelPlayerSource source||!ReferenceEquals(source,previewed)||digest is null||
                     string.IsNullOrWhiteSpace(name.Text)||name.Text.Trim().Length>128||!Number(x,out var px)||!Number(y,out var py))return null;
                 var pose=ForgeSceneTransform2D.Read(source.Entity) with{PositionX=px,PositionY=py};
                 if(!InspectorTransformRules.IsValid(pose))return null;
@@ -92,13 +93,13 @@ public partial class MainWindow
             }
             void Review()
             {
-                if(changing)return;
+                if(dialogClosed||changing)return;
                 var plan=Read();apply.IsEnabled=plan is not null;
                 status.Text=plan is null?T("LevelPlayerInvalid"):EditorLocalization.Format("LevelPlayerExact",plan.Pose.PositionX,plan.Pose.PositionY);
             }
             void Select()
             {
-                if(changing)return;
+                if(dialogClosed||changing)return;
                 if(previewed is not null&&ReferenceEquals(previewed,list.SelectedItem)&&bitmap is not null&&digest is not null){Review();return;}
                 image.Source=null;bitmap?.Dispose();bitmap=null;previewed=null;digest=null;
                 if(list.SelectedItem is not LevelPlayerSource row){details.Text=T("LevelPlayerChoose");Review();return;}
@@ -122,6 +123,7 @@ public partial class MainWindow
             }
             void Filter()
             {
+                if(dialogClosed)return;
                 var old=list.SelectedItem as LevelPlayerSource;string term=search.Text?.Trim()??"";
                 var shown=sources.Where(row=>row.ToString().Contains(term,StringComparison.OrdinalIgnoreCase)||
                     row.Scene.SceneId.ToString("D").Contains(term,StringComparison.OrdinalIgnoreCase)).ToArray();
@@ -135,7 +137,7 @@ public partial class MainWindow
             cancel.Click+=(_,_)=>dialog.Close(null);
             LevelPlayerPlan? chosen;
             try{Filter();chosen=await dialog.ShowDialog<LevelPlayerPlan?>(this);}
-            finally{image.Source=null;bitmap?.Dispose();}
+            finally{dialogClosed=true;image.Source=null;bitmap?.Dispose();bitmap=null;previewed=null;digest=null;}
             if(chosen is null||!Current()||!CanCreatePrototypeShape())return;
             await ProjectService.VerifyProjectRevisionAsync(project);
             catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
