@@ -680,6 +680,7 @@ internal sealed partial class GraphEditorWindow : Window
         side.Children.Add(_cameraZone);
         side.Children.Add(_insertCameraZone);
         side.Children.Add(new Border { Height = 1, Background = Brushes.DimGray });
+        side.Children.Add(BuildObjectSource());
         side.Children.Add(Label(T("GraphVariables"), true));
         var variableSearch = new TextBox { Name="StudioVariableSearch", PlaceholderText=T("StudioFindVariable"), MaxLength=96 };
         variableSearch.KeyDown+=(_,e)=>
@@ -1374,6 +1375,11 @@ internal sealed partial class GraphEditorWindow : Window
             string targetTip=(entity is null?T("GraphMissing")+" · "+target.ToString("D"):BehaviourTargetLabel(entity))+"\n"+SceneGraphDraft.ReadValue(node,"signal");
             cardTip=string.IsNullOrEmpty(cardTip)?targetTip:cardTip+"\n"+targetTip;
         }
+        if(GraphObjectContextIndex.HasPrimary2D(node.NodeTypeId))
+        {
+            var identity=ObjectTargetIdentity(node);
+            if(identity.Length>0)cardTip=string.IsNullOrEmpty(cardTip)?identity:cardTip+"\n"+identity;
+        }
         // Keep authored names and values legible when the canvas is zoomed out.
         var overview = CardTitle(node);
         if (!string.IsNullOrWhiteSpace(summary.Text)) overview += "\n" + summary.Text;
@@ -1473,6 +1479,11 @@ internal sealed partial class GraphEditorWindow : Window
             !node.Properties.ContainsKey("value"))
             Item("GraphIntToConstant", () => EditCardInteger(content, width, height, "InlineUnbindInt", "0",
                 T("GraphIntToConstant"), value => _draft.ReplaceIntegerOperand(node, value)));
+        if(SceneGraphDraft.SupportsObjectTargetDrop(node.NodeTypeId))
+        {
+            var bindObject=new MenuItem{Header=T("GraphObjectDropBind"),Name="GraphObjectBindCard"};
+            bindObject.Click+=async(_,_)=>await ShowObjectBindingAsync(node.Id);menu.Items.Add(bindObject);
+        }
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
@@ -1801,9 +1812,9 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.PlayMaterialAudio)
         {
             var e = SummaryEntity(node, "entity_id");
-            if (e is null) return T("GraphMissing");
+            if (e is null) return ObjectTargetCaption(node,"entity_id");
             var material = _project.Materials.FirstOrDefault(m => m.Id == SceneMaterials.Read(e));
-            return e.Name + " · " + (material?.Sound is { } sound ? System.IO.Path.GetFileName(sound.AssetPath) : T("MaterialSoundNone"));
+            return ObjectTargetCaption(node,"entity_id") + " · " + (material?.Sound is { } sound ? System.IO.Path.GetFileName(sound.AssetPath) : T("MaterialSoundNone"));
         }
         if (node.NodeTypeId is GraphNodeTypes.PlayAudio or GraphNodeTypes.StopAudio or GraphNodeTypes.SetAudioVolume)
         {
@@ -1822,22 +1833,22 @@ internal sealed partial class GraphEditorWindow : Window
                 " · "+Position3DFieldLabel(SceneGraphDraft.ReadValue(node,"source"))+" → "+
                 (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node,"variable_id"))??T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadTransform2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
+            return (ObjectTargetCaption(node,"entity_id")) +
                 " · " + PoseFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
                 (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node,"variable_id")) ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadAnimationState)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
+            return (ObjectTargetCaption(node,"entity_id")) +
                 " · " + AnimationFieldLabel(SceneGraphDraft.ReadValue(node,"source")) + " → " +
                 (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node,"variable_id")) ?? T("GraphMissing"));
         if (node.NodeTypeId == GraphNodeTypes.ReadGameInt)
             return GameCounterLabel(SceneGraphDraft.ReadValue(node, "source")) + " · " +
                 (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node, "variable_id")) ?? T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.BehaviourIntEvent)
-            return (SummaryEntity(node, "entity_id")?.Name??T("GraphMissing"))+" · "+
+            return (ObjectTargetCaption(node,"entity_id"))+" · "+
                 EndpointLabel(SceneGraphDraft.ReadValue(node,"signal"),GraphIntEndpointDirection.Event)+" → "+
                 (_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node,"variable_id"))??T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.SendBehaviourInt)
-            return (SummaryEntity(node, "entity_id")?.Name??T("GraphMissing"))+
+            return (ObjectTargetCaption(node,"entity_id"))+
                 " · "+EndpointLabel(SceneGraphDraft.ReadValue(node,"signal"),GraphIntEndpointDirection.Command)+" ("+TransformOperandLabel(node,"value","operand_variable_id")+")";
         if (GraphNodeTypes.IsSessionDirect(node.NodeTypeId))
             return SceneGraphDraft.ReadValue(node,"key")+" "+SessionOperationLabel(node.NodeTypeId,SceneGraphDraft.ReadValue(node,"operation"))+" "+
@@ -1856,20 +1867,20 @@ internal sealed partial class GraphEditorWindow : Window
                 + $" · ({TransformOperandLabel(node,scale?"x_percent":"x_tenths","operand_variable_id")}, {TransformOperandLabel(node,scale?"y_percent":"y_tenths","secondary_operand_variable_id")}, {TransformOperandLabel(node,scale?"z_percent":"z_tenths","tertiary_operand_variable_id")})"+(scale?"%":rotation?" ×0.1°":" ×0.1");
         }
         if (node.NodeTypeId is GraphNodeTypes.ApplyImpulse2D or GraphNodeTypes.SetVelocity2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
+            return (ObjectTargetCaption(node,"entity_id")) +
                 $" · ({TransformOperandLabel(node,"x_tenths","operand_variable_id")}, {TransformOperandLabel(node,"y_tenths","secondary_operand_variable_id")})";
         if(node.NodeTypeId is GraphNodeTypes.SetAngularVelocity2D or GraphNodeTypes.ApplyAngularImpulse2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + " · " + TransformOperandLabel(node,"angular_units","operand_variable_id");
         if (GraphNodeTypes.IsTransformCommand(node.NodeTypeId))
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) +
+            return (ObjectTargetCaption(node,"entity_id")) +
                 (GraphNodeTypes.IsPairTransformCommand(node.NodeTypeId)
                     ? $" · ({TransformOperandLabel(node,"x","operand_variable_id")}, {TransformOperandLabel(node,"y","secondary_operand_variable_id")})" + (node.NodeTypeId == GraphNodeTypes.Translate2D ? " ×0.1" : node.NodeTypeId == GraphNodeTypes.SetScale2D ? "%" : "")
                     : $" · {TransformOperandLabel(node,"degrees","operand_variable_id")}" + (node.NodeTypeId == GraphNodeTypes.Rotate2D ? " ×0.1°" : "°"));
         if (node.NodeTypeId is GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed) return SceneGraphDraft.ReadValue(node, "percent") + "%";
         if (node.NodeTypeId==GraphNodeTypes.BranchRay2D||GraphNodeTypes.IsTileRoute2D(node.NodeTypeId))
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
-                + " → " + (SummaryEntity(node, "other_entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
+                + " → " + (ObjectTargetCaption(node,"other_entity_id"))
                 +(node.NodeTypeId==GraphNodeTypes.ReadTileRouteLength2D?" → "+(_draft.VariableNameForNode(node.Id, SceneGraphDraft.ReadId(node,"variable_id"))??T("GraphMissing")):"");
         if (node.NodeTypeId is GraphNodeTypes.BranchRay3D or GraphNodeTypes.BranchLastContact3D or GraphNodeTypes.BranchPersistentContact3D or GraphNodeTypes.BranchSensorContact3D || GraphNodeTypes.IsContactEvent3D(node.NodeTypeId))
         {
@@ -1891,27 +1902,27 @@ internal sealed partial class GraphEditorWindow : Window
                 : label;
         }
         if (node.NodeTypeId == GraphNodeTypes.BranchArea2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + " · ½ " + SceneGraphDraft.ReadValue(node, "half_width") + " × " + SceneGraphDraft.ReadValue(node, "half_height");
         if (node.NodeTypeId == GraphNodeTypes.CreateJoint2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
-                + " → " + (SummaryEntity(node, "other_entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
+                + " → " + (ObjectTargetCaption(node,"other_entity_id"))
                 + " · " + SceneGraphDraft.ReadValue(node,"length");
         if (GraphNodeTypes.IsSpeed3D(node.NodeTypeId))
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
                 + " ≥ " + SceneGraphDraft.ReadValue(node,"speed_tenths") + " × 0.1 " +
                 T(node.NodeTypeId==GraphNodeTypes.BranchAngularSpeed3D?"GraphAngularSpeed3DUnit":"GraphLinearSpeed3DUnit");
         if (node.NodeTypeId == GraphNodeTypes.BranchBodySpeed2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + " ≥ " + SceneGraphDraft.ReadValue(node,"speed_tenths") + " × 0.1 m/s";
         if (node.NodeTypeId is GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + (node.NodeTypeId == GraphNodeTypes.BranchJointLength2D ? " ≥ " + SceneGraphDraft.ReadValue(node, "length") : "");
         if (SceneGraphDraft.IsContactEvent(node.NodeTypeId))
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
-                + " ↔ " + (SummaryEntity(node, "other_entity_id")?.Name ?? T("GraphMissing"));
+            return (ObjectTargetCaption(node,"entity_id"))
+                + " ↔ " + (ObjectTargetCaption(node,"other_entity_id"));
         if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || node.NodeTypeId == GraphNodeTypes.FollowCamera)
-            return SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing");
+            return ObjectTargetCaption(node,"entity_id");
         if (node.NodeTypeId == GraphNodeTypes.UiClick) return HudSummaryLabel(node, "button_id", HudLabelKind.Button) ?? T("GraphMissing");
         if (SceneGraphDraft.IsKeyEvent(node.NodeTypeId)) return KeyLabel(SceneGraphDraft.ReadValue(node, "key"));
         if (node.NodeTypeId == GraphNodeTypes.SetHudButtonEnabled)
@@ -1932,17 +1943,17 @@ internal sealed partial class GraphEditorWindow : Window
         {
             var target = SummaryEntity(node, "entity_id");
             var clip = target is null ? null : FinderAnimationLibrary(target,animationReads)?.Find(SceneGraphDraft.ReadId(node, "clip_id"));
-            return (target?.Name ?? T("GraphMissing")) + " · " + (clip?.Name ?? T("GraphMissing"));
+            return ObjectTargetCaption(node,"entity_id") + " · " + (clip?.Name ?? T("GraphMissing"));
         }
         if (node.NodeTypeId == GraphNodeTypes.AnimationMarker)
         {
             var target=SummaryEntity(node, "entity_id");
             var marker=target is null?null:FinderAnimationLibrary(target,animationReads)?.Clips.SelectMany(c=>c.Clip.Markers??[])
                 .OfType<AnimationFrameMarker>().FirstOrDefault(m=>m.Id==SceneGraphDraft.ReadId(node,"marker_id"));
-            return (target?.Name??T("GraphMissing"))+" · ◆ "+(marker?.Name??T("GraphMissing"));
+            return ObjectTargetCaption(node,"entity_id")+" · ◆ "+(marker?.Name??T("GraphMissing"));
         }
         if (node.NodeTypeId == GraphNodeTypes.ControlAnimation)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + " · " + AnimationActionLabel(SceneGraphDraft.ReadValue(node, "action"));
         if (node.NodeTypeId == GraphNodeTypes.SetVisible3D)
             return (ScenePrimitives3D.Read(_scene).FirstOrDefault(e=>e.Id==SceneGraphDraft.ReadId(node,"object_3d_id")).Name ?? T("GraphMissing"))
@@ -1954,11 +1965,11 @@ internal sealed partial class GraphEditorWindow : Window
                     ? _draft.VariableNameForNode(node.Id, colorVariable) ?? T("GraphMissing") : "#"+TintHex(node));
         if (node.NodeTypeId is GraphNodeTypes.SetOpacity or GraphNodeTypes.SetMirror or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or GraphNodeTypes.SetAmbientLight)
             return (node.NodeTypeId == GraphNodeTypes.SetAmbientLight ? "" :
-                (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
+                (ObjectTargetCaption(node,"entity_id")) + " · ") + (SceneGraphDraft.ReadId(node, "operand_variable_id") is Guid variable
                     ? _draft.VariableNameForNode(node.Id, variable) ?? T("GraphMissing")
                     : node.NodeTypeId == GraphNodeTypes.SetMirror ? SceneGraphDraft.ReadValue(node, "mode") : node.NodeTypeId is GraphNodeTypes.SetTint or GraphNodeTypes.SetLightColor ? "#" + TintHex(node) : node.NodeTypeId == GraphNodeTypes.ParticleBurst ? SceneGraphDraft.ReadValue(node, "count") : node.NodeTypeId == GraphNodeTypes.SetLightCone ? SceneGraphDraft.ReadValue(node, "degrees") + "°" : node.NodeTypeId == GraphNodeTypes.SetLightRadius ? SceneGraphDraft.ReadValue(node, "radius") : SceneGraphDraft.ReadValue(node, "percent") + "%");
         if (node.NodeTypeId == GraphNodeTypes.SetVisible)
-            return (SummaryEntity(node, "entity_id")?.Name ?? T("GraphMissing"))
+            return (ObjectTargetCaption(node,"entity_id"))
                 + " · " + T(node.Properties.TryGetValue("visible", out var flag) && flag.ValueKind == System.Text.Json.JsonValueKind.True
                     ? "GraphVisible" : "GraphInvisible");
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
