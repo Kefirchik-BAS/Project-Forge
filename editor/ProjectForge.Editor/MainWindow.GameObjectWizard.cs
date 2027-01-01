@@ -4,6 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using System.Globalization;
 using ProjectForge.Gameplay;
 
@@ -18,8 +19,8 @@ public partial class MainWindow
     {
         public override string ToString()=>Caption;
     }
-    private sealed record GameObjectArt(string? Path,string Caption) { public override string ToString()=>Caption; }
-    private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,double? Speed,string? Asset,string? Digest);
+    private sealed record GameObjectArt(string? Path,string Caption,SpriteLibraryImporter.ReviewedSprite? Import=null) { public override string ToString()=>Caption; }
+    private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,double? Speed,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import);
 
     /// <summary>A player can be authored after the scene has objects or tiles, without replacing an authored player or camera.</summary>
     internal static bool CanAuthorGamePlayer(ForgeSceneManifest scene)=>
@@ -29,6 +30,27 @@ public partial class MainWindow
     private async void OnGameObjectWizardClick(object? sender,RoutedEventArgs args)
     {
         if(_currentProject is {} project&&_currentScene is {} scene)await ShowGameObjectWizardAsync(project,scene);
+    }
+
+#if FORGE_EDITOR_TEST
+    // Inject only an OS picker result in the real-window check; selection, review and publication remain production paths.
+    private string? _gameObjectFileForTests;
+#endif
+
+    /// <summary>Ask for one local supported image; do not write to the project from the picker.</summary>
+    private async Task<string?> PickGameObjectImageAsync(Window dialog)
+    {
+#if FORGE_EDITOR_TEST
+        if(_gameObjectFileForTests is {} testFile)return testFile;
+#endif
+        var files=await dialog.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title=EditorLocalization.Get("GameObjectSelectFile"),AllowMultiple=false,
+            FileTypeFilter=[new FilePickerFileType(EditorLocalization.Get("SpriteImageTypes")){Patterns=["*.png","*.jpg","*.jpeg"]}]
+        });
+        if(files.Count!=1)return null;
+        if(!files[0].Path.IsFile)throw new InvalidDataException(EditorLocalization.Get("SpriteImportLocalOnly"));
+        return files[0].Path.LocalPath;
     }
 
     /// <summary>One authoring entry point creates real compatible objects, not a demonstration scene. Nothing is written before confirmation.</summary>
@@ -61,13 +83,17 @@ public partial class MainWindow
         if(scene.Entities.Count(e=>SceneLighting2D.Read(e).HasValue)<SceneLighting2D.Limit)Gallery(GameObjectRole.Light,PrototypeShape.Lamp,PrototypeSpriteGalleryWindow.PlacementKind.Light,"PrototypePlacementHelpLight");
         if(scene.Entities.Count(e=>SceneParticleEmitter.Read(e).HasValue)<ParticleSimulation.EmitterLimit)Gallery(GameObjectRole.Particles,PrototypeShape.Star,PrototypeSpriteGalleryWindow.PlacementKind.Particles,"PrototypePlacementHelpParticles");
 
-        var dialog=new Window{Name="GameObjectWizardWindow",Title=T("GameObjectWizardTitle"),Width=720,Height=590,MinWidth=520,MinHeight=450,
+        var dialog=new Window{Name="GameObjectWizardWindow",Title=T("GameObjectWizardTitle"),Width=740,Height=650,MinWidth=520,MinHeight=450,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var picker=new ListBox{Name="GameObjectRolePicker",ItemsSource=options,SelectedItem=options.FirstOrDefault(c=>c.Role==preferred)??options[0]};
         var builtInArt=new GameObjectArt(null,T("GameObjectBuiltInArt"));
         var arts=new[]{builtInArt}.Concat(_allSpriteAssets.Select(a=>new GameObjectArt(a.AssetPath,a.AssetPath))).ToArray();
         var artSearch=new TextBox{Name="GameObjectArtSearch",PlaceholderText=T("GameObjectArtSearch"),MaxLength=150};
         var art=new ComboBox{Name="GameObjectArt",ItemsSource=arts,SelectedItem=builtInArt,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var openArt=new Button{Name="GameObjectFile",Content=T("GameObjectSelectFile"),HorizontalAlignment=HorizontalAlignment.Stretch};
+        var importNote=new TextBlock{Name="GameObjectImportNote",TextWrapping=TextWrapping.Wrap,FontSize=12};
+        GameObjectArt? stagedArt=null;
+        bool pickingArt=false;
         var name=new TextBox{Name="GameObjectName",MaxLength=128};
         var x=new TextBox{Name="GameObjectX",Text=center.PositionX.ToString("G",CultureInfo.InvariantCulture),MaxLength=16};
         var y=new TextBox{Name="GameObjectY",Text=center.PositionY.ToString("G",CultureInfo.InvariantCulture),MaxLength=16};
@@ -97,7 +123,7 @@ public partial class MainWindow
             CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
         GameObjectPlan? Read()
         {
-            if(!Current()||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
+            if(!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
                 name.Text.Trim().Length>128||!Number(x,out var px)||!Number(y,out var py)||!Number(width,out var w)||!Number(height,out var h)||
                 w<=0||h<=0)return null;
             if(art.SelectedItem is not GameObjectArt selectedArt||selectedArt!=loadedArt||bitmap is null)return null;
@@ -111,11 +137,14 @@ public partial class MainWindow
                 playerSpeed=value;
             }
             if(choice.Goal.HasValue&&!CanCreatePrototypeGoal(scene))return null;
-            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSpeed,selectedArt.Path,artDigest);
+            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSpeed,selectedArt.Path,artDigest,selectedArt.Import);
         }
         void Review()
         {
             var plan=Read();apply.IsEnabled=plan is not null;
+            importNote.Text=pickingArt?T("SpriteImporting"):art.SelectedItem is GameObjectArt {Import:not null}
+                ?T("GameObjectImportOnCreate"):string.Empty;
+            importNote.IsVisible=!string.IsNullOrEmpty(importNote.Text);
             if(plan is null){exact.Text=T("GameObjectInvalid");return;}
             var scale=130/Math.Max(plan.World.Width,plan.World.Height);
             image.Width=plan.World.Width*scale;image.Height=plan.World.Height*scale;
@@ -137,7 +166,13 @@ public partial class MainWindow
             if(art.SelectedItem is not GameObjectArt choice||picker.SelectedItem is not GameObjectChoice role){Review();return;}
             try
             {
-                if(choice.Path is string path)
+                if(choice.Import is {} reviewed)
+                {
+                    if(!Current()){Review();return;}
+                    bitmap=reviewed.CreatePreview();
+                    artDigest=reviewed.Digest;
+                }
+                else if(choice.Path is string path)
                 {
                     if(!Current()||!IsUsableSpriteAsset(path)||ReadSpriteEncoded(path) is not {} encoded){Review();return;}
                     bitmap=SpriteImageValidation.DecodeBoundedBitmap(encoded);
@@ -157,22 +192,57 @@ public partial class MainWindow
         picker.SelectionChanged+=(_,_)=>Select();
         bool filteringArt=false;
         art.SelectionChanged+=(_,_)=>{if(!filteringArt)LoadArt();};
-        artSearch.TextChanged+=(_,_)=>
+        void FilterArt(GameObjectArt? selected=null)
         {
-            var previous=art.SelectedItem as GameObjectArt;
+            var previous=selected??art.SelectedItem as GameObjectArt;
             var filter=artSearch.Text?.Trim()??"";
-            var visible=arts.Where(a=>a.Path is null||a.Caption.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToArray();
+            var visible=arts.Where(a=>a.Path is null||a.Caption.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
+            if(stagedArt is not null)visible.Insert(1,stagedArt);
             filteringArt=true;
             try {art.ItemsSource=visible;art.SelectedItem=previous is not null&&visible.Contains(previous)?previous:builtInArt;}
             finally {filteringArt=false;}
             if(!Equals(loadedArt,art.SelectedItem))LoadArt();
+        }
+        artSearch.TextChanged+=(_,_)=>FilterArt();
+        openArt.Click+=async (_,_)=>{
+            if(pickingArt||!Current())return;
+            pickingArt=true;openArt.IsEnabled=false;Review();
+            string? failure=null;
+            try
+            {
+                var path=await PickGameObjectImageAsync(dialog);
+                if(path is null||!dialog.IsVisible||!Current())return;
+                var reviewed=await Task.Run(()=>SpriteLibraryImporter.PrepareReviewed(path));
+                if(!dialog.IsVisible||!Current())return;
+                stagedArt=new GameObjectArt(null,EditorLocalization.Format("GameObjectPendingFile",reviewed.Name),reviewed);
+                FilterArt(stagedArt);
+            }
+            catch(Exception error)
+            {
+                if(dialog.IsVisible&&Current())
+                {
+                    Log(error.Message);
+                    failure=EditorLocalization.Format("GameObjectFileFailed",error.Message);
+                }
+            }
+            finally
+            {
+                pickingArt=false;
+                if(dialog.IsVisible&&Current())
+                {
+                    openArt.IsEnabled=true;Review();
+                    if(failure is not null){importNote.Text=failure;importNote.IsVisible=true;}
+                }
+            }
         };
         foreach(var field in new[]{name,x,y,width,height,speed})
             field.TextChanged+=(_,_)=>Review();
         apply.Click+=(_,_)=>{if(Read() is {} plan)dialog.Close(plan);else Review();};
         cancel.Click+=(_,_)=>dialog.Close(null);
+        var artRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={art}};
+        Grid.SetColumn(openArt,1);artRow.Children.Add(openArt);
         var fields=new StackPanel{Spacing=8,Children={description,new Border{Background=Brush.Parse("#151C25"),Height=150,
-            Child=new Grid{Children={image}}},Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,art}}),Field(T("GameObjectName"),name),
+            Child=new Grid{Children={image}}},Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}}),Field(T("GameObjectName"),name),
             Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
             speedField,exact,guidance}};
         var root=new Grid{Margin=new Thickness(10),ColumnDefinitions=new("225,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=8,RowSpacing=8};
@@ -186,9 +256,20 @@ public partial class MainWindow
             var plan=await dialog.ShowDialog<GameObjectPlan?>(this);
             if(plan is null||!Current()||!CanCreatePrototypeShape())return;
             var c=plan.Choice;
+            var asset=plan.Asset;
+            if(plan.Import is {} reviewed)
+            {
+                try
+                {
+                    // The user approved both the exact image and scene placement. Never reopen an external original.
+                    asset=SpriteLibraryImporter.PublishReviewed(Path.GetDirectoryName(project.ProjectFilePath)!,reviewed).AssetPath;
+                    if(asset is null)throw new InvalidDataException(T("SpriteImportFailed"));
+                }
+                catch(Exception error){ReportError(T("SpriteImportFailed"),error);return;}
+            }
             CreatePrototypeShape(c.Shape,project,scene,plan.Pose,firstPlayer:c.Role==GameObjectRole.Player,obstacle:c.Obstacle,goal:c.Goal,
                 galleryKind:c.Gallery,authoringPlayer:c.Role==GameObjectRole.Player,nameOverride:plan.Name,worldOverride:plan.World,playerSpeed:plan.Speed,
-                existingAsset:plan.Asset,existingDigest:plan.Digest);
+                existingAsset:asset,existingDigest:plan.Digest);
         }
         finally{image.Source=null;bitmap?.Dispose();}
     }

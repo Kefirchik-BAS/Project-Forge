@@ -523,6 +523,26 @@ public partial class MainWindow
         if(availableRoles.SelectedItem is not GameObjectChoice {Role:GameObjectRole.Player}||
             availableRoles.Items.OfType<GameObjectChoice>().Any(c=>c.Role is GameObjectRole.Pickup or GameObjectRole.Finish))
             throw new Exception("Object wizard showed incompatible goal roles or no player.");
+        // The real picker action accepts local art without writing any project resources until Create.
+        string externalFolder=Path.Combine(root.FullName,"object-wizard-external");
+        Directory.CreateDirectory(externalFolder);
+        string externalImage=Path.Combine(externalFolder,"existing.png");
+        using(var image=PrototypeShapeAsset.Encode(PrototypeShape.Crate))File.WriteAllBytes(externalImage,image.ToArray());
+        byte[] reviewedExternal=File.ReadAllBytes(externalImage);
+        async Task ReviewExternal(Window window)
+        {
+            _gameObjectFileForTests=externalImage;
+            try
+            {
+                Click(Wizard<Button>(window,"GameObjectFile"));
+                await Until(()=>Wizard<ComboBox>(window,"GameObjectArt").SelectedItem is GameObjectArt {Import:not null}&&
+                    Wizard<Button>(window,"GameObjectCreate").IsEnabled&&Wizard<Image>(window,"GameObjectRolePreview").Source is not null,
+                    "Local image picker did not stage its real reviewed snapshot.");
+            }
+            finally{_gameObjectFileForTests=null;}
+        }
+        await ReviewExternal(gameObjectWizard);
+        if(!Images().SequenceEqual(bootstrapBefore))throw new Exception("Image review unexpectedly imported a resource.");
         Click(Wizard<Button>(gameObjectWizard,"GameObjectCancel"));
         await Until(()=>!gameObjectWizard.IsVisible,"Object wizard did not cancel.");
         if(!ReferenceEquals(plainScene,_currentScene)||!Images().SequenceEqual(bootstrapBefore))
@@ -731,11 +751,12 @@ public partial class MainWindow
             !availableRoles.Items.OfType<GameObjectChoice>().Any(c=>c.Role==GameObjectRole.Pickup))
             throw new Exception("Object wizard ignored current player assignment.");
         availableRoles.SelectedItem=availableRoles.Items.OfType<GameObjectChoice>().Single(c=>c.Role==GameObjectRole.Block);
-        var objectArt=Wizard<ComboBox>(gameObjectWizard,"GameObjectArt");
-        Wizard<TextBox>(gameObjectWizard,"GameObjectArtSearch").Text="existing.png";
-        objectArt.SelectedItem=objectArt.Items.OfType<GameObjectArt>().Single(c=>c.Path=="Assets/Sprites/existing.png");
-        await Until(()=>Wizard<Image>(gameObjectWizard,"GameObjectRolePreview").Source is not null,"Existing sprite was not previewed in the object wizard.");
         var preWizardAssets=Images();
+        await ReviewExternal(gameObjectWizard);
+        if(!Images().SequenceEqual(preWizardAssets))throw new Exception("Object review imported before confirmation.");
+        // The external source may change after preview. Import only the exact reviewed bytes, never overwrite the existing asset.
+        using(var image=PrototypeShapeAsset.Encode(PrototypeShape.Circle))File.WriteAllBytes(externalImage,image.ToArray());
+        var changedExternal=File.ReadAllBytes(externalImage);
         Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text="Custom solid";
         Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text="333";Wizard<TextBox>(gameObjectWizard,"GameObjectY").Text="-444";
         Wizard<TextBox>(gameObjectWizard,"GameObjectWidth").Text="0";
@@ -747,8 +768,9 @@ public partial class MainWindow
         await Until(()=>!gameObjectWizard.IsVisible&&_currentScene!.Entities.Length==5,"Configured object was not created.");
         var customSolid=_currentScene!.Entities.Single(e=>e.Name=="Custom solid");
         if(ForgeSceneTransform2D.Read(customSolid)!=new ForgeTransform2D(333,-444,0,1.5,.75)||
-            SceneBox2D.Read(customSolid)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(customSolid)!="Assets/Sprites/existing.png"||
-            !Images().SequenceEqual(preWizardAssets)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes)||
+            SceneBox2D.Read(customSolid)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(customSolid)!="Assets/Sprites/existing_1.png"||
+            Images().Length!=preWizardAssets.Length+1||!File.ReadAllBytes(Path.Combine(folder,"existing_1.png")).SequenceEqual(reviewedExternal)||
+            !File.ReadAllBytes(externalImage).SequenceEqual(changedExternal)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes)||
             !ReferenceEquals(withGame.Settings,_currentScene.Settings)||
             withGame.Entities.Any(e=>!ReferenceEquals(e,_currentScene.Entities.Single(n=>n.Id==e.Id))))
             throw new Exception("Custom game object changed unrelated authored values or lost exact dimensions.");

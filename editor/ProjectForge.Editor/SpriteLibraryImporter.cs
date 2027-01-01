@@ -1,4 +1,5 @@
 using System.Text;
+using System.Security.Cryptography;
 
 using ProjectForge.Gameplay;
 
@@ -13,6 +14,83 @@ internal static class SpriteLibraryImporter
     internal const int MaxFiles = 128;
     internal const long MaxFileBytes = 32L * 1024 * 1024;
     internal const long MaxBatchBytes = 512L * 1024 * 1024;
+
+    /// <summary>Read-only image bytes retained independently of the external source after review.</summary>
+    internal sealed class ReviewedSprite
+    {
+        private readonly byte[] _encoded;
+        internal string SourcePath { get; }
+        internal string Name { get; }
+        internal string Digest { get; }
+
+        internal ReviewedSprite(string sourcePath, string name, byte[] encoded)
+        {
+            SourcePath=sourcePath;Name=name;_encoded=encoded;
+            Digest=Convert.ToHexString(SHA256.HashData(encoded));
+        }
+
+        /// <summary>Decode the exact approved snapshot without reopening its original file.</summary>
+        internal Avalonia.Media.Imaging.Bitmap CreatePreview()=>SpriteImageValidation.DecodeBoundedBitmap(_encoded);
+
+        /// <summary>Write the exact approved bytes, leaving the snapshot inaccessible to callers.</summary>
+        internal void Write(Stream output)=>output.Write(_encoded);
+    }
+
+    /// <summary>Validate an external source without creating or changing any project directory or file.</summary>
+    internal static ReviewedSprite PrepareReviewed(string sourcePath)
+    {
+        var full=Path.GetFullPath(sourcePath);
+        var name=Path.GetFileName(full);
+        if(!ValidName(name))throw new InvalidDataException("Unsupported image filename.");
+        var source=new FileInfo(full);
+        if(!source.Exists||(source.Attributes&FileAttributes.ReparsePoint)!=0)
+            throw new InvalidDataException("Image must be a regular, nonempty file of at most 32 MB.");
+        var encoded=SpriteImageValidation.ReadBoundedEncoded(full,MaxFileBytes);
+        SpriteImageValidation.ValidateEncoded(encoded,MaxFileBytes,Path.GetExtension(name));
+        return new ReviewedSprite(full,name,encoded);
+    }
+
+    /// <summary>Import only the reviewed bytes after explicit confirmation; never overwrite existing assets.</summary>
+    internal static SpriteImportEntry PublishReviewed(string projectDirectory,ReviewedSprite reviewed)
+    {
+        var root=Path.GetFullPath(projectDirectory);
+        var directory=PrepareDirectory(root);
+        var name=reviewed.Name;
+        if(!ValidName(name))throw new InvalidDataException("Unsupported image filename.");
+        var comparison=OperatingSystem.IsWindows()?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
+        // A selected original that already belongs to this project may only be reused if it still matches.
+        if(string.Equals(Path.GetDirectoryName(reviewed.SourcePath),directory,comparison))
+        {
+            var asset="Assets/Sprites/"+name;
+            var existing=ProjectSpritePath.Resolve(root,asset)??throw new InvalidDataException("The existing project sprite is unavailable.");
+            var current=SpriteImageValidation.ReadBoundedEncoded(existing,MaxFileBytes);
+            if(Convert.ToHexString(SHA256.HashData(current))!=reviewed.Digest)
+                throw new InvalidDataException("The existing project sprite changed after review.");
+            return new(name,asset,true,null);
+        }
+        var used=Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName)
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var stage=Path.Combine(directory,$".forge-import-{Guid.NewGuid():N}.tmp");
+        bool ownsStage=false;
+        try
+        {
+            using(var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            {ownsStage=true;reviewed.Write(output);}
+            PrepareDirectory(root);
+            var destination=UniqueName(directory,name,used);
+            AtomicFilePublication.MoveNoReplace(stage,Path.Combine(directory,destination));
+            ownsStage=false;
+            return new(name,"Assets/Sprites/"+destination,false,null);
+        }
+        finally
+        {
+            if(ownsStage)
+            {
+                try{PrepareDirectory(root);File.Delete(stage);}
+                catch(Exception error)when(error is IOException or UnauthorizedAccessException or InvalidDataException){}
+            }
+        }
+    }
 
     /// <summary>Validates selection size and imports each valid image atomically, reporting individual failures.</summary>
     internal static SpriteImportEntry[] Import(string projectDirectory, IReadOnlyList<string> sourcePaths)

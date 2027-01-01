@@ -411,6 +411,7 @@ internal sealed class MechanicsWindow : Window
     private static string T(string key) => EditorLocalization.Get(key);
     internal abstract record Selection;
     internal sealed record ApplyPreset(MechanicPreset Preset, double Value, double Extra, bool ReplacementConfirmed) : Selection;
+    internal sealed record ConfigureScriptPreset(MechanicPreset Preset,bool ReplacementConfirmed) : Selection;
     internal sealed record EditExistingParticles(ParticleEmitterSettings Settings) : Selection;
     internal sealed record SelectJointOwner(Guid Owner) : Selection;
     internal sealed record OpenObjectLogic(GraphEditorWindow.ObjectScriptStart Start,Guid? Entry=null,string? Digest=null) : Selection;
@@ -604,9 +605,11 @@ internal sealed class MechanicsWindow : Window
         var confirm = new CheckBox { Name = "MechanicReplacementConfirm", Content = T("PresetConfirmReplacement"), IsVisible = false };
         var status = new TextBlock { Name = "MechanicStatus", TextWrapping = TextWrapping.Wrap };
         var apply = new Button { Name = "MechanicApply", Content = T("PresetApply"), IsEnabled = false };
+        var guided=new Button{Name="MechanicGuidedScript",Content=T("PresetGuidedConfigure"),IsVisible=false,IsEnabled=false};
+        ToolTip.SetTip(guided,T("PresetGuidedHelp"));guided.Classes.Add("primary");
         var cancel = new Button { Content = T("Cancel") };
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 };
-        footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
+        footer.Children.Add(guided);footer.Children.Add(apply); footer.Children.Add(cancel); Grid.SetRow(footer, 1); Grid.SetColumnSpan(footer, 3); grid.Children.Add(footer);
         apply.Classes.Add("primary");
         var summaryPanel=new StackPanel {Spacing=7};
         var selectedState=new TextBlock {Name="MechanicStudioSelectedState",Text="✓ "+T("StudioPresetAttached"),
@@ -676,7 +679,13 @@ internal sealed class MechanicsWindow : Window
         void Validate()
         {
             if (updating) return;
-            apply.IsEnabled = false;
+            apply.IsEnabled = guided.IsEnabled = false;
+            guided.IsVisible=current is {Kind:"scripttrigger"} script&&GuidedMechanicScript.Recipe(script.Id).HasValue;
+            bool hasGuided=guided.IsVisible&&projectPath is not null;
+            // For a new author, attaching the functional script is the primary action, not an inert collider.
+            apply.Content=T(hasGuided?"PresetGuidedColliderOnly":"PresetApply");
+            if(hasGuided)apply.Classes.Remove("primary");
+            else if(!apply.Classes.Contains("primary"))apply.Classes.Add("primary");
             remember.IsEnabled = current is { Primary: not null } candidate &&
                 candidate.TryValues(value.Text, extra.Text, out _, out _, out _);
             forget.IsEnabled = current is not null && favorites.TryGetDefaults(current.Id, out _, out _);
@@ -692,6 +701,7 @@ internal sealed class MechanicsWindow : Window
             { status.Text = T("PresetConfirmReplacementFirst"); status.Foreground = Brushes.Gold; return; }
             status.Text = EditorLocalization.Format("PresetTarget", entity!.Name); status.Foreground = Brushes.LightGreen;
             apply.IsEnabled = true;
+            guided.IsEnabled=guided.IsVisible&&projectPath is not null;
         }
 
         /// <summary>Favorite changes are independent of whether the selected mechanic can apply to this object.</summary>
@@ -910,6 +920,17 @@ internal sealed class MechanicsWindow : Window
             filterHint.IsVisible = false;
             updating = false;
             Validate();
+        };
+        guided.Click+=(_,_)=>{
+            if(current is not {Kind:"scripttrigger"} p||!ReferenceEquals(list.SelectedItem,p)||projectPath is null||
+                GuidedMechanicScript.Recipe(p.Id) is null||p.Unavailable(scene,entity,locked,multiple,portalAvailable) is not null||
+                p.ReplacementWarning(scene,entity) is not null&&confirm.IsChecked!=true||!p.TryValues(value.Text,extra.Text,out _,out _,out _))
+            {Validate();return;}
+            int category=categories.SelectedIndex;
+            if(category<0||category>=categoryKeys.Length||!(category==0||p.Category==categoryKeys[category]||
+                categoryKeys[category]=="Favorites"&&favorites.Contains(p.Id)||categoryKeys[category]=="Suggested"&&suggested.Contains(p.Id))||
+                !p.Matches(search.Text?.Trim()??"")||compatibleOnly.IsChecked==true&&!CompatibleIds().Contains(p.Id)){Filter();return;}
+            Close(new ConfigureScriptPreset(p,confirm.IsChecked==true));
         };
         apply.Click += (_, _) =>
         {

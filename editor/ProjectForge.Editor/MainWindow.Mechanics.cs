@@ -100,6 +100,14 @@ public partial class MainWindow
                 CommitMechanicEdit(scene, SceneParticleEmitter.Write(entity, edit.Settings), "ParticleUpdated");
                 return;
             }
+            if(choice is MechanicsWindow.ConfigureScriptPreset guided)
+            {
+                if(sourceProject is null||!ReferenceEquals(sourceProject,_currentProject)||
+                    guided.Preset.Unavailable(scene,entity,Locked(),Multiple(),portalAvailable) is not null||
+                    guided.Preset.ReplacementWarning(scene,entity) is not null&&!guided.ReplacementConfirmed)return;
+                await ConfigureMechanicScriptAsync(sourceProject,scene,entity,guided.Preset,StillCurrent);
+                return;
+            }
             if (choice is not MechanicsWindow.ApplyPreset selection) return;
             var preset = selection.Preset;
             var unavailable = preset.Unavailable(scene, entity, Locked(), Multiple(), portalAvailable);
@@ -248,6 +256,7 @@ public partial class MainWindow
             }
             CommitMechanicEdit(nextScene, updated, preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "StorageTransfer" ? "PresetStorageNext" : preset.Id == "TwoResourceCrafting" ? "PresetCraftNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "ChoicePortal" ? "PresetChoicePortalNext" : preset.Id == "BranchConversation" ? "PresetBranchNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : preset.Kind == "scripttrigger" ? "PresetScriptNext" : "PresetApplied");
         }
+        catch(GraphDiagnosticException error){SetStatus(EditorLocalization.Get("GraphDiagnostic_"+error.Code)+" · "+error.Message);}
         catch (Exception error) when (error is InvalidOperationException or ArgumentException or InvalidDataException or IOException or UnauthorizedAccessException)
         { SetStatus(error.Message); }
         finally{_mechanicsOpening=false;}
