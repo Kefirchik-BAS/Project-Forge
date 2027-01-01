@@ -9,7 +9,7 @@ internal sealed partial class HudEditorWindow
 {
     private readonly ComboBox _layoutMode = new() { Name = "HudGroupLayoutMode", Width = 180 };
     private readonly TextBlock _layoutSelection = new() { Name = "HudGroupLayoutSelection", VerticalAlignment = VerticalAlignment.Center };
-    private Button? _layoutApply, _layoutUndo;
+    private Button? _layoutApply, _layoutUndo, _layoutPresets;
     private WrapPanel? _layoutCommands;
     private HudDocument? _layoutBefore, _layoutAfter;
 
@@ -23,13 +23,15 @@ internal sealed partial class HudEditorWindow
         ToolTip.SetTip(_layoutMode, T("HudGroupLayoutHint"));
         _layoutApply = Button("HudGroupLayoutApply", ApplyGroupLayout); _layoutApply.Name = "HudGroupLayoutApply";
         _layoutUndo = Button("HudGroupLayoutUndo", UndoGroupLayout); _layoutUndo.Name = "HudGroupLayoutUndo";
+        _layoutPresets=Button("HudArrangeShort",async()=>await ApplyGroupPresetAsync());_layoutPresets.Name="HudArrangeOpen";
+        ToolTip.SetTip(_layoutPresets,T("HudArrangeHelp"));
         ToolTip.SetTip(_layoutApply, T("HudGroupLayoutHint"));
         ToolTip.SetTip(_layoutUndo, T("HudGroupLayoutUndoHelp"));
         _layoutMode.SelectionChanged += (_, _) => RefreshGroupLayoutTools();
         // Reserve the same real preview geometry with or without a group. Hiding only the ink
         // avoids shifting captured pointers, anchored elements or the exact layout-undo coordinates.
         _layoutCommands = new WrapPanel { Name="HudStudioGroupCommands", Opacity=0, IsHitTestVisible=false,
-            Children = { _layoutMode, _layoutApply, _layoutUndo } };
+            Children = { _layoutMode, _layoutApply, _layoutUndo, _layoutPresets } };
         return new StackPanel { Spacing=3, Children={_layoutSelection,_layoutCommands} };
     }
 
@@ -48,6 +50,7 @@ internal sealed partial class HudEditorWindow
                 lead.Height.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture));
         }
         _layoutMode.IsEnabled = count > 1 && !_manipulation.GestureActive;
+        if(_layoutPresets is not null)_layoutPresets.IsEnabled=_layoutMode.IsEnabled;
         bool onlyButtons=_layoutMode.SelectedIndex is not (13 or 14)||Items.Where(item=>selection.Contains(item.Id)).All(item=>item is HudButton);
         _layoutApply.IsEnabled = _layoutMode.IsEnabled && _layoutMode.SelectedIndex >= 0 &&
             (_layoutMode.SelectedIndex is not (6 or 7) || count >= 3)&&onlyButtons;

@@ -11,6 +11,78 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Verify actual variable reference colors, exact filters and unchanged graph bytes in the real Studio window.</summary>
+    private async Task VerifyStudioVariableFocusAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"Studio variable focus");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        var draft=new SceneGraphDraft(MessageGraph("Variable focus"),[]);
+        var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
+        var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;
+        var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        var score=draft.AddVariable("Очки",4);
+        var bonus=draft.AddVariable("Бонус",2);
+        Guid set=draft.AddNode(GraphNodeTypes.SetInt,290,30),add=draft.AddNode(GraphNodeTypes.AddInt,550,30);
+        Guid read=draft.AddNode(GraphNodeTypes.MessageInt,810,30);
+        draft.SetProperties(set,"",score,5);
+        draft.SetProperties(add,"",score,0,operandVariable:bonus);
+        draft.SetProperties(read,"",score,0);
+        draft.Move(start,30,30);draft.Move(message,1070,30);draft.Move(end,1330,30);
+        draft.Connect(start,"out",set);draft.Connect(set,"out",add);draft.Connect(add,"out",read);draft.Connect(read,"out",message);
+        _=draft.Compile();
+        var rows=StudioVariableUsage.Read(draft.Document,score);
+        var bonusRows=StudioVariableUsage.Read(draft.Document,bonus);
+        if(rows.Count!=3||rows[set]!=StudioVariableAccess.Write||rows[add]!=StudioVariableAccess.Update||
+            rows[read]!=StudioVariableAccess.Read||bonusRows.Count!=1||bonusRows[add]!=StudioVariableAccess.Read)
+            throw new Exception("Variable usage index lost target or operand access.");
+        byte[] before=GraphJson.Serialize(draft.Document);
+        var window=new GraphEditorWindow(project,scene,new SceneGraphSource(draft.Document,before),initialNode:start);
+        var opened=window.ShowDialog<bool>(this);
+        T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Border Card(Guid id)=>Find<ScrollViewer>("GraphCanvasScroll").GetVisualDescendants().OfType<Border>().Single(c=>Equals(c.Tag,id));
+        bool HasColor(Guid id,string hex)=>Card(id).Background is ISolidColorBrush brush&&brush.Color==Color.Parse(hex);
+        try
+        {
+            await Task.Delay(100);
+            Click(Find<ToggleButton>("GraphSidebarDataTab"));
+            var picker=Find<ComboBox>("GraphVariableSource");
+            picker.SelectedItem=picker.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("Очки =",StringComparison.Ordinal));
+            Click(Find<Button>("GraphDataFocusPin"));
+            var info=Find<TextBlock>("GraphDataFocusInfo");
+            var filter=Find<ComboBox>("GraphDataFocusFilter");
+            if(info.Text?.Contains("Очки · Int32",StringComparison.Ordinal)!=true||
+                !HasColor(set,StudioVariableUsage.Color(StudioVariableAccess.Write))||
+                !HasColor(add,StudioVariableUsage.Color(StudioVariableAccess.Update))||
+                !HasColor(read,StudioVariableUsage.Color(StudioVariableAccess.Read))||Card(message).Opacity!=.39)
+                throw new Exception("Actual variable focus colors or unrelated card dimming missing.");
+            filter.SelectedIndex=2;
+            if(Card(read).Opacity!=.39||Card(set).Opacity!=1||Card(add).Opacity!=1||
+                info.Text?.Contains(EditorLocalization.Format("GraphDataFocusCount",2,3),StringComparison.Ordinal)!=true)
+                throw new Exception("Write filter did not keep exact writer and updater.");
+            filter.SelectedIndex=3;
+            Click(Find<Button>("GraphDataFocusNext"));
+            if((Card(add).BorderBrush as ISolidColorBrush)?.Color!=Colors.Gold||Card(set).Opacity!=.39)
+                throw new Exception("Exact read/write navigation did not select the updater.");
+            filter.SelectedIndex=0;
+            Click(Find<Button>("GraphDataFocusFit"));
+            await Task.Delay(120);
+            CaptureTestWindow(window,"studio-graph-variable-focus");
+            picker.SelectedItem=picker.Items.Cast<object>().Single(x=>x.ToString()!.StartsWith("Бонус =",StringComparison.Ordinal));
+            if(info.Text?.Contains("Очки · Int32",StringComparison.Ordinal)!=true)
+                throw new Exception("Changing the picker unexpectedly replaced the pinned UUID.");
+            Click(Find<Button>("GraphDataFocusPin"));
+            if(!HasColor(add,StudioVariableUsage.Color(StudioVariableAccess.Read))||Card(set).Opacity!=.39||
+                info.Text?.Contains("Бонус · Int32",StringComparison.Ordinal)!=true)
+                throw new Exception("Operand reference pin used wrong UUID or direction.");
+            Click(Find<Button>("GraphDataFocusClear"));
+            if(info.IsEffectivelyVisible||draft.Document.Nodes.Any(node=>Card(node.Id).Opacity!=1||!HasColor(node.Id,"#232A35"))||
+                !before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke))||Find<Button>("GraphUndoButton").IsEnabled)
+                throw new Exception("Variable focus modified authored graph/undo or failed to restore normal visuals.");
+        }
+        finally{window.Close();await opened;}
+    }
+
     /// <summary>Exercise the combined graph/rule view on actual branch connections, shared nodes and a disconnected node.</summary>
     private async Task VerifyStudioGraphRuleStripAsync(DirectoryInfo root)
     {
@@ -19,6 +91,7 @@ public partial class MainWindow
             if(Environment.GetEnvironmentVariable("FORGE_STUDIO_HUD")=="true")await VerifyHudStudioLayoutAsync(root);
             return;
         }
+        await VerifyStudioVariableFocusAsync(root);
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x => x.Name == name) ??
                 throw new Exception($"Missing visual control {name} ({typeof(T).Name}).");
