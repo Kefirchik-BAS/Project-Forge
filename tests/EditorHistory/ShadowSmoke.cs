@@ -10,9 +10,66 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exact cropped alpha, transparent ray, mirrors, rotated world axes, fractional opacity and light-map result.</summary>
+    private static void VerifySpriteShadowSilhouette()
+    {
+        using var atlas=new SkiaSharp.SKBitmap(10,6);
+        atlas.Erase(SkiaSharp.SKColors.White); // outside the region is deliberately opaque
+        for(int y=1;y<5;y++)for(int x=2;x<8;x++)atlas.SetPixel(x,y,SkiaSharp.SKColors.Transparent);
+        for(int x=2;x<5;x++)atlas.SetPixel(x,1,SkiaSharp.SKColors.White);
+        using var image=SkiaSharp.SKImage.FromBitmap(atlas);
+        using var png=image.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+        using var stream=new MemoryStream(png.ToArray());using var bitmap=new Bitmap(stream);
+        var cache=new SpriteShadowMaskCache();var region=new TileSourceRect(2,1,6,4);
+        var mask=cache.Get(bitmap,region,3)??throw new Exception("Sprite alpha region unavailable");
+        if(mask.Width!=6||mask.Height!=4||mask.IsEmpty||mask.IsFullOpaque||mask.Alpha(0,0)!=255||mask.Alpha(5,0)!=0||mask.Alpha(2,1)!=0||
+            !ReferenceEquals(mask,cache.Get(bitmap,region,3)))throw new Exception("Wrong current-frame alpha or mask cache");
+        var size=SpritePreviewGeometry.BaseSize(new PixelSize(region.Width,region.Height));
+        if(size.Width!=96||size.Height!=64)throw new Exception("Sprite region aspect differs from draw geometry");
+        var guide=new SpriteShadowGuide().Create(bitmap,region,3,SceneSpritePresentation.Default,(u,v)=>new Point(u*96,v*64))!;
+        if(guide is null||Math.Abs(guide.Bounds.Width-48)>.001||Math.Abs(guide.Bounds.Height-16)>.001)
+            throw new Exception("Shadow editor guide follows the rectangular frame rather than the alpha contour");
+        var empty=cache.Get(bitmap,new TileSourceRect(5,2,1,1),3)!;
+        if(!empty.IsEmpty||(new ShadowCaster2D(0,0,30,20,1,0,Mask:empty)).ForLight(new(-60,0,new(300,100,0xFFFFFF,0))) is not null)
+            throw new Exception("Transparent frame cast an opaque shadow");
+        VerifySpriteShadowMath(mask);
+    }
+
+    /// <summary>Pure ray/raster fixture, independent of the window and texture backend.</summary>
+    private static void VerifySpriteShadowMath(SpriteShadowMask mask)
+    {
+        var box=new ShadowCaster2D(0,0,30,20,1,0,Mask:mask);
+        LightSource2D Lamp(double x,double y)=>new(x,y,new PointLight2D(300,100,0xFFFFFF,0));
+        double Transmission(ShadowCaster2D caster,double lx,double ly,double x,double y)=>caster.ForLight(Lamp(lx,ly))?.Transmission(x,y)??1;
+        if(Transmission(box,-60,-15,60,-15)!=0||Transmission(box,-60,0,60,0)!=1||
+            Transmission(box,-60,-15,-15,-15)!=1)throw new Exception("Silhouette, transparent opening or lit surface failed");
+        var mirroredY=box with{MirrorFlags=2};var mirroredX=box with{MirrorFlags=1};
+        if(Transmission(mirroredY,-60,-15,60,-15)!=1||Transmission(mirroredY,-60,15,60,15)!=0||
+            Transmission(box,-15,-60,-15,60)!=0||Transmission(mirroredX,-15,-60,-15,60)!=1||
+            Transmission(mirroredX,15,-60,15,60)!=0)throw new Exception("Sprite shadow reflection disagreed with sprite axes");
+        var rotated=box with{X=10,Y=20,Cos=0,Sin=1,HalfHeight=10};
+        if(Transmission(rotated,17.5,-40,17.5,80)!=0||Transmission(rotated,10,-40,10,80)!=1)
+            throw new Exception("Scaled rotated sprite shadow failed");
+        var soft=box with{Quality=3};
+        double edge=Transmission(soft,-60,-10.1,60,-10.1);
+        if(Transmission(soft,-60,-15,60,-15)!=0||Transmission(soft,-60,0,60,0)!=1||edge is <=0 or >=1)
+            throw new Exception("High quality sprite shadow did not feather the silhouette edge");
+        var partial=box with{Mask=SpriteShadowMask.FromAlpha(2,2,[128,128,128,128]),Opacity=128};
+        double fraction=Transmission(partial,-60,0,60,0);
+        if(fraction is <=.73 or >=.77)throw new Exception("Fractional sprite alpha/opacity failed");
+        if(!SpriteShadowMask.FromAlpha(2,2,[255,255,255,255]).IsFullOpaque)throw new Exception("Opaque fast path classification failed");
+        // Actual light-map sample through the cutout must equal the unobstructed illumination.
+        var map=new LightMap2D();var view=new Rect(-100,-50,200,100);var light=Lamp(-60,0);
+        var lit=map.Get(view,20,[light])!;var silhouette=map.Get(view,20,[light],[box])!;
+        int sample=(50*LightMap2D.Width+128)*4+3;
+        if(lit[sample]!=silhouette[sample]||lit.SequenceEqual(silhouette))throw new Exception("Light map ignored sprite alpha hole or caster");
+        if(!ReferenceEquals(silhouette,map.Get(view,20,[light],[box])))throw new Exception("Sprite shadow mask cache missed unchanged frame");
+    }
+
     /// <summary>Checks exact shadow geometry, editor history and prefab, live movement and visibility in both preview modes.</summary>
     private async Task<Guid> VerifyShadowAuthoringAsync(ForgeProjectManifest project)
     {
+        VerifySpriteShadowSilhouette();
         var visible = new Rect(-320, -200, 640, 400);
         var map = new LightMap2D();
         var light = new LightSource2D(-100, 0, new PointLight2D(300, 100, 0xFFFFFF, 0));
@@ -161,6 +218,21 @@ public partial class MainWindow
                 return map.Get(visible, world.AmbientLight, world.CaptureLights(snapshot), world.CaptureShadowCasters(snapshot))!;
             }
             var snapshot = world.CaptureSnapshot();
+            // The very same resolver used by software and native F5 consumes the live snapshot's frame/region.
+            using(var atlas=new SkiaSharp.SKBitmap(8,4))
+            {
+                atlas.Erase(SkiaSharp.SKColors.Transparent);
+                for(int y=0;y<2;y++)for(int x=0;x<2;x++)atlas.SetPixel(x,y,SkiaSharp.SKColors.White);
+                using var png=atlas.Encode(SkiaSharp.SKEncodedImageFormat.Png,100);
+                string asset=GeneratedSpriteFile.Create(directory,"shadow-alpha-fixture",png);
+                var item=snapshot.Single(e=>e.Id==actor.Id) with{SpriteAssetPath=asset,Region=new TileSourceRect(0,0,4,4),
+                    Transform=new ForgeTransform2D(0,0,90,2,1),Presentation=SceneSpritePresentation.Default with{MirrorFlags=2}};
+                var live=preview.ResolveSpriteShadow(item,settings);
+                if(live is not {HalfWidth:64,HalfHeight:32,MirrorFlags:2,Mask:{Width:4,Height:4}}||
+                    Math.Abs(live.Value.Sin-1)>1e-8||live.Value.Mask!.Alpha(0,0)!=255||live.Value.Mask.Alpha(3,3)!=0||
+                    preview.ResolveSpriteShadow(item with{Region=new TileSourceRect(4,0,4,4)},settings) is not null)
+                    throw new Exception("F5 sprite resolver ignored the actual current sprite frame, dimensions, transform or mirror");
+            }
             if (world.CaptureShadowCasters(snapshot) is not [{ X: 0, Y: 0 }] ||
                 world.ShouldDrawRuntimeSprite(snapshot.Single(e => e.Id == actor.Id)) || Alpha(RuntimeMask(), 100, 0) != 204)
                 throw new Exception("Shadow-only editor marker or disabled caster in runtime");

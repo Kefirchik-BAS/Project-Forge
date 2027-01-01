@@ -10,6 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class RuntimePreviewWindow
 {
     private readonly LightMap2D _lightMap = new();
+    private readonly SpriteShadowMaskCache _spriteShadowMasks=new();
     private WriteableBitmap? _lightBitmap;
     private Image? _lightOverlay;
     private byte[]? _avaloniaLightPixels, _premultipliedLightBuffer;
@@ -36,10 +37,34 @@ internal sealed partial class RuntimePreviewWindow
         bool castsShadows = sources.Any(source => source.Settings.Intensity != 0 &&
             (ambient != 100 || source.Settings.Tint != 0));
         _frameLightPixels = _lightMap.Get(visible, ambient, sources,
-            castsShadows ? _runtimeService.CaptureShadowCasters(_lastSnapshot) : []);
+            castsShadows ? _runtimeService.CaptureShadowCasters(_lastSnapshot,ResolveSpriteShadow) : []);
         _frameLightView = visible;
         _frameLightReady = true;
         return _frameLightPixels;
+    }
+
+    /// <summary>The current decoded frame and region use the exact same geometry, position and mirrors as the drawn sprite.</summary>
+    internal ShadowCaster2D? ResolveSpriteShadow(RuntimeEntitySnapshot item,ShadowBox2D settings)
+    {
+        if(item.SpriteAssetPath is not string path)return settings.ToWorld(item.Transform);
+        var appearance=item.Presentation??SceneSpritePresentation.Default;
+        if(appearance.AlphaByte==0)return null;
+        var bitmap=GetBitmap(path);
+        if(bitmap is null||SceneSpriteRegion.Pixels(bitmap,item.Region) is not {} pixels)return null;
+        SpriteShadowMask? mask;
+        try{mask=_spriteShadowMasks.Get(bitmap,item.Region,settings.Quality);}
+        catch(Exception error)when(error is ArgumentException or InvalidOperationException or NotSupportedException)
+        {return null;} // missing/undecodable authored sprite never turns into an opaque fake rectangle
+        if(mask is null||mask.IsEmpty)return null;
+        var size=SpritePreviewGeometry.BaseSize(pixels);var pose=item.Transform;
+        var position=appearance.Position(pose,CameraCenter);
+        double angle=pose.RotationDegrees%360*Math.PI/180;
+        var caster=new ShadowCaster2D(position.X,position.Y,size.Width*pose.ScaleX/2,size.Height*pose.ScaleY/2,
+            Math.Cos(angle),Math.Sin(angle),settings.Quality);
+        if(!caster.IsValid)return null;
+        // A completely opaque frame uses the exact old rectangle hot path, without polar work.
+        return mask.IsFullOpaque&&appearance.AlphaByte==255?caster:
+            caster with{Mask=mask,MirrorFlags=appearance.MirrorFlags,Opacity=(byte)appearance.AlphaByte};
     }
 
     /// <summary>Converts one immutable straight RGBA mask to the premultiplied BGRA Avalonia bitmap only on changes.</summary>
@@ -132,6 +157,7 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Disposes the managed overlay only when the preview closes, not on every frame.</summary>
     private void DisposeLightBitmap()
     {
+        _spriteShadowMasks.Clear();
         _lightBitmap?.Dispose();
         _lightBitmap = null;
         _avaloniaLightPixels = _premultipliedLightBuffer = null;

@@ -2,12 +2,12 @@ using System.Runtime.CompilerServices;
 
 namespace ProjectForge.Editor;
 
-/// <summary>World rectangle corresponding to a visible authored caster in the current ECS snapshot.</summary>
-internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWidth, double HalfHeight, double Cos, double Sin, int Quality = 0)
+/// <summary>World-space caster: a rectangle or bounded alpha grid using the actual sprite pose.</summary>
+internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWidth, double HalfHeight, double Cos, double Sin, int Quality = 0, SpriteShadowMask? Mask=null,int MirrorFlags=0,byte Opacity=255)
 {
     internal bool IsValid => double.IsFinite(X) && double.IsFinite(Y) &&
         double.IsFinite(HalfWidth) && double.IsFinite(HalfHeight) && HalfWidth > 0 && HalfHeight > 0 &&
-        double.IsFinite(Cos) && double.IsFinite(Sin) && Math.Abs(Cos * Cos + Sin * Sin - 1) < 1e-8 && Quality is >= 0 and <= 3;
+        double.IsFinite(Cos) && double.IsFinite(Sin) && Math.Abs(Cos * Cos + Sin * Sin - 1) < 1e-8 && Quality is >= 0 and <= 3 && MirrorFlags is >=0 and <=3;
 
     /// <summary>Projects a world point onto the rotated rectangle axes.</summary>
     internal (double X, double Y) Local(double x, double y)
@@ -20,9 +20,18 @@ internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWi
     internal ShadowRayBox2D? ForLight(LightSource2D source)
     {
         var (x, y) = Local(source.X, source.Y);
-        if (Contains(x, y)) return null; // a light inside a caster is self-emissive, not entirely extinguished
+        if(Mask is {} mask)
+        {
+            if(mask.IsEmpty||Opacity==0||mask.LocalAlpha(x,y,HalfWidth,HalfHeight,MirrorFlags)>0)return null;
+        }
+        else if (Contains(x, y)) return null; // a light inside a caster is self-emissive, not entirely extinguished
         double dx = Math.Max(0, Math.Abs(x) - HalfWidth), dy = Math.Max(0, Math.Abs(y) - HalfHeight);
         if (dx * dx + dy * dy >= (double)source.Settings.Radius * source.Settings.Radius) return null;
+        if(Mask is not null)
+        {
+            var rays=SpriteShadowRayMap.Build(this,x,y,source.Settings.Radius);
+            return rays is null?null:new(this,x,y,SpriteMap:rays);
+        }
         if (Quality == 0) return new(this, x, y);
         // Find tangent rays of the oriented rectangle in its local frame once per light.
         double min = double.PositiveInfinity, max = double.NegativeInfinity;
@@ -43,8 +52,8 @@ internal readonly record struct ShadowCaster2D(double X, double Y, double HalfWi
     internal bool Contains(double x, double y) => Math.Abs(x) <= HalfWidth && Math.Abs(y) <= HalfHeight;
 }
 
-/// <summary>Per-light cached local source position for a bounded oriented rectangular shadow.</summary>
-internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double SourceX, double SourceY, double EdgeAX=0, double EdgeAY=0, double EdgeBX=0, double EdgeBY=0, double Feather=0)
+/// <summary>Per-light cached local source position for a rectangle or sprite silhouette.</summary>
+internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double SourceX, double SourceY, double EdgeAX=0, double EdgeAY=0, double EdgeBX=0, double EdgeBY=0, double Feather=0,SpriteShadowRayMap? SpriteMap=null)
 {
     /// <summary>
     /// Tests only the open segment from light to a world sample. Samples on/inside the surface remain lit
@@ -53,6 +62,7 @@ internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double Source
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool Blocks(double worldX, double worldY)
     {
+        if(SpriteMap is not null)return SpriteMap.Transmission(Box,SourceX,SourceY,worldX,worldY)<1;
         var (x, y) = Box.Local(worldX, worldY);
         // The source is constant across the raster. Compare it first, without evaluating
         // up to four min/max operations (including their floating-point NaN handling) per ray.
@@ -68,6 +78,7 @@ internal readonly record struct ShadowRayBox2D(ShadowCaster2D Box, double Source
     /// <summary>Deterministic inward feather along the two geometric silhouette rays; quality zero remains binary.</summary>
     internal double Transmission(double worldX,double worldY)
     {
+        if(SpriteMap is not null)return SpriteMap.Transmission(Box,SourceX,SourceY,worldX,worldY);
         if(!Blocks(worldX,worldY))return 1;
         if(Feather<=0)return 0;
         var (x,y)=Box.Local(worldX,worldY);

@@ -7,7 +7,7 @@ internal readonly record struct LightSource2D(double X, double Y, PointLight2D S
 
 /// <summary>
 /// Generates one bounded, reusable straight RGBA screen-space overlay. This is an ambient darkness and
-/// radial/directional colored glow pass with authored rectangular occluders, not a physical normal-map renderer.
+/// radial/directional colored glow pass with sprite silhouettes and optional rectangular occluders, not a physical normal-map renderer.
 /// </summary>
 internal sealed class LightMap2D
 {
@@ -22,6 +22,9 @@ internal sealed class LightMap2D
     internal int PixelHeight { get; private set; } = Height;
     private double[] _sampleX = new double[Width], _sampleY = new double[Height];
     private PixelTotals[]? _totals;
+    // Keep only current and previous active sprite/light pairs, bounded by the existing authored scene budgets.
+    private readonly record struct SpriteRayKey(ShadowCaster2D Caster,double X,double Y,int Radius);
+    private Dictionary<SpriteRayKey,ShadowRayBox2D?> _spriteRays=new(),_nextSpriteRays=new();
 
     private struct PixelTotals
     {
@@ -40,6 +43,7 @@ internal sealed class LightMap2D
             throw new ArgumentOutOfRangeException(nameof(view), "Invalid light map input.");
         if (_ambient == ambient && _view == view && _sources.SequenceEqual(sources) && _casters.SequenceEqual(casters)) return _pixels;
         _ambient = ambient; _view = view; _sources = sources.ToArray(); _casters = casters.ToArray();
+        _nextSpriteRays.Clear();
         bool anySource=sources.Any(s=>CanAffect(s.Settings,ambient));
         // A shared mask uses the highest active authored quality; all channels stay in one ordered compositing pass.
         int quality=anySource?Math.Max(sources.Where(s=>CanAffect(s.Settings,ambient)).Max(s=>s.Settings.Quality),
@@ -51,7 +55,7 @@ internal sealed class LightMap2D
             PixelWidth=width;PixelHeight=height;_sampleX=new double[width];_sampleY=new double[height];
             _totals=null;_uniformPixels=null;_uniformAmbient=-1;
         }
-        if(!anySource) return _pixels=Uniform(ambient);
+        if(!anySource){_spriteRays.Clear();return _pixels=Uniform(ambient);}
 
         // Sample coordinates use exactly the same ordering of floating-point operations as the original raster.
         for (int x = 0; x < PixelWidth; x++) _sampleX[x] = view.X + (x + .5) * view.Width / PixelWidth;
@@ -74,7 +78,7 @@ internal sealed class LightMap2D
             }
             Accumulate(source, casters, left, right, top, bottom);
         }
-        if (!active) return _pixels = Uniform(ambient);
+        if (!active){_spriteRays.Clear();return _pixels = Uniform(ambient);}
 
         var pixels = new byte[PixelWidth * PixelHeight * 4];
         // Unlit pixels already have the exact ambient color; avoid per-pixel arithmetic there.
@@ -96,6 +100,7 @@ internal sealed class LightMap2D
             }
             pixels[index + 3] = Byte(alpha * 255);
         }
+        (_spriteRays,_nextSpriteRays)=(_nextSpriteRays,_spriteRays);_nextSpriteRays.Clear();
         return _pixels = pixels;
     }
 
@@ -114,11 +119,24 @@ internal sealed class LightMap2D
         return _uniformPixels = pixels;
     }
 
+    /// <summary>Reuse a sprite's angular mask when only the viewport changes.</summary>
+    private ShadowRayBox2D? PrepareBlocker(ShadowCaster2D caster,LightSource2D source)
+    {
+        if(caster.Mask is null)return caster.ForLight(source); // unchanged exact rectangle path
+        var key=new SpriteRayKey(caster,source.X,source.Y,source.Settings.Radius);
+        if(!_nextSpriteRays.TryGetValue(key,out var result))
+        {
+            if(!_spriteRays.TryGetValue(key,out result))result=caster.ForLight(source);
+            _nextSpriteRays.Add(key,result);
+        }
+        return result;
+    }
+
     /// <summary>Rasterize one light only inside its conservative screen rectangle, retaining authored source order.</summary>
     private void Accumulate(LightSource2D source, ShadowCaster2D[] casters, int left, int right, int top, int bottom)
     {
         var s = source.Settings;
-        var blockers = casters.Length == 0 ? [] : casters.Select(caster => caster.ForLight(source))
+        var blockers = casters.Length == 0 ? [] : casters.Select(caster => PrepareBlocker(caster,source))
             .Where(item => item.HasValue).Select(item => item!.Value).ToArray();
         double radiusSquared = (double)s.Radius * s.Radius;
         int red = (s.Rgb >> 16) & 255, green = (s.Rgb >> 8) & 255, blue = s.Rgb & 255;
@@ -153,10 +171,10 @@ internal sealed class LightMap2D
                     }
                 }
                 double transmission=1;
-                // Quality zero keeps the original exact binary ray test. Only opt-in casters use feathering.
+                // Rectangular quality zero retains the exact binary ray test; masked sprites preserve alpha coverage.
                 for(int i=0;i<blockers.Length;i++)
                 {
-                    if(blockers[i].Feather<=0)
+                    if(blockers[i].SpriteMap is null&&blockers[i].Feather<=0)
                     {
                         if(blockers[i].Blocks(wx,wy)){transmission=0;break;}
                     }
