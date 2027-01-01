@@ -52,6 +52,8 @@
     <Compile Include="../../tests/EditorHistory/SpriteSwapSmoke.cs" Link="SpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/AnimationSpriteSwapSmoke.cs" Link="AnimationSpriteSwapSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderSmoke.cs" Link="GroupColliderSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupSpriteSizeSmoke.cs" Link="GroupSpriteSizeSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GroupBoundsLayoutSmoke.cs" Link="GroupBoundsLayoutSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupColliderCopySmoke.cs" Link="GroupColliderCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupEffectCopySmoke.cs" Link="GroupEffectCopySmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GroupAnimationCopySmoke.cs" Link="GroupAnimationCopySmoke.cs" />
