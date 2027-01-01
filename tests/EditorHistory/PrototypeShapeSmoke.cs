@@ -793,8 +793,8 @@ public partial class MainWindow
         {
             var group=menu.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere");
             var choices=group.Items.OfType<MenuItem>().Select(item=>item.Name).ToArray();
-            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere");
-            if(choices.Length!=4||!choices.ToHashSet().SetEquals(expectedChoices))
+            var expectedChoices=PrototypeShapeAsset.QuickShapes().Select(quick=>"PrototypeShapeHere"+quick).Append("PrototypeGalleryHere").Append("RoomLayoutHere").ToArray();
+            if(!choices.SequenceEqual(expectedChoices))
                 throw new Exception("Blank-canvas shape choices or asset gallery incomplete.");
             return group.Items.OfType<MenuItem>().Single(item=>item.Name=="PrototypeShapeHere"+shape);
         }
