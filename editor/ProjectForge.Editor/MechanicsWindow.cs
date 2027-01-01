@@ -47,6 +47,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         new("Move", "Behaviour", "decor", 90),
         new("Patrol", "Behaviour", "decor", 70, 120),
         new("Chase", "Behaviour", "decor", 90, 180),
+        new("Encounter", "Behaviour", "decor", 70, 120),
         new("TileRoute", "Behaviour", "route", 90, 8),
         new("TilePatrol", "Behaviour", "route", 90, 8),
         new("SolidCollider", "Physics", "physics", 64, 48),
@@ -70,8 +71,18 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
     internal string? DecorMode => Id switch
     {
         "Rotate" => "rotate", "Bob" => "bob", "Orbit" => "orbit", "Move" => "input_move",
-        "Patrol" => "patrol", "Chase" => "chase", _ => null
+        "Patrol" => "patrol", "Chase" => "chase", "Encounter" => "encounter", _ => null
     };
+
+    /// <summary>Build a ready behaviour while preserving advanced settings of an existing matching encounter.</summary>
+    internal SceneDecorBehaviour CreateDecoration(double value,double extra,SceneDecorBehaviour? previous=null)
+    {
+        var settings=new SceneDecorBehaviour(DecorMode??throw new InvalidOperationException(),value,extra);
+        if(settings.Mode=="encounter")
+            settings=previous is {Mode:"encounter"} encounter?encounter with{Rate=value,Amplitude=extra}:
+                settings with{ApproachSpeed=100,DetectionRadius=180,StopDistance=24};
+        return settings;
+    }
 
     // The catalog exposes the same ranges enforced by scene/runtime contracts, with units in the labels.
     internal MechanicParameter? Primary => Id switch
@@ -82,7 +93,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "Damage" or "Heal" => new("PresetAmount", 1, 100, true),
         "Rotate" or "Orbit" => new("PresetDegrees", -720, 720),
         "Bob" => new("PresetFrequency", .1, 5),
-        "Move" or "Patrol" or "Chase" or "TileRoute" or "TilePatrol" => new("PresetMoveSpeed", 1, 1000),
+        "Move" or "Patrol" or "Chase" or "Encounter" or "TileRoute" or "TilePatrol" => new("PresetMoveSpeed", 1, 1000),
         "SolidCollider" or "DynamicBody" or "OneWayPlatform" or "TriggerBounds" => new("PresetColliderWidth", .1, 20000),
         "MovingPlatformX" => new("PresetTravelX", -10000, 10000),
         "MovingPlatformY" => new("PresetTravelY", -10000, 10000),
@@ -96,7 +107,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         "FollowCamera" => new("PresetCameraHalfLife", 0, 5),
         "PointLight" or "ConeLight" => new("PresetLightIntensity", 0, 100, true),
         "Orbit" => new("PresetRadius", 1, 500),
-        "Patrol" => new("PresetPatrolDistance", 1, 500),
+        "Patrol" or "Encounter" => new("PresetPatrolDistance", 1, 500),
         "Chase" => new("PresetDetectionRadius", 1, 500),
         "TileRoute" or "TilePatrol" => new("DecorTileRoutePaddingLabel", 0, 16, true),
         "SolidCollider" or "DynamicBody" or "OneWayPlatform" or "TriggerBounds" => new("PresetColliderHeight", .1, 20000),
@@ -257,7 +268,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
             else if (scene.Entities.Count(e => SceneLighting2D.Read(e).HasValue) >= SceneLighting2D.Limit)
                 return "LightLimit";
         }
-        if (Id is "Orbit" or "Chase" && player.Id is null) return "PresetNeedsPlayer";
+        if (Id is "Orbit" or "Chase" or "Encounter" && player.Id is null) return "PresetNeedsPlayer";
         return null;
     }
 

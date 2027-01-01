@@ -1132,6 +1132,7 @@
               <ComboBoxItem Content="{DynamicResource PresetChase}"/>
               <ComboBoxItem Content="{DynamicResource DecorTileRoute}"/>
               <ComboBoxItem Content="{DynamicResource DecorSessionRotate}"/>
+              <ComboBoxItem Content="{DynamicResource PresetEncounter}"/>
             </ComboBox>
             <TextBlock x:Name="DecorRotationLabel" Text="{DynamicResource DecorRotation}" FontSize="11" TextWrapping="Wrap"/>
             <TextBox x:Name="DecorRotation" Text="90" IsEnabled="False" MaxLength="20"/>
@@ -1165,6 +1166,24 @@
               <ContentControl x:Name="DecorSessionAngleSuggestions" HorizontalContentAlignment="Stretch" IsVisible="False"/>
               <Button Content="{DynamicResource SessionKeyCatalogLoad}" Click="OnDecorSessionKeysClick" HorizontalAlignment="Stretch"/>
               <TextBlock Text="{DynamicResource DecorSessionHelp}" FontSize="11" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel x:Name="DecorEncounterFields" IsVisible="False" IsEnabled="False" Spacing="6">
+              <TextBlock Text="{DynamicResource PresetPatrolDistance}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterDistance" Text="120" MaxLength="20"/>
+              <TextBlock Text="{DynamicResource DecorEncounterApproach}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterSpeed" Text="100" MaxLength="20"/>
+              <TextBlock Text="{DynamicResource PresetDetectionRadius}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterRadius" Text="180" MaxLength="20"/>
+              <TextBlock Text="{DynamicResource DecorEncounterStop}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterStop" Text="24" MaxLength="20"/>
+              <TextBlock Text="{DynamicResource DecorEncounterActivation}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterActivation" Text="" MaxLength="48"/>
+              <ContentControl x:Name="DecorEncounterActivationSuggestions" HorizontalContentAlignment="Stretch" IsVisible="False"/>
+              <TextBlock Text="{DynamicResource DecorEncounterState}" FontSize="11" TextWrapping="Wrap"/>
+              <TextBox x:Name="DecorEncounterState" Text="" MaxLength="48"/>
+              <ContentControl x:Name="DecorEncounterStateSuggestions" HorizontalContentAlignment="Stretch" IsVisible="False"/>
+              <Button Content="{DynamicResource SessionKeyCatalogLoad}" Click="OnDecorSessionKeysClick" HorizontalAlignment="Stretch"/>
+              <TextBlock Text="{DynamicResource DecorEncounterHelp}" FontSize="11" TextWrapping="Wrap"/>
             </StackPanel>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
               <Button x:Name="ApplyDecor" Content="{DynamicResource DecorApply}" IsEnabled="False" Click="OnDecorBehaviourClick"/>

@@ -1021,8 +1021,50 @@ internal static class BehaviourRuntimeSmoke
         }
     }
 
+    /// <summary>Actual fixed-tick patrol/approach/return with optional shared activation and exact state feedback.</summary>
+    internal static void VerifyEncounter()
+    {
+        var world=new TestLifetime();
+        var npcId=new EntityId(Guid.NewGuid());var targetId=new EntityId(Guid.NewGuid());
+        world.Generations[npcId]=world.Generations[targetId]=1;
+        var origin=new Transform2D(0,0,15,2,1);
+        world.TryWrite(npcId,1,origin);world.TryWrite(targetId,1,new Transform2D(400,0,0,1,1));
+        world.Session.TryWrite("Npc.Active",1);
+        using var runtime=new BehaviourRuntime(world);
+        var npc=new EncounterDecoration(targetId,40,100,80,100,20,"Npc.Active","Npc.State");
+        runtime.Attach(npcId,1,npc);runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=10})||world.Session.Read("Npc.State")!=0)
+            throw new Exception("Encounter patrol did not advance");
+        world.TryWrite(targetId,1,new Transform2D(70,0,0,1,1));
+        runtime.FixedUpdate(.25f);runtime.FixedUpdate(.25f);runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=50})||world.Session.Read("Npc.State")!=1)
+            throw new Exception("Encounter did not hold exact stop distance");
+        world.Session.TryWrite("Npc.Active",0);runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=50})||world.Session.Read("Npc.State")!=3)
+            throw new Exception("Encounter pause moved NPC");
+        world.Session.TryWrite("Npc.Active",1);world.TryWrite(targetId,1,new Transform2D(500,0,0,1,1));
+        runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=30})||world.Session.Read("Npc.State")!=2)
+            throw new Exception("Encounter did not return after target left range");
+        world.TryWrite(targetId,1,new Transform2D(50,0,0,1,1));runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=10})||world.Session.Read("Npc.State")!=2)
+            throw new Exception("Returning encounter re-acquired prematurely");
+        runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=origin||world.Session.Read("Npc.State")!=0)
+            throw new Exception("Encounter did not return exactly to origin");
+        world.Generations.Remove(targetId);runtime.FixedUpdate(.25f);
+        if(npc.Entity.Get<Transform2D>()!=(origin with{X=10})||world.Session.Read("Npc.State")!=0||runtime.DrainDiagnostics().Length!=0)
+            throw new Exception("Encounter did not resume patrol without target");
+        foreach(var args in new[]{(100d,"Same","Same"),(20d,"bad/key","Npc.State"),(20d,"ForgePickup.test","Npc.State")})
+        {
+            try{_ = new EncounterDecoration(targetId,40,100,80,100,args.Item1,args.Item2,args.Item3);throw new Exception("Invalid encounter parameters accepted");}
+            catch(ArgumentOutOfRangeException){}
+        }
+    }
+
     internal static void Run()
     {
+        VerifyEncounter();
         VerifySessionIntegers();
         VerifySessionRotation();
         VerifyContactCallbacks();

@@ -73,7 +73,9 @@ internal static class SceneSessionKeyCatalog
                     SafeLabel(element.Text),true,false));
             }
         foreach (var entity in entities)
-            if (SceneDecorBehaviour.Read(entity) is { Mode:"session_rotate" } behaviour)
+        {
+            var settings=SceneDecorBehaviour.Read(entity);
+            if (settings is { Mode:"session_rotate" } behaviour)
             {
                 Add(behaviour.SpeedKey, u => u with { BehaviourReads=u.BehaviourReads+1,BehaviourWrites=u.BehaviourWrites+1 });
                 Add(behaviour.AngleKey, u => u with { BehaviourWrites=u.BehaviourWrites+1 });
@@ -85,6 +87,20 @@ internal static class SceneSessionKeyCatalog
                         onSite(new(behaviour.AngleKey!,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · angle_key",false,true));
                 }
             }
+            else if(settings is {Mode:"encounter"} encounter)
+            {
+                if(GraphNodeTypes.IsSessionWatchKey(encounter.ActivationKey))
+                {
+                    Add(encounter.ActivationKey,u=>u with{BehaviourReads=u.BehaviourReads+1});
+                    onSite?.Invoke(new(encounter.ActivationKey,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · activation_key",true,false));
+                }
+                if(GraphNodeTypes.IsSessionWatchKey(encounter.StateKey))
+                {
+                    Add(encounter.StateKey,u=>u with{BehaviourWrites=u.BehaviourWrites+1});
+                    onSite?.Invoke(new(encounter.StateKey,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · state_key",false,true));
+                }
+            }
+        }
         return keys.Values.OrderBy(u=>u.Key,StringComparer.Ordinal).ToArray();
     }
 }

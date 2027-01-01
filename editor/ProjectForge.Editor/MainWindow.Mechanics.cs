@@ -189,8 +189,7 @@ public partial class MainWindow
                     updated = SceneBox2D.Write(entity, portalBox);
                     break;
                 case "decor":
-                    var behaviour = new SceneDecorBehaviour(preset.DecorMode ?? throw new InvalidOperationException(),
-                        selection.Value, selection.Extra);
+                    var behaviour=preset.CreateDecoration(selection.Value,selection.Extra,SceneDecorBehaviour.Read(entity));
                     if (!behaviour.IsValid) throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
                     if (SceneDecorBehaviour.Read(entity) == behaviour) return;
                     updated = behaviour.Write(entity);
