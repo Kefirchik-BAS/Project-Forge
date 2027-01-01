@@ -723,6 +723,38 @@ public partial class MainWindow
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Variable creation did not undo as one transaction.");
 
+            // Exercise the keyboard alternative to dropping a variable and the same atomic edit used by drag.
+            var variableSource=Find<ComboBox>(window,"GraphVariableSource");
+            variableSource.SelectedIndex=0;
+            Click(Find<Button>(window,"GraphVariableOperation"));
+            await Task.Delay(120);
+            var operationWindow=window.OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GraphVariableOperationWindow");
+            var operationType=Find<ComboBox>(operationWindow,"VariableOperationType");
+            var operationValue=Find<TextBox>(operationWindow,"VariableOperationValue");
+            var operationApply=Find<Button>(operationWindow,"VariableOperationApply");
+            operationType.SelectedItem=GraphEditorWindow.NodeLabel(GraphNodeTypes.DivideInt);
+            operationValue.Text="0";
+            if(operationApply.IsEnabled)throw new Exception("Variable operation accepted a literal zero divisor.");
+            operationType.SelectedItem=GraphEditorWindow.NodeLabel(GraphNodeTypes.AddInt);
+            operationValue.Text="17";
+            if(!operationApply.IsEnabled)throw new Exception("A valid addition was unavailable.");
+            Click(operationApply);
+            await Task.Delay(120);
+            var operationGraph=window.ObjectScriptDocumentForSmoke;
+            var createdOperation=operationGraph.Nodes.Single(n=>!ownedGraph.Nodes.Any(old=>old.Id==n.Id));
+            if(createdOperation.NodeTypeId!=GraphNodeTypes.AddInt||SceneGraphDraft.ReadId(createdOperation,"variable_id")!=counter||
+                !SceneGraphDraft.TryReadInlineLiteral(createdOperation,out int deltaValue)||deltaValue!=17)
+                throw new Exception("Variable operation lost the selected UUID or literal.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Variable operation did not undo in one step.");
+            var isolatedOperation=new SceneGraphDraft(ownedGraph,[],sceneEntities:[door.Id,crate.Id]);
+            var insertedOperation=isolatedOperation.AddVariableOperation(counter,GraphNodeTypes.SetInt,0,counter,
+                new GraphPosition{X=120,Y=440},(start,"out"));
+            if(SceneGraphDraft.ReadId(isolatedOperation.Find(insertedOperation)!,"operand_variable_id")!=counter||
+                !isolatedOperation.Document.Connections.Any(e=>e.FromNodeId==insertedOperation&&e.ToNodeId==branch))
+                throw new Exception("Variable insertion lost operand or downstream connection.");
+
             // Exercise the real card menu, staged changes, saturation, cancellation and history.
             async Task<TextBox> TimerField()
             {

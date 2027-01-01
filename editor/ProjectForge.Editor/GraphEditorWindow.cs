@@ -701,7 +701,7 @@ internal sealed partial class GraphEditorWindow : Window
             _status.Text=T("StudioVariableNotFound");
         };
         side.Children.Add(variableSearch);
-        side.Children.Add(_variablePicker);
+        side.Children.Add(BuildVariableSource());
         side.Children.Add(MakeButton("GraphUses", async () =>
             await ShowVariableUsesAsync((_variablePicker.SelectedItem as Choice)?.Id)));
         var sharedKeys=MakeButton("ProjectSharedKeysTitle",async()=>await ShowSharedKeyUsagesAsync());
@@ -3193,6 +3193,110 @@ internal sealed partial class GraphEditorWindow : Window
     private static string TintHex(GraphNode node) =>
         int.TryParse(SceneGraphDraft.ReadValue(node, "rgb"), out int rgb) && rgb is >= 0 and <= GraphNodeTypes.MaxSpriteTint
             ? rgb.ToString("X6", System.Globalization.CultureInfo.InvariantCulture) : "FFFFFF";
+
+    /// <summary>Drag the selected UUID, or use the adjacent keyboard-accessible button at viewport center.</summary>
+    private Control BuildVariableSource()
+    {
+        _variablePicker.Name="GraphVariableSource";
+        var grip=new Border{Name="GraphVariableGrip",Padding=new Thickness(5),Background=Brush.Parse("#353B47"),
+            Cursor=new Cursor(StandardCursorType.SizeAll),Child=new TextBlock{Text="⠿",VerticalAlignment=VerticalAlignment.Center}};
+        var add=new Button{Name="GraphVariableOperation",Content="+",MinWidth=28,Padding=new Thickness(5)};
+        ToolTip.SetTip(grip,"⠿  "+T("GraphVariables")+" → "+T("GraphAddNode"));
+        ToolTip.SetTip(add,T("GraphAddNode"));
+        Avalonia.Automation.AutomationProperties.SetName(add,T("GraphAddNode"));
+        void Update()=>grip.IsEnabled=add.IsEnabled=_variablePicker.SelectedItem is Choice;
+        _variablePicker.SelectionChanged+=(_,_)=>Update();
+        Update();
+        add.Click+=async (_,_)=>{
+            if(_variablePicker.SelectedItem is Choice choice)
+                await ShowVariableOperationAsync(choice.Id,(_scroll.Offset.X+_scroll.Viewport.Width/2)/_zoom-_originX,
+                    (_scroll.Offset.Y+_scroll.Viewport.Height/2)/_zoom-_originY);
+        };
+        (IPointer Pointer,Guid Id,GraphDocument Source)? drag=null;
+        grip.PointerPressed+=(_,e)=>{
+            if(_saving||drag.HasValue||!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed||
+                _variablePicker.SelectedItem is not Choice choice)return;
+            drag=(e.Pointer,choice.Id,_draft.Document);
+            e.Pointer.Capture(grip);e.Handled=true;
+        };
+        grip.PointerCaptureLost+=(_,_)=>drag=null;
+        grip.PointerReleased+=async (_,e)=>{
+            if(drag is not {} pending||pending.Pointer!=e.Pointer)return;
+            var point=e.GetPosition(_canvas);
+            var view=e.GetPosition(_scroll);
+            drag=null;e.Pointer.Capture(null);e.Handled=true;
+            if(!ReferenceEquals(pending.Source,_draft.Document)||!new Rect(_scroll.Bounds.Size).Contains(view)||
+                !new Rect(_canvas.Bounds.Size).Contains(point)||!_canvas.IsEffectivelyVisible)return;
+            await ShowVariableOperationAsync(pending.Id,point.X-_originX,point.Y-_originY);
+        };
+        var row=new Grid{ColumnDefinitions=new("Auto,*,Auto"),ColumnSpacing=4};
+        Grid.SetColumn(_variablePicker,1);Grid.SetColumn(add,2);
+        row.Children.Add(grip);row.Children.Add(_variablePicker);row.Children.Add(add);
+        return row;
+    }
+
+    /// <summary>Offer reads, writes and comparisons using the same node types as the inspector.</summary>
+    private async Task ShowVariableOperationAsync(Guid id,double x,double y)
+    {
+        var source=_draft.Document;
+        if(_saving||_quickAddPending||source.Variables.FirstOrDefault(v=>v.Id==id) is not {} variable)return;
+        var output=_armed;
+        var dialog=new Window{Name="GraphVariableOperationWindow",Title=T("GraphAddNode")+" · "+variable.Name,
+            Width=420,Height=410,MinWidth=340,MinHeight=300,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        string[] types=[GraphNodeTypes.MessageInt,GraphNodeTypes.SetInt,GraphNodeTypes.AddInt,GraphNodeTypes.SubtractInt,
+            GraphNodeTypes.MultiplyInt,GraphNodeTypes.DivideInt,GraphNodeTypes.ModuloInt,GraphNodeTypes.BranchIntEq,
+            GraphNodeTypes.BranchIntNe,GraphNodeTypes.BranchIntGe,GraphNodeTypes.BranchIntGt,GraphNodeTypes.BranchIntLe,GraphNodeTypes.BranchIntLt];
+        var operation=new ComboBox{Name="VariableOperationType",ItemsSource=types.Select(type=>NodeLabel(type)).ToArray(),
+            SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var operand=new ComboBox{Name="VariableOperationOperand",HorizontalAlignment=HorizontalAlignment.Stretch,
+            ItemsSource=new[]{new Choice(Guid.Empty,T("GraphOperandConstant"))}.Concat(source.Variables.Select(v=>new Choice(v.Id,v.Name))).ToArray(),SelectedIndex=0};
+        var literal=new TextBox{Name="VariableOperationValue",Text="1",MaxLength=11};
+        var fields=new StackPanel{Spacing=5,Children={Label(T("GraphOperand")),operand,literal}};
+        var hint=Label("",false);hint.TextWrapping=TextWrapping.Wrap;
+        bool linked=output is {} origin&&source.Connections.Any(e=>e.FromNodeId==origin.Id&&e.FromPortId==origin.Port);
+        var connect=new CheckBox{Name="VariableOperationConnect",IsVisible=output.HasValue,IsChecked=output.HasValue,
+            Content=output is {} route?T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree")+" · "+PortLabel(route.Port):""};
+        var apply=new Button{Name="VariableOperationApply",Content=T("GraphAddNode"),IsDefault=true};
+        apply.Classes.Add("primary");
+        var cancel=new Button{Name="VariableOperationCancel",Content=T("Cancel"),IsCancel=true};
+        cancel.Click+=(_,_)=>dialog.Close(false);
+        (string Type,int Value,Guid? Operand)? Review()
+        {
+            apply.IsEnabled=false;
+            if(operation.SelectedIndex<0||operand.SelectedItem is not Choice rhs)return null;
+            var type=types[operation.SelectedIndex];
+            fields.IsVisible=type!=GraphNodeTypes.MessageInt;
+            Guid? other=fields.IsVisible&&rhs.Id!=Guid.Empty?rhs.Id:null;
+            literal.IsVisible=other is null;
+            int value=0;
+            hint.Text=GraphNodePurposeCatalog.Describe(type);
+            if(fields.IsVisible&&other is null)
+            {
+                if(!int.TryParse(literal.Text,out value)){hint.Text=T("GraphOperandConstant");return null;}
+                if(value==0&&GraphNodeTypes.RequiresNonZero(type)){hint.Text=T("GraphDivisorInvalid");return null;}
+            }
+            if(connect.IsChecked==true&&output is {} from&&!(linked?_draft.CanInsertOnConnection(from.Id,from.Port,type):
+                _draft.CanAppendOnOutput(from.Id,from.Port,type))){hint.Text=T("GraphConnectionInvalid");return null;}
+            apply.IsEnabled=true;
+            return (type,value,other);
+        }
+        operation.SelectionChanged+=(_,_)=>Review();operand.SelectionChanged+=(_,_)=>Review();
+        literal.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Review();};
+        connect.IsCheckedChanged+=(_,_)=>Review();
+        apply.Click+=(_,_)=>{if(Review().HasValue)dialog.Close(true);};
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}};
+        dialog.Content=new ScrollViewer{Content=new StackPanel{Margin=new Thickness(14),Spacing=9,Children={
+            Label(variable.Name+" · Int32",true),operation,fields,connect,hint,actions}}};
+        Review();
+        if(!await dialog.ShowDialog<bool>(this))return;
+        if(!ReferenceEquals(source,_draft.Document)||_saving||_armed!=output){_status.Text=T("GraphQuickConnectStale");return;}
+        if(Review() is not {} edit)return;
+        TryEdit(()=>{
+            var position=FindFreePosition(x,y,NodeWidth(edit.Type),Math.Max(260,NodeHeight(edit.Type)));
+            var added=_draft.AddVariableOperation(id,edit.Type,edit.Value,edit.Operand,position,connect.IsChecked==true?output:null);
+            _armed=null;_groupNodes.Clear();_selected=added;Refresh();FocusNode(added);
+        });
+    }
 
     /// <summary>Both surfaces use the same component eligibility rules and exact entity IDs.</summary>
     private ComboBox VisualTargetChoices(GraphNode node)
