@@ -73,7 +73,7 @@ internal sealed class DialogueBoardWindow : Window
     {
         _apply=apply;
         if(source!=null)_plan=source;
-        Title=EditorLocalization.Get("DialogueBoard");Width=1160;Height=740;MinWidth=740;MinHeight=450;
+        Title=EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
         _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
@@ -109,7 +109,9 @@ internal sealed class DialogueBoardWindow : Window
         _bar.Children.Add(Cmd(L("Сохранить…","Save as…"),async()=>await FileAsync(true)));
         _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim().Length==1?s.Trim().ToUpperInvariant():s.Trim()));
+        _bar.Children.Add(new TextBlock{Text=L("Ответы","Replies"),VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Field(_plan.ReplyKeys,L("Клавиши ответов по порядку","Reply keys in order"),108,9,s=>_plan.ReplyKeys=s.Trim().ToUpperInvariant()));
+        _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,s=>_plan.Condition=s.Trim()));
         _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
@@ -140,6 +142,7 @@ internal sealed class DialogueBoardWindow : Window
                 row.Children.Add(new TextBlock{Text=(p.Answers.IndexOf(a)+1)+".",Foreground=Brushes.MediumAquamarine,VerticalAlignment=VerticalAlignment.Center});
                 row.Children.Add(Field(a.Text,L("Ответ","Reply"),158,120,s=>a.Text=s));
                 var target=new ComboBox{Width=92,ItemsSource=new[]{L("Конец","End")}.Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray(),SelectedIndex=a.Next};
+                ToolTip.SetTip(target,L("Куда перейти после ответа","Destination after this reply"));
                 target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex){a.Next=target.SelectedIndex;RenderBoard();}};
                 row.Children.Add(target);
                 var add=Cmd("+ ↗",()=>Append(a));ToolTip.SetTip(add,L("Новая связанная реплика","New linked line"));row.Children.Add(add);

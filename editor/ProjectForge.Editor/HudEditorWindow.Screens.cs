@@ -20,8 +20,10 @@ internal sealed partial class HudEditorWindow
         var name=new TextBox{PlaceholderText=L("Имя экрана","Screen name"),MaxLength=60};
         var key=new TextBox{Name="HudScreenKey",PlaceholderText=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
         var value=new TextBox{Text="1",Width=96};
-        var mode=new ComboBox{Name="HudScreenTemplate",ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
-        var note=new TextBlock{TextWrapping=Avalonia.Media.TextWrapping.Wrap};
+        var mode=new ComboBox{Name="HudScreenTemplate",HorizontalAlignment=HorizontalAlignment.Stretch,ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
+        ToolTip.SetTip(mode,L("Выберите заготовку для нового экрана","Choose a template for a new screen"));
+        ToolTip.SetTip(key,L("Например UI.Open. Измените ключ действием диалога или графа.","For example UI.Open. Change it with a dialogue or graph action."));
+        var note=new TextBlock{Text=L("Для показа из графа или диалога задайте ключ, например UI.Open, и нужное значение.","To show from a graph or dialogue, set a key such as UI.Open and a matching value."),TextWrapping=Avalonia.Media.TextWrapping.Wrap};
         var panel=new StackPanel{Spacing=8,Margin=new Thickness(16)};
         panel.Children.Add(new TextBlock{Text=L("Экраны · выберите для правки или создайте новый","Screens · select to edit or create a new one")});
         panel.Children.Add(list);panel.Children.Add(mode);panel.Children.Add(name);
