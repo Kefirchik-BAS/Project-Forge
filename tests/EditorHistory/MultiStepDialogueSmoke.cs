@@ -411,6 +411,71 @@ public partial class MainWindow
             VerifyVisibility(panelLive.KeyChanged("I",true,256),true);panelLive.KeyChanged("I",false,256);
             VerifyVisibility(panelLive.KeyChanged("I",true,256),false);
             if(panelSession.Read(progress)!=2||panelSession.Read(a)!=25)throw new Exception("HUD panel modified shared progress.");
+
+            // Edit a status inside an already authored panel. Its independent visibility and exact Start chain must survive.
+            var statusEditButton=Find<Button>(window,"GraphStageHudEditButton");
+            if(!statusEditButton.IsVisible)throw new Exception("Stage HUD edit not recognized after panel authoring.");
+            Click(statusEditButton);
+            await Until(()=>window.OwnedWindows.OfType<StageHudWindow>().Any(w=>w.IsVisible),"Stage HUD edit window missing.");
+            var stageEdit=window.OwnedWindows.OfType<StageHudWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var ready=Find<Button>(stageEdit,"StageHudApply");
+                if(Find<ComboBox>(stageEdit,"StageHudKey").IsEnabled||Find<ComboBox>(stageEdit,"StageHudTarget").IsEnabled||
+                    Find<ComboBox>(stageEdit,"StageHudCount").IsEnabled||Find<TextBox>(stageEdit,"StageHudCaption2").Text!="Два этапа")
+                    throw new Exception("Stage HUD edit lost exact identities or prior captions.");
+                Find<TextBox>(stageEdit,"StageHudCaption2").Text="Остался один этап";
+                Find<TextBox>(stageEdit,"StageHudUnknown").Text="Неизвестный этап";
+                Find<ComboBox>(stageEdit,"StageHudPreviewValue").SelectedIndex=2;
+                await Until(()=>ready.IsEnabled&&Find<TextBlock>(stageEdit,"StageHudPreview").Text=="Остался один этап","Edited Stage HUD preview mismatch.");
+                CaptureTestWindow(stageEdit,"studio-graph-stage-hud-edit");Click(ready);
+                await Until(()=>!stageEdit.IsVisible,"Stage HUD edit did not close.");
+                await Until(()=>!ReferenceEquals(panelGraph,window.ObjectScriptDocumentForSmoke),"Stage HUD edit not applied.");
+            }
+            finally{if(stageEdit.IsVisible)stageEdit.Close();}
+            var editedPanel=window.ObjectScriptDocumentForSmoke;
+            if(!panelGraph.Nodes.Select(n=>n.Id).SequenceEqual(editedPanel.Nodes.Select(n=>n.Id))||
+                !panelGraph.Connections.SequenceEqual(editedPanel.Connections)||!panelGraph.Events.SequenceEqual(editedPanel.Events)||
+                !panelGraph.Variables.SequenceEqual(editedPanel.Variables))throw new Exception("Status edit replaced graph identities.");
+            var editedInstance=new SceneGraphDraft(editedPanel,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+                ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene))
+                .Compile().Instantiate(session:GraphSessionState.FromValues([new(progress,2)]));
+            var editedStart=editedInstance.Start();
+            VerifyVisibility(editedStart,false);
+            if(editedStart.Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="Остался один этап")
+                throw new Exception("Status edit changed visibility or ignored carried stage.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(panelGraph).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Stage HUD edit was not one Undo.");
+
+            var panelEditButton=Find<Button>(window,"GraphHudPanelEditButton");
+            if(!panelEditButton.IsVisible)throw new Exception("Panel edit missing.");
+            Click(panelEditButton);
+            await Until(()=>window.OwnedWindows.OfType<HudPanelWindow>().Any(w=>w.IsVisible),"HUD panel edit missing.");
+            var panelEdit=window.OwnedWindows.OfType<HudPanelWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var ready=Find<Button>(panelEdit,"HudPanelApply");
+                if(!ready.IsEnabled||Find<ComboBox>(panelEdit,"HudPanelKey").IsEnabled||Find<ComboBox>(panelEdit,"HudPanelOpen").IsEnabled||
+                    Find<ComboBox>(panelEdit,"HudPanelClose").IsEnabled||Find<CheckBox>(panelEdit,"HudPanelElement_"+hud.Id.ToString("N")).IsEnabled||
+                    Find<CheckBox>(panelEdit,"HudPanelInitial").IsChecked==true)throw new Exception("Panel edit did not preserve existing group and inputs.");
+                Find<CheckBox>(panelEdit,"HudPanelInitial").IsChecked=true;
+                await Until(()=>ready.IsEnabled&&Find<TextBlock>(panelEdit,"HudPanelPreviewState").Text==EditorLocalization.Get("HudPanelPreviewOpened"),"Panel edit preview mismatch.");
+                CaptureTestWindow(panelEdit,"studio-graph-hud-panel-edit");Click(ready);
+                await Until(()=>!panelEdit.IsVisible,"Panel edit window not closed.");
+                await Until(()=>!ReferenceEquals(panelGraph,window.ObjectScriptDocumentForSmoke),"Panel initial visibility edit not applied.");
+            }
+            finally{if(panelEdit.IsVisible)panelEdit.Close();}
+            var newPanel=window.ObjectScriptDocumentForSmoke;
+            if(!panelGraph.Nodes.SequenceEqual(newPanel.Nodes)||!panelGraph.Connections.SequenceEqual(newPanel.Connections)||
+                !panelGraph.Events.SequenceEqual(newPanel.Events)||!panelGraph.Variables.Select(v=>v.Id).SequenceEqual(newPanel.Variables.Select(v=>v.Id)))
+                throw new Exception("Panel edit changed graph topology.");
+            var newInstance=new SceneGraphDraft(newPanel,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+                ProjectService.GraphEntities(scene),ProjectService.GraphButtons(scene),ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene))
+                .Compile().Instantiate(session:GraphSessionState.FromValues([new(progress,2)]));
+            VerifyVisibility(newInstance.Start(),true);VerifyVisibility(newInstance.ClickUi(closer.Id,256),false);
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(panelGraph).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Panel initial visibility edit was not one Undo.");
             Click(Find<Button>(window,"GraphUndoButton"));
             if(!GraphJson.Serialize(hudGraph).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("HUD panel was not one Undo.");
             Click(Find<Button>(window,"GraphUndoButton"));
@@ -516,11 +581,28 @@ public partial class MainWindow
         Visible(live.ClickUi(close.Id,256),false);
         Visible(live.KeyChanged("I",true,256),true);live.KeyChanged("I",false,256);Visible(live.KeyChanged("I",true,256),false);
         if(session.Read(key)!=1)throw new Exception("Local panel state changed shared data.");
+        var withCaption=draft.Document;var edit=draft.HudPanelEdits(scene).Single();
+        if(edit.Initial.InitiallyVisible||!edit.Initial.Elements.SequenceEqual(options.Elements)||edit.Initial.ToggleKey!=options.ToggleKey||
+            edit.Initial.OpenButton!=options.OpenButton||edit.Initial.CloseButton!=options.CloseButton||draft.EditHudPanel(scene,edit,false))
+            throw new Exception("Panel initial visibility recognition/no-op failed.");
+        if(!draft.EditHudPanel(scene,edit,true))throw new Exception("Panel initial visibility edit failed.");
+        var edited=draft.Document;
+        if(!withCaption.Nodes.SequenceEqual(edited.Nodes)||!withCaption.Connections.SequenceEqual(edited.Connections)||
+            !withCaption.Events.SequenceEqual(edited.Events)||!withCaption.Variables.Select(v=>v.Id).SequenceEqual(edited.Variables.Select(v=>v.Id)))
+            throw new Exception("Panel edit replaced IDs.");
+        var editedLive=draft.Compile().Instantiate(session:session.Clone());Visible(editedLive.Start(),true);
+        Visible(editedLive.ClickUi(close.Id,256),false);
+        if(!New(GraphJson.Parse(GraphJson.Serialize(edited))).HudPanelEdits(scene).Single().Initial.InitiallyVisible)
+            throw new Exception("Panel edit not recognized after reload.");
+        try{draft.EditHudPanel(scene,edit,false);throw new Exception("Stale panel edit accepted.");}catch(InvalidOperationException){}
+        draft.Undo(false);if(!ReferenceEquals(withCaption,draft.Document))throw new Exception("Panel edit was not one Undo.");
         draft.Undo(false);if(!ReferenceEquals(authored,draft.Document))throw new Exception("Caption Undo lost panel.");
         draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Panel was not one Undo.");
         var reopened=New(GraphJson.Parse(GraphJson.Serialize(authored))).Compile().Instantiate(session:session.Clone());Visible(reopened.Start(),false);
         var buttonsOnly=New(original);buttonsOnly.InsertHudPanel(scene,options with{ToggleKey=null,InitiallyVisible=true});
         Visible(buttonsOnly.Compile().Instantiate().Start(),true);
+        if(!buttonsOnly.EditHudPanel(scene,buttonsOnly.HudPanelEdits(scene).Single(),false))throw new Exception("Button-only panel edit failed.");
+        Visible(buttonsOnly.Compile().Instantiate().Start(),false);
     }
 
     /// <summary>Exercise the actual shared watcher, carried values, unknown values and unchanged state.</summary>
@@ -547,6 +629,28 @@ public partial class MainWindow
                 state.Read(key)!=value||live.AdvanceTimerTick().Length!=0)
                 throw new Exception("Stage HUD changed progress or missed next-tick caption.");
         }
+        var edit=draft.StageHudEdits(scene).Single();
+        if(edit.Initial.Key!=options.Key||edit.Initial.Target!=options.Target||!edit.Initial.Captions.SequenceEqual(options.Captions)||
+            edit.Initial.Unknown!=options.Unknown||draft.EditStageHud(scene,edit,edit.Initial))
+            throw new Exception("Stage HUD recognition or no-op failed.");
+        var changed=options with{Captions=["Zero updated","One updated","Two updated"],Unknown="Unknown updated"};
+        foreach(var invalid in new[]{changed with{Key="Other.Key"},changed with{Target=Guid.NewGuid()},changed with{Captions=["Zero","One","Two","Three"]}})
+        {
+            try{draft.EditStageHud(scene,edit,invalid);throw new Exception("Invalid Stage HUD edit accepted.");}catch(InvalidOperationException){}
+        }
+        if(!ReferenceEquals(authored,draft.Document)||!draft.EditStageHud(scene,edit,changed))throw new Exception("Stage HUD edit not atomic.");
+        var edited=draft.Document;
+        if(!authored.Nodes.Select(n=>n.Id).SequenceEqual(edited.Nodes.Select(n=>n.Id))||
+            !authored.Connections.SequenceEqual(edited.Connections)||!authored.Events.SequenceEqual(edited.Events)||
+            !authored.Variables.SequenceEqual(edited.Variables))throw new Exception("Stage HUD edit changed graph topology.");
+        var editedLive=draft.Compile().Instantiate(session:GraphSessionState.FromValues([new(key,1)]));
+        if(editedLive.Start().Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="One updated")
+            throw new Exception("Stage HUD edit ignored preserved state.");
+        try{draft.EditStageHud(scene,edit,changed);throw new Exception("Stale Stage HUD edit accepted.");}catch(InvalidOperationException){}
+        var reopened=new SceneGraphDraft(GraphJson.Parse(GraphJson.Serialize(edited)),[],[],[],hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        if(!reopened.StageHudEdits(scene).Single().Initial.Captions.SequenceEqual(changed.Captions))
+            throw new Exception("Stage HUD edit not recognized after reopening.");
+        draft.Undo(false);if(!ReferenceEquals(authored,draft.Document))throw new Exception("Stage HUD edit was not one Undo.");
         draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Stage HUD was not one Undo.");
     }
 

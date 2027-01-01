@@ -49,6 +49,8 @@ internal sealed partial class GraphEditorWindow
         RefreshBranchConversationEditButton();
         RefreshMultiStepDialogueEditButton();
         RefreshStagedQuestEditButton();
+        RefreshStageHudEditButton();
+        RefreshHudPanelEditButton();
         RefreshChoicePortalEditButton();
         RefreshTimedActivationEditButton();
         RefreshProgressZoneEditButton();
