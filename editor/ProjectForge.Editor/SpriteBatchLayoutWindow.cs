@@ -14,6 +14,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private readonly List<ProjectResourceEntry> _chosen=[];
     private readonly Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> _inspect;
     private readonly CancellationTokenSource _stop=new();
+    private readonly SpriteBatchSelectionPreview _selectionPreview;
     private readonly ListBox _available=new(){Name="BatchSpriteAvailable",SelectionMode=SelectionMode.Multiple};
     private readonly ListBox _basket=new(){Name="BatchSpriteBasket",SelectionMode=SelectionMode.Multiple};
     private readonly ListBox _rows=new(){Name="BatchSpriteRows"};
@@ -42,9 +43,10 @@ internal sealed class SpriteBatchLayoutWindow:Window
     private static string T(string key)=>EditorLocalization.Get(key);
 
     internal SpriteBatchLayoutWindow(ProjectResourceEntry? source,ProjectResourceEntry[] entries,double x,double y,
-        Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> inspect)
+        Func<SpriteBatchRequest,CancellationToken,Task<SpriteBatchVisualReview>> inspect,
+        Func<ProjectResourceEntry,CancellationToken,Task<SpriteBatchSelectionCard>> inspectSelected)
     {
-        _all=entries;_inspect=inspect;
+        _all=entries;_inspect=inspect;_selectionPreview=new(inspectSelected);
         if(source is {} selected&&entries.FirstOrDefault(e=>e.RelativePath==selected.RelativePath) is {} initial)_chosen.Add(initial);
         _x.Text=x.ToString("0.########",CultureInfo.InvariantCulture);_y.Text=y.ToString("0.########",CultureInfo.InvariantCulture);
         Title=T("BatchSpriteTitle");Width=1100;Height=740;MinWidth=760;MinHeight=530;WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -71,9 +73,9 @@ internal sealed class SpriteBatchLayoutWindow:Window
             {buttons[i].HorizontalAlignment=HorizontalAlignment.Stretch;Grid.SetRow(buttons[i],i/2);Grid.SetColumn(buttons[i],i%2);grid.Children.Add(buttons[i]);}
             return grid;
         }
-        var left=new Grid{RowDefinitions=new("Auto,*,Auto,Auto,Auto,*,Auto"),RowSpacing=5,Children={_search}};
+        var left=new Grid{RowDefinitions=new("Auto,*,Auto,Auto,Auto,*,Auto,Auto"),RowSpacing=5,Children={_search}};
         void Left(Control control,int row){Grid.SetRow(control,row);left.Children.Add(control);}
-        Left(_available,1);Left(_found,2);Left(Buttons(_add,_addAll),3);Left(_count,4);Left(_basket,5);Left(Buttons(_up,_down,_remove,_clear),6);
+        Left(_available,1);Left(_found,2);Left(Buttons(_add,_addAll),3);Left(_count,4);Left(_basket,5);Left(Buttons(_up,_down,_remove,_clear),6);Left(_selectionPreview,7);
         var leftSection=StudioDialog.Section(T("BatchSpriteStudioCatalog"),left);Grid.SetRow(leftSection,1);root.Children.Add(leftSection);
         StudioDialog.Divider(root,1,1,"BatchSpriteDivider");
         _mode.ItemsSource=Enum.GetValues<SpriteBatchMode>().Select(mode=>T("BatchSpriteMode"+mode)).ToArray();_mode.SelectedIndex=0;
@@ -134,8 +136,8 @@ internal sealed class SpriteBatchLayoutWindow:Window
         var cancel=new Button{Name="BatchSpriteCancel",Content=T("Cancel"),IsCancel=true};
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,_reviewButton,_apply}};
         Grid.SetColumnSpan(footer,3);Grid.SetRow(footer,2);root.Children.Add(footer);Content=root;
-        _search.TextChanged+=(_,_)=>Filter();_available.SelectionChanged+=(_,_)=>UpdateActions();
-        _basket.SelectionChanged+=(_,_)=>UpdateActions();_rows.SelectionChanged+=(_,_)=>Highlight();
+        _search.TextChanged+=(_,_)=>Filter();_available.SelectionChanged+=(_,change)=>SelectionChanged(_available,change);
+        _basket.SelectionChanged+=(_,change)=>SelectionChanged(_basket,change);_rows.SelectionChanged+=(_,_)=>Highlight();
         _add.Click+=(_,_)=>Add(false);_addAll.Click+=(_,_)=>Add(true);
         _remove.Click+=(_,_)=>{var selected=SelectedBasket();_chosen.RemoveAll(e=>selected.Contains(e.RelativePath));RefreshBasket();};
         _clear.Click+=(_,_)=>{_chosen.Clear();RefreshBasket();};
@@ -143,8 +145,9 @@ internal sealed class SpriteBatchLayoutWindow:Window
         _reviewButton.Click+=async(_,_)=>await ReviewAsync();
         _apply.Click+=(_,_)=>{if(!_busy&&_review is {} reviewed&&Request() is {} current&&reviewed.Request.Same(current))Close(reviewed);};
         cancel.Click+=(_,_)=>Close(null);
-        Closed+=(_,_)=>{_closed=true;_stop.Cancel();ClearVisual();};
+        Closed+=(_,_)=>{_closed=true;_stop.Cancel();_selectionPreview.Dispose();ClearVisual();};
         RefreshBasket();
+        if(_chosen.FirstOrDefault() is { } initialSource)_selectionPreview.Select(initialSource);
     }
 
     /// <summary>Filtering never alters the chosen ordered paths or a valid reviewed placement.</summary>
@@ -153,6 +156,14 @@ internal sealed class SpriteBatchLayoutWindow:Window
         var chosen=_chosen.Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal);
         var available=ProjectResourceCatalog.Filter(_all,ProjectResourceKind.Sprite,_search.Text).Where(e=>!chosen.Contains(e.RelativePath)).ToArray();
         _available.ItemsSource=available;_found.Text=EditorLocalization.Format("BatchSpriteFound",available.Length);UpdateActions();
+    }
+    /// <summary>The most recently used list supplies the read-only preview; never change its actual multi-selection.</summary>
+    private void SelectionChanged(ListBox list,SelectionChangedEventArgs change)
+    {
+        if(_refreshing)return;
+        UpdateActions();
+        var other=ReferenceEquals(list,_basket)?_available:_basket;
+        _selectionPreview.Select(change.AddedItems.OfType<ProjectResourceEntry>().LastOrDefault()??list.SelectedItem as ProjectResourceEntry??other.SelectedItem as ProjectResourceEntry);
     }
     private HashSet<string> SelectedBasket()=>_basket.SelectedItems!.OfType<ProjectResourceEntry>().Select(e=>e.RelativePath).ToHashSet(StringComparer.Ordinal);
     private void UpdateActions()
@@ -179,6 +190,7 @@ internal sealed class SpriteBatchLayoutWindow:Window
         }
         finally{_refreshing=false;}
         UpdateActions();Invalidate();
+        _selectionPreview.Select(_basket.SelectedItem as ProjectResourceEntry??_available.SelectedItem as ProjectResourceEntry);
     }
     /// <summary>Show the resulting object count separately from the unique resource basket.</summary>
     private void UpdateCount()
