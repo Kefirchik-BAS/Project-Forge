@@ -2121,6 +2121,9 @@ public partial class MainWindow : Window
             Canvas.SetTop(marker, SceneCanvas.Bounds.Height / 2 + _cameraOffset.Y + transform.PositionY * _cameraZoom - markerHeight / 2);
             SceneCanvas.Children.Add(marker);
             DrawCollider(entity, transform, selected);
+            // A standalone invisible trigger remains discoverable on the scene without covering other objects' hit tests.
+            if(entity.Id!=_selectedEntityId&&ForgeSceneSprite2D.ReadAssetPath(entity) is null&&SceneBox2D.Read(entity) is null&&
+                SceneTriggerZone2D.Read(entity).HasValue)DrawTriggerZoneGuide(entity,active:false);
         }
         if (tiles.HasForeground && TileForegroundToggle.IsChecked==true)
             SceneCanvas.Children.Add(new TileMapCanvas(tiles,new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom),_cameraZoom,GetSpriteBitmap,true)

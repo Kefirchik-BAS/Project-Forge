@@ -66,6 +66,22 @@ public partial class MainWindow
         if(!ReferenceEquals(created,_currentScene))throw new Exception("Cancelling configuration changed the trigger.");
         MoveHistory(false);
         if(!ReferenceEquals(beforeTrigger,_currentScene))throw new Exception("Generic trigger was not a single reversible creation.");
+        // The invisible zone path creates no sprite asset or physical body, and uses the ordinary history.
+        var beforeIndependent=_currentScene!;var originalImages=Images();
+        var independentDialog=await Open(GameObjectRole.IndependentZone,"Invisible zone",850,880);
+        if(!Find<Border>(independentDialog,"GameObjectZonePreview").IsVisible||
+            Find<Image>(independentDialog,"GameObjectRolePreview").IsVisible)
+            throw new Exception("Independent area did not have its own geometry preview.");
+        var independent=await Create(independentDialog,"Invisible zone");
+        if(SceneTriggerZone2D.Read(independent)!=new SceneTriggerZone2D(32,32)||
+            SceneBox2D.Read(independent).HasValue||independent.Components.Any(c=>c.TypeId=="forge.sprite2d")||
+            !originalImages.SequenceEqual(Images())||
+            ForgeSceneTransform2D.Read(independent)!=new ForgeTransform2D(850,880,0,1,1))
+            throw new Exception("Invisible trigger zone created a collider, sprite or wrong geometry.");
+        MoveHistory(false);
+        if(!ReferenceEquals(beforeIndependent,_currentScene))
+            throw new Exception("Invisible trigger zone was not a single reversible creation.");
+
         // Add an actual destination player with a fresh UUID and an independent camera, not an implicit cross-level copy.
         second=await _projectService.LoadSceneAsync(project,Path.GetFileName(second.SceneFilePath));
         var visitor=ForgeSceneTransform2D.Write(player with{Id=Guid.NewGuid(),Name="Arrival"},new ForgeTransform2D(0,0,0,.5,.5));

@@ -111,7 +111,7 @@ public partial class MainWindow
     }
 
     /// <summary>Draw a local-axis zone distinct from collider and shadow, with the current object's exact world transform.</summary>
-    private void DrawTriggerZoneGuide(ForgeSceneEntity entity)
+    private void DrawTriggerZoneGuide(ForgeSceneEntity entity,bool active=true)
     {
         if(_hiddenObjects.Contains(entity.Id)||SceneTriggerZone2D.Read(entity) is not {} zone)return;
         var pose=ForgeSceneTransform2D.Read(entity);
@@ -125,7 +125,8 @@ public partial class MainWindow
         SceneCanvas.Children.Add(new Polygon{Tag="forge.trigger-zone-guide",
             Points=new Avalonia.Collections.AvaloniaList<Point>(Corner(-zone.Width/2,-zone.Height/2),Corner(zone.Width/2,-zone.Height/2),
                 Corner(zone.Width/2,zone.Height/2),Corner(-zone.Width/2,zone.Height/2)),
-            Stroke=Brushes.MediumSpringGreen,StrokeThickness=2,StrokeDashArray=new Avalonia.Collections.AvaloniaList<double>(5,3),
-            Fill=new SolidColorBrush(Color.FromArgb(25,60,220,140)),IsHitTestVisible=false});
+            Stroke=Brushes.MediumSpringGreen,StrokeThickness=active?2:1,StrokeDashArray=new Avalonia.Collections.AvaloniaList<double>(5,3),
+            Fill=new SolidColorBrush(Color.FromArgb(active?(byte)25:(byte)10,60,220,140)),
+            Opacity=active?1:.55,IsHitTestVisible=false});
     }
 }

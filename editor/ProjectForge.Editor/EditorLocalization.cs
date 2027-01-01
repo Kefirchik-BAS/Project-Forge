@@ -2452,6 +2452,8 @@ internal static class EditorLocalization
             ["LevelPlayerCreated"] = ("Игрок «{0}» создан по уровню «{1}».", "Player “{0}” created from level “{1}”."),
             ["FirstLevelRunStartup"] = ("Запустить игру с начального уровня", "Play from the startup level"),
             ["GameObjectCreateMechanic"] = ("Создать и настроить механику…", "Create and configure mechanic…"),
+            ["GameObjectIndependentZone"] = ("Триггерная зона (невидимая)", "Trigger zone (invisible)"),
+            ["GameObjectIndependentZoneHelp"] = ("Независимая область событий: игрок входит или выходит, а в игре нет ни спрайта, ни препятствия. Можно настроить готовый скрипт или граф.", "Independent event area: the player enters or exits; no sprite or obstacle appears in the game. Configure a ready script or graph."),
             ["GameObjectCreateOnlyTrigger"] = ("Только триггер", "Trigger only"),
             ["GameObjectDamage"] = ("Зона урона", "Damage zone"),
             ["GameObjectDamageHelp"] = ("При входе снимает заданное здоровье. При нуле наступает поражение. Повторный вход снова наносит урон.", "Deals the configured damage on entry; zero health means defeat. Re-entering deals damage again."),
