@@ -101,7 +101,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Reads the exact live owner's native transform; no sprite or collision body is required.</summary>
     private ForgeTransform2D ReadSeparateTriggerPose(Guid id)
     {
-        if(!_entityIndex.TryGetValue(id,out ulong handle))throw new InvalidDataException("Trigger zone owner is missing.");
+        if(!_entityIndex.TryGetHandle(id,out ulong handle))throw new InvalidDataException("Trigger zone owner is missing.");
         var transform=new ForgeAbiTransform2D{StructSize=Transform2DSize};
         ThrowIfFailed(ForgeNative.GetEntityTransform2D(_engine,_world,handle,ref transform),"Forge_GetEntityTransform2D");
         return new(transform.PositionX,transform.PositionY,transform.RotationDegrees,transform.ScaleX,transform.ScaleY);

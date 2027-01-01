@@ -55,7 +55,11 @@ public sealed partial class ProjectService
 
     /// <summary>Independently validated 2D reference families from one scene-local collider traversal.</summary>
     internal sealed record GraphColliderTargetSets(HashSet<Guid> Triggers, HashSet<Guid> Dynamic,
-        HashSet<Guid> Solid, HashSet<Guid> Angular, HashSet<Guid> NativeSensors);
+        HashSet<Guid> Solid, HashSet<Guid> Angular)
+    {
+        // Legacy projections have only collider triggers; combined scene traversal explicitly supplies native sensors.
+        internal HashSet<Guid> NativeSensors { get; init; } = Triggers;
+    }
 
     /// <summary>Decode each collider once for combined graph authoring/compilation, retaining legacy disabled trigger membership.</summary>
     internal static GraphColliderTargetSets GraphColliderTargets(ForgeSceneManifest scene)
@@ -76,7 +80,7 @@ public sealed partial class ProjectService
             dynamicBodies.Add(entity.Id);
             if (!box.FixedRotation) angular.Add(entity.Id);
         }
-        return new(triggers, dynamicBodies, solid, angular,nativeSensors);
+        return new(triggers,dynamicBodies,solid,angular){NativeSensors=nativeSensors};
     }
 
     /// <summary>Visual graph commands target entities that actually exist in the runtime world.</summary>
