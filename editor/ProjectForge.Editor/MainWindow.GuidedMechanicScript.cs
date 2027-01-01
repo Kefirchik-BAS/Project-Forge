@@ -26,12 +26,7 @@ public partial class MainWindow
         if(GuidedMechanicScript.ExistingEntry(source?.Document,entity.Id) is Guid existing)
         {
             // Existing logic is never replaced with the selected template.
-            if(HasChanges)
-            {
-                if(!await ConfirmMechanicScriptSaveAsync(entity,preset,existing:true,triggerChanged:false)||!Current()||
-                    !await ExactSourceAsync()||!await SaveCurrentAsync()||HasChanges)return;
-            }
-            if(!ReferenceEquals(scene,_currentScene)||!ReferenceEquals(project,_currentProject)||HasChanges)return;
+            if(!Current()||!ReferenceEquals(scene,_currentScene))return;
             if(source is not null)await ShowSceneGraphAsync(initialNode:existing,expectedDigest:source.Digest);
             return;
         }

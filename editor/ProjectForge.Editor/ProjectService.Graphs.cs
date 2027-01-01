@@ -411,14 +411,9 @@ public sealed partial class ProjectService
     {
         if (requireAuthoringRevisions)
             await VerifyGraphAuthoringSourcesAsync(project, scene).ConfigureAwait(false);
-        SceneHud.ValidateBindings(scene, document);
-        var bytes = GraphJson.Serialize(document);
-        var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
-        var compiled = CompileSceneGraph(document, scene, targets);
+        var asset = await PrepareGraphWriteAsync(project, scene, document, expectedDigest).ConfigureAwait(false);
+        var bytes = asset.Bytes;
         string root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
-        ProjectAudioAssets.ValidateGraphClips(root, compiled,
-            SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
-        await RequireGraphRevisionAsync(project, scene, expectedDigest).ConfigureAwait(false);
         var path = GraphFilePath(project, scene.SceneId, true);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         bool created = false;
@@ -449,6 +444,21 @@ public sealed partial class ProjectService
                 { Console.Error.WriteLine("Could not safely remove the temporary graph file."); }
             }
         }
+        return asset;
+    }
+
+    /// <summary>Validate the in-memory scene and graph before either file is changed. Publication repeats these checks.</summary>
+    internal static async Task<SceneGraphAsset> PrepareGraphWriteAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        GraphDocument document, string? expectedDigest)
+    {
+        SceneHud.ValidateBindings(scene, document);
+        var bytes = GraphJson.Serialize(document);
+        var targets = await ResolveGraphTargetsAsync(project, scene, document).ConfigureAwait(false);
+        var compiled = CompileSceneGraph(document, scene, targets);
+        string root = Path.GetDirectoryName(Path.GetFullPath(project.ProjectFilePath))!;
+        ProjectAudioAssets.ValidateGraphClips(root, compiled,
+            SceneMaterials.AudioVoices(scene.Entities, project.Materials, compiled).Values.Select(v => v.AssetPath));
+        await RequireGraphRevisionAsync(project, scene, expectedDigest).ConfigureAwait(false);
         return new(document, bytes, compiled);
     }
 }

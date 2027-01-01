@@ -24,6 +24,7 @@ internal sealed partial class GraphEditorWindow
     {
         internal readonly Dictionary<Guid, GraphTab> Tabs = new();
         internal TabTransition? Next;
+        internal PendingSceneSave? Pending;
         internal GraphClipboardState? Clipboard;
         internal GraphTab? Find(Guid id) => Tabs.GetValueOrDefault(id);
     }
@@ -104,9 +105,9 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Keep exactly one modal owner alive across tab changes; do not throw away a failed target's draft.</summary>
     internal static async Task<bool> RunSessionAsync(Window owner, ForgeProjectManifest project,
         ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial, Guid? initialObject = null,Guid? initialParameter=null,
-        ObjectScriptStart initialObjectStart=ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null)
+        ObjectScriptStart initialObjectStart=ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null, PendingSceneSave? pending=null)
     {
-        var session = new GraphSession();
+        var session = new GraphSession { Pending = pending };
         var all = catalog.Where(c => c.SceneId != scene.SceneId).Prepend(scene).ToArray();
         var current = new GraphTab(scene, source);
         session.Tabs[current.Scene.SceneId] = current;

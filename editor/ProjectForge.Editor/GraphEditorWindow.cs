@@ -773,6 +773,7 @@ internal sealed partial class GraphEditorWindow : Window
         Grid.SetColumn(viewControls,2);footer.Children.Add(viewControls);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
         _save = new Button { Name = "GraphSaveButton", Content = T("SaveNow") };
+        ConfigureSceneSave(session?.Pending);
         _save.Classes.Add("primary");
         _save.Click += async (_, _) => await SaveAsync();
         buttons.Children.Add(_save);
@@ -3471,6 +3472,24 @@ internal sealed partial class GraphEditorWindow : Window
         T("GraphDiagnostic_" + error.Code) + " · " + error.Message;
 
     /// <summary>Performs an optimistic atomic write and leaves the draft visible when validation fails.</summary>
+    /// <summary>Keep the acquired revision across tab switches and retries after a partial write.</summary>
+    internal sealed class PendingSceneSave(ForgeSceneManifest scene, Func<Task<ForgeSceneManifest>> save)
+    {
+        internal ForgeSceneManifest Scene = scene;
+        internal readonly Func<Task<ForgeSceneManifest>> Save = save;
+        internal bool Written;
+    }
+
+    private PendingSceneSave? _pendingScene;
+
+    /// <summary>Only the originating tab may persist the active scene.</summary>
+    internal void ConfigureSceneSave(PendingSceneSave? pending)
+    {
+        if (pending is null || pending.Scene.SceneId != _scene.SceneId) return;
+        _pendingScene = pending;
+        if (!pending.Written) _save.Content = T("GraphSaveTogether");
+    }
+
     private async Task SaveAsync()
     {
         if (_saving || _closePromptPending) return;
@@ -3478,7 +3497,15 @@ internal sealed partial class GraphEditorWindow : Window
         {
             _draft.Compile();
             _saving = true; IsEnabled = false;
-            await ProjectService.SaveAuthoredSceneGraphAsync(_project, _scene, _draft.Document, _digest);
+            var document = _draft.Document;
+            if (_pendingScene is { Written: false } pending)
+            {
+                await ProjectService.PrepareGraphWriteAsync(_project, pending.Scene, document, _digest);
+                pending.Scene = await pending.Save();
+                pending.Written = true;
+                _save.Content = T("SaveNow");
+            }
+            await ProjectService.SaveAuthoredSceneGraphAsync(_project, _pendingScene?.Scene ?? _scene, document, _digest);
             _saving = false; Close(true);
         }
         catch (GraphDiagnosticException error)
@@ -3487,14 +3514,33 @@ internal sealed partial class GraphEditorWindow : Window
             if (error.NodeId is Guid id && _draft.Find(id) is not null)
             { FocusNode(id); }
         }
-        catch (Exception error) { _status.Text = error.Message; }
+        catch (Exception error)
+        {
+            _status.Text = (_pendingScene?.Written == true ? T("GraphSceneWritten") + " " : "") + error.Message;
+        }
         finally { _saving = false; IsEnabled = true; }
     }
 }
 
 public partial class MainWindow
 {
-    /// <summary>Opens a graph for the exact saved scene; unsaved trigger identities cannot leak into a published graph.</summary>
+    /// <summary>Capture the edit snapshot without writing it. Save only after the user accepts a valid graph.</summary>
+    private GraphEditorWindow.PendingSceneSave? PendingGraphScene(ForgeProjectManifest project,
+        ForgeSceneManifest scene, ForgeSceneManifest graphScene)
+    {
+        if (!HasChanges) return null;
+        return new(graphScene, async () =>
+        {
+            if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                graphScene.SourceRevision != _savedSceneRevision)
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSaveSceneChanged"));
+            if (!await SaveCurrentAsync() || !ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSceneWriteFailed"));
+            return graphScene with { SourceRevision = _savedSceneRevision };
+        });
+    }
+
+    /// <summary>Open the active scene snapshot, including unsaved objects.</summary>
     private async void OnSceneGraphClick(object? sender, Avalonia.Interactivity.RoutedEventArgs args) => await ShowSceneGraphAsync();
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
@@ -3503,7 +3549,6 @@ public partial class MainWindow
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
-        if (HasChanges) { SetStatus(EditorLocalization.Get("GraphSaveSceneFirst")); return; }
         _confirming = true;
         try
         {
@@ -3515,13 +3560,14 @@ public partial class MainWindow
             var catalog = await _projectService.LoadSceneCatalogAsync(project, graphScene);
             // Recheck the source after the catalog load so an inspection never opens an older revision.
             if (initialNode.HasValue) source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
-            if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject) || HasChanges) return;
+            if (!ReferenceEquals(scene, _currentScene) || !ReferenceEquals(project, _currentProject) || graphScene.SourceRevision != _savedSceneRevision) return;
             if (initialNode is Guid node && (source is null || expectedDigest is null || source.Digest != expectedDigest ||
                 source.Document.Nodes?.Count(candidate => candidate?.Id == node) != 1))
             { SetStatus(EditorLocalization.Get("InspectGraphSourceChanged")); return; }
             if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
                 graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
-            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart,recordedEvent))
+            if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart,recordedEvent,
+                PendingGraphScene(project, scene, graphScene)))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
             RefreshOwnedParameters();
         }
