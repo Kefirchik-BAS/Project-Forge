@@ -66,8 +66,14 @@ public partial class MainWindow
         {
             var listing=await _projectService.ReadPrefabCatalogAsync(project);
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;
-            choice=await new PrefabCatalogWindow(_projectService,project,listing,PrefabFilesList.SelectedItem as string)
-                .ShowDialog<PrefabCatalogChoice?>(this);
+            var favorites=_resourceFavorites??=ResourceFavorites.ForProject(project.ProjectId);
+            var catalog=new PrefabCatalogWindow(_projectService,project,listing,PrefabFilesList.SelectedItem as string,favorites);
+            choice=await catalog.ShowDialog<PrefabCatalogChoice?>(this);
+            if(catalog.FavoritesChanged&&ReferenceEquals(project,_currentProject))
+            {
+                _resourceDock?.RefreshFavorites();
+                _floatingResourceBrowser?.Browser.RefreshFavorites();
+            }
             if(choice is null)return;
             await _projectService.ConfirmPrefabCatalogPreviewAsync(project,choice.Review,choice.Action!=PrefabCatalogAction.Select);
             if(!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene))return;

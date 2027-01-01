@@ -129,6 +129,7 @@ public partial class MainWindow
                 Add("GroupTransformTitle", () => OnGroupTransformClick(this, new RoutedEventArgs()), GroupTransformMenu.IsEnabled);
                 Add("GroupPivotTitle", () => OnGroupPivotClick(this, new RoutedEventArgs()), GroupPivotMenu.IsEnabled);
                 Add("GroupAppearanceTitle", () => OnGroupAppearanceClick(this, new RoutedEventArgs()), GroupAppearanceMenu.IsEnabled);
+                Add("GroupDrawOrderTitle",()=>OnGroupDrawOrderClick(this,new RoutedEventArgs()),GroupAppearanceMenu.IsEnabled);
                 Add("GroupMaterialsTitle", () => OnGroupMaterialsClick(this, new RoutedEventArgs()), GroupMaterialsMenu.IsEnabled);
                 Add("GroupAnimationTitle", () => OnGroupAnimationClick(this, new RoutedEventArgs()), GroupAnimationMenu.IsEnabled);
                 Add("GroupColliderTitle", () => OnGroupColliderClick(this, new RoutedEventArgs()), GroupColliderMenu.IsEnabled);

@@ -39,6 +39,7 @@ internal sealed class GroupAppearanceWindow : Window
     private AppearanceReviewRow? _selectedReview;
     private ProjectBitmapCache? _bitmapCache;
     private bool _filling;
+    private Button? _drawOrder;
     private readonly TextBox[] _numbers;
     private readonly TextBox _tint = new() { Name = "GroupAppearanceTint", MaxLength = 7 };
     private readonly ComboBox _blend = new() { Name = "GroupAppearanceBlend", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -49,7 +50,7 @@ internal sealed class GroupAppearanceWindow : Window
     private readonly Button _apply = new() { Name = "GroupAppearanceApply", IsEnabled = false, IsDefault = true };
 
     /// <summary>Show common/mixed values; an empty field or first combo option preserves each object's current setting.</summary>
-    internal GroupAppearanceWindow(ForgeSceneEntity[] entities, bool pinned = false,string? directory=null)
+    internal GroupAppearanceWindow(ForgeSceneEntity[] entities, bool pinned = false,string? directory=null,Action? requestDrawOrder=null)
     {
         _pinned=pinned;
         _targets = entities.Select(e => new Target(e, SceneSpritePresentation.Read(e) ?? SceneSpritePresentation.Default,
@@ -118,6 +119,15 @@ internal sealed class GroupAppearanceWindow : Window
             Preset("GroupAppearancePresetClear",()=>{});
             panel.Children.Insert(2,new TextBlock{Text=T("GroupAppearancePresets"),FontWeight=FontWeight.SemiBold});
             panel.Children.Insert(3,presets);
+            if(requestDrawOrder is {} openOrder)
+            {
+                var drawOrder=new Button{Name="GroupAppearanceDrawOrder",Content=T("GroupDrawOrderTitle"),
+                    HorizontalAlignment=HorizontalAlignment.Stretch};
+                _drawOrder=drawOrder;
+                ToolTip.SetTip(drawOrder,T("GroupDrawOrderAppearanceHelp"));
+                drawOrder.Click+=(_,_)=>{if(DrawOrderDraftEmpty()){openOrder();Close();}};
+                panel.Children.Insert(4,drawOrder);
+            }
             var split=new Grid{ColumnDefinitions=new("350,6,*"),ColumnSpacing=6};
             split.ColumnDefinitions[0].MinWidth=285;split.ColumnDefinitions[2].MinWidth=290;
             split.Children.Add(StudioDialog.Section(T("GroupAppearanceTitle"),settingsScroll));StudioDialog.Divider(split,1,0,"GroupAppearanceDivider");
@@ -173,10 +183,15 @@ internal sealed class GroupAppearanceWindow : Window
         combo.SelectedIndex = 0;
     }
 
+    /// <summary>Do not discard even a numerically equivalent or invalid unsubmitted appearance draft when changing tools.</summary>
+    private bool DrawOrderDraftEmpty()=>_numbers.Append(_tint).All(f=>string.IsNullOrWhiteSpace(f.Text))&&
+        _blend.SelectedIndex==0&&_mirrorX.SelectedIndex==0&&_mirrorY.SelectedIndex==0&&_detach.IsChecked!=true;
+
     /// <summary>Only actual field choices enable apply; permission to detach by itself is not a request to edit.</summary>
     private void RefreshApply()
     {
         if(_filling)return;
+        if(_drawOrder is not null)_drawOrder.IsEnabled=DrawOrderDraftEmpty();
         _error.Text = "";
         _apply.IsEnabled = _numbers.Append(_tint).Any(f => !string.IsNullOrWhiteSpace(f.Text)) ||
             _blend.SelectedIndex > 0 || _mirrorX.SelectedIndex > 0 || _mirrorY.SelectedIndex > 0;

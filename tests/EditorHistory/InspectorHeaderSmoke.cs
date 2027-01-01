@@ -16,6 +16,8 @@ public partial class MainWindow
     {
         await VerifyGroupSpriteSizeAsync(root);
         await VerifyGroupBoundsLayoutAsync(root);
+        await VerifyPrefabCatalogAsync(root,true);
+        await VerifyGroupDrawOrderAsync(root);
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         var project=await _projectService.CreateAsync(root.FullName,"Группа объектов");
         var scene=await _projectService.LoadMainSceneAsync(project);

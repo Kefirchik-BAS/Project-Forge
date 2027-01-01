@@ -3,11 +3,19 @@ using System.Security.Cryptography;
 namespace ProjectForge.Editor;
 
 /// <summary>Bounded catalog summary; a missing digest denotes an unreadable or damaged source.</summary>
-internal sealed record PrefabCatalogRow(string File,string Name,int Version,int Count,Guid Id,string? Digest)
+internal sealed record PrefabCatalogRow(string File,string Name,int Version,int Count,Guid Id,string? Digest,PrefabComponentCoverage[]? Coverage=null)
 {
     public override string ToString()=>Name+" · "+File;
 }
 internal sealed record PrefabCatalogListing(PrefabCatalogRow[] Rows,bool Truncated);
+/// <summary>Number of distinct authored objects carrying a known component, not a runtime capability guess.</summary>
+internal sealed record PrefabComponentCoverage(string Type,int Count)
+{
+    internal static readonly string[] Types=["forge.sprite2d","forge.collider2d.box","forge.material2d","forge.sprite_animation2d",
+        "forge.csharp_behaviour2d","forge.point_light2d","forge.particle_emitter2d","forge.sprite_region2d"];
+    internal static PrefabComponentCoverage[] Read(ForgeSceneEntity[] entities)=>Types.Select(type=>new PrefabComponentCoverage(type,
+        entities.Count(entity=>entity.Components.Any(component=>component.TypeId==type)))).Where(item=>item.Count>0).ToArray();
+}
 internal sealed record PrefabCatalogDependency(string Label,string? Path,string? Digest,bool Available);
 internal sealed record PrefabCatalogPreview(PrefabCatalogRow Row,byte[] Bytes,ForgeSceneEntity[] Entities,
     PrefabCatalogDependency[] Dependencies,bool ValidRegions,bool CanLink)
@@ -40,7 +48,8 @@ public sealed partial class ProjectService
                 remaining+=length-source.Bytes.LongLength;
                 if(remaining<0){truncated=true;break;}
                 var manifest=source.Manifest;
-                rows.Add(new(file,manifest.Name,manifest.SchemaVersion,manifest.OrderedEntities().Length,manifest.PrefabId,Digest(source.Bytes)));
+                var entities=manifest.OrderedEntities();
+                rows.Add(new(file,manifest.Name,manifest.SchemaVersion,entities.Length,manifest.PrefabId,Digest(source.Bytes),PrefabComponentCoverage.Read(entities)));
             }
             catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
             {rows.Add(new(file,Path.GetFileNameWithoutExtension(file),0,0,Guid.Empty,null));}

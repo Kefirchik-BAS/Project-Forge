@@ -144,6 +144,7 @@ public partial class MainWindow
         if (GroupBindingRemoveMenu.IsEnabled) yield return Tool("GroupBindingRemoveTitle","группа снять привязку C# group remove script binding",OnGroupBindingRemoveClick);
         if (GroupVariationMenu.IsEnabled) yield return Tool("GroupVariationTitle", "разброс декор разнообразие случайный масштаб поворот variation random scatter transform", OnGroupVariationClick);
         if (GroupAppearanceMenu.IsEnabled) yield return Tool("GroupAppearanceTitle", "группа внешний вид цвет прозрачность спрайт материал group appearance tint opacity material", OnGroupAppearanceClick);
+        if(includeUnavailable||GroupAppearanceMenu.IsEnabled)yield return Tool("GroupDrawOrderTitle","слой порядок отрисовки передний задний план глубина Y draw painter order render layer depth foreground background",OnGroupDrawOrderClick,GroupAppearanceMenu.IsEnabled,"PaletteNeedsGroup");
         if (includeUnavailable||CanUseSceneSelectionSets()) yield return Tool("ComponentQueryTitle", "найти выделить компоненты без коллайдера фильтр component missing select", OnComponentQueryClick,CanUseSceneSelectionSets(),"PaletteNeedsScene2D");
         if (CanSelectSimilarSceneObjects()) yield return Tool("SimilarSceneTitle", "выделить похожие спрайт компоненты атлас select similar sprite component crop", OnSceneSimilarSelectionClick);
         if (MatchingMaterialIds().Length > 0) yield return Tool("MaterialSelectMatching", "выделить по материалам одинаковый материал выбрать все same material select matching", OnSelectMatchingMaterialClick);

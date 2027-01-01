@@ -88,6 +88,7 @@ public partial class MainWindow
                 ("GroupBoundsLayoutTitle",GroupBoundsLayoutMenu,OnGroupBoundsLayoutClick));
             Category("StudioSelectionAppearance",
                 ("GroupAppearanceTitle",GroupAppearanceMenu,OnGroupAppearanceClick),
+                ("GroupDrawOrderTitle",GroupAppearanceMenu,OnGroupDrawOrderClick),
                 ("GroupMaterialsTitle",GroupMaterialsMenu,OnGroupMaterialsClick),
                 ("GroupAnimationTitle",GroupAnimationMenu,OnGroupAnimationClick),
                 ("GroupPlaybackTitle",GroupAnimationPlaybackMenu,OnGroupAnimationPlaybackClick),

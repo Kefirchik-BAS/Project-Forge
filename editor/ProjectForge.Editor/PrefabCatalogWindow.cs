@@ -19,7 +19,11 @@ internal sealed class PrefabCatalogWindow : Window
     private readonly ProjectBitmapCache _cache;
     private readonly SpriteTintCache _tints=new(64L*1024*1024,256);
     private readonly TextBox _search;
-    private readonly ComboBox _kind;
+    private readonly ComboBox _kind,_sort,_component;
+    private readonly ResourceFavorites _favorites;
+    private readonly CheckBox _favoriteOnly=new(){Name="PrefabCatalogFavoriteOnly"};
+    private readonly Button _favorite=new(){Name="PrefabCatalogFavorite",IsEnabled=false};
+    internal bool FavoritesChanged { get; private set; }
     private readonly ListBox _rows,_dependencies;
     private readonly TextBlock _detail,_status;
     private readonly TextBlock _title=new(){Name="StudioPrefabTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
@@ -30,12 +34,19 @@ internal sealed class PrefabCatalogWindow : Window
     private bool _imagesValid,_closed;
     private int _version;
 
-    internal PrefabCatalogWindow(ProjectService service,ForgeProjectManifest project,PrefabCatalogListing listing,string? selected)
+    internal PrefabCatalogWindow(ProjectService service,ForgeProjectManifest project,PrefabCatalogListing listing,string? selected,ResourceFavorites? favorites=null)
     {
-        _service=service;_project=project;_listing=listing;_cache=new(Path.GetDirectoryName(project.ProjectFilePath)!,128L*1024*1024);
+        _service=service;_project=project;_listing=listing;_favorites=favorites??ResourceFavorites.ForProject(project.ProjectId);_cache=new(Path.GetDirectoryName(project.ProjectFilePath)!,128L*1024*1024);
         Title=T("PrefabCatalog");Width=960;Height=680;MinWidth=680;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        _search=new TextBox{Name="PrefabCatalogSearch",PlaceholderText=T("PrefabCatalogSearchHint")};
+        _search=new TextBox{Name="PrefabCatalogSearch",MaxLength=180,PlaceholderText=T("PrefabCatalogSearchHint")};
         _kind=new ComboBox{Name="PrefabCatalogKind",ItemsSource=new[]{T("PrefabCatalogAll"),T("PrefabSingleKind"),T("PrefabBranchKind"),T("PrefabUnknownKind")},SelectedIndex=0,MinWidth=130};
+        _sort=new ComboBox{Name="PrefabCatalogSort",ItemsSource=new[]{T("PrefabSortFile"),T("PrefabSortName"),T("PrefabSortLargest")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        _component=new ComboBox{Name="PrefabCatalogComponent",ItemsSource=new[]{T("PrefabComponentsAll")}
+            .Concat(PrefabComponentCoverage.Types.Select(SceneSimilarSelectionWindow.ComponentLabel)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        ToolTip.SetTip(_component,T("PrefabComponentFilterHelp"));
+        _favoriteOnly.Content=T("DockFavorites");
+        ToolTip.SetTip(_favoriteOnly,T("DockFavoritesTip"));
+        _favorite.Content=T("DockStar");_favorite.HorizontalAlignment=HorizontalAlignment.Stretch;
         _rows=new ListBox{Name="PrefabCatalogRows",MinWidth=180};
         _dependencies=new ListBox{Name="PrefabCatalogDependencies",MaxHeight=120};
         _detail=new TextBlock{Name="PrefabCatalogDetail",TextWrapping=TextWrapping.Wrap};
@@ -51,14 +62,17 @@ internal sealed class PrefabCatalogWindow : Window
         _link.Click+=async(_,_)=>await AcceptAsync(PrefabCatalogAction.Linked);
         close.Click+=(_,_)=>Close(null);
         _search.TextChanged+=(_,_)=>Filter();_kind.SelectionChanged+=(_,_)=>Filter();
-        _rows.SelectionChanged+=async(_,_)=>await ReviewAsync();
+        _sort.SelectionChanged+=(_,_)=>Filter();_component.SelectionChanged+=(_,_)=>Filter();_favoriteOnly.IsCheckedChanged+=(_,_)=>Filter();
+        _favorite.Click+=(_,_)=>ToggleFavorite();
+        _rows.SelectionChanged+=async(_,_)=>{RefreshFavoriteAction();await ReviewAsync();};
         _preview.SizeChanged+=(_,_)=>DrawPreview();
-        var filters=new StackPanel{Spacing=5,Children={_search,_kind}};
+        var filters=new StackPanel{Spacing=5,Children={_search,_kind,_component,_sort,_favoriteOnly,_favorite}};
         _rows.ItemTemplate=new FuncDataTemplate<PrefabCatalogRow>((row,_)=>row is null?null:new StackPanel{
             Spacing=3,Margin=new Thickness(4),Children={
-                new TextBlock{Text=row.Name,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+                new TextBlock{Text=(IsFavorite(row)?"★  ":"")+row.Name,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=row.File,FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap},
-                new TextBlock{Text=row.Version>0?EditorLocalization.Format("StudioPrefabRow",row.Count,row.Version):T("PrefabUnknownKind"),FontSize=11,Opacity=.8}}});
+                new TextBlock{Text=row.Version>0?EditorLocalization.Format("StudioPrefabRow",row.Count,row.Version):T("PrefabUnknownKind"),FontSize=11,Opacity=.8},
+                new TextBlock{Text=CoverageLabel(row),FontSize=11,Opacity=.8,TextWrapping=TextWrapping.Wrap,IsVisible=row.Coverage?.Length>0}}});
         var details=new StackPanel{Spacing=7,Children={
             _status,
             StudioAssetCatalog.Surface(_preview),StudioAssetCatalog.Surface(_detail),
@@ -77,13 +91,54 @@ internal sealed class PrefabCatalogWindow : Window
     private void Filter(string? selected=null)
     {
         string? before=selected??(_rows.SelectedItem as PrefabCatalogRow)?.File;
-        string query=_search.Text?.Trim()??"";
-        var rows=_listing.Rows.Where(row=>(_kind.SelectedIndex<=0||(_kind.SelectedIndex==3?row.Version==0:row.Version==_kind.SelectedIndex))&&
-            (row.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||row.File.Contains(query,StringComparison.OrdinalIgnoreCase))).ToArray();
+        var terms=SearchTerms();
+        var matches=_listing.Rows.Where(row=>Matches(row,terms));
+        var rows=(_sort.SelectedIndex switch
+        {
+            1=>matches.OrderBy(row=>row.Name,StringComparer.OrdinalIgnoreCase).ThenBy(row=>row.File,StringComparer.Ordinal),
+            2=>matches.OrderByDescending(row=>row.Count).ThenBy(row=>row.File,StringComparer.Ordinal),
+            _=>matches
+        }).ToArray();
         _count.Text=EditorLocalization.Format("StudioPrefabCount",rows.Length,_listing.Rows.Length);
         _rows.ItemsSource=rows;_rows.SelectedItem=rows.FirstOrDefault(row=>row.File==before);
         if(_rows.SelectedItem is null&&rows.Length>0)_rows.SelectedIndex=0;
         if(rows.Length==0){++_version;ClearReview();_title.Text=_detail.Text=T("PrefabCatalogNoMatch");}
+        RefreshFavoriteAction();
+    }
+
+    private string[] SearchTerms()=>(_search.Text??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+    /// <summary>Read the current controls also at confirmation, not only delayed filter notifications.</summary>
+    private bool Matches(PrefabCatalogRow row,string[] terms)=>
+        (_kind.SelectedIndex<=0||(_kind.SelectedIndex==3?row.Version==0:row.Version==_kind.SelectedIndex))&&
+        (_favoriteOnly.IsChecked!=true||IsFavorite(row))&&
+        (_component.SelectedIndex<=0||_component.SelectedIndex<=PrefabComponentCoverage.Types.Length&&
+            row.Coverage?.Any(c=>c.Type==PrefabComponentCoverage.Types[_component.SelectedIndex-1])==true)&&
+        terms.All(term=>row.Name.Contains(term,StringComparison.OrdinalIgnoreCase)||row.File.Contains(term,StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Use the exact same project-relative key as the resource shelf; no saved template is modified.</summary>
+    private static ProjectResourceEntry FavoriteEntry(PrefabCatalogRow row)=>new(ProjectResourceKind.Prefab,row.Name,"Prefabs/"+row.File);
+    private bool IsFavorite(PrefabCatalogRow row)=>_favorites.Contains(FavoriteEntry(row));
+    private static string CoverageLabel(PrefabCatalogRow row)=>string.Join(" · ",(row.Coverage??[]).Select(item=>
+        SceneSimilarSelectionWindow.ComponentLabel(item.Type)+" × "+item.Count));
+    private void RefreshFavoriteAction()
+    {
+        var row=_rows.SelectedItem as PrefabCatalogRow;
+        bool favorite=row is not null&&IsFavorite(row);
+        _favorite.IsEnabled=row is not null&&ProjectResourceCatalog.IsSupported(ProjectResourceKind.Prefab,row.File)&&(favorite||row.Digest is not null);
+        _favorite.Content=T(favorite?"DockUnstar":"DockStar");
+    }
+
+    /// <summary>Keep bookmarks independent of the pending placement review, even if the user later cancels it.</summary>
+    private void ToggleFavorite()
+    {
+        if(_rows.SelectedItem is not PrefabCatalogRow row||!_favorite.IsEnabled)return;
+        if(!Matches(row,SearchTerms())){Filter();return;}
+        if(!_favorites.TryToggle(FavoriteEntry(row))){_count.Text=T("DockFavoriteLimit");return;}
+        FavoritesChanged=true;
+        // Recreate the row visuals so the star is correct even on an already materialized row.
+        _rows.ItemsSource=Array.Empty<PrefabCatalogRow>();
+        Filter(row.File);
+        if(!_favorites.TrySave())_count.Text=T("DockFavoriteSession");
     }
 
     private void ClearReview()
@@ -111,7 +166,8 @@ internal sealed class PrefabCatalogWindow : Window
             }).ToArray();
             if(review.Available&&_imagesValid)await _service.ConfirmPrefabCatalogPreviewAsync(_project,review,true);
             if(_closed||request!=_version)return;
-            _review=review;_detail.Text=EditorLocalization.Format("PrefabCatalogDetails",row.Name,row.File,row.Version,row.Count,row.Id.ToString("D"));
+            _review=review;_detail.Text=EditorLocalization.Format("PrefabCatalogDetails",row.Name,row.File,row.Version,row.Count,row.Id.ToString("D"))+
+                (row.Coverage is {Length:>0}?"\n"+T("PrefabComponentCoverage")+": "+CoverageLabel(row):"");
             DrawPreview();
             _select.IsEnabled=true;_place.IsEnabled=review.Available&&_imagesValid;_link.IsEnabled=_place.IsEnabled&&review.CanLink;
             if(!_place.IsEnabled)_status.Text=T("PrefabCatalogDependenciesInvalid");
@@ -168,11 +224,14 @@ internal sealed class PrefabCatalogWindow : Window
     private async Task AcceptAsync(PrefabCatalogAction action)
     {
         if(_review is not {} review||_closed||action!=PrefabCatalogAction.Select&&(!_place.IsEnabled||action==PrefabCatalogAction.Linked&&!_link.IsEnabled))return;
+        if(_rows.SelectedItem is not PrefabCatalogRow row||row!=review.Row||!Matches(row,SearchTerms())){Filter();return;}
         int request=_version;_select.IsEnabled=_place.IsEnabled=_link.IsEnabled=false;
         try
         {
             await _service.ConfirmPrefabCatalogPreviewAsync(_project,review,action!=PrefabCatalogAction.Select);
-            if(!_closed&&request==_version&&ReferenceEquals(_review,review))Close(new PrefabCatalogChoice(review,action));
+            if(!_closed&&request==_version&&ReferenceEquals(_review,review)&&_rows.SelectedItem is PrefabCatalogRow current&&
+                current==review.Row&&Matches(current,SearchTerms()))Close(new PrefabCatalogChoice(review,action));
+            else if(!_closed&&request==_version)Filter();
         }
         catch(Exception error) when(error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
         {if(!_closed&&request==_version)_status.Text=T("PrefabCatalogStale");}
