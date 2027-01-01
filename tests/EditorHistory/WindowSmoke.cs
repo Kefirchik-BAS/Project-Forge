@@ -19877,7 +19877,8 @@ public partial class MainWindow
             Find<Button>(dialog, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Check(PrefabOverrideResetWindow dialog, string key) => Find<CheckBox>(dialog, "PrefabReset_" + key).IsChecked = true;
         var pending = ResetPrefabOverridesAsync(); var preview = await Open();
-        var checks = preview.GetLogicalDescendants().OfType<CheckBox>().ToArray();
+        var checks = preview.GetLogicalDescendants().OfType<CheckBox>()
+            .Where(check => check.Name?.StartsWith("PrefabReset_", StringComparison.Ordinal) == true).ToArray();
         if (checks.Length != 3 || checks.Any(check => check.IsChecked == true) || Find<Button>(preview, "PrefabResetApply").IsEnabled ||
             !Find<SelectableTextBlock>(preview, "PrefabResetDetails_visual").Text!.Contains(SceneSpritePresentation.TypeId) ||
             !Find<SelectableTextBlock>(preview, "PrefabResetDetails_decoration").Text!.Contains(SceneDecorBehaviour.TypeId) ||
