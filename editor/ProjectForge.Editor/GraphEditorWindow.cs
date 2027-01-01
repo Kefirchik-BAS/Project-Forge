@@ -1469,6 +1469,10 @@ internal sealed partial class GraphEditorWindow : Window
             var bind=new MenuItem{Header=T("GraphVariableDropTitle"),Name="GraphVariableBindCard"};
             bind.Click+=async(_,_)=>await ShowVariableBindingAsync(node.Id);menu.Items.Add(bind);
         }
+        if (SceneGraphDraft.IsInteger(node.NodeTypeId) && node.Properties.ContainsKey("operand_variable_id") &&
+            !node.Properties.ContainsKey("value"))
+            Item("GraphIntToConstant", () => EditCardInteger(content, width, height, "InlineUnbindInt", "0",
+                T("GraphIntToConstant"), value => _draft.ReplaceIntegerOperand(node, value)));
         Item("GraphTrace", async () => await ShowNodeTraceAsync(node.Id));
         Item("GraphNodeAppearance", () => EditNodeAppearance(node.NodeTypeId));
         Item("GraphDuplicateNode", () => TryEdit(DuplicateSelection), _draft.CanDuplicate(node.Id));
@@ -3261,15 +3265,34 @@ internal sealed partial class GraphEditorWindow : Window
             drag=(e.Pointer,choice.Id,_draft.Document);
             e.Pointer.Capture(grip);e.Handled=true;
         };
-        grip.PointerCaptureLost+=(_,_)=>drag=null;
+        grip.PointerCaptureLost+=(_,_)=>{drag=null;ClearIntegerHover();};
+        grip.PointerMoved+=(_,e)=>{
+            if(drag is not {} pending||pending.Pointer!=e.Pointer)return;
+            if(!ReferenceEquals(pending.Source,_draft.Document)||!new Rect(_scroll.Bounds.Size).Contains(e.GetPosition(_scroll)))
+            {ClearIntegerHover();return;}
+            PreviewIntegerDrop(e.GetPosition(_canvas),pending.Id);
+        };
         grip.PointerReleased+=async (_,e)=>{
             if(drag is not {} pending||pending.Pointer!=e.Pointer)return;
             var point=e.GetPosition(_canvas);
             var view=e.GetPosition(_scroll);
+            var hover=_integerHover;
+            ClearIntegerHover();
             drag=null;e.Pointer.Capture(null);e.Handled=true;
             if(!ReferenceEquals(pending.Source,_draft.Document)||!new Rect(_scroll.Bounds.Size).Contains(view)||
                 !new Rect(_canvas.Bounds.Size).Contains(point)||!_canvas.IsEffectivelyVisible)return;
-            if(VariableDropTarget(point) is Guid target)await ShowVariableBindingAsync(target,pending.Id);
+            if(VariableDropTarget(point) is Guid target)
+            {
+                if(hover is not {} hit||hit.Node!=target||!_cards.TryGetValue(target,out var card)||
+                    IntegerDropField(point.Y-Canvas.GetTop(card),card.Height)!=hit.Field)
+                {await ShowVariableBindingAsync(target,pending.Id);return;}
+                if(hit.Slot is not {} slot){_status.Text=hit.Hint;return;}
+                TryEdit(()=>{
+                    bool changed=_draft.BindVariableDrop(pending.Source,target,pending.Id,slot);
+                    if(changed){_selected=target;_groupNodes.Clear();_armed=null;Refresh();}
+                    _status.Text=T(changed?"GraphVariableDropDone":"GraphVariableDropUnchanged");
+                });
+            }
             else await ShowVariableOperationAsync(pending.Id,point.X-_originX,point.Y-_originY);
         };
         var row=new Grid{ColumnDefinitions=new("Auto,*,Auto"),ColumnSpacing=4};

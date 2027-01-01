@@ -96,8 +96,30 @@ internal sealed partial class SceneGraphDraft
         if(slot.Field=="operand_variable_id")properties.Remove("value"); // Alternatives are mutually exclusive in the existing schema.
         properties[slot.Field]=JsonSerializer.SerializeToElement(variable);
         var next=Document with{Nodes=Document.Nodes.Select(n=>n.Id==nodeId?n with{Properties=properties}:n).ToArray()};
-        bool validSource=true;try{Compile();}catch(GraphDiagnosticException){validSource=false;}
-        if(validSource)CompileDocument(next);
-        Change(next);return true;
+        CommitVariableBinding(next);
+        return true;
     }
+
+    /// <summary>Replace only the right-hand data binding, preserving the execution graph and undo history.</summary>
+    internal void ReplaceIntegerOperand(GraphNode expected, int value)
+    {
+        if (!ReferenceEquals(Find(expected.Id), expected) || !IsInteger(expected.NodeTypeId) ||
+            !expected.Properties.ContainsKey("operand_variable_id") || expected.Properties.ContainsKey("value"))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphVariableDropStale"));
+        var properties = expected.Properties.ToDictionary(pair => pair.Key, pair => pair.Value);
+        properties.Remove("operand_variable_id");
+        properties["value"] = JsonSerializer.SerializeToElement(value);
+        var next = Document with { Nodes = Document.Nodes.Select(n => n.Id == expected.Id ? n with { Properties = properties } : n).ToArray() };
+        CommitVariableBinding(next);
+    }
+
+    /// <summary>Allow repair of an incomplete draft, but never break a previously valid one.</summary>
+    private void CommitVariableBinding(GraphDocument next)
+    {
+        bool validSource = true;
+        try { Compile(); } catch (GraphDiagnosticException) { validSource = false; }
+        if (validSource) CompileDocument(next);
+        Change(next);
+    }
+
 }

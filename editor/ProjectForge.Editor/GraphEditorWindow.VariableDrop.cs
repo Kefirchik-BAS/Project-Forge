@@ -80,4 +80,53 @@ internal sealed partial class GraphEditorWindow
         }
         finally{_quickAddPending=false;}
     }
+
+    // Only the active drag shows data targets. The middle of the card retains the full field picker.
+    private (Guid Node, string Field, SceneGraphDraft.VariableDropSlot? Slot, string Hint, Border Overlay)? _integerHover;
+
+    /// <summary>Remove the temporary target on cancellation, lost capture or release.</summary>
+    private void ClearIntegerHover()
+    {
+        if (_integerHover is not { } hover) return;
+        _canvas.Children.Remove(hover.Overlay);
+        _integerHover = null;
+    }
+
+    /// <summary>Resolve logical card thirds in canvas coordinates at any zoom level.</summary>
+    internal static string? IntegerDropField(double y, double height) =>
+        height <= 0 || y < 0 || y > height ? null :
+        y < height / 3 ? "operand_variable_id" : y > height * 2 / 3 ? "variable_id" : null;
+
+    /// <summary>Preview the exact field and reject incompatible scopes before editing the document.</summary>
+    private void PreviewIntegerDrop(Point point, Guid variable)
+    {
+        if (VariableDropTarget(point) is not Guid id || _draft.Find(id) is not { } node ||
+            !SceneGraphDraft.IsInteger(node.NodeTypeId))
+        { ClearIntegerHover(); return; }
+        var card = _cards[id];
+        var field = IntegerDropField(point.Y - Canvas.GetTop(card), card.Height);
+        if (field is null) { ClearIntegerHover(); return; }
+        if (_integerHover is { } old && old.Node == id && old.Field == field) return;
+        ClearIntegerHover();
+        var slot = _draft.VariableDropSlots(id, variable).FirstOrDefault(s => s.Field == field);
+        bool operand = field == "operand_variable_id";
+        bool compare = GraphNodeTypes.IsBranch(node.NodeTypeId);
+        string label = T(operand ? (compare ? "GraphIntCompareRight" : "GraphIntSource") :
+            compare ? "GraphIntCompareLeft" : node.NodeTypeId == GraphNodeTypes.SetInt ? "GraphIntTarget" : "GraphIntUpdateTarget");
+        string hint = slot is not null ? label :
+            !_draft.VariablesForNode(id).Any(v => v.Id == variable && v.DataType == "Int32") ? T("GraphIntDropScope") :
+            operand ? T("GraphIntDropConflict") : T("GraphIntDropWatch");
+        var overlay = new Border
+        {
+            Name = "GraphIntegerDropPreview", IsHitTestVisible = false, Width = card.Width, Height = card.Height / 3,
+            Background = Avalonia.Media.Brush.Parse(slot is null ? "#762E38" : "#17594C"),
+            Child = new TextBlock { Text = hint, TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontSize = 11,
+                Foreground = Avalonia.Media.Brushes.White, VerticalAlignment = VerticalAlignment.Center,
+                TextAlignment = Avalonia.Media.TextAlignment.Center }
+        };
+        Canvas.SetLeft(overlay, Canvas.GetLeft(card));
+        Canvas.SetTop(overlay, Canvas.GetTop(card) + (operand ? 0 : card.Height * 2 / 3));
+        _canvas.Children.Add(overlay);
+        _integerHover = (id, field, slot, hint, overlay);
+    }
 }

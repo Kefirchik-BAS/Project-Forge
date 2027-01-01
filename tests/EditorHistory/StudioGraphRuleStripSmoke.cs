@@ -50,6 +50,28 @@ public partial class MainWindow
             rows[read]!=StudioVariableAccess.Read||bonusRows.Count!=1||bonusRows[add]!=StudioVariableAccess.Read)
             throw new Exception("Variable usage index lost target or operand access.");
         byte[] before=GraphJson.Serialize(draft.Document);
+        // Exercise both data targets independently from the window's clean undo stack.
+        var links=new SceneGraphDraft(draft.Document,[]);
+        var input=links.VariableDropSlots(set,bonus).Single(s=>s.Field=="operand_variable_id");
+        if(GraphEditorWindow.IntegerDropField(5,90)!=input.Field||GraphEditorWindow.IntegerDropField(45,90)!=null||
+            GraphEditorWindow.IntegerDropField(85,90)!="variable_id"||
+            !links.BindVariableDrop(links.Document,set,bonus,input)||links.Find(set)!.Properties.ContainsKey("value")||
+            SceneGraphDraft.ReadId(links.Find(set)!,"variable_id")!=score)
+            throw new Exception("Direct Int32 input changed the destination or left conflicting properties.");
+        var linked=GraphJson.Serialize(links.Document);
+        var reopened=new SceneGraphDraft(GraphJson.Parse(linked),[]);
+        if(SceneGraphDraft.ReadId(reopened.Find(set)!,"operand_variable_id")!=bonus||
+            reopened.VariableDropSlots(set,local.Parameter).Length!=0)
+            throw new Exception("Variable reference did not round-trip or function-local scope leaked.");
+        _=reopened.Compile();
+        links.ReplaceIntegerOperand(links.Find(set)!,-12);
+        if(links.Find(set)!.Properties.ContainsKey("operand_variable_id")||links.Find(set)!.Properties["value"].GetInt32()!=-12)
+            throw new Exception("Replacing a link with a literal failed.");
+        links.Undo(false);
+        if(!linked.SequenceEqual(GraphJson.Serialize(links.Document)))throw new Exception("Undo lost Int32 binding.");
+        links.Undo(false);
+        if(!before.SequenceEqual(GraphJson.Serialize(links.Document)))throw new Exception("Undo lost the initial graph.");
+
         var window=new GraphEditorWindow(project,scene,new SceneGraphSource(draft.Document,before),initialNode:start);
         var opened=window.ShowDialog<bool>(this);
         T Find<T>(string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
