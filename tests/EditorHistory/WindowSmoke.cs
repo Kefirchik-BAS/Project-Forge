@@ -25196,6 +25196,18 @@ public partial class MainWindow
                 result=0;
                 return;
             }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-sprite")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyReadySpriteShelfAsync),()=>VerifyReadySpriteShelfAsync(root));
+                result=0;
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-camera")
+            {
+                await TraceSmokeStageAsync(nameof(VerifyReadyCameraShelfAsync),()=>VerifyReadyCameraShelfAsync(root));
+                result=0;
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-presets")
             {
                 await TraceSmokeStageAsync(nameof(VerifyReadyBodyPresetShelfAsync),VerifyReadyBodyPresetShelfAsync);
