@@ -176,7 +176,10 @@ internal sealed partial class GraphEditorWindow
                 add.Content = selected?.Ready is not null || fromRule&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T("GraphAddNode");
                 favorite.IsEnabled=selected is {Function:null}&&CurrentResults()&&SceneGraphDraft.Types.Contains(selected.Type);
-                favorite.Content=T(selected is not null&&_workspace.Favorites.Contains(selected.Type)?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
+                bool isFavorite=selected is not null&&_workspace.Favorites.Contains(selected.Type);
+                favorite.Content=T(isFavorite?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
+                ToolTip.SetTip(favorite,T(isFavorite?"StudioQuickFavoriteRemoveHelp":"StudioQuickFavoriteHelp"));
+                favorite.InvalidateMeasure();favorite.InvalidateVisual();
                 selectedTitle.Text=selected?.Label??T("GraphQuickAddEmpty");
                 PreviewPorts(selected);
                 selectedRole.Text="—";

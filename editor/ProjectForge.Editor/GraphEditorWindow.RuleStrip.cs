@@ -28,6 +28,7 @@ internal sealed partial class GraphEditorWindow
     private ILookup<Guid, Guid>? _studioRuleIncoming, _studioRuleOutgoing;
     private Choice[] _studioRuleChoices = [];
     private Guid? _studioRuleEntry, _studioRuleSelection;
+    private bool _studioRuleManualScroll;
     private readonly Dictionary<Button,IBrush> _studioRuleStepBrushes = new();
     private static readonly IBrush StudioRuleSelectedBrush = Brush.Parse("#FFC678");
     private bool _refreshingStudioRule;
@@ -239,6 +240,8 @@ internal sealed partial class GraphEditorWindow
                 selectedChoice.Label+"\n"+selectedChoice.Id.ToString("D")+"\n"+T("StudioGraphRuleHint"):T("StudioGraphRuleHint"));
             _studioRuleRoot.IsEnabled = _studioRuleChoices.Length > 0;
             _studioRuleEdit.IsEnabled = _studioRuleFit.IsEnabled = next.HasValue;
+            // A new node or rule may reveal its selection; resizing the same phrase must not undo arrow navigation.
+            if(rebuild||_studioRuleSelection!=_selected)_studioRuleManualScroll=false;
             _studioRuleDocument = document;
             _studioRuleEntry = next;
             _studioRuleSelection = _selected;
@@ -324,6 +327,7 @@ internal sealed partial class GraphEditorWindow
         if(_studioRulePhraseScroll is not {} scroll)return;
         double view=scroll.Viewport.Width,x=scroll.Offset.X,maximum=Math.Max(0,scroll.Extent.Width-view);
         if(view<=0)return;
+        _studioRuleManualScroll=true;
         var cards=_studioRulePhrase.Children.OfType<Button>().Where(card=>card.Bounds.Width>0);
         Button? target=next?cards.FirstOrDefault(card=>card.Bounds.Right>x+view+1):
             cards.LastOrDefault(card=>card.Bounds.X<x-1);
@@ -331,6 +335,9 @@ internal sealed partial class GraphEditorWindow
         if(next&&target is {} card)
             offset=card.Bounds.Width<=view?card.Bounds.Right-view:
                 card.Bounds.X>x?card.Bounds.X:Math.Min(card.Bounds.Right-view,x+view*.8);
+        // Layout rounding can leave a card fractionally clipped without advancing the computed target.
+        if(next&&offset<=x+1&&x<maximum-1)offset=Math.Min(maximum,x+Math.Max(2,view*.8));
+        if(!next&&offset>=x-1&&x>1)offset=Math.Max(0,x-Math.Max(2,view*.8));
         scroll.Offset=new Vector(Math.Clamp(offset,0,maximum),0);
         RefreshStudioRulePhraseNavigation();
     }
@@ -354,10 +361,10 @@ internal sealed partial class GraphEditorWindow
             if(button.Content is TextBlock label)label.FontWeight=selected?FontWeight.SemiBold:FontWeight.Normal;
             if(selected)reveal??=button;
         }
-        if(reveal is {} target)
+        if(!_studioRuleManualScroll&&reveal is {} target)
             Avalonia.Threading.Dispatcher.UIThread.Post(()=>
             {
-                if(_studioRulePhraseScroll is not {} scroll||!target.IsEffectivelyVisible||
+                if(_studioRuleManualScroll||_studioRulePhraseScroll is not {} scroll||!target.IsEffectivelyVisible||
                     !Equals(target.Tag,_studioRuleSelection)||!_studioRulePhrase.Children.Contains(target)||
                     scroll.Viewport.Width<=0||target.Bounds.Width<=0)return;
                 // The phrase may have retained a previous horizontal offset while the Rules view was visible.

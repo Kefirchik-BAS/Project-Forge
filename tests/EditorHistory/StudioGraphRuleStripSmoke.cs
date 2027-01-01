@@ -203,7 +203,9 @@ public partial class MainWindow
             {
                 if(!nextPhrase.IsEnabled)break;
                 double beforeOffset=phraseScroll.Offset.X;
-                Click(nextPhrase);await Task.Delay(50);
+                Click(nextPhrase);
+                for(int wait=0;wait<100&&phraseScroll.Offset.X<=beforeOffset;wait++)await Task.Delay(20);
+                await Task.Delay(40);
                 if(phraseScroll.Offset.X<=beforeOffset)throw new Exception("Forward phrase navigation did not advance.");
             }
             if(!PhraseCardVisible(elseStep)||!previousPhrase.IsEnabled||
@@ -559,7 +561,9 @@ public partial class MainWindow
             Click(favorite);
             if(Equals(favorite.Content,favoriteBefore)||!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Quick palette favorite did not toggle or changed authored logic.");
-            CaptureTestWindow(eventPicker,"studio-structure-event-favorite");
+            for(int i=0;i<100&&!TimerRowVisible();i++)await Task.Delay(20);
+            if(!TimerRowVisible())throw new Exception("Favorite toggle did not restore the realized result row.");
+            await Task.Delay(50);CaptureTestWindow(eventPicker,"studio-structure-event-favorite");
             Click(favorite);
             if(!Equals(favorite.Content,favoriteBefore))throw new Exception("Quick palette favorite could not be restored.");
             CaptureTestWindow(eventPicker,"studio-structure-event");
@@ -609,6 +613,66 @@ public partial class MainWindow
 
         }
         finally { window.Close(false); await opened; }
+
+        // Search and visual selection use the same eligible object field; no graph edit until Apply.
+        var targetWindow=new GraphEditorWindow(project,scene,graph,initialNode:linkedDoor);
+        var targetOpen=targetWindow.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(100);
+            async Task<Window> OpenTargetPicker()
+            {
+                Find<Button>(targetWindow,"GraphTargetSearchPrimary").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                for(int i=0;i<100;i++)
+                {
+                    if(targetWindow.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphTargetPickerWindow") is { } picker)
+                    {await Task.Delay(60);return picker;}
+                    await Task.Delay(20);
+                }
+                throw new Exception("Search for a typed 2D reference did not open.");
+            }
+            var picker=await OpenTargetPicker();
+            var query=Find<TextBox>(picker,"GraphTargetPickerSearch");
+            var list=Find<ListBox>(picker,"GraphTargetPickerList");
+            var choose=Find<Button>(picker,"GraphTargetPickerChoose");
+            query.Text="does-not-exist";
+            if(list.ItemCount!=0||choose.IsEnabled)throw new Exception("Stale visual object choice remained after an empty search.");
+            query.Text="studio-door.png";await Task.Delay(70);
+            var card=Find<StackPanel>(picker,"GraphTargetPickerCard");
+            if(list.ItemCount!=1||!choose.IsEnabled||!Equals(card.Tag,door.Id)||
+                !card.GetVisualDescendants().OfType<Image>().Any(image=>image.Source is not null&&Equals(image.Tag,door.Id)))
+                throw new Exception("Object search by sprite path did not retain the exact sprite and UUID.");
+            CaptureTestWindow(picker,"studio-graph-target-search");
+            query.Text=crate.Id.ToString("D");await Task.Delay(40);
+            if(list.ItemCount!=1||!Equals(Find<StackPanel>(picker,"GraphTargetPickerCard").Tag,crate.Id))
+                throw new Exception("Object search by exact UUID did not show the requested object.");
+            Find<Button>(picker,"GraphTargetPickerCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            if(!original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke))||
+                Find<StackPanel>(targetWindow,"GraphTargetDraftPrimary").IsVisible)
+                throw new Exception("Cancelling object selection modified the graph or field.");
+            picker=await OpenTargetPicker();
+            Find<TextBox>(picker,"GraphTargetPickerSearch").Text=crate.Name;
+            Find<Button>(picker,"GraphTargetPickerChoose").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(80);
+            var preview=Find<StackPanel>(targetWindow,"GraphTargetDraftPrimary");
+            if(!preview.IsEffectivelyVisible||!Equals(Find<Grid>(preview,"GraphTargetDraftCardPrimary").Tag,crate.Id)||
+                !original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Unapplied target preview did not match the requested object or mutated the graph.");
+            preview.BringIntoView();await Task.Delay(60);CaptureTestWindow(targetWindow,"studio-graph-target-draft");
+            Find<Button>(targetWindow,"GraphApplyProperties").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(60);
+            if(SceneGraphDraft.ReadId(targetWindow.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==linkedDoor),"entity_id")!=crate.Id)
+                throw new Exception("Apply did not use the exact searched object.");
+            Find<Button>(targetWindow,"GraphUndoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!original.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Target change did not undo as one transaction.");
+        }
+        finally
+        {
+            foreach(var picker in targetWindow.OwnedWindows.ToArray())picker.Close();
+            targetWindow.Close(false);await targetOpen;
+        }
 
         // Reuse the existing interface smoke: these read-only previews require no resource import or extra CI job.
         async Task Catalog(Window catalog,string prefix,string searchName,string listName,string applyName,string query,string screenshot)
