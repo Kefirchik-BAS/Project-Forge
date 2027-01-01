@@ -424,7 +424,30 @@ public partial class MainWindow
                     EditorLocalization.Get(other.NameKey).Contains(e.Id,StringComparison.OrdinalIgnoreCase))==1);
                 await PickArtwork(artWindow,icon.Id,2);
                 var tintField=Find<TextBox>(artWindow,"ReadyHudArtTint");
-                tintField.Text="#42CB8B";
+                async Task<Window> OpenTintPalette()
+                {
+                    Find<Button>(artWindow,"ReadyHudArtTintPalette").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Until(()=>artWindow.OwnedWindows.Any(w=>w.IsVisible),"HUD palette did not open.");
+                    return artWindow.OwnedWindows.Single(w=>w.IsVisible);
+                }
+                var originalTint=tintField.Text;
+                var tintDialog=await OpenTintPalette();
+                Find<TextBox>(tintDialog,"PaletteHex").Text="112233";
+                tintDialog.Close();
+                await Until(()=>!tintDialog.IsVisible&&artWindow.IsEnabled,"HUD palette did not cancel.");
+                if(tintField.Text!=originalTint)throw new Exception("Cancelled palette changed HUD tint.");
+                tintDialog=await OpenTintPalette();
+                Find<TextBox>(tintDialog,"PaletteHex").Text="42CB8B";
+                Find<Button>(tintDialog,"PaletteApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>tintField.Text=="#42CB8B","HUD palette lost the required hash prefix.");
+                Find<TextBox>(artWindow,"ReadyHudArtSearch").Text=icon.Id+" "+EditorLocalization.Get(icon.NameKey);
+                await Task.Delay(60);
+                if(!Equals(Find<TextBlock>(artWindow,"ReadyHudArtSelectedTitle").Tag,icon.Id))
+                    throw new Exception("Mixed ID and title search lost the icon.");
+                Find<Button>(artWindow,"ReadyHudArtReset").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Until(()=>Find<ListBox>(artWindow,"ReadyHudArtList").Items.Count==ReadyHudArtCatalog.Entries().Count()&&
+                    Equals(Find<TextBlock>(artWindow,"ReadyHudArtSelectedTitle").Tag,icon.Id)&&tintField.Text=="#42CB8B",
+                    "HUD filter reset lost selection or tint.");
                 await Until(()=>Find<Border>(artWindow,"ReadyHudArtPreview").Child is Image img&&
                     Math.Abs(img.Width/img.Height-147.5/frame.Height)<1e-8&&Equals(Find<Border>(artWindow,"ReadyHudArtPreview").Tag,0x42CB8B)&&Find<Button>(artWindow,"ReadyHudArtAdd").IsEnabled,
                     "HUD replacement icon preview omitted pending dimensions.");

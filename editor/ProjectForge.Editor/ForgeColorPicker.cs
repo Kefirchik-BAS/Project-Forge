@@ -8,18 +8,18 @@ namespace ProjectForge.Editor;
 /// <summary>Shared RGB editor. Only an explicit confirmation changes the owning draft.</summary>
 internal static class ForgeColorPicker
 {
-    internal static Grid Row(Window owner, TextBox input, int? blankColor = null)
+    internal static Grid Row(Window owner, TextBox input, int? blankColor = null, bool includeHash = false)
     {
         var grid = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 5 };
         grid.Children.Add(input);
-        var button = Swatch(owner, input, blankColor);
+        var button = Swatch(owner, input, blankColor, includeHash);
         Grid.SetColumn(button, 1);
         grid.Children.Add(button);
         return grid;
     }
 
     /// <summary>Keep the swatch in sync with typed hex, selection and variable overrides.</summary>
-    internal static Button Swatch(Window owner, TextBox input, int? blankColor = null)
+    internal static Button Swatch(Window owner, TextBox input, int? blankColor = null, bool includeHash = false)
     {
         var chip = new Border { Width = 25, Height = 18, CornerRadius = new(3),
             BorderBrush = Brushes.Gray, BorderThickness = new(1) };
@@ -39,7 +39,7 @@ internal static class ForgeColorPicker
             if (!input.IsEnabled) return;
             int rgb = SceneSpritePresentation.TryParseTint(input.Text, out var value) ? value : blankColor ?? 0xffffff;
             var result = await Build(rgb).ShowDialog<string?>(owner);
-            if (result is not null && input.IsEnabled) input.Text = result;
+            if (result is not null && input.IsEnabled) input.Text = includeHash ? "#" + result : result;
         };
         Update();
         return button;

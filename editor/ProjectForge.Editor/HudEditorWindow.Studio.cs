@@ -86,6 +86,15 @@ internal sealed partial class HudEditorWindow
     }
 
     /// <summary>Use the actual existing fields in compact responsive pairs, retaining their original validation and values.</summary>
+    /// <summary>Keep the HUD schema's mandatory # prefix and the field's accessible label.</summary>
+    private Control StudioHudColor(string key, TextBox input)
+    {
+        input.Name = key + "Hex";
+        ToolTip.SetTip(input, T(key));
+        Avalonia.Automation.AutomationProperties.SetName(input, T(key));
+        return StudioHudField(key, ForgeColorPicker.Row(this, input, includeHash: true));
+    }
+
     private static Control StudioHudField(string key, Control control, string? caption = null)
     {
         ToolTip.SetTip(control, T(key));
@@ -134,10 +143,10 @@ internal sealed partial class HudEditorWindow
         _studioHudFields.Children.Add(StudioDialog.Section(T("HudStudioPlacement"), geometry));
         var appearance = new StackPanel { Spacing = 4 };
         appearance.Children.Add(StudioHudField("HudText", _text));
-        appearance.Children.Add(StudioHudField("HudColor", _color));
-        _studioHudBackground.Children.Add(StudioHudField("HudBackground", _background));
+        appearance.Children.Add(StudioHudColor("HudColor", _color));
+        _studioHudBackground.Children.Add(StudioHudColor("HudBackground", _background));
         appearance.Children.Add(_studioHudBackground);
-        _studioHudMeter.Children.Add(StudioHudField("HudMeterFill", _fill));
+        _studioHudMeter.Children.Add(StudioHudColor("HudMeterFill", _fill));
         _studioHudMeter.Children.Add(StudioHudPair("HudMinimum", _minimum, "HudMaximum", _maximum));
         appearance.Children.Add(_studioHudMeter);
         _studioHudImage.Children.Add(StudioHudField("HudImageAsset", _asset));
