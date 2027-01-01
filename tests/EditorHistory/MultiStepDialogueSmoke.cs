@@ -235,6 +235,8 @@ public partial class MainWindow
             new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),box);
         var player=Entity("Игрок",0,new(20,20));var zone=SceneTriggerZone2D.Write(Entity("Задания",100,new(20,20,OffsetY:100)),new(70,80));
         scene=new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,zone]});
+        var hud=new HudText{Id=Guid.NewGuid(),Text="Статус заданий",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,Width=320,Height=50,FontSize=18,Color="#FFFFFF"};
+        scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[hud]});
         await _projectService.SaveSceneAsync(project,scene);
         scene=await _projectService.LoadMainSceneAsync(project);
         var saved=await ProjectService.SaveSceneGraphAsync(project,scene,MessageGraph("Existing quest scene"),null);
@@ -328,6 +330,30 @@ public partial class MainWindow
                 throw new Exception("Quest edit replaced graph identities.");
             Click(Find<Button>(window,"GraphUndoButton"));
             if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Quest edit was not one Undo.");
+            Click(Find<Button>(window,"GraphStageHudButton"));
+            await Until(()=>window.OwnedWindows.OfType<StageHudWindow>().Any(w=>w.IsVisible),"Stage HUD wizard missing.");
+            var stageHud=window.OwnedWindows.OfType<StageHudWindow>().Single(w=>w.IsVisible);
+            try
+            {
+                var ready=Find<Button>(stageHud,"StageHudApply");
+                if(!Equals(Find<ComboBox>(stageHud,"StageHudKey").SelectedItem,progress)||!Equals(Find<ComboBox>(stageHud,"StageHudCount").SelectedItem,3))
+                    throw new Exception("Quest state was not suggested.");
+                Find<TextBox>(stageHud,"StageHudCaption2").Text="Два этапа";
+                Find<ComboBox>(stageHud,"StageHudPreviewValue").SelectedIndex=2;
+                await Until(()=>ready.IsEnabled&&Find<TextBlock>(stageHud,"StageHudPreview").Text=="Два этапа","Stage HUD preview mismatch.");
+                CaptureTestWindow(stageHud,"studio-graph-stage-hud");Click(ready);
+                await Until(()=>!stageHud.IsVisible,"Stage HUD did not close.");
+                await Until(()=>window.ObjectScriptDocumentForSmoke.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText),"Stage HUD not inserted.");
+            }
+            finally{if(stageHud.IsVisible)stageHud.Close();}
+            var hudGraph=window.ObjectScriptDocumentForSmoke;
+            var compiledHud=new SceneGraphDraft(hudGraph,ProjectService.GraphTriggers(scene),ProjectService.GraphSceneTargets(scene,catalog),
+                ProjectService.GraphEntities(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene)).Compile();
+            var hudSession=GraphSessionState.FromValues([new(progress,2)]);
+            var live=compiledHud.Instantiate(session:hudSession);
+            if(live.Start().Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText).HudText!="Два этапа")throw new Exception("Stage HUD ignored carried state.");
+            Click(Find<Button>(window,"GraphUndoButton"));
+            if(!GraphJson.Serialize(authored).SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Stage HUD was not one Undo.");
             var disk=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
             if(disk is null||!before.SequenceEqual(disk.Bytes))throw new Exception("Quest wizard auto-saved.");
         }
@@ -385,7 +411,34 @@ public partial class MainWindow
             throw new Exception("Edited quest did not preserve carried stage and exact final action.");
         try{draft.ApplyStagedQuestEdit(scene,shape,changed);throw new Exception("Stale quest shape accepted.");}
         catch(InvalidOperationException){}
+        VerifyStageHudCoreForSmoke();
+    }
 
+    /// <summary>Exercise the actual shared watcher, carried values, unknown values and unchanged state.</summary>
+    internal static void VerifyStageHudCoreForSmoke()
+    {
+        const string key="Quest.Stage";
+        var text=new HudText{Id=Guid.NewGuid(),Text="Status",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,Width=320,Height=50,FontSize=18,Color="#FFFFFF"};
+        var scene=SceneHud.Write(new ForgeSceneManifest{SceneId=Guid.NewGuid()},new HudDocument{Version=1,Texts=[text]});
+        var draft=new SceneGraphDraft(MessageGraph("Existing start"),[],[],[],hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var original=draft.Document;var options=new StageHudSettings(key,text.Id,["Zero","One","Two"],"Unknown");
+        draft.InsertStageHud(scene,options);var authored=draft.Document;
+        try{draft.InsertStageHud(scene,options);throw new Exception("Stage HUD took over already owned text.");}catch(InvalidOperationException){}
+        if(!ReferenceEquals(authored,draft.Document))throw new Exception("Rejected Stage HUD modified draft.");
+        var state=GraphSessionState.FromValues([new(key,1)]);var live=draft.Compile().Instantiate(session:state);
+        var start=live.Start();
+        if(start.Message!="Existing start"||start.Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==text.Id).HudText!="One")
+            throw new Exception("Stage HUD lost existing Start or carried value.");
+        if(live.AdvanceTimerTick().Length!=0)throw new Exception("Stage HUD polled unchanged state.");
+        foreach(var value in new[]{2,-1,int.MaxValue,0})
+        {
+            state.TryWrite(key,value);var due=live.AdvanceTimerTick();
+            if(due.Length!=1||live.SessionWatchKey(due[0])!=key||
+                live.FireTimer(due[0],256).Commands.Single(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==text.Id).HudText!=options.Caption(value)||
+                state.Read(key)!=value||live.AdvanceTimerTick().Length!=0)
+                throw new Exception("Stage HUD changed progress or missed next-tick caption.");
+        }
+        draft.Undo(false);if(!ReferenceEquals(original,draft.Document))throw new Exception("Stage HUD was not one Undo.");
     }
 
     /// <summary>Check exact input, carried state, stock, overflow, terminal command and atomic rollback.</summary>
