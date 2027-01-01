@@ -10928,10 +10928,10 @@ public partial class MainWindow
             if(options.Items.Count!=0||Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled||Find<Button>(library,"GraphFunctionLibraryTest").IsEnabled)
                 throw new Exception("Empty search retained selection or action");
             search.Text="УНИКАЛЬНАЯ ФОРМУЛА";
-            if(options.Items.Count!=1||options.SelectedItem?.ToString()!=f.Name||!(Find<TextBlock>(library,"GraphFunctionLibraryInfo").Text??"").Contains("Уникальная формула"))
+            if(options.Items.Count!=1||Find<TextBlock>(library,"StudioFunctionTitle").Text!=f.Name||!(Find<TextBlock>(library,"GraphFunctionLibraryInfo").Text??"").Contains("Уникальная формула"))
                 throw new Exception("Description search or preview");
             search.Text=f.Id.ToString("D");if(options.Items.Count!=1)throw new Exception("Function UUID search");
-            search.Text="";if(options.Items.Count!=3||options.SelectedItem?.ToString()!=f.Name)throw new Exception("Search clear lost selection");
+            search.Text="";if(options.Items.Count!=3||Find<TextBlock>(library,"StudioFunctionTitle").Text!=f.Name)throw new Exception("Search clear lost selection");
             options.SelectedIndex=2;await Task.Delay(60);
             if(Find<Button>(library,"GraphFunctionLibraryImport").IsEnabled||Find<Button>(library,"GraphFunctionLibraryTest").IsEnabled)
                 throw new Exception("External dependency offered for import or isolated execution");
