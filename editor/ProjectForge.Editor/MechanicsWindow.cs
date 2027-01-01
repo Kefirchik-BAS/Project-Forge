@@ -129,6 +129,8 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
                     "MovingPlatformY" => (physics.TravelY, physics.TravelSeconds, true),
                     _ => (physics.Width, physics.Height, true)
                 };
+            if(Kind=="triggerbounds"&&SceneTriggerZone2D.Read(entity) is {} independent)
+                return (independent.Width,independent.Height,true);
             if (Kind == "triggerbounds" && SceneBox2D.Read(entity) is { } zone && RectangularTrigger(zone))
                 return (zone.Width, zone.Height, true);
             if (Kind == "trigger" && SceneBox2D.Read(entity) is { IsTrigger: true } box && box.TriggerAction == (int)Value)
@@ -162,6 +164,17 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (locked) return "PresetLocked";
         var player = ScenePlayer.Read(scene);
         var box = SceneBox2D.Read(entity);
+        if(SceneTriggerZone2D.Read(entity) is {} independent)
+        {
+            if(Kind=="triggerbounds")return player.Id==entity.Id?"PresetTriggerConflict":null;
+            if(Kind is "trigger" or "portal" || Kind=="scripttrigger"&&!GuidedMechanicScript.SupportsIndependentZone(this))
+                return "PresetIndependentZoneNativeConflict";
+            if(Kind=="scripttrigger")
+                return player.Id==entity.Id||!entity.Enabled||SceneDecorBehaviour.Read(entity) is not null||
+                    scene.Entities.FirstOrDefault(e=>e.Id==player.Id&&e.Enabled) is not {} actor||
+                    SceneBox2D.Read(actor) is not {} body||!body.CanCollide(independent.SensorShape())?"ScriptObjectiveIneligible":
+                    Id is "LockedPortal" or "ChoicePortal"&&!portalAvailable?"PresetPortalNoScenes":null;
+        }
         if (Id == "PersistentPickup" && !CollectibleScriptSettings.SupportsEntity(entity, allowMissingCollider: true))
             return "ScriptCollectibleIneligible";
         if ((Id is "ObjectiveGate" or "CompositeGate" or "ChoicePortal") && !ObjectiveGateSettings.SupportsEntity(entity, allowMissingCollider: true))
@@ -255,6 +268,7 @@ internal sealed record MechanicPreset(string Id, string Category, string Kind, d
         if (Kind == "player" && ScenePlayer.Read(scene).Id is { } player && player != entity.Id &&
             scene.Entities.FirstOrDefault(e => e.Id == player) is { } previous)
             return EditorLocalization.Format("PresetReplacePlayer", previous.Name, entity.Name);
+        if(Kind=="scripttrigger"&&SceneTriggerZone2D.Read(entity).HasValue&&GuidedMechanicScript.SupportsIndependentZone(this))return null;
         if (Kind is "trigger" or "scripttrigger" or "portal" && SceneBox2D.Read(entity) is { } box)
         {
             if (!box.IsTrigger) return EditorLocalization.Get("PresetReplaceSolid");

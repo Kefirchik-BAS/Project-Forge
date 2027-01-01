@@ -41,7 +41,7 @@ internal sealed partial class SceneGraphDraft
         var nodes=doc.Nodes.ToDictionary(n=>n.Id);
         var usage=SceneSessionKeyCatalog.Collect(doc,SceneHud.Read(scene),scene.Entities);
         GraphNode? UniqueOut(GraphNode from,string port="out")=>doc.Connections.Where(e=>e.FromNodeId==from.Id&&e.FromPortId==port).Take(2).ToArray() is [var edge]&&edge.ToPortId=="in"?nodes.GetValueOrDefault(edge.ToNodeId):null;
-        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} entity&&QuestTurnInSettings.SupportsEntity(entity)&&SceneBox2D.Read(entity) is {} box&&actorBody.CanCollide(box);
+        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} entity&&QuestTurnInSettings.SupportsEntity(entity)&&ObjectiveGateSettings.PassiveShape(entity) is {} box&&actorBody.CanCollide(box);
         SwitchPuzzleEditShape? Recognize(GraphNode entry)
         {
             try

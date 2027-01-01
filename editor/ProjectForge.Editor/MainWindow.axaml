@@ -1466,6 +1466,7 @@
                   <Button Grid.Column="1" x:Name="ZoneRemove" Content="{DynamicResource ButtonDelete}" Click="OnTriggerZoneApplyClick" IsEnabled="False"/>
                 </Grid>
               </StackPanel>
+              <Button x:Name="ZoneConfigureScript" Content="{DynamicResource AttachScript}" ToolTip.Tip="{DynamicResource ScriptHelp}" IsEnabled="False" Click="OnAttachVisualScriptClick"/>
               <Button x:Name="ZoneOpenGraph" Content="{DynamicResource GraphEditor}" IsEnabled="False" Click="OnTriggerZoneGraphClick"/>
             </StackPanel>
           </Expander></Border>

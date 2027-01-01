@@ -67,7 +67,7 @@ public partial class MainWindow
         {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
         if(changed)
         {
-            SceneParticleEmitter.ValidateScene(proposed.Entities);SceneLighting2D.Validate(proposed.Entities);SceneDistanceJoint2D.ValidateScene(proposed.Entities);
+            SceneParticleEmitter.ValidateScene(proposed.Entities);SceneLighting2D.Validate(proposed.Entities);SceneDistanceJoint2D.ValidateScene(proposed.Entities);SceneTriggerZone2D.ValidateScene(proposed.Entities);
             RememberScene();_currentScene=proposed;RefreshHierarchy(entity.Id);
         }
         if(!ReferenceEquals(_currentScene,proposed)||!ReferenceEquals(_currentProject,project)||

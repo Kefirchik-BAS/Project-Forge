@@ -21,11 +21,17 @@ internal sealed record ObjectiveGateSettings(string CounterKey, int Threshold, s
     /// <summary>Present both required and actual count without calculating a difference that could overflow.</summary>
     internal string FailurePrefix => EditorLocalization.Format("ScriptObjectiveProgress", BlockMessage, Threshold);
 
-    /// <summary>Only a passive enabled trigger, never a native finish/portal, physical body or a second actor.</summary>
-    internal static bool SupportsEntity(ForgeSceneEntity entity, bool allowMissingCollider = false) =>
-        entity.Enabled && SceneDecorBehaviour.Read(entity) is null && (SceneBox2D.Read(entity) is { } box
-            ? box is { IsTrigger: true, TriggerAction: 0, Dynamic: false, Moving: false, OneWay: false, Platformer: false }
-            : allowMissingCollider);
+    /// <summary>Passive graph-event geometry, independent of any solid body on the same entity.</summary>
+    internal static SceneBox2D? PassiveShape(ForgeSceneEntity entity)
+    {
+        if(!entity.Enabled||SceneDecorBehaviour.Read(entity) is not null)return null;
+        if(SceneTriggerZone2D.Read(entity) is {} independent)return independent.SensorShape();
+        return SceneBox2D.Read(entity) is {IsTrigger:true,TriggerAction:0,Dynamic:false,Moving:false,OneWay:false,Platformer:false} box?box:null;
+    }
+
+    /// <summary>Do not convert a native finish, portal or existing body; a separate zone is already passive.</summary>
+    internal static bool SupportsEntity(ForgeSceneEntity entity,bool allowMissingCollider=false)=>
+        PassiveShape(entity).HasValue||(allowMissingCollider&&entity.Enabled&&SceneDecorBehaviour.Read(entity) is null&&SceneBox2D.Read(entity) is null);
 
     /// <summary>Identity validation uses the scene's other valid scene UUIDs, never a display label or selected list index.</summary>
     internal bool TargetsValid(IReadOnlySet<Guid> otherScenes) => IsValid &&

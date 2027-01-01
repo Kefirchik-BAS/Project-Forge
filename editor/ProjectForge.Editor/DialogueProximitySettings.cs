@@ -16,7 +16,7 @@ internal sealed record DialogueProximitySettings(Guid Zone,string OutsideText)
         var used=document.Nodes.Where(n=>n.Id!=ignoreEnter&&n.Id!=ignoreExit&&n.NodeTypeId is (GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit))
             .Select(n=>SceneGraphDraft.ReadId(n,"entity_id")).ToHashSet();
         return scene.Entities.Where(e=>e.Enabled&&e.Id!=player&&!used.Contains(e.Id)&&
-            SceneBox2D.Read(e) is {IsTrigger:true,TriggerAction:0,Dynamic:false,Moving:false} trigger&&body.CanCollide(trigger))
+            ObjectiveGateSettings.PassiveShape(e) is {} trigger&&body.CanCollide(trigger))
             .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id).ToArray();
     }
     internal bool IsValid(ForgeSceneManifest scene,GraphDocument document)=>

@@ -52,7 +52,7 @@ internal sealed partial class SceneGraphDraft
             Guid trigger=Ref(entry,"entity_id");Guid? actor=ScenePlayer.Read(scene).Id;
             if(trigger==actor||!_triggers.Contains(trigger)||!_sceneEntities.Contains(trigger)||
                 scene.Entities.SingleOrDefault(e=>e.Id==trigger) is not {} entity||!QuestTurnInSettings.SupportsEntity(entity)||
-                SceneBox2D.Read(entity) is not {} zone||scene.Entities.SingleOrDefault(e=>e.Id==actor&&e.Enabled) is not {} player||
+                ObjectiveGateSettings.PassiveShape(entity) is not {} zone||scene.Entities.SingleOrDefault(e=>e.Id==actor&&e.Enabled) is not {} player||
                 SceneBox2D.Read(player) is not {} body||!body.CanCollide(zone))return null;
             Require(One(document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&ReadId(n,"entity_id")==trigger)).Id==entry.Id);
             var enterSet=Next(entry,GraphNodeTypes.SetInt);Guid inside=Ref(enterSet,"variable_id");Local(enterSet,inside,1);

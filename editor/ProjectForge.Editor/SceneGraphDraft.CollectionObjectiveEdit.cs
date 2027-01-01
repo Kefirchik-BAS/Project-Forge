@@ -24,7 +24,7 @@ internal sealed partial class SceneGraphDraft
         if(!ReferenceEquals(gate.Source,Document)||gate.Action!=ObjectiveGateAction.Win||
             ScenePlayer.Read(scene).Id is not Guid actorId||scene.Entities.SingleOrDefault(e=>e.Id==actorId&&e.Enabled) is not {} actor||
             SceneBox2D.Read(actor) is not {} body)return null;
-        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} e&&SceneBox2D.Read(e) is {} zone&&body.CanCollide(zone);
+        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} e&&ObjectiveGateSettings.PassiveShape(e) is {} zone&&body.CanCollide(zone);
         if(!Compatible(gate.Trigger)||ObjectiveGateEdits(scene).Count(g=>g.Key==gate.Key)!=1)return null;
         var group=CollectibleEdits(scene).Where(p=>p.Initial.CounterKey==gate.Key).OrderBy(p=>p.Trigger).ToArray();
         if(group.Length is <2 or >CollectibleGroupSettings.MaximumItems||group.Any(p=>p.Initial.Capacity.HasValue||p.Initial.Amount!=group[0].Initial.Amount||p.Initial.Prefix!=group[0].Initial.Prefix||!Compatible(p.Trigger))||
