@@ -105,7 +105,7 @@ public partial class MainWindow
         foreach(bool proceed in new[]{false,true})
         {
             var browse=ShowMechanicsAsync();MechanicsWindow? window=null;TriggerScriptPickerWindow? picker=null;
-            Avalonia.Controls.Window? saveReview=null;GraphEditorWindow? graph=null;
+            GraphEditorWindow? graph=null;
             try
             {
                 await UntilGuided(()=>(window=OwnedWindows.OfType<MechanicsWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
@@ -135,22 +135,17 @@ public partial class MainWindow
                 await UntilGuided(()=>GuidedFind<Button>(picker!,"TriggerScriptApply").IsEnabled,"Guided fields invalid.");
                 if(guidedOnly)CaptureTestWindow(picker!,"prototype-guided-mechanic-configuration");
                 GuidedFind<Button>(picker!,"TriggerScriptApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await UntilGuided(()=>(saveReview=OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="MechanicGuidedSaveReview")) is not null,
-                    "Guided trigger did not offer explicit save review.");
-                if(!ReferenceEquals(beforeGuided,_currentScene)||!beforeGuidedBytes.SequenceEqual(File.ReadAllBytes(beforeGuided.SceneFilePath)))
-                    throw new Exception("Guided review saved before authorization.");
-                GuidedFind<Button>(saveReview!,"MechanicGuidedSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await UntilGuided(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,
                     "Guided setup did not open the prepared real graph.");
                 var prepared=graph!.ObjectScriptDocumentForSmoke;
                 if(GuidedMechanicScript.ExistingEntry(prepared,first.Id) is null||!GuidedFind<Button>(graph,"GraphUndoButton").IsEnabled||
-                    HasChanges||await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null||
+                    !HasChanges||!beforeGuidedBytes.SequenceEqual(File.ReadAllBytes(beforeGuided.SceneFilePath))||await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null||
                     SceneBox2D.Read(_currentScene!.Entities.Single(e=>e.Id==first.Id)) is not{IsTrigger:true,TriggerAction:0})
-                    throw new Exception("Guided setup did not retain an undoable graph draft and explicitly saved collider.");
+                    throw new Exception("Guided setup did not retain an undoable unsaved scene/graph draft.");
                 if(guidedOnly)
                 {
                     CaptureTestWindow(graph,"prototype-guided-mechanic-graph");
-                    graph.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("SaveNow"))
+                    graph.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("GraphSaveTogether"))
                         .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if(await Task.WhenAny(browse,Task.Delay(5000))!=browse)throw new Exception("Guided graph Save did not complete.");
                     await browse;
@@ -165,12 +160,12 @@ public partial class MainWindow
                     return;
                 }
                 graph.Close(false);await browse;
-                if(await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null)
-                    throw new Exception("Closing guided graph draft published it without Save.");
+                if(!beforeGuidedBytes.SequenceEqual(File.ReadAllBytes(beforeGuided.SceneFilePath))||await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!) is not null)
+                    throw new Exception("Closing guided graph draft published sources without Save.");
             }
             finally
             {
-                if(graph?.IsVisible==true)graph.Close(false);if(saveReview?.IsVisible==true)saveReview.Close(false);
+                if(graph?.IsVisible==true)graph.Close(false);
                 if(picker?.IsVisible==true)picker.Close(null);if(window?.IsVisible==true)window.Close();await browse;
             }
         }

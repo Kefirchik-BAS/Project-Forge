@@ -225,6 +225,8 @@ public partial class MainWindow
         RememberScene();
         _currentScene=SceneHud.Write(SceneMovementKeys.Write(baseline,"IJKL"),HudDocument.Empty with
             {Buttons=[first with{Text="Live caption"},unused]});
+        var unsavedObject=player with{Id=Guid.NewGuid(),Name="Unsaved graph target"};
+        _currentScene=_currentScene with{Entities=[.._currentScene.Entities,unsavedObject]};
         var dirty=_currentScene;
         var map=await Open();
         if(!Find<TextBlock>(map,"ControlMapMovement").Text!.Contains("I / ↑")||
@@ -232,8 +234,24 @@ public partial class MainWindow
             Rows(map).Single(r=>r.NodeId==pressed).Warnings.Contains("ControlMapOverlap"))
             throw new Exception("Map did not use live movement and HUD settings.");
         await Select(map,pressed);
-        if(Find<Button>(map,"ControlMapOpen").IsEnabled)throw new Exception("Dirty map allowed graph opening.");
-        await CloseMap(map);
+        await Until(()=>Find<Button>(map,"ControlMapOpen").IsEnabled,"Dirty map blocked graph draft.");
+        Click(Find<Button>(map,"ControlMapOpen"));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Dirty map did not open graph draft.");
+        var dirtyGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        await Until(()=>dirtyGraph.GraphCloseStateForSmoke().Selected==pressed,"Wrong dirty graph event focused.");
+        NoWrites();dirtyGraph.Close(false);
+        await Until(()=>!dirtyGraph.IsVisible&&!_controlMapBusy&&!_confirming,"Dirty graph did not close.");
+        Click(WorkspaceGraphTool);
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Toolbar blocked unsaved object.");
+        var toolbarGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        var graphDraft=toolbarGraph.GraphCloseStateForSmoke().Draft;
+        Guid newNode=graphDraft.AddNode(GraphNodeTypes.SetVisible,500,700);
+        graphDraft.SetProperties(newNode,"",unsavedObject.Id,0,visible:true);
+        if(SceneGraphDraft.ReadId(graphDraft.Find(newNode)!,"entity_id")!=unsavedObject.Id)
+            throw new Exception("Unsaved object UUID missing in graph draft.");
+        toolbarGraph.Close(false);
+        await Until(()=>!toolbarGraph.IsVisible&&!_confirming,"Toolbar graph did not close.");
+        NoWrites();
         if(!ReferenceEquals(dirty,_currentScene)||!HasChanges||!UndoMenu.IsEnabled)throw new Exception("Dirty map mutated draft.");
         NoWrites();MoveHistory(false);
 
