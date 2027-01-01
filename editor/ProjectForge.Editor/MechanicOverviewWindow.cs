@@ -51,6 +51,8 @@ internal static class MechanicOverview
             Add(title, string.Join(" · ", details), box.IsTrigger ? box.TriggerAction switch
             { 4 => "Damage", 5 => "Heal", 7 => "Portal", _ => MechanicPreset.RectangularTrigger(box) ? "TriggerBounds" : null } : player.Id == entity.Id ? playerBodyPreset : MechanicPreset.PhysicsPresetFor(box));
         }
+        if(SceneTriggerZone2D.Read(entity) is {} zone)
+            Add("TriggerZoneHeading",F("PresetOverviewShape",Number(zone.Width),Number(zone.Height),T("PresetOverviewRectangle")),"TriggerBounds");
         if (SceneDistanceJoint2D.Read(entity) is { } joint)
         {
             string targetName = scene.Entities.FirstOrDefault(e => e.Id == joint.Target)?.Name ?? joint.Target.ToString("D");

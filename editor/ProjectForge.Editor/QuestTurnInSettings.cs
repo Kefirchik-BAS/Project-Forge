@@ -46,7 +46,7 @@ internal sealed record QuestTurnInSettings(string CounterKey, int Required, stri
     {
         if(!SupportsEntity(entity) || ScenePlayer.Read(scene).Id is not Guid actor || actor==entity.Id ||
             scene.Entities.FirstOrDefault(e=>e.Id==actor&&e.Enabled) is not { } player ||
-            SceneBox2D.Read(player) is not { } body || SceneBox2D.Read(entity) is not { } zone || !body.CanCollide(zone))
+            SceneBox2D.Read(player) is not { } body || ObjectiveGateSettings.PassiveShape(entity) is not { } zone || !body.CanCollide(zone))
             return false;
         return !(graph?.Nodes??[]).Any(node=>(node.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit) &&
             SceneGraphDraft.ReadId(node,"entity_id")==entity.Id);

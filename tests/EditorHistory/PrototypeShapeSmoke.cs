@@ -1361,8 +1361,8 @@ public partial class MainWindow
         Click(ZoneFitSprite);
         var zoneBaseline=_currentScene!;
         var fittedZone=new SceneTriggerZone2D(64,128);
-        if(SceneTriggerZone2D.Read(Square())!=fittedZone||SceneBox2D.Read(Square())!=rectangular)
-            throw new Exception("Zone fit replaced or modified the collider.");
+        if(SceneTriggerZone2D.Read(Square())!=fittedZone||SceneBox2D.Read(Square())!=rectangular||!ZoneConfigureScript.IsEnabled)
+            throw new Exception("Zone fit replaced the collider or hid ready graph configuration.");
         var zoneWindow=new ObjectLayerEditorWindow(Square(),GetSpriteBitmap(ForgeSceneSprite2D.ReadAssetPath(Square())!),new Size(64,128));
         var zoneResult=zoneWindow.ShowDialog<(ForgeSceneEntity Entity,SceneBox2D? Box)?>(this);
         await Until(()=>zoneWindow.IsVisible,"Zone editor did not open.");

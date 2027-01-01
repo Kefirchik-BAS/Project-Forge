@@ -317,6 +317,24 @@ public partial class MainWindow
         try{SceneTriggerZone2D.Write(legacy,settings);throw new Exception("Legacy sensor conflict accepted.");}catch(InvalidDataException){}
         var entities=new[]{actor,solid,moving,denied,legacy};
         SceneTriggerZone2D.ValidateScene(entities);
+        // Ready graph-only mechanics reuse the exact independent geometry and never rewrite the collider.
+        var scene=new ScenePlayer(actor.Id,60).Write(new ForgeSceneManifest{SceneId=Guid.NewGuid(),Entities=entities});
+        var quest=MechanicPreset.All.Single(p=>p.Id=="QuestTurnIn");
+        var native=MechanicPreset.All.Single(p=>p.Id=="Damage");
+        var bounds=MechanicPreset.All.Single(p=>p.Id=="TriggerBounds");
+        if(quest.Unavailable(scene,solid,false,false) is not null||quest.ReplacementWarning(scene,solid) is not null||
+            !ReferenceEquals(GuidedMechanicScript.PrepareTrigger(solid,quest),solid)||
+            quest.Unavailable(scene,denied,false,false) is null||native.Unavailable(scene,solid,false,false) is null||
+            bounds.Initial(scene,solid)!=(20d,20d,true)||bounds.Unavailable(scene,solid,false,false) is not null||
+            !MechanicOverview.Describe(scene,solid).Any(row=>row.PresetId=="TriggerBounds"))
+            throw new Exception("Ready mechanic catalogue lost independent bounds, filters or solid body protection.");
+        var delivery=new QuestTurnInSettings("Items",2,"Delivered","Done","E",null,QuestTurnInAction.Stay);
+        var prepared=GuidedMechanicScript.Prepare(scene,[scene],null,solid.Id,new TriggerScriptSelection(6,null,Quest:delivery));
+        var session=GraphSessionState.FromValues([new("Items",2)]);
+        var graph=prepared.Draft.Compile().Instantiate(session:session);graph.Start();
+        graph.Enter(solid.Id);graph.KeyChanged("E",true,256);
+        if(session.Read("Items")!=0||session.Read("Delivered")!=1||SceneBox2D.Read(solid)!=body||SceneTriggerZone2D.Read(solid)!=settings)
+            throw new Exception("Ready quest did not work on independent zone with unchanged solid body.");
         var draft=SceneGraphDraft.Create("Independent zones",[solid.Id,moving.Id,denied.Id,legacy.Id],sceneEntities:entities.Select(e=>e.Id).ToHashSet(),transformTargets:[moving.Id],nativeSensors:[legacy.Id]);
         var end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
         void Event(string type,Guid owner,string message)

@@ -13,9 +13,18 @@ internal static class GuidedMechanicScript
         "TwoResourceCrafting"=>16,"StorageTransfer"=>17,_=>null
     };
 
+    /// <summary>These recipes execute graph logic only. Native pickup/consumption is intentionally excluded.</summary>
+    internal static bool SupportsIndependentZone(MechanicPreset preset)=>preset.Kind=="scripttrigger"&&
+        Recipe(preset.Id) is >=2 and <=17 and not 4;
+
     internal static ForgeSceneEntity PrepareTrigger(ForgeSceneEntity entity,MechanicPreset preset)
     {
         if(preset.Kind!="scripttrigger"||Recipe(preset.Id) is null)throw new InvalidOperationException(EditorLocalization.Get("PresetInvalid"));
+        if(SceneTriggerZone2D.Read(entity).HasValue)
+        {
+            if(!SupportsIndependentZone(preset))throw new InvalidOperationException(EditorLocalization.Get("PresetIndependentZoneNativeConflict"));
+            return entity;
+        }
         var old=SceneBox2D.Read(entity);var box=old??new SceneBox2D(64,48);
         var next=box with{IsTrigger=true,Dynamic=false,Platformer=false,OneWay=false,TravelX=0,TravelY=0,
             TriggerAction=(int)preset.Value,TriggerAmount=25,TargetScene=null};

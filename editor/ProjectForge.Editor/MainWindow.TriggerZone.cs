@@ -30,6 +30,7 @@ public partial class MainWindow
         TriggerZoneFields.IsEnabled=editable;
         ZoneRemove.IsEnabled=editable&&current.HasValue;
         ZoneOpenGraph.IsEnabled=entity is not null&&current.HasValue&&_groupSelection.Length<=1;
+        ZoneConfigureScript.IsEnabled=ZoneOpenGraph.IsEnabled;
         ZoneFitSprite.IsVisible=StaticSizeCandidate(entity,out _);
         ZoneFitSprite.IsEnabled=editable&&ZoneFitSprite.IsVisible;
         ZoneStatus.Text=EditorLocalization.Get(entity is not null&&SceneBox2D.Read(entity) is {IsTrigger:true}?

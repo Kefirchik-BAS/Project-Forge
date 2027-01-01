@@ -150,6 +150,13 @@ public partial class MainWindow
                     updated = SceneBox2D.Write(entity, nextBox);
                     break;
                 case "triggerbounds":
+                    if(SceneTriggerZone2D.Read(entity) is {} independent)
+                    {
+                        if(preset.Primary?.Accepts(selection.Value)!=true||preset.Secondary?.Accepts(selection.Extra)!=true)throw new ArgumentOutOfRangeException();
+                        var resized=independent with{Width=selection.Value,Height=selection.Extra};
+                        if(resized==independent)return;
+                        updated=SceneTriggerZone2D.Write(entity,resized);break;
+                    }
                     var existingBounds = SceneBox2D.Read(entity);
                     var resizedBounds = preset.CreateTriggerBounds(selection.Value, selection.Extra, existingBounds);
                     if (existingBounds == resizedBounds) return;
@@ -269,6 +276,7 @@ public partial class MainWindow
         SceneParticleEmitter.ValidateScene(next.Entities);
         SceneLighting2D.Validate(next.Entities);
         SceneDistanceJoint2D.ValidateScene(next.Entities);
+        SceneTriggerZone2D.ValidateScene(next.Entities);
         RememberScene(); _currentScene = next;
         RefreshHierarchy(entity.Id);
         SetStatus(EditorLocalization.Get(statusKey));
@@ -280,7 +288,7 @@ public partial class MainWindow
         if (_currentProject is not { } project || _currentScene is not { } scene ||
             scene.Entities.FirstOrDefault(e => e.Id == _selectedEntityId) is not { } entity ||
             _dragEntityId.HasValue || _switching || _saving || _confirming) return;
-        if (SceneBox2D.Read(entity) is not { IsTrigger: true })
+        if (SceneBox2D.Read(entity) is not { IsTrigger: true }&&!SceneTriggerZone2D.Read(entity).HasValue)
         { SetStatus(EditorLocalization.Get("ScriptHelp")); return; }
         try
         {
@@ -296,13 +304,17 @@ public partial class MainWindow
             TriggerScriptSelection selection = new(0, null);
             if (source?.Document.Nodes?.Any(n => n is not null && n.NodeTypeId == GraphNodeTypes.TriggerEnter && SceneGraphDraft.ReadId(n, "entity_id") == entity.Id) != true)
             {
+                if(SceneTriggerZone2D.Read(entity) is {} independent&&(ScenePlayer.Read(scene).Id==entity.Id||!entity.Enabled||
+                    scene.Entities.FirstOrDefault(e=>e.Id==ScenePlayer.Read(scene).Id&&e.Enabled) is not {} player||
+                    SceneBox2D.Read(player) is not {} body||!body.CanCollide(independent.SensorShape())))
+                {SetStatus(EditorLocalization.Get("ScriptObjectiveIneligible"));return;}
                 var keys = SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(source?.Document, SceneHud.Read(scene), scene.Entities),project.SessionDefaults)
                     .Select(k => k.Key).ToArray();
                 bool canObjective = ObjectiveGateSettings.SupportsEntity(entity);
                 var destinations = canObjective ? catalog.Where(level => level.SceneId != scene.SceneId)
                     .Select(PortalRepairWindow.Destination.FromScene).ToArray() : [];
                 bool canQuest=QuestTurnInSettings.CanAttach(scene,entity,source?.Document);
-                var chosen = await new TriggerScriptPickerWindow(CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations,
+                var chosen = await new TriggerScriptPickerWindow(!SceneTriggerZone2D.Read(entity).HasValue&&CollectibleScriptSettings.SupportsEntity(entity), keys, canObjective, destinations,
                     canQuest,QuestTurnInSettings.AvailableKeys(scene,source?.Document),QuestTurnInSettings.AvailableButtons(scene,source?.Document),SceneSessionKeyCatalog.WrittenKeys(scene,source?.Document),
                     async ()=>
                     {

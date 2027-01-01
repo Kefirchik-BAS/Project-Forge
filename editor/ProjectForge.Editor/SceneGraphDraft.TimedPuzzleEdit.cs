@@ -36,7 +36,7 @@ internal sealed partial class SceneGraphDraft
         if(gates is not [var gate]||ScenePlayer.Read(scene).Id is not Guid actorId||
             scene.Entities.SingleOrDefault(e=>e.Id==actorId&&e.Enabled) is not {} actor||SceneBox2D.Read(actor) is not {} body||
             gate.Trigger==timer.Trigger||gate.Trigger==actorId||timer.Trigger==actorId)return null;
-        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} entity&&QuestTurnInSettings.SupportsEntity(entity)&&SceneBox2D.Read(entity) is {} zone&&body.CanCollide(zone);
+        bool Compatible(Guid id)=>scene.Entities.SingleOrDefault(e=>e.Id==id&&e.Enabled) is {} entity&&QuestTurnInSettings.SupportsEntity(entity)&&ObjectiveGateSettings.PassiveShape(entity) is {} zone&&body.CanCollide(zone);
         if(!Compatible(gate.Trigger)||!Compatible(timer.Trigger))return null;
         var nodes=doc.Nodes.ToDictionary(n=>n.Id);
         GraphNode? Out(GraphNode from,string port="out")=>doc.Connections.Where(e=>e.FromNodeId==from.Id&&e.FromPortId==port).Take(2).ToArray() is [var edge]&&edge.ToPortId=="in"?nodes.GetValueOrDefault(edge.ToNodeId):null;
