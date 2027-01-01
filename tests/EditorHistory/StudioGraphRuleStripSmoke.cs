@@ -472,8 +472,14 @@ public partial class MainWindow
                     var ruleFill=Find<Button>(ruleWindow,"RuleRecipeFill");
                     var ruleSave=Find<Button>(ruleWindow,"RuleRecipeLibrarySave");
                     ruleSearch.Text="RuleRecipeRecharge";
-                    bool ExactRecharge()=>ruleRows.Items.Count==1&&ruleRows.SelectedItem is GraphRuleRecipeCatalog.Recipe {Id:"Recharge"}&&
-                        Equals(ruleHeading.Tag,"Recharge")&&ruleFill.IsEnabled&&ruleSave.IsEffectivelyVisible;
+                    bool SelectedRecharge()=>ruleRows.Items.Count==1&&ruleRows.SelectedItem is GraphRuleRecipeCatalog.Recipe {Id:"Recharge"}&&
+                        Equals(ruleHeading.Tag,"Recharge");
+                    await UntilRule(SelectedRecharge,"Recharge not selected by stable ID.");
+                    // Existing parameters precede the explicit creation option.
+                    var ruleParameter=Find<ComboBox>(ruleWindow,"RuleRecipeParameter");
+                    ruleParameter.SelectedItem=ruleParameter.Items.Cast<object>().Single(item=>
+                        item.ToString()==EditorLocalization.Get("RuleRecipeNewParameter"));
+                    bool ExactRecharge()=>SelectedRecharge()&&ruleFill.IsEnabled&&ruleSave.IsEffectivelyVisible;
                     await UntilRule(ExactRecharge,"Rule search by stable ID did not resolve the compatible Recharge recipe.");
                     var parameterName=Find<TextBox>(ruleWindow,"RuleRecipeNewName");
                     var parameterInitial=Find<TextBox>(ruleWindow,"RuleRecipeNewInitial");
