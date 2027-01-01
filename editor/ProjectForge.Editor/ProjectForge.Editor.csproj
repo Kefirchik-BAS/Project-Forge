@@ -82,6 +82,7 @@
     <Compile Include="../../tests/EditorHistory/ObjectScriptRequirementsSmoke.cs" Link="ObjectScriptRequirementsSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ObjectResourceSourcesSmoke.cs" Link="ObjectResourceSourcesSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/PrototypeShapeSmoke.cs" Link="PrototypeShapeSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/GameZoneAuthoringSmoke.cs" Link="GameZoneAuthoringSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/LiveResourceUsageSmoke.cs" Link="LiveResourceUsageSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/SpriteUsageNavigationSmoke.cs" Link="SpriteUsageNavigationSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/HierarchyDragSmoke.cs" Link="HierarchyDragSmoke.cs" />

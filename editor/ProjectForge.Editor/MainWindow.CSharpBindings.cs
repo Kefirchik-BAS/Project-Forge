@@ -119,7 +119,7 @@ public partial class MainWindow
     }
 
     /// <summary>Ordinary F5 never silently ignores or opens authored C#; a separate per-run approval is required.</summary>
-    private async Task StartBoundPreviewAsync(ForgeProjectManifest project, ForgeSceneManifest scene)
+    private async Task StartBoundPreviewAsync(ForgeProjectManifest project, ForgeSceneManifest scene,Guid? launchSceneId=null)
     {
         if (_boundPreviewBusy || _runtimeService is not null) return;
         if (HasChanges) { SetStatus(EditorLocalization.Get("BoundSaveFirst")); return; }
@@ -146,7 +146,8 @@ public partial class MainWindow
                 catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException) { return false; }
             }
             if (!StillCurrent()) { SetStatus(EditorLocalization.Get("BoundStale")); return; }
-            var request = CSharpBoundGame.CreateRequest(reviewed, scene.SceneId, ProjectService.CSharpSourceDigest(sources), artifact);
+            // Keep the existing source trust and saved-draft checks for either preview entry point.
+            var request = CSharpBoundGame.CreateRequest(reviewed, launchSceneId??scene.SceneId, ProjectService.CSharpSourceDigest(sources), artifact);
             await new CSharpBoundConsentWindow(reviewed, request, artifact, StillCurrent).ShowDialog(this);
             if (Current()) SetStatus(EditorLocalization.Get("BoundPreviewReady"));
         }

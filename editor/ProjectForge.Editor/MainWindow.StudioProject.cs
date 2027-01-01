@@ -62,7 +62,7 @@ public partial class MainWindow
             new(5,"ExportGame","exe windows build сборка выпуск",OnExportGame),
             new(5,"GameEndingTitle","ending финал конец",OnGameEndingClick,SceneGameEndingButton),
             new(6,"SceneArchive","scenes сцены архив",OnSceneArchiveClick,SceneArchiveButton),
-            new(6,"SceneConnections","links переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
+            new(6,"SceneMapManageLevels","links transitions levels create startup сцены уровни создать старт переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
             new(6,"SceneEvents","events события триггеры",OnSceneEventsClick)
         ];
         bool Available(StudioDestination item)=>(item.Source?.IsEnabled??true)&&

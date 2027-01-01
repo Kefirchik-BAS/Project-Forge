@@ -176,6 +176,11 @@ public partial class MainWindow
         }
         finally{File.WriteAllBytes(sourceGraphPath,graphBefore.Bytes);if(data.IsVisible)data.Close();}
         data=await OpenData();
+        // Capture after the actual conditional range controls and canvas have completed layout.
+        await Until(()=>Find<TextBox>(data,"HudDataMinimum").IsEffectivelyVisible&&
+            Find<TextBox>(data,"HudDataMinimum").Bounds.Height>0&&
+            Find<HudPreviewCanvas>(data,"HudDataPreview").Children.Count>0,"HUD meter controls/preview did not render.");
+        await Task.Delay(120);
         CaptureTestWindow(data,"hud-game-data-meter");
         Click(Find<Button>(data,"HudDataApply"));
         await Until(()=>!data.IsVisible&&layer.Document!().Meters.Length==1&&Find<Button>(hud,"HudDataUndo").IsEnabled,

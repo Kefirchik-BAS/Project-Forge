@@ -12,7 +12,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, OneWayPlatform, MovingPlatform, Pickup, Finish, Decoration, Dynamic, Trigger, Light, Particles }
+    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, OneWayPlatform, MovingPlatform, Pickup, Finish, Damage, Heal, Checkpoint, Defeat, Portal, Decoration, Dynamic, Trigger, Light, Particles }
     private sealed record GameObjectChoice(GameObjectRole Role,string Caption,PrototypeShape Shape,Size Dimensions,
         string Description,PrototypeObstaclePreset? Obstacle=null,PrototypeGoalPreset? Goal=null,
         PrototypeSpriteGalleryWindow.PlacementKind? Gallery=null)
@@ -21,7 +21,7 @@ public partial class MainWindow
     }
     private sealed record GameObjectArt(string? Path,string Caption,SpriteLibraryImporter.ReviewedSprite? Import=null) { public override string ToString()=>Caption; }
     private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,GamePlayerSetup? Player,
-        GamePlatformSetup? Platform,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import);
+        GamePlatformSetup? Platform,GameTriggerSetup? Trigger,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import,bool ConfigureMechanic=false);
 
     /// <summary>Actual runtime movement, camera and physical key settings for a newly authored player.</summary>
     private sealed record GamePlayerSetup(bool Platformer,double Speed,double Jump,double Zoom,string Keys)
@@ -41,6 +41,44 @@ public partial class MainWindow
         internal SceneBox2D Body(Size basis)=>OneWay?new(basis.Width,basis.Height,OneWay:true):
             new(basis.Width,basis.Height,TravelX:DeltaX,TravelY:DeltaY,TravelSeconds:Seconds);
     }
+
+    /// <summary>Exact reviewed destination identity and scene revision; the display name is never used as a reference.</summary>
+    private sealed record GamePortalTarget(Guid Id,string Name,string File,string Revision,bool PlayerReady,bool CameraReady)
+    {
+        internal static GamePortalTarget? From(ForgeSceneManifest scene)
+        {
+            if(scene.SourceRevision is not string revision||string.IsNullOrEmpty(revision))return null;
+            bool player=CanCreatePrototypeGoal(scene);
+            return new(scene.SceneId,PortalRepairWindow.Destination.Safe(scene.Name),Path.GetFileName(scene.SceneFilePath),
+                revision,player,player&&SceneCamera.Read(scene).Target==ScenePlayer.Read(scene).Id);
+        }
+        public override string ToString()=>Name+" ("+File+")";
+    }
+
+    /// <summary>Native action roles use the same collider dispatcher as authored inspector triggers.</summary>
+    private sealed record GameTriggerSetup(int Action,int Amount,GamePortalTarget? Target)
+    {
+        internal bool IsValid=>Action switch
+        {
+            2 or 6=>Amount==25&&Target is null,
+            4 or 5=>Amount is >=1 and <=100&&Target is null,
+            7=>Amount==25&&Target is not null,
+            _=>false
+        };
+        internal SceneBox2D Body(Size basis)=>new(basis.Width,basis.Height,IsTrigger:true,
+            TriggerAction:Action,TriggerAmount:Amount,TargetScene:Target?.Id);
+    }
+
+    /// <summary>The original neutral art is tinted per role; imported images remain unchanged.</summary>
+    private static int GameZoneTint(int action)=>action switch
+    {
+        2=>0xE76A83,4=>0xF47D62,5=>0x64DFA4,6=>0xF5C45B,7=>0x77B7FF,_=>0xFFFFFF
+    };
+    private static int GameZoneAction(GameObjectRole role)=>role switch
+    {
+        GameObjectRole.Damage=>4,GameObjectRole.Heal=>5,GameObjectRole.Checkpoint=>6,
+        GameObjectRole.Defeat=>2,GameObjectRole.Portal=>7,_=>0
+    };
 
     /// <summary>A player can be authored after the scene has objects or tiles, without replacing an authored player or camera.</summary>
     internal static bool CanAuthorGamePlayer(ForgeSceneManifest scene)=>
@@ -98,6 +136,13 @@ public partial class MainWindow
                 PrototypeGoalShape(preset),PrototypeGoalDimensions(preset),T(preset==PrototypeGoalPreset.Pickup?"GameObjectRolePickup":"GameObjectRoleFinish"),Goal:preset));
             Goal(GameObjectRole.Pickup,PrototypeGoalPreset.Pickup);
             Goal(GameObjectRole.Finish,PrototypeGoalPreset.Finish);
+            void Zone(GameObjectRole role,PrototypeShape shape,Size dimensions)=>options.Add(
+                new(role,T("GameObject"+role),shape,dimensions,T("GameObject"+role+"Help")));
+            Zone(GameObjectRole.Damage,PrototypeShape.Square,new Size(64,64));
+            Zone(GameObjectRole.Heal,PrototypeShape.Diamond,new Size(32,32));
+            Zone(GameObjectRole.Checkpoint,PrototypeShape.Ring,new Size(64,64));
+            Zone(GameObjectRole.Defeat,PrototypeShape.Square,new Size(64,64));
+            Zone(GameObjectRole.Portal,PrototypeShape.Ring,new Size(64,64));
         }
         void Gallery(GameObjectRole role,PrototypeShape shape,PrototypeSpriteGalleryWindow.PlacementKind kind,string description)=>
             options.Add(new(role,T("PrototypePlacement"+kind),shape,basis,T(description),Gallery:kind));
@@ -131,6 +176,15 @@ public partial class MainWindow
         var deltaX=new TextBox{Name="GameObjectTravelX",Text="240",MaxLength=16};
         var deltaY=new TextBox{Name="GameObjectTravelY",Text="0",MaxLength=16};
         var seconds=new TextBox{Name="GameObjectTravelSeconds",Text="2",MaxLength=16};
+        var amount=new TextBox{Name="GameObjectTriggerAmount",Text="25",MaxLength=3};
+        var destination=new ComboBox{Name="GameObjectPortalDestination",HorizontalAlignment=HorizontalAlignment.Stretch,
+            PlaceholderText=T("GameObjectPortalChoose")};
+        var portalStatus=new TextBlock{Name="GameObjectPortalStatus",TextWrapping=TextWrapping.Wrap,FontSize=12};
+        GamePortalTarget[]? destinations=null;
+        bool loadingDestinations=false;
+        bool dialogClosed=false;
+        dialog.Closed+=(_,_)=>dialogClosed=true;
+        string? portalFailure=null;
         var image=new Image{Name="GameObjectRolePreview",Stretch=Stretch.Fill,Width=64,Height=64};
         Bitmap? bitmap=null;
         string? artDigest=null;
@@ -139,6 +193,8 @@ public partial class MainWindow
         var exact=new TextBlock{Name="GameObjectExactPreview",TextWrapping=TextWrapping.Wrap,Foreground=Brush.Parse("#FFC070")};
         var guidance=new TextBlock{Text=T("GameObjectRoleRequirements"),TextWrapping=TextWrapping.Wrap,FontSize=12};
         var apply=new Button{Name="GameObjectCreate",Content=T("GameObjectCreate"),IsDefault=true};apply.Classes.Add("primary");
+        var configure=new Button{Name="GameObjectCreateMechanic",Content=T("GameObjectCreateMechanic")};
+        configure.Classes.Add("primary");
         var cancel=new Button{Name="GameObjectCancel",Content=T("Cancel"),IsCancel=true};
         static Control Field(string title,Control input)=>new StackPanel{Spacing=3,Children={new TextBlock{Text=title,FontSize=12},input}};
         static Control Pair(Control a,Control b)
@@ -153,6 +209,8 @@ public partial class MainWindow
             Field(T("GameObjectKeysLabel"),keys),jumpField,controlPreview}};
         var platformFields=new StackPanel{Spacing=5,Children={Pair(Field(T("GameObjectTravelXLabel"),deltaX),Field(T("GameObjectTravelYLabel"),deltaY)),
             Field(T("GameObjectTravelSecondsLabel"),seconds),new TextBlock{Text=T("GameObjectRouteExplanation"),TextWrapping=TextWrapping.Wrap,FontSize=12}}};
+        var amountField=Field(T("GameObjectTriggerAmountLabel"),amount);
+        var portalFields=new StackPanel{Spacing=5,Children={Field(T("GameObjectPortalTarget"),destination),portalStatus}};
         // The owner is disabled while this modal is open. Check its exact snapshots, not the general non-modal command predicate.
         bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
             !_switching&&!_saving&&!_confirming&&_runtimeService is null&&!_boundPreviewBusy;
@@ -160,14 +218,14 @@ public partial class MainWindow
             CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
         GameObjectPlan? Read()
         {
-            if(!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
+            if(dialogClosed||!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
                 name.Text.Trim().Length>128||!Number(x,out var px)||!Number(y,out var py)||!Number(width,out var w)||!Number(height,out var h)||
                 w<=0||h<=0)return null;
             if(art.SelectedItem is not GameObjectArt selectedArt||selectedArt!=loadedArt||bitmap is null)return null;
             var spriteBasis=SpritePreviewGeometry.BaseSize(bitmap.PixelSize);
             var pose=new ForgeTransform2D(px,py,0,w/spriteBasis.Width,h/spriteBasis.Height);
             if(!InspectorTransformRules.IsValid(pose))return null;
-            GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;
+            GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;GameTriggerSetup? triggerSetup=null;
             if(choice.Role==GameObjectRole.Player)
             {
                 if(!CanAuthorGamePlayer(scene)||movement.SelectedIndex is not (0 or 1)||!Number(speed,out var value)||
@@ -183,13 +241,28 @@ public partial class MainWindow
                 if(!Number(deltaX,out var dx)||!Number(deltaY,out var dy)||!Number(seconds,out var time))return null;
                 platformSetup=new(false,dx,dy,time);
             }
+            if(choice.Role is GameObjectRole.Damage or GameObjectRole.Heal)
+            {
+                if(!int.TryParse(amount.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var units))return null;
+                triggerSetup=new(choice.Role==GameObjectRole.Damage?4:5,units,null);
+            }
+            if(choice.Role==GameObjectRole.Checkpoint)triggerSetup=new(6,25,null);
+            if(choice.Role==GameObjectRole.Defeat)triggerSetup=new(2,25,null);
+            if(choice.Role==GameObjectRole.Portal)
+            {
+                if(loadingDestinations||destinations is null||destination.SelectedItem is not GamePortalTarget target||
+                    !destinations.Contains(target)||target.Id==scene.SceneId)return null;
+                triggerSetup=new(7,25,target);
+            }
+            if(triggerSetup is not null&&(!triggerSetup.IsValid||!CanCreatePrototypeGoal(scene)))return null;
             if(platformSetup is {IsValid:false}||platformSetup is {OneWay:false} path&&
                 !InspectorTransformRules.IsValid(pose with{PositionX=px+path.DeltaX,PositionY=py+path.DeltaY})||
                 choice.Goal.HasValue&&!CanCreatePrototypeGoal(scene))return null;
-            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSetup,platformSetup,selectedArt.Path,artDigest,selectedArt.Import);
+            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSetup,platformSetup,triggerSetup,selectedArt.Path,artDigest,selectedArt.Import);
         }
         void Review()
         {
+            if(dialogClosed)return;
             jumpField.IsVisible=movement.SelectedIndex==1;
             if(SceneMovementKeys.TryNormalize(keys.Text,out var bindings))
             {
@@ -197,7 +270,17 @@ public partial class MainWindow
                     EditorLocalization.Format("GameControlsMovement",bindings[0],bindings[1],bindings[2],bindings[3]);
             }
             else controlPreview.Text=T("MovementKeysError");
+            portalStatus.Text=loadingDestinations?T("GameObjectPortalLoading"):
+                portalFailure??(destination.SelectedItem is GamePortalTarget target
+                    ?EditorLocalization.Format("GameObjectPortalReview",target.Id,
+                        T(target.PlayerReady?(target.CameraReady?"GameObjectPortalReady":"GameObjectPortalNoCamera"):"GameObjectPortalNoPlayer"))
+                    :T(destinations is {Length:0}?"GameObjectPortalNoScenes":"GameObjectPortalChoose"));
             var plan=Read();apply.IsEnabled=plan is not null;
+            bool configureAvailable=picker.SelectedItem is GameObjectChoice{Role:GameObjectRole.Trigger};
+            configure.IsVisible=configureAvailable;configure.IsEnabled=configureAvailable&&plan is not null;
+            configure.IsDefault=configureAvailable;apply.IsDefault=!configureAvailable;
+            apply.Content=T(configureAvailable?"GameObjectCreateOnlyTrigger":"GameObjectCreate");
+            if(configureAvailable)apply.Classes.Remove("primary");else if(!apply.Classes.Contains("primary"))apply.Classes.Add("primary");
             importNote.Text=pickingArt?T("SpriteImporting"):art.SelectedItem is GameObjectArt {Import:not null}
                 ?T("GameObjectImportOnCreate"):string.Empty;
             importNote.IsVisible=!string.IsNullOrEmpty(importNote.Text);
@@ -205,12 +288,37 @@ public partial class MainWindow
             var scale=130/Math.Max(plan.World.Width,plan.World.Height);
             image.Width=plan.World.Width*scale;image.Height=plan.World.Height*scale;
             exact.Text=EditorLocalization.Format("GameObjectExact",plan.Pose.PositionX,plan.Pose.PositionY,plan.World.Width,plan.World.Height);
+            if(plan.Trigger is {Action:4 or 5} zone)
+                exact.Text+="\n"+EditorLocalization.Format("GameObjectTriggerExact",zone.Amount);
+            if(plan.Trigger?.Target is {} targetScene)
+                exact.Text+="\n"+EditorLocalization.Format("GameObjectPortalExact",targetScene.Name,targetScene.File);
             if(plan.Platform is {OneWay:false} route)
                 exact.Text+="\n"+EditorLocalization.Format("GameObjectRouteExact",plan.Pose.PositionX+route.DeltaX,plan.Pose.PositionY+route.DeltaY,route.Seconds);
         }
+        async Task LoadDestinationsAsync()
+        {
+            if(dialogClosed||destinations is not null||loadingDestinations||!Current())return;
+            loadingDestinations=true;portalFailure=null;Review();
+            try
+            {
+                await ProjectService.VerifyProjectRevisionAsync(project);
+                var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+                if(dialogClosed||!Current())return;
+                destinations=catalog.Where(level=>level.SceneId!=scene.SceneId)
+                    .Select(GamePortalTarget.From).OfType<GamePortalTarget>().ToArray();
+                destination.ItemsSource=destinations;
+                destination.SelectedIndex=-1; // Require an explicit selection; never route to the first level silently.
+            }
+            catch(Exception error)
+            {
+                Log(error.Message);
+                portalFailure=EditorLocalization.Format("GameObjectPortalReadFailed",error.Message);
+            }
+            finally{loadingDestinations=false;if(!dialogClosed&&Current())Review();}
+        }
         void Select()
         {
-            if(picker.SelectedItem is not GameObjectChoice c)return;
+            if(dialogClosed||picker.SelectedItem is not GameObjectChoice c)return;
             description.Text=c.Description;
             name.Text=c.Role is GameObjectRole.OneWayPlatform or GameObjectRole.MovingPlatform?c.Caption:
                 c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption;
@@ -218,10 +326,14 @@ public partial class MainWindow
             height.Text=c.Dimensions.Height.ToString("G",CultureInfo.InvariantCulture);
             playerFields.IsVisible=c.Role==GameObjectRole.Player;
             platformFields.IsVisible=c.Role==GameObjectRole.MovingPlatform;
+            amountField.IsVisible=c.Role is GameObjectRole.Damage or GameObjectRole.Heal;
+            portalFields.IsVisible=c.Role==GameObjectRole.Portal;
             LoadArt();
+            if(c.Role==GameObjectRole.Portal)_=LoadDestinationsAsync();
         }
         void LoadArt()
         {
+            if(dialogClosed)return;
             image.Source=null;bitmap?.Dispose();bitmap=null;loadedArt=null;artDigest=null;
             if(art.SelectedItem is not GameObjectArt choice||picker.SelectedItem is not GameObjectChoice role){Review();return;}
             try
@@ -241,7 +353,7 @@ public partial class MainWindow
                 }
                 else
                 {
-                    using var png=PrototypeShapeAsset.Encode(role.Shape,role.Goal is {} goal?PrototypeGoalTint(goal):0xFFFFFF);
+                    using var png=PrototypeShapeAsset.Encode(role.Shape,role.Goal is {} goal?PrototypeGoalTint(goal):GameZoneTint(GameZoneAction(role.Role)));
                     using var bytes=new MemoryStream(png.ToArray());bitmap=new Bitmap(bytes);
                 }
                 loadedArt=choice;image.Source=bitmap;
@@ -254,6 +366,7 @@ public partial class MainWindow
         art.SelectionChanged+=(_,_)=>{if(!filteringArt)LoadArt();};
         void FilterArt(GameObjectArt? selected=null)
         {
+            if(dialogClosed)return;
             var previous=selected??art.SelectedItem as GameObjectArt;
             var filter=artSearch.Text?.Trim()??"";
             var visible=arts.Where(a=>a.Path is null||a.Caption.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
@@ -265,7 +378,7 @@ public partial class MainWindow
         }
         artSearch.TextChanged+=(_,_)=>FilterArt();
         openArt.Click+=async (_,_)=>{
-            if(pickingArt||!Current())return;
+            if(dialogClosed||pickingArt||!Current())return;
             pickingArt=true;openArt.IsEnabled=false;Review();
             string? failure=null;
             try
@@ -296,27 +409,44 @@ public partial class MainWindow
             }
         };
         movement.SelectionChanged+=(_,_)=>Review();
-        foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds})
+        destination.SelectionChanged+=(_,_)=>Review();
+        foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds,amount})
             field.TextChanged+=(_,_)=>Review();
         apply.Click+=(_,_)=>{if(Read() is {} plan)dialog.Close(plan);else Review();};
+        configure.Click+=(_,_)=>{if(Read() is {Choice.Role:GameObjectRole.Trigger} plan)dialog.Close(plan with{ConfigureMechanic=true});else Review();};
         cancel.Click+=(_,_)=>dialog.Close(null);
         var artRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={art}};
         Grid.SetColumn(openArt,1);artRow.Children.Add(openArt);
-        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
+        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,amountField,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
             Child=new Grid{Children={image}}},Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}}),Field(T("GameObjectName"),name),
             Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
             exact,guidance}};
         var root=new Grid{Margin=new Thickness(10),ColumnDefinitions=new("225,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=8,RowSpacing=8};
         root.Children.Add(StudioDialog.Section(T("GameObjectRole"),picker));
         var editor=StudioDialog.Section(T("GameObjectSettings"),new ScrollViewer{Content=fields});Grid.SetColumn(editor,1);root.Children.Add(editor);
-        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply,configure}};
         Grid.SetRow(footer,1);Grid.SetColumnSpan(footer,2);root.Children.Add(footer);dialog.Content=root;
         try
         {
             Select();
             var plan=await dialog.ShowDialog<GameObjectPlan?>(this);
+            dialogClosed=true;
             if(plan is null||!Current()||!CanCreatePrototypeShape())return;
             var c=plan.Choice;
+            if(plan.Trigger?.Target is {} reviewedTarget)
+            {
+                try
+                {
+                    await ProjectService.VerifyProjectRevisionAsync(project);
+                    var currentCatalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+                    await ProjectService.VerifyProjectRevisionAsync(project);
+                    if(!Current()||!CanCreatePrototypeShape()||
+                        currentCatalog.SingleOrDefault(level=>level.SceneId==reviewedTarget.Id) is not {} latest||
+                        GamePortalTarget.From(latest)!=reviewedTarget)
+                    {SetStatus(T("GameObjectPortalStale"),warning:true);return;}
+                }
+                catch(Exception error){ReportError(T("GameObjectPortalStale"),error);return;}
+            }
             var asset=plan.Asset;
             if(plan.Import is {} reviewed)
             {
@@ -330,8 +460,13 @@ public partial class MainWindow
             }
             CreatePrototypeShape(c.Shape,project,scene,plan.Pose,firstPlayer:c.Role==GameObjectRole.Player,obstacle:c.Obstacle,goal:c.Goal,
                 galleryKind:c.Gallery,authoringPlayer:c.Role==GameObjectRole.Player,nameOverride:plan.Name,worldOverride:plan.World,
-                existingAsset:asset,existingDigest:plan.Digest,playerSetup:plan.Player,platformSetup:plan.Platform);
+                existingAsset:asset,existingDigest:plan.Digest,playerSetup:plan.Player,platformSetup:plan.Platform,triggerSetup:plan.Trigger);
+            // Only a successful creation and the explicitly requested next step can open a mechanics editor.
+            if(plan.ConfigureMechanic&&ReferenceEquals(project,_currentProject)&&_currentScene is {} created&&
+                !ReferenceEquals(scene,created)&&created.Entities.Length==scene.Entities.Length+1&&_selectedEntityId is Guid id&&
+                scene.Entities.All(e=>e.Id!=id)&&created.Entities.Any(e=>e.Id==id&&SceneBox2D.Read(e) is {IsTrigger:true,TriggerAction:0}))
+                await ShowMechanicsAsync();
         }
-        finally{image.Source=null;bitmap?.Dispose();}
+        finally{dialogClosed=true;image.Source=null;bitmap?.Dispose();bitmap=null;loadedArt=null;artDigest=null;}
     }
 }
