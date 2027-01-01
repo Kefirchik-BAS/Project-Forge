@@ -454,11 +454,13 @@ public partial class MainWindow
         // The small permanent entry point reports the current draft and does not modify it merely by opening.
         async Task<ContextMenu> OpenLevelChecklist()
         {
+            UpdateLayout();
+            var center=FirstLevelChecklistButton.TranslatePoint(new Point(FirstLevelChecklistButton.Bounds.Width/2,FirstLevelChecklistButton.Bounds.Height/2),this);
             await Until(() => FirstLevelChecklistButton.IsEffectivelyVisible &&
                 FirstLevelChecklistButton.TranslatePoint(new Point(FirstLevelChecklistButton.Bounds.Width/2,
                     FirstLevelChecklistButton.Bounds.Height/2),this) is Point levelPoint &&
                 this.InputHitTest(levelPoint) is Visual levelHit &&
-                levelHit.GetSelfAndVisualAncestors().Contains(FirstLevelChecklistButton),"First level checklist not hittable.");
+                levelHit.GetSelfAndVisualAncestors().Contains(FirstLevelChecklistButton),$"First level checklist not hittable. {WindowState} {Bounds}, {FirstLevelChecklistButton.IsEffectivelyVisible}, {center}, hit {(center is Point at?this.InputHitTest(at):null)}");
             Click(FirstLevelChecklistButton);
             await Until(()=>FirstLevelChecklistButton.ContextMenu is {IsOpen:true},"First level checklist did not open.");
             return FirstLevelChecklistButton.ContextMenu!;
@@ -649,6 +651,7 @@ public partial class MainWindow
         MoveHistory(false);if(!ReferenceEquals(withWall,_currentScene))throw new Exception("Goal compatibility fixture undo.");
         var pickupMenu=OpenGoal(pickupPoint);GoalChoice(pickupMenu,PrototypeGoalPreset.Pickup).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>_currentScene!.Entities.Length==3,"Native pickup creation failed.");
+        if(pickupMenu.IsOpen)pickupMenu.Close();
         var withPickup=_currentScene!;var pickup=withPickup.Entities.Single(item=>!withWall.Entities.Any(old=>old.Id==item.Id));
         string pickupAsset=ForgeSceneSprite2D.ReadAssetPath(pickup)??throw new Exception("Pickup missing sprite.");
         var pickupBox=SceneBox2D.Read(pickup);
@@ -659,6 +662,7 @@ public partial class MainWindow
             throw new Exception("Pickup preset was not a regular compatible trigger with exact pose and tint.");
         var finishMenu=OpenGoal(finishPoint);GoalChoice(finishMenu,PrototypeGoalPreset.Finish).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>_currentScene!.Entities.Length==4,"Native finish creation failed.");
+        if(finishMenu.IsOpen)finishMenu.Close();
         var withGame=_currentScene!;var finish=withGame.Entities.Single(item=>!withPickup.Entities.Any(old=>old.Id==item.Id));
         string finishAsset=ForgeSceneSprite2D.ReadAssetPath(finish)??throw new Exception("Finish missing sprite.");
         if(SceneBox2D.Read(finish)!=new SceneBox2D(64,64,IsTrigger:true,TriggerAction:3)||
