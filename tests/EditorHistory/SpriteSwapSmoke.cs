@@ -422,7 +422,7 @@ public partial class MainWindow
                 var search = Find<TextBox>(dialog, "BatchSpriteSearch");
                 var available = Find<ListBox>(dialog, "BatchSpriteAvailable");
                 search.Text = "alpha";
-                await Until(() => available.Items.OfType<ProjectResourceEntry>().Count() == 2, "Batch alpha search failed.");
+                await Until(() => available.Items.OfType<ProjectResourceEntry>().Select(row => row.RelativePath).SequenceEqual([second]), "Batch alpha search failed.");
                 foreach (var row in available.Items.OfType<ProjectResourceEntry>()) available.SelectedItems!.Add(row);
                 Click(Find<Button>(dialog, "BatchSpriteAdd"));
                 search.Text = "wide";
@@ -441,7 +441,9 @@ public partial class MainWindow
                 await Until(() => review.IsEnabled, "Grid review not enabled.");
                 Click(review);
                 await Until(() => review.IsEnabled && Find<Button>(dialog, "BatchSpriteApply").IsEnabled == enabled &&
-                    Find<SelectableTextBlock>(dialog, "BatchSpriteReport").Text!.Contains(expected), "Grid review did not show expected result.");
+                    (enabled
+                        ? Find<ListBox>(dialog, "BatchSpriteRows").Items.OfType<SpriteBatchRow>().Any(row => row.Asset.Entry.RelativePath == expected)
+                        : Find<SelectableTextBlock>(dialog, "BatchSpriteReport").Text!.Contains(expected)), "Grid review did not show expected result.");
             }
             async Task Finish(SpriteBatchLayoutWindow dialog, string button)
             {
@@ -454,9 +456,11 @@ public partial class MainWindow
             await Review(dialog, false, EditorLocalization.Get("BatchSpriteBounds"));
             Find<TextBox>(dialog, "BatchSpriteX").Text = "100";
             await Review(dialog, true, third);
-            var report = Find<SelectableTextBlock>(dialog, "BatchSpriteReport").Text!;
-            if (!report.Contains("alpha (2)") || !report.Contains("alpha (3)") ||
-                !report.Contains("X=26, Y=-124") || !report.Contains("X=174, Y=-124") || !report.Contains("X=26, Y=24"))
+            var reviewed = Find<ListBox>(dialog, "BatchSpriteRows").Items.OfType<SpriteBatchRow>().ToArray();
+            if (!reviewed.Select(row => row.Name).SequenceEqual(["alpha (2)", "alpha (3)", "wide"]) ||
+                !reviewed.Select(row => row.Asset.Entry.RelativePath).SequenceEqual([first, second, third]) ||
+                !reviewed.Select(row => row.Transform).SequenceEqual([
+                    new ForgeTransform2D(26, -124, 0, 1, 1), new ForgeTransform2D(174, -124, 0, 1, 1), new ForgeTransform2D(26, 24, 0, 1, 1)]))
                 throw new Exception("Reviewed names or exact grid positions are wrong.");
             await Task.Delay(100); CaptureTestWindow(dialog, "resource-batch-grid-review");
             // Direct click after raw input change must not publish the prior reviewed layout.
