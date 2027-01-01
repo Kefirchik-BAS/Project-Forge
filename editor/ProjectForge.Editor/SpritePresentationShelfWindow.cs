@@ -61,7 +61,7 @@ internal sealed class SpritePresentationShelfWindow : Window
                 View("SpriteShelfBefore",_before),View("SpriteShelfAfter",_after)}})}};
         Content=StudioAssetCatalog.Build(this,Title,new TextBlock{Text=EditorLocalization.Format("SpriteShelfDialogHelp",objectName),TextWrapping=TextWrapping.Wrap},
             _search,filters,_list,_count,_selected,right,actions,"StudioSpriteShelf");
-        _list.SelectionChanged+=(_,_)=>Render();_search.TextChanged+=(_,_)=>Refresh();
+        _list.SelectionChanged+=(_,_)=>Render();_search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Refresh();};
         _filter.SelectionChanged+=(_,_)=>Refresh();
         _cameraX.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)Render();};
         _cameraY.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)Render();};

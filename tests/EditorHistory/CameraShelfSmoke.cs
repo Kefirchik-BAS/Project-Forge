@@ -52,7 +52,7 @@ public partial class MainWindow
         dialog=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="CameraShelfWindow");
         Find<TextBox>(dialog,"CameraShelfSearch").Text="look-right";
         var apply=Find<Button>(dialog,"CameraShelfUse");
-        await Until(()=>apply.IsEnabled,"Camera ready selection unavailable");
+        await Until(()=>apply.IsEnabled&&Find<ListBox>(dialog,"CameraShelfList").SelectedItem is CameraTrackingPresets.Entry {Id:"look-right"},"Camera ready selection unavailable");
         Click(apply);
         await Until(()=>!dialog.IsVisible&&ReadCameraDraft(out var chosen)&&chosen.OffsetX==160,"Camera profile did not fill draft");
         if(!raw.Skip(5).SequenceEqual(CameraShelfRaw().Skip(5))||CamLimited.IsChecked!=true||

@@ -85,7 +85,7 @@ internal sealed class CameraTrackingShelfWindow : Window
             var prior=draft is {} d?CameraTrackingPresets.Sample(d,origin,viewport,zoom,_path.SelectedIndex):null;
             PaintBoth(prior,chosen,viewport,zoom,(int)Math.Round(_time.Value));
         }
-        _list.SelectionChanged+=(_,_)=>Render();_search.TextChanged+=(_,_)=>Refresh();
+        _list.SelectionChanged+=(_,_)=>Render();_search.PropertyChanged+=(_,change)=>{if(change.Property==TextBox.TextProperty)Refresh();};
         _filter.SelectionChanged+=(_,_)=>Refresh();_path.SelectionChanged+=(_,_)=>Render();
         _time.PropertyChanged+=(_,e)=>{if(e.Property==Slider.ValueProperty)Render();};
         favorite.Click+=(_,_)=>{if(_list.SelectedItem is CameraTrackingPresets.Entry p&&Rows().Contains(p)){ReadyMediaBookmarks.Camera.Toggle(p.Id);Refresh();}};
