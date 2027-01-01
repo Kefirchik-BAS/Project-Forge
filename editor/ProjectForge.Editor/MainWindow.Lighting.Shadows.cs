@@ -81,17 +81,19 @@ public partial class MainWindow
         {
             var bitmap=GetSpriteBitmap(asset);
             var region=SceneSpriteRegion.Displayed(entity);
-            if(SceneSpriteRegion.Pixels(bitmap,region) is not {} pixels)return;
-            var size=SpritePreviewGeometry.BaseSize(pixels);
+            if(!SceneSpriteRegion.Pixels(bitmap,region).HasValue)return;
             var appearance=SceneSpritePresentation.Read(entity)??SceneSpritePresentation.Default;
             double radians=pose.RotationDegrees%360*Math.PI/180, cos=Math.Cos(radians),sin=Math.Sin(radians);
-            var camera=new Point(-_cameraOffset.X/_cameraZoom,-_cameraOffset.Y/_cameraZoom);
-            var position=appearance.Position(pose,camera);
+            // The authoring viewport intentionally displays sprites at their authored transform, not
+            // runtime parallax positions. Match its clamped marker and actual image inset (border and margin).
+            var marker=MarkerSize(entity,pose);
+            double width=Math.Max(0,marker.Width-8),height=Math.Max(0,marker.Height-8);
+            if(width<=0||height<=0)return;
+            Point center=ScreenCenter(pose);
             Point Project(double u,double v)
             {
-                double x=(u-.5)*size.Width*pose.ScaleX,y=(v-.5)*size.Height*pose.ScaleY;
-                return new(SceneCanvas.Bounds.Width/2+_cameraOffset.X+(position.X+x*cos-y*sin)*_cameraZoom,
-                    SceneCanvas.Bounds.Height/2+_cameraOffset.Y+(position.Y+x*sin+y*cos)*_cameraZoom);
+                double x=(u-.5)*width,y=(v-.5)*height;
+                return new(center.X+x*cos-y*sin,center.Y+x*sin+y*cos);
             }
             if(_spriteShadowGuide.Create(bitmap!,region,local.Quality,appearance,Project) is {} geometry)
                 SceneCanvas.Children.Add(SpriteShadowGuide.Visual(geometry,new SolidColorBrush(Color.Parse("#D9AFFC")),
