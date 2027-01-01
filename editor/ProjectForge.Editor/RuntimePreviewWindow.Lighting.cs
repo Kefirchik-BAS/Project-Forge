@@ -107,7 +107,7 @@ internal sealed partial class RuntimePreviewWindow
         if (ReferenceEquals(pixels, _nativeLightPixels) && _nativeLightTexture != 0) return _nativeLightTexture;
         if (_textureBytes + 2L * pixels.Length > 256L * 1024 * 1024)
             throw new InvalidOperationException("GPU preview texture budget exceeded by the light mask.");
-        ulong next = _runtimeService.UploadSprite(_lightMap.PixelWidth, _lightMap.PixelHeight, pixels);
+        ulong next = _runtimeService.UploadSprite((uint)_lightMap.PixelWidth, (uint)_lightMap.PixelHeight, pixels);
         try
         {
             if (_nativeLightTexture != 0) _runtimeService.ReleaseSpriteTexture(_nativeLightTexture);
