@@ -16,9 +16,9 @@ public partial class MainWindow
         static T Find<T>(Window w,string name)where T:Control=>w.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         static async Task Until(Func<bool> done,string error)
         {for(int i=0;i<250&&!done();i++)await Task.Delay(20);if(!done())throw new Exception(error);}
-        if(ParticleEmitterPresets.All.Count!=12||ParticleEmitterPresets.All.Any(p=>!p.Settings.IsValid)||
-            ParticleEmitterPresets.All.Select(p=>p.Id).Distinct().Count()!=12||
-            ParticleEmitterPresets.All.Select(p=>p.Settings).Distinct().Count()!=12)
+        if(ParticleEmitterPresets.All.Count!=14||ParticleEmitterPresets.All.Any(p=>!p.Settings.IsValid)||
+            ParticleEmitterPresets.All.Select(p=>p.Id).Distinct().Count()!=14||
+            ParticleEmitterPresets.All.Select(p=>p.Settings).Distinct().Count()!=14)
             throw new Exception("Invalid or duplicated particle preset.");
         var original=ParticleEmitterSettings.Default with{Rate=17,Shape=ParticleShape.Circle,EndSize=9,EndRgb=0xE2B8A0};
         var dialog=new ParticleEmitterWindow(original);

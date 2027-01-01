@@ -24,6 +24,8 @@ internal static class ParticleEmitterPresets
         new("snow",new(30,150,30,90,90,35,4,0xF4FCFF,2,0xBDE6FF,ParticleShape.Circle)),
         new("magic",new(40,100,75,0,360,0,5,0x9671FF,2,0xF3ABFF,ParticleShape.Diamond)),
         new("rain",new(50,70,130,90,12,70,3,0x70B9EF,2,0xBCE7FF,ParticleShape.Circle)),
+        new("fire",new(76,54,78,-90,42,-55,16,0xFFF29A,2,0xEE3C12,ParticleShape.Circle)),
+        new("explosion",new(0,42,255,0,360,90,18,0xFFF1B0,2,0xC83212,ParticleShape.Circle)),
         new("bubbles",new(18,125,50,-90,40,-5,8,0x91DCFF,14,0xC5F6FF,ParticleShape.Circle))
     });
 }

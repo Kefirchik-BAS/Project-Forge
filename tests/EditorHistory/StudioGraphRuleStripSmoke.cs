@@ -16,6 +16,61 @@ public partial class MainWindow
     {
         var project=await _projectService.CreateAsync(root.FullName,"Studio variable focus");
         var scene=await _projectService.LoadMainSceneAsync(project);
+        // Exercise the same conversation compiler used by the board, including session gating and one-step undo.
+        var talk=new SceneGraphDraft(MessageGraph("Conversation"),[]);
+        var originalTalk=GraphJson.Serialize(talk.Document);
+        var plan=new DialoguePlan{Condition="Quest.Enabled"};
+        plan.Pages[0].Line="Привет";
+        plan.Pages[0].Answers[0].Next=2;
+        plan.Pages[0].Answers[0].Actions.Add(new(){Key="Coins",Operation="add",Amount=3});
+        plan.Pages[0].Answers.Add(new(){Text="Нет"});
+        plan.Pages.Add(new(){Line="Спасибо"});
+        var loadedTalk=System.Text.Json.JsonSerializer.Deserialize<DialoguePlan>(System.Text.Json.JsonSerializer.Serialize(plan))!;
+        var board=new DialogueBoardWindow(_=>{},loadedTalk);
+        var boardTask=board.ShowDialog<DialoguePlan?>(this);
+        try
+        {
+            await Task.Delay(130);board.UpdateLayout();
+            if(!board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any()||
+               !board.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Text=="Привет"))
+                throw new Exception("Dialogue cards or response connections missing.");
+            CaptureTestWindow(board,"studio-graph-dialogue-board");
+        }
+        finally{board.Close();await boardTask;}
+        var screenHost=new HudEditorWindow(ProjectForge.GameUI.HudDocument.Empty);
+        var screenTask=screenHost.ShowDialog<ProjectForge.GameUI.HudDocument?>(this);
+        try
+        {
+            await Task.Delay(100);
+            static T ScreenControl<T>(Window w,string name) where T:Control =>
+                w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            ScreenControl<Button>(screenHost,"HudScreensButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            var manager=screenHost.OwnedWindows.Single(w=>w.Name=="HudScreenManager");
+            ScreenControl<ComboBox>(manager,"HudScreenTemplate").SelectedIndex=1;
+            ScreenControl<TextBox>(manager,"HudScreenKey").Text="UI.Open";
+            CaptureTestWindow(manager,"studio-graph-hud-screens");
+            ScreenControl<Button>(manager,"HudScreenEdit").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(150);
+            var menuEditor=manager.OwnedWindows.OfType<HudEditorWindow>().Single();
+            if(ScreenControl<ListBox>(menuEditor,"HudElementList").ItemCount!=3)
+                throw new Exception("Main menu did not open with three independent items.");
+            CaptureTestWindow(menuEditor,"studio-graph-hud-menu");
+            menuEditor.Close();manager.Close();
+        }
+        finally{screenHost.Close();await screenTask;}
+        talk.InsertDialogue(loadedTalk);
+        var session=new GraphSessionState();
+        var runtime=talk.Compile().Instantiate(session:session);
+        runtime.Start();
+        if(runtime.KeyChanged("E",true,256).Message?.Contains("Привет")==true||
+           !session.TryWrite("Quest.Enabled",1)||runtime.KeyChanged("E",true,256).Message?.Contains("Привет")!=true||
+           runtime.KeyChanged("1",true,256).Message?.Contains("Спасибо")!=true||session.Read("Coins")!=3)
+            throw new Exception("Dialogue activation, branch or consequence failed.");
+        runtime.KeyChanged("1",true,256);runtime.KeyChanged("1",true,256);
+        if(session.Read("Coins")!=3)throw new Exception("Inactive reply repeated an action.");
+        talk.Undo(false);
+        if(!originalTalk.SequenceEqual(GraphJson.Serialize(talk.Document)))throw new Exception("Dialogue undo lost the original graph.");
         var draft=new SceneGraphDraft(MessageGraph("Variable focus"),[]);
         var start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         var message=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Message).Id;

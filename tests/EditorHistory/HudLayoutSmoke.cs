@@ -10,6 +10,10 @@ internal static class HudLayoutSmoke
         var center = item with { Id = Guid.NewGuid(), Anchor = HudAnchor.Center, OffsetX = -20, OffsetY = 15 };
         var bottom = item with { Id = Guid.NewGuid(), Anchor = HudAnchor.BottomLeft, OffsetX = 960, OffsetY = 540 };
         var document = new HudDocument { Version = 1, Texts = [item, center, bottom] };
+        var grouped=document with { Texts=[item with {Screen="Inventory",ShowKey="UI.Open",ShowValue=2}] };
+        HudLayout.Validate(grouped);
+        if(System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(grouped))!.Texts[0]!=grouped.Texts[0])
+            throw new Exception("HUD screen did not survive serialization.");
         var reference = HudLayout.Arrange(document, 960, 540);
         if (reference.Length != 3 || reference[0].X != 788 || reference[0].Y != 20 ||
             reference[1].X != 380 || reference[1].Y != 265 || reference[2].X != 800 || reference[2].Y != 0)

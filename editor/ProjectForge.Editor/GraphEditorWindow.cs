@@ -378,6 +378,17 @@ internal sealed partial class GraphEditorWindow : Window
         });
         studioSettings.Name="StudioConfigure";
         ToolTip.SetTip(studioSettings,T("GraphWorkspaceSettings"));
+        toolbar.Children.Add(MakeButton("DialogueBoard", async () =>
+        {
+            var original=_draft.Document;
+            Guid entry=default;
+            var board=new DialogueBoardWindow(plan=>{
+                if(!ReferenceEquals(original,_draft.Document))throw new InvalidOperationException(T("GraphVariableDropStale"));
+                entry=_draft.InsertDialogue(plan);
+            });
+            if(await board.ShowDialog<DialoguePlan?>(this) is null)return;
+            _selected=entry;_groupNodes.Clear();Refresh();FocusNode(entry);
+        }));
         toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
         {
             var recipeSource=_draft.Document;
