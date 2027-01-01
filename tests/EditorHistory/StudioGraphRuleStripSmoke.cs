@@ -961,8 +961,9 @@ public partial class MainWindow
             }
             GraphNode ReadCard(Guid id)=>targetWindow.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==id);
             CardCommand(linkedDoor,"CardToggleFlag");
-            if(!ReadCard(linkedDoor).Properties["visible"].GetBoolean()||SceneGraphDraft.ReadId(ReadCard(linkedDoor),"entity_id")!=door.Id)
-                throw new Exception("Visibility toggle changed the target.");
+            if(ReadCard(linkedDoor).Properties["visible"].GetBoolean()==visualDraft.Find(linkedDoor)!.Properties["visible"].GetBoolean()||
+                SceneGraphDraft.ReadId(ReadCard(linkedDoor),"entity_id")!=door.Id)
+                throw new Exception("Visibility did not invert or changed the target.");
             UndoCard();
             CardCommand(timer,"CardToggleFlag");
             if(ReadCard(timer).Properties["repeat"].GetBoolean()||ReadCard(timer).Properties["interval_ticks"].GetInt32()!=2)
