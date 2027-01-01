@@ -18,6 +18,10 @@ internal sealed class ReadyMediaBookmarks
     internal static ReadyMediaBookmarks Particle=>Particles.Value;
     internal static ReadyMediaBookmarks Sound=>Sounds.Value;
     internal static ReadyMediaBookmarks Animation=>Animations.Value;
+    private static readonly Lazy<ReadyMediaBookmarks> SpritePresentations=new(()=>new("SpritePresentations",SpritePresentationPresets.All.Select(e=>e.Id)));
+    internal static ReadyMediaBookmarks SpritePresentation=>SpritePresentations.Value;
+    private static readonly Lazy<ReadyMediaBookmarks> Cameras=new(()=>new("Camera",CameraTrackingPresets.All.Select(e=>e.Id)));
+    internal static ReadyMediaBookmarks Camera=>Cameras.Value;
 
     /// <summary>Read only exact current catalog IDs; stale or malformed preferences cannot produce a resource path.</summary>
     private ReadyMediaBookmarks(string category,IEnumerable<string> allowed)

@@ -44,6 +44,8 @@ jobs:
       studio_graph: ${{ steps.scope.outputs.studio_graph }}
       studio_hud: ${{ steps.scope.outputs.studio_hud }}
       studio_presets: ${{ steps.scope.outputs.studio_presets }}
+      studio_camera: ${{ steps.scope.outputs.studio_camera }}
+      studio_sprite: ${{ steps.scope.outputs.studio_sprite }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,7 +82,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -186,6 +188,63 @@ jobs:
             out/editor-views/studio-particle-emitter.png
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Реальное окно готовых профилей камеры
+        id: studio_camera
+        if: needs.quick.outputs.studio_camera == 'true'
+        shell: pwsh
+        run: |
+          $env:FORGE_WINDOW_PART = 'studio-camera'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-camera.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-camera.err"
+          if (!$p.WaitForExit(150000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/studio-camera.out" -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/studio-camera.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки профилей камеры'
+          }
+          Get-Content "$env:RUNNER_TEMP/studio-camera.out" -Tail 40
+          Get-Content "$env:RUNNER_TEMP/studio-camera.err"
+          if ($p.ExitCode -ne 0) { throw "Сбой проверки профилей камеры ($($p.ExitCode))" }
+      - name: Снимок готовых профилей камеры
+        if: always() && needs.quick.outputs.studio_camera == 'true' && steps.studio_camera.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-studio-camera-${{ github.run_number }}
+          path: |
+            out/editor-views/studio-camera-ready-shelf.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Реальное окно готовых настроек спрайта
+        id: studio_sprite
+        if: needs.quick.outputs.studio_sprite == 'true'
+        shell: pwsh
+        run: |
+          $env:FORGE_WINDOW_PART = 'studio-sprite'
+          $env:FORGE_CAPTURE_WINDOWS = '1'
+          $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-sprite.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-sprite.err"
+          if (!$p.WaitForExit(150000)) {
+            $p.Kill()
+            $p.WaitForExit()
+            Get-Content "$env:RUNNER_TEMP/studio-sprite.out" -Tail 40 -ErrorAction SilentlyContinue
+            Get-Content "$env:RUNNER_TEMP/studio-sprite.err" -ErrorAction SilentlyContinue
+            throw 'Превышено время проверки настроек спрайта'
+          }
+          Get-Content "$env:RUNNER_TEMP/studio-sprite.out" -Tail 40
+          Get-Content "$env:RUNNER_TEMP/studio-sprite.err"
+          if ($p.ExitCode -ne 0) { throw "Сбой проверки настроек спрайта ($($p.ExitCode))" }
+      - name: Снимок готовых настроек спрайта
+        if: always() && needs.quick.outputs.studio_sprite == 'true' && steps.studio_sprite.outcome != 'skipped'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-studio-sprite-${{ github.run_number }}
+          path: |
+            out/editor-views/studio-sprite-presentation-shelf.png
+          if-no-files-found: warn
+          retention-days: 7
+
 
   windows-recipes:
     if: github.event_name != 'pull_request'
