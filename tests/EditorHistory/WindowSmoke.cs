@@ -4925,7 +4925,8 @@ public partial class MainWindow
         await _projectService.SaveSceneAsync(project, secondary);
 
         var source = MessageGraph("Other scene graph");
-        var node = source.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Message);
+        // Missing event output is still invalid; an action can end without an explicit End.
+        var node = source.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start);
         var broken = source with
         {
             Nodes = source.Nodes.Select(n => n.Id == node.Id ? n with { Position = new() { X = 1800, Y = 100 } } : n).ToArray(),
