@@ -25254,7 +25254,11 @@ public partial class MainWindow
             }
             if (Environment.GetEnvironmentVariable("FORGE_WINDOW_PART") == "studio-graph")
             {
-                await TraceSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync),()=>VerifyStudioGraphRuleStripAsync(root));
+                bool valuesOnly=Environment.GetEnvironmentVariable("FORGE_STUDIO_GRAPH_VALUES")=="true";
+                if(valuesOnly)
+                    await TraceSmokeStageAsync(nameof(VerifyFocusedGraphNodeValuesAsync),()=>VerifyFocusedGraphNodeValuesAsync(root));
+                if(!valuesOnly||Environment.GetEnvironmentVariable("FORGE_STUDIO_GRAPH")=="true"||Environment.GetEnvironmentVariable("FORGE_STUDIO_HUD")=="true")
+                    await TraceSmokeStageAsync(nameof(VerifyStudioGraphRuleStripAsync),()=>VerifyStudioGraphRuleStripAsync(root));
                 result=0;
                 return;
             }

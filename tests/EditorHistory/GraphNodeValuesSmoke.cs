@@ -132,6 +132,12 @@ public partial class MainWindow
         await VerifyObjectScriptPackageUiAsync(root);
         await VerifyObjectPairRuleUiAsync(root);
         await VerifyParameterRuleRecipeUiAsync(root);
+        await VerifyFocusedGraphNodeValuesAsync(root,includeHud:true);
+    }
+
+    /// <summary>Focused F5 value debugger scenario, without unrelated recipe or catalog windows.</summary>
+    private async Task VerifyFocusedGraphNodeValuesAsync(DirectoryInfo root,bool includeHud=false)
+    {
         var dense = SceneGraphDraft.Create("Bounded node values", []);
         var variable = dense.AddVariable("Accumulated", 0);
         var previous = dense.Document.Nodes.Single(n => n.NodeTypeId == GraphNodeTypes.Start).Id;
@@ -197,7 +203,7 @@ public partial class MainWindow
         var project = await _projectService.CreateAsync(root.FullName, "Graph node values");
         var scene = await _projectService.LoadMainSceneAsync(project);
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
-        VerifyHudInitialWorld(directory);
+        if(includeHud)VerifyHudInitialWorld(directory);
         var draft = SceneGraphDraft.Create("F5 values", []);
         var count = draft.AddVariable("Counter", 0);
         var timer = draft.AddNode(GraphNodeTypes.Timer, 0, 250); draft.SetProperties(timer, "", null, 1, repeat: true);
@@ -339,6 +345,7 @@ public partial class MainWindow
             if(last.Value.Operand!=1||last.Value.EventEntryId!=timer||last.Value.EventOwnerId.HasValue||
                 !(report.Text??"").Contains(EditorLocalization.Get("GraphNodeValueOwnerScene")))
                 throw new Exception("Latest input or scene owner not shown");
+            CaptureTestWindow(preview,"graph-node-values-latest");
             // Key A contains no observed integer nodes; it must not discard the timer's actual value.
             world.SetPreviewFocus(true);
             if(!world.SetGraphKey("A",true))throw new Exception("Latest-value fixture could not queue key");
