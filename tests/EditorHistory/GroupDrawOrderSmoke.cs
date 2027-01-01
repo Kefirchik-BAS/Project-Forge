@@ -135,7 +135,7 @@ public partial class MainWindow
             SceneMaterials.Read(newA)!=material.Id||!newA.Components.Select(c=>c.TypeId).SequenceEqual(oldA.Components.Select(c=>c.TypeId))||
             !newA.Components.Where(x=>x.TypeId!=SceneSpritePresentation.TypeId).SequenceEqual(oldA.Components.Where(x=>x.TypeId!=SceneSpritePresentation.TypeId))||
             newA.Components.Single(x=>x.TypeId==SceneSpritePresentation.TypeId).SchemaVersion!=oldA.Components.Single(x=>x.TypeId==SceneSpritePresentation.TypeId).SchemaVersion||
-            !_currentScene.Entities.Select(e=>e.Id).SequenceEqual(before.Entities.Select(e=>e.Id))||
+            !applied.Entities.Select(e=>e.Id).SequenceEqual(before.Entities.Select(e=>e.Id))||
             !ReferenceEquals(Entity(c.Id),before.Entities.Single(e=>e.Id==c.Id))||!ReferenceEquals(Entity(h.Id),before.Entities.Single(e=>e.Id==h.Id))||
             !SelectedIds().SequenceEqual(selection)||!UndoMenu.IsEnabled||!HasChanges||
             !File.ReadAllBytes(project.ProjectFilePath).SequenceEqual(manifest)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
