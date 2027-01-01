@@ -90,12 +90,20 @@ internal sealed class SessionDefaultsWindow : Window
             refreshing=true;keyInput.Text=entry.Key;valueInput.Text=(entry.Value??0).ToString(CultureInfo.InvariantCulture);refreshing=false;pendingInput=false;Review();
         };
         search.TextChanged+=(_,_)=>Refresh(keyInput.Text);
-        keyInput.TextChanged+=(_,_)=>{if(!refreshing)pendingInput=true;Review();};valueInput.TextChanged+=(_,_)=>{if(!refreshing)pendingInput=true;Review();};
+        // TextChanged may be posted to the dispatcher. Validate synchronously when the text property changes,
+        // so an immediate Apply/Save cannot use a stale enabled state or lose pending text.
+        void InputChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
+        {
+            if(args.Property!=TextBox.TextProperty)return;
+            if(!refreshing)pendingInput=true;
+            Review();
+        }
+        keyInput.PropertyChanged+=InputChanged;valueInput.PropertyChanged+=InputChanged;
         create.Click+=(_,_)=>{list.SelectedIndex=-1;keyInput.Text="";valueInput.Text="0";pendingInput=false;keyInput.Focus();Review();};
         set.Click+=(_,_)=>{if(!Candidate(out var key,out int value))return;draft[key]=value;pendingInput=false;Refresh(key);};
         remove.Click+=(_,_)=>{string key=keyInput.Text??"";if(!draft.Remove(key))return;
             keyInput.Text="";valueInput.Text="0";pendingInput=false;Refresh(null);};
-        save.Click+=(_,_)=>{if(!save.IsEnabled)return;var rows=Snapshot();ForgeSessionDefaults.Validate(rows);Close(rows);};
+        save.Click+=(_,_)=>{Review();if(!save.IsEnabled)return;var rows=Snapshot();ForgeSessionDefaults.Validate(rows);Close(rows);};
         cancel.Click+=(_,_)=>Close(null);
         Refresh(null);Opened+=(_,_)=>search.Focus();
     }

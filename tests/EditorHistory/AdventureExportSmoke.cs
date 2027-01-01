@@ -97,12 +97,13 @@ public partial class MainWindow
             ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=entry.Key;
             ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text=entry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var set=ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet");
-            if(!set.IsEnabled)throw new Exception("Public initial value not available.");
+            await Until(()=>set.IsEnabled,"Public initial value not available: "+entry.Key);
+            if(ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave").IsEnabled)throw new Exception("Unstaged input allowed saving.");
             set.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         await Task.Delay(150);CaptureTestWindow(defaultsWindow,"game-session-defaults");
         ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Until(()=>_currentProject?.SessionDefaults?.SequenceEqual(initialDefaults)==true,"Initial values were not saved by Studio.");
+        await Until(()=>!_switching&&_currentProject?.SessionDefaults?.SequenceEqual(initialDefaults)==true,"Initial values were not saved by Studio.");
         project=_currentProject!;
         if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults?.SequenceEqual(initialDefaults)!=true)
             throw new Exception("Initial values did not round-trip by exact case-sensitive key.");
@@ -113,6 +114,7 @@ public partial class MainWindow
         defaultsWindow=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow");
         ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=initialKey;
         ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text="99";
+        await Until(()=>ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet").IsEnabled,"Edited initial value not available");
         ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         ControlNamed<Button>(defaultsWindow,"SessionDefaultsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(()=>!defaultsWindow.IsVisible&&!_switching,"Cancel initial resources");
