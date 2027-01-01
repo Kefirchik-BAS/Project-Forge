@@ -36,11 +36,12 @@ internal static class StudioVariableUsage
     }
 
     /// <summary>Index exact UUIDs in document order, merging multiple roles on one card.</summary>
-    internal static Dictionary<Guid,StudioVariableAccess> Read(GraphDocument document,Guid variable)
+    internal static Dictionary<Guid,StudioVariableAccess> Read(GraphDocument document,Guid variable,Func<Guid,bool>? inScope=null)
     {
         var result=new Dictionary<Guid,StudioVariableAccess>();
         foreach(var node in document.Nodes)
         {
+            if(inScope is not null&&!inScope(node.Id))continue;
             var access=StudioVariableAccess.None;
             foreach(var reference in SceneGraphDraft.VariableReferences(node))
                 if(reference.Id==variable)access|=Access(node,reference.Field);
@@ -69,6 +70,7 @@ internal static class StudioVariableUsage
 internal sealed partial class GraphEditorWindow
 {
     private Guid? _variableFocusId;
+    private Guid? _variableFocusOwner;
     private GraphDocument? _variableFocusSource;
     private Dictionary<Guid,StudioVariableAccess> _variableFocusRows=[];
     private bool _variableFocusPainted;
@@ -123,20 +125,51 @@ internal sealed partial class GraphEditorWindow
         return new StackPanel{Spacing=5,Children={_variableFocusPin,_variableFocusDetails}};
     }
 
-    /// <summary>Switch from execution-path highlighting to variable references, without editing the graph.</summary>
-    private void PinVariableFocus(Guid id)
+    /// <summary>Resolve an exact declaration. A private parameter belongs only to its declared function, never the caller.</summary>
+    private (string Name,string Type,string? Scope)? ResolveVariableFocus(Guid id,Guid? owner)
     {
-        if(!_draft.Document.Variables.Any(v=>v.Id==id))return;
+        if(owner is null)
+        {
+            var globals=_draft.Document.Variables.Where(v=>v.Id==id).Take(2).ToArray();
+            return globals.Length==1?(globals[0].Name,globals[0].DataType,null):null;
+        }
+        var functions=_draft.LocalFunctions().Where(f=>f.Id==owner).Take(2).ToArray();
+        if(functions.Length!=1||_draft.Document.Variables.Any(v=>v.Id==id))return null;
+        var function=functions[0];
+        if(_draft.FunctionScope(function.EntryNodeId)?.Id!=owner)return null;
+        var parameters=function.Inputs.Select(p=>(Parameter:p,Kind:T("GraphFunctionInput")))
+            .Concat(function.Outputs.Select(p=>(Parameter:p,Kind:T("GraphFunctionOutput"))))
+            .Where(p=>p.Parameter.Id==id).Take(2).ToArray();
+        if(parameters.Length!=1)return null;
+        return (parameters[0].Parameter.Name,"Int32",function.Name+" · "+parameters[0].Kind);
+    }
+
+    /// <summary>Switch from execution-path highlighting to variable references, without editing the graph.</summary>
+    private void PinVariableFocus(Guid id,Guid? owner=null)
+    {
+        if(ResolveVariableFocus(id,owner) is null)return;
         _flowRoot=null;_flowSource=null;_flowPath=null;
-        _variableFocusId=id;_variableFocusSource=null;
+        _variableFocusId=id;_variableFocusOwner=owner;_variableFocusSource=null;
         _variableFocusFilter.SelectedIndex=0;
         RefreshWireFocus();
+    }
+
+    /// <summary>Reveal the exact private declaration overlay from either its entry or a reference in the body.</summary>
+    private void PinFunctionVariableFocus(Guid id,Guid owner)
+    {
+        if(ResolveVariableFocus(id,owner) is null)return;
+        ShowGraphSidebar(GraphSidebarSection.Data);PinVariableFocus(id,owner);
+        Avalonia.Threading.Dispatcher.UIThread.Post(()=>
+        {
+            if(IsVisible&&_variableFocusId==id&&_variableFocusOwner==owner&&_variableFocusDetails.IsEffectivelyVisible)
+                _variableFocusInfo.BringIntoView();
+        },Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Clear the overlay only, retaining the graph selection and all authored values.</summary>
     private void ClearVariableFocus()
     {
-        _variableFocusId=null;_variableFocusSource=null;_variableFocusRows.Clear();
+        _variableFocusId=null;_variableFocusOwner=null;_variableFocusSource=null;_variableFocusRows.Clear();
         RefreshWireFocus();
     }
 
@@ -157,10 +190,10 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Refresh by immutable draft identity, restoring ordinary card colors when the pin is removed.</summary>
     private void RefreshVariableFocus()
     {
-        var variable=_variableFocusId is Guid id?_draft.Document.Variables.FirstOrDefault(v=>v.Id==id):null;
-        if(variable is null)
+        var declaration=_variableFocusId is Guid id?ResolveVariableFocus(id,_variableFocusOwner):null;
+        if(declaration is not {} variable)
         {
-            _variableFocusId=null;_variableFocusSource=null;_variableFocusRows.Clear();
+            _variableFocusId=null;_variableFocusOwner=null;_variableFocusSource=null;_variableFocusRows.Clear();
             _variableFocusDetails.IsVisible=false;
             if(_variableFocusPainted)foreach(var card in _cards.Values)card.Background=NormalDataCard;
             _variableFocusPainted=false;
@@ -169,7 +202,9 @@ internal sealed partial class GraphEditorWindow
         if(!ReferenceEquals(_variableFocusSource,_draft.Document))
         {
             _variableFocusSource=_draft.Document;
-            _variableFocusRows=StudioVariableUsage.Read(_draft.Document,variable.Id);
+            var owner=_variableFocusOwner;
+            _variableFocusRows=StudioVariableUsage.Read(_draft.Document,_variableFocusId!.Value,
+                owner is Guid function?node=>_draft.FunctionScope(node)?.Id==function:null);
         }
         var filter=_variableFocusFilter.SelectedIndex;
         var ids=FocusedVariableCards();
@@ -186,9 +221,9 @@ internal sealed partial class GraphEditorWindow
             card.Opacity=match||_selected==node||_groupNodes.Contains(node)?1:.39;
         }
         _variableFocusDetails.IsVisible=true;
-        _variableFocusInfo.Text=variable.Name+" · "+variable.DataType+"\n"+
+        _variableFocusInfo.Text=variable.Name+" · "+variable.Type+"\n"+(variable.Scope is null?"":variable.Scope+"\n")+
             EditorLocalization.Format("GraphDataFocusCount",ids.Length,_variableFocusRows.Count);
-        ToolTip.SetTip(_variableFocusInfo,variable.Id.ToString("D")+"\n"+T("GraphDataFocusHelp"));
+        ToolTip.SetTip(_variableFocusInfo,_variableFocusId!.Value.ToString("D")+"\n"+(variable.Scope is null?"":variable.Scope+"\n")+T("GraphDataFocusHelp"));
         _variableFocusFit.IsEnabled=_variableFocusPrevious.IsEnabled=_variableFocusNext.IsEnabled=ids.Length>0;
         _flowButton.IsEnabled=true;
         _flowButton.Content=T("GraphDataFocusToolbar")+" · "+ids.Length;
