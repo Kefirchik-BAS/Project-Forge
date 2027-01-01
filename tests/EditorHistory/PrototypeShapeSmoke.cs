@@ -745,9 +745,9 @@ public partial class MainWindow
         CaptureTestWindow(gameObjectWizard,"prototype-game-object-wizard");
         Click(Wizard<Button>(gameObjectWizard,"GameObjectCreate"));
         await Until(()=>!gameObjectWizard.IsVisible&&_currentScene!.Entities.Length==5,"Configured object was not created.");
-        var custom=_currentScene!.Entities.Single(e=>e.Name=="Custom solid");
-        if(ForgeSceneTransform2D.Read(custom)!=new ForgeTransform2D(333,-444,0,1.5,.75)||
-            SceneBox2D.Read(custom)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(custom)!="Assets/Sprites/existing.png"||
+        var customSolid=_currentScene!.Entities.Single(e=>e.Name=="Custom solid");
+        if(ForgeSceneTransform2D.Read(customSolid)!=new ForgeTransform2D(333,-444,0,1.5,.75)||
+            SceneBox2D.Read(customSolid)!=new SceneBox2D(64,64)||ForgeSceneSprite2D.ReadAssetPath(customSolid)!="Assets/Sprites/existing.png"||
             !Images().SequenceEqual(preWizardAssets)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes)||
             !ReferenceEquals(withGame.Settings,_currentScene.Settings)||
             withGame.Entities.Any(e=>!ReferenceEquals(e,_currentScene.Entities.Single(n=>n.Id==e.Id))))
