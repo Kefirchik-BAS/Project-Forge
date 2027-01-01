@@ -11,9 +11,96 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Exercise the new layout shelf with real selection, preview, cancellation and a single local undo.</summary>
+    private async Task VerifyHudReadyLayoutShelfAsync(DirectoryInfo root)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Find<T>(Control parent,string name) where T:Control=>
+            parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static HudText[] Elements(HudDocument doc)=>doc.Texts.Concat(doc.Images).Concat(doc.Meters).Concat(doc.Buttons).ToArray();
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<200;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var a=new HudText{Id=Guid.NewGuid(),Text="Очки",Anchor=HudAnchor.TopLeft,OffsetX=70,OffsetY=60,
+            Width=100,Height=50,FontSize=16,Color="#FFDD88"};
+        var b=new HudButton{Id=Guid.NewGuid(),Text="Инвентарь",Anchor=HudAnchor.TopRight,OffsetX=200,OffsetY=150,
+            Width=130,Height=42,FontSize=16,Color="#FFFFFF",Background="#405A78",Rotation=12};
+        var c=new HudMeter{Id=Guid.NewGuid(),Text="Здоровье: ",Anchor=HudAnchor.Center,OffsetX=35,OffsetY=-110,
+            Width=100,Height=45,FontSize=14,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.Health},
+            Minimum=0,Maximum=100,Fill="#397E6D",Background="#263142"};
+        var independent=a with{Id=Guid.NewGuid(),Text="Не выбрано",Anchor=HudAnchor.BottomLeft,OffsetX=20,OffsetY=20};
+        var original=HudDocument.Empty with{Texts=[a,independent],Buttons=[b],Meters=[c]};
+        HashSet<Guid> group=[a.Id,b.Id,c.Id];
+        var presets=HudGroupLayoutPresets.Presets();
+        if(presets.Length!=12||presets.Select(p=>p.Key).Distinct().Count()!=12)throw new Exception("HUD layout shelf lost presets.");
+        var preset=presets.Single(p=>p.Key=="HudArrangeCenterGrid2");
+        var expected=HudGroupLayoutPresets.Arrange(original,group,preset,12,0);
+        if(expected.Texts[1]!=independent||Elements(expected).Where(x=>group.Contains(x.Id)).Any(x=>x.Anchor!=HudAnchor.Center)||
+            HudLayout.InspectSize(expected,540,960).Any(x=>group.Contains(x.ElementId)))
+            throw new Exception("HUD preset altered unselected data or clipped portrait geometry.");
+        var project=await _projectService.CreateAsync(root.FullName,"HUD ready layouts");
+        var scene=SceneHud.Write(await _projectService.LoadMainSceneAsync(project),original);
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);
+        var baseline=_currentScene!;byte[] source=File.ReadAllBytes(baseline.SceneFilePath);ResetHistory();
+        var action=ShowHudEditorAsync();HudEditorWindow? editor=null;Window? shelfWindow=null;
+        try
+        {
+            await Until(()=>(editor=OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,
+                "HUD layout editor did not open.");
+            var hud=editor!;var layer=hud.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+            await Until(()=>layer.Bounds.Width>200&&layer.Bounds.Height>150,"HUD ready layout surface did not measure.");
+            var centers=HudLayout.Arrange(original,layer.Bounds.Width,layer.Bounds.Height).Where(p=>group.Contains(p.Element.Id))
+                .Select(p=>new Point(p.X+p.Width/2,p.Y+p.Height/2)).ToArray();
+            var start=new Point(Math.Max(0,centers.Min(p=>p.X)-5),Math.Max(0,centers.Min(p=>p.Y)-5));
+            var end=new Point(Math.Min(layer.Bounds.Width,centers.Max(p=>p.X)+5),Math.Min(layer.Bounds.Height,centers.Max(p=>p.Y)+5));
+            var pointer=new Pointer(85,PointerType.Mouse,true);
+            Point At(Point point)=>layer.TranslatePoint(point,hud)??throw new Exception("HUD preset marquee position.");
+            layer.RaiseEvent(new PointerPressedEventArgs(layer,pointer,hud,At(start),1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.Alt,1));
+            layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent,layer,pointer,hud,At(end),2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.Alt));
+            layer.RaiseEvent(new PointerReleasedEventArgs(layer,pointer,hud,At(end),3,
+                new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.Alt,MouseButton.Left));
+            var open=Find<Button>(hud,"HudArrangeOpen");var undo=Find<Button>(hud,"HudGroupLayoutUndo");
+            await Until(()=>layer.LayoutSelection().SetEquals(group)&&open.IsEnabled,"HUD preset selection not exact.");
+            var prior=layer.Document!();
+            async Task<Window> Open()
+            {
+                Click(open);await Until(()=>(shelfWindow=hud.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="HudArrangeWindow")) is not null,
+                    "HUD ready layout shelf did not open.");
+                var review=shelfWindow!;Find<TextBox>(review,"HudArrangeSearch").Text="HudArrangeCenterGrid2";
+                await Until(()=>Find<ListBox>(review,"HudArrangeList").SelectedItem is HudGroupLayoutPresets.Preset{Key:"HudArrangeCenterGrid2"}&&
+                    Find<Button>(review,"HudArrangeConfirm").IsEnabled,"HUD ready layout search or preview was stale.");
+                return review;
+            }
+            var review=await Open();
+            var gap=Find<TextBox>(review,"HudArrangeGap");var confirm=Find<Button>(review,"HudArrangeConfirm");
+            gap.Text="";if(confirm.IsEnabled)throw new Exception("HUD shelf accepted invalid pending gap.");
+            gap.Text="12";if(!confirm.IsEnabled)throw new Exception("HUD shelf did not react to corrected gap.");
+            Find<ComboBox>(review,"HudArrangeAspect").SelectedIndex=2;
+            var preview=Find<HudPreviewCanvas>(review,"HudArrangePreview");
+            var outline=Find<Canvas>(review,"HudArrangeSelectedOutline");
+            await Until(()=>preview.Bounds.Width==270&&preview.Bounds.Height==480&&outline.Children.OfType<Border>().Select(v=>v.Tag)
+                .OfType<Guid>().ToHashSet().SetEquals(group),"HUD portrait or exact selected outlines missing.");
+            if(!ReferenceEquals(prior,layer.Document!()))throw new Exception("HUD preview modified source.");
+            CaptureTestWindow(review,"studio-graph-hud-ready-group-layout");
+            Click(Find<Button>(review,"HudArrangeCancel"));
+            await Until(()=>!review.IsVisible&&open.IsEnabled,"HUD layout cancel did not return.");
+            if(!ReferenceEquals(prior,layer.Document!())||undo.IsEnabled)throw new Exception("HUD layout cancel changed draft.");
+            review=await Open();Click(Find<Button>(review,"HudArrangeConfirm"));
+            await Until(()=>!review.IsVisible&&undo.IsEnabled&&Elements(layer.Document!()).SequenceEqual(Elements(expected)),
+                "HUD preset did not stage exact adaptive layout.");
+            Click(undo);await Until(()=>ReferenceEquals(layer.Document!(),prior)&&!undo.IsEnabled,"HUD preset Undo did not restore exact draft.");
+            if(!ReferenceEquals(baseline,_currentScene)||HasChanges||UndoMenu.IsEnabled||
+                !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))throw new Exception("HUD layout wrote scene before ordinary Save.");
+        }
+        finally{if(shelfWindow?.IsVisible==true)shelfWindow.Close();if(editor?.IsVisible==true)editor.Close();await action;}
+    }
+
     /// <summary>Check the actual compact HUD workspace and exact anchor guides without repeating the full group-layout suite.</summary>
     private async Task VerifyHudStudioLayoutAsync(DirectoryInfo root)
     {
+        await VerifyHudReadyLayoutShelfAsync(root);
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
         async Task Until(Func<bool> done, string error)

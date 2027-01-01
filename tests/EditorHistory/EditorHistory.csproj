@@ -13,6 +13,8 @@
     <Compile Remove="WindowSmoke.cs" />
     <Compile Remove="CameraShelfSmoke.cs" />
     <Compile Remove="SpritePresentationShelfSmoke.cs" />
+    <Compile Remove="ReadyMaskShelfSmoke.cs" />
+    <Compile Remove="ReadyMaterialShelfSmoke.cs" />
     <Compile Remove="GraphGroupDisconnectSmoke.cs" />
     <Compile Remove="GraphSceneClipboardSmoke.cs" />
     <Compile Remove="GroupColliderSmoke.cs" />

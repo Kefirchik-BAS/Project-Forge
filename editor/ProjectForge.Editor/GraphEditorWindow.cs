@@ -702,6 +702,7 @@ internal sealed partial class GraphEditorWindow : Window
         };
         side.Children.Add(variableSearch);
         side.Children.Add(BuildVariableSource());
+        side.Children.Add(BuildVariableFocusPanel());
         side.Children.Add(MakeButton("GraphUses", async () =>
             await ShowVariableUsesAsync((_variablePicker.SelectedItem as Choice)?.Id)));
         var sharedKeys=MakeButton("ProjectSharedKeysTitle",async()=>await ShowSharedKeyUsagesAsync());
@@ -2034,6 +2035,7 @@ internal sealed partial class GraphEditorWindow : Window
             line.Opacity = _flowPath is null ? (_selected is null || adjacent ? 1 : 0.42) : traced ? 1 : 0.16;
             line.StrokeThickness = traced ? 4 : adjacent ? 3.5 : 2.5;
         }
+        RefreshVariableFocus();
     }
 
     /// <summary>Shows which node and output are selected without recreating the card being dragged.</summary>

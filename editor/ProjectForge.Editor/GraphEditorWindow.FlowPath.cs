@@ -63,6 +63,11 @@ internal sealed partial class GraphEditorWindow
             item.Click+=(_,_)=>action();
             menu.Items.Add(item);
         }
+        if (_variableFocusId.HasValue)
+        {
+            if(FocusedVariableCards().Length>0)Add("GraphDataFocusFit",()=>FrameCardSet(FocusedVariableCards()));
+            Add("GraphDataFocusClear",ClearVariableFocus);
+        }
         if (_flowRoot is Guid pinned && _flowPath is { } path)
         {
             Add("StudioFlowFit",()=>FrameCardSet(path.Nodes));
@@ -87,6 +92,10 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Change presentation only. Camera fitting is a separate explicit command.</summary>
     private void SetFlowPath(Guid? root, StudioFlowPath.Direction direction)
     {
+        if(root.HasValue)
+        {
+            _variableFocusId=null;_variableFocusSource=null;_variableFocusRows.Clear();
+        }
         _flowRoot=root;
         _flowDirection=direction;
         _flowSource=null;
