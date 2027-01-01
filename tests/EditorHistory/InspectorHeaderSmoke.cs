@@ -361,10 +361,26 @@ public partial class MainWindow
             await Until(()=>list.Items.OfType<PaletteEntry>().Any()&&list.Items.OfType<PaletteEntry>().All(x=>x.Category=="PaletteCategoryScene"),"Scene category not exact.");
             search.Text="map overview navigate";
             await Until(()=>list.Items.OfType<PaletteEntry>().Count()==1&&list.Items.OfType<PaletteEntry>().First().Label==EditorLocalization.Get("SceneOverviewTitle"),"Categorized scene map search missing.");
+            if(Field<TextBlock>(palette,"CommandPaletteSelectedHelp").Text!=EditorLocalization.Get("PaletteGuideSceneOverviewTitle")||
+                Field<TextBlock>(palette,"CommandPaletteSelectionState").Text!=EditorLocalization.Get("PaletteAvailable"))
+                throw new Exception("Palette did not explain exact map action.");
             CaptureTestWindow(palette,"studio-group-dashboard-command-categories");
             category.SelectedIndex=3;Click(Field<Button>(palette,"CommandPaletteOpen"));
             await Until(()=>list.ItemCount==0&&!Field<Button>(palette,"CommandPaletteOpen").IsEnabled,"Category change retained stale command.");
             if(!palette.IsVisible)throw new Exception("Stale category executed a command.");
+            if(Field<TextBlock>(palette,"CommandPaletteSelectionState").Text!="")
+                throw new Exception("Empty palette kept the previous command details.");
+            category.SelectedIndex=5;search.Text="массовое переименование";
+            await Until(()=>list.ItemCount==0&&!Field<Button>(palette,"CommandPaletteOpen").IsEnabled,"Unavailable group command was offered by default.");
+            Field<CheckBox>(palette,"CommandPaletteShowUnavailable").IsChecked=true;
+            await Until(()=>list.Items.OfType<PaletteEntry>().SingleOrDefault() is {Key:"GroupRenameTitle",Available:false}&&
+                Field<TextBlock>(palette,"CommandPaletteSelectionState").Text==EditorLocalization.Get("PaletteNeedsGroup"),"Unavailable group command was not discoverable with a precise requirement.");
+            if(Field<TextBlock>(palette,"CommandPaletteSelectedHelp").Text!=EditorLocalization.Get("PaletteGuideGroupRenameTitle"))
+                throw new Exception("Unavailable command lost its description.");
+            Click(Field<Button>(palette,"CommandPaletteOpen"));
+            if(!palette.IsVisible||Field<Button>(palette,"CommandPaletteOpen").IsEnabled)
+                throw new Exception("Disabled palette command could execute.");
+            CaptureTestWindow(palette,"studio-group-dashboard-command-guide");
             palette.Close();await Until(()=>!palette.IsVisible&&IsEnabled,"Palette did not close.");
         }
         finally{if(palette.IsVisible)palette.Close();}
@@ -809,6 +825,8 @@ public partial class MainWindow
         Click(Field<Button>(mapDialog,"SceneOverviewCancel"));await Until(()=>!_confirming&&!mapDialog.IsVisible,"Empty inspector map cancel failed.");
         RefreshHierarchy(stable.Entities[1].Id);
         if(InspectorEmptyActions.IsVisible||!InspectorMaterialRow.IsVisible)throw new Exception("Object selection did not restore real inspector.");
+        InspectorSearch.Text="zz-no-inspector-section";
+        await Until(()=>_lastInspectorQuery=="zz-no-inspector-section","Inspector filter not ready.");
         Click(AddParameter);
         var componentMenu=InspectorScrollViewer.ContextMenu??throw new Exception("Component menu missing.");
         var catalogue=componentMenu.Items.OfType<MenuItem>().Single(i=>i.Name=="InspectorComponentCatalog");
@@ -819,17 +837,43 @@ public partial class MainWindow
         {
             var query=Field<TextBox>(components,"ComponentCatalogSearch");var actions=Field<ListBox>(components,"ComponentCatalogRows");
             var open=Field<Button>(components,"ComponentCatalogOpen");
+            var componentState=Field<ComboBox>(components,"ComponentCatalogState");
+            componentState.SelectedIndex=1;
+            await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(x=>x.Key=="HeadingTransform")&&
+                actions.Items.OfType<InspectorComponentChoice>().All(x=>x.State is InspectorComponentState.Core or InspectorComponentState.Configured),
+                "Configured component catalogue lost core sections or included missing components.");
+            actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(x=>x.Key=="HeadingTransform");
+            await Until(()=>Field<TextBlock>(components,"ComponentCatalogActualState").Text==EditorLocalization.Get("InspectorComponentStateCore")&&open.IsEnabled,
+                "Core section status not exact.");
+            componentState.SelectedIndex=2;
             query.Text="zz-no-component";await Until(()=>actions.ItemCount==0&&!open.IsEnabled,"No-result component search accepted an old row.");
             query.Text="интенсивность радиус";
             await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(i=>i.Key=="LightHeading"),"Component search did not match actual help text.");
             actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(i=>i.Key=="LightHeading");
             await Until(()=>open.IsEnabled&&Field<TextBlock>(components,"ComponentCatalogDescription").Text==EditorLocalization.Get("HelpLightHeading"),"Component purpose preview missing.");
+            if(Field<TextBlock>(components,"ComponentCatalogActualState").Text!=EditorLocalization.Get("InspectorComponentStateNotConfigured"))
+                throw new Exception("Missing light was presented as an authored component.");
+            var favorite=Field<Button>(components,"ComponentCatalogFavorite");var favoritesOnly=Field<CheckBox>(components,"ComponentCatalogFavoritesOnly");
+            bool wasFavorite=_openedParameters.IsFavorite("LightHeading");
+            if(!wasFavorite){Click(favorite);await Until(()=>_openedParameters.IsFavorite("LightHeading"),"Catalog did not share inspector favorites.");}
+            favoritesOnly.IsChecked=true;
+            await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(x=>x.Key=="LightHeading")&&
+                actions.Items.OfType<InspectorComponentChoice>().All(x=>_openedParameters.IsFavorite(x.Key)),"Catalog favorites did not filter exact section keys.");
+            actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(x=>x.Key=="LightHeading");
             CaptureTestWindow(components,"studio-group-dashboard-component-catalog");
+            if(!wasFavorite)
+            {
+                Click(favorite);await Until(()=>!_openedParameters.IsFavorite("LightHeading")&&actions.Items.OfType<InspectorComponentChoice>().All(x=>x.Key!="LightHeading"),
+                    "Removing favorite did not refresh the catalog.");
+            }
+            favoritesOnly.IsChecked=false;
+            await Until(()=>actions.Items.OfType<InspectorComponentChoice>().Any(x=>x.Key=="LightHeading"),"Normal component results not restored.");
+            actions.SelectedItem=actions.Items.OfType<InspectorComponentChoice>().Single(x=>x.Key=="LightHeading");
             Click(open);await Until(()=>!components.IsVisible,"Component catalog choice did not finish.");
         }
         finally{if(components.IsVisible)components.Close(null);}
         var lightCard=InspectorScrollViewer.GetLogicalDescendants().OfType<Border>().Single(b=>b.Child is Expander{Tag:"LightHeading"});
-        await Until(()=>lightCard.IsVisible,"Component catalog did not reveal the exact section.");
+        await Until(()=>lightCard.IsVisible&&string.IsNullOrEmpty(InspectorSearch.Text),"Component catalog did not reveal the exact section beyond the unrelated inspector filter.");
         if(!ReferenceEquals(stable,_currentScene)||SceneLighting2D.Read(stable.Entities[1]) is not null||HasChanges)
             throw new Exception("Opening component settings changed scene data.");
         await Until(()=>InspectorScrollViewer.ContextMenu?.Items.OfType<MenuItem>().Any(i=>Equals(i.Header,EditorLocalization.Get("InspectorResetReveals")))==true,
