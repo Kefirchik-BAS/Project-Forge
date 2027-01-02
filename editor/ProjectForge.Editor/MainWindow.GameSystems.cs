@@ -70,6 +70,8 @@ public partial class MainWindow
             return targets.Select(e=>{
                 if(!loot)
                 {
+                    if(shop&&hud.Any(h=>h.Screen==ShopAuthoring.Screen(e.Id))&&ShopEdit.Recognize(scene,graph,e.Id,items) is {} existingShop)
+                        return Make(e.Id,Label(e),L("Изменить цены, количество и требования существующего магазина.","Edit existing shop prices, amounts and requirements."),ShopEdit.SourcesAvailable(existingShop,report,items));
                     if(!shop&&hud.Any(h=>h.Screen=="Dialogue "+e.Id.ToString("N"))&&ObjectDialogueEdit.Recognize(scene,graph,e.Id) is not null)
                         return Make(e.Id,Label(e),L("Редактировать реплики, ответы и действия существующего диалога.","Edit existing dialogue lines, replies and effects."),!report.Incomplete);
                     if(Existing(e,s=>s==(shop?ShopAuthoring.Screen(e.Id):"Dialogue "+e.Id.ToString("N"))) is {} existing)return existing;
@@ -104,6 +106,8 @@ public partial class MainWindow
         }
         GameSystemsWindow.Target[] EnvironmentRows(string screen)
         {
+            if(screen==WeatherAuthoring.Screen("")&&WeatherEdit.Recognize(scene,graph) is {} weather)
+                return One(L("Изменить состояния, декорации и длительность существующей погоды.","Edit existing weather states, scenery and duration."),weather.SourcesAvailable(scene,report));
             if(screen==DayCycleAuthoring.Screen&&DayCycleEdit.Recognize(scene,graph) is not null)
                 return One(L("Изменить длительность и освещение существующих фаз.","Edit duration and lighting of existing phases."),!report.Incomplete);
             var existing=Existing(null,s=>s==screen);

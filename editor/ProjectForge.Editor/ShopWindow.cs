@@ -16,7 +16,7 @@ internal sealed class ShopWindow:Window
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
     private sealed record OfferRow(Border Card,ComboBox Item,TextBox Price,TextBox Amount,ComboBox Stock,ComboBox Requirement,TextBox Minimum,CheckBox SaleEnabled,TextBox SalePrice,Image Picture,TextBlock Summary);
     internal ShopWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
-        Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan,Func<ShopSettings,ShopPlan>? layoutPlan=null,IReadOnlyList<string>? dialogueSignals=null,bool normalAvailable=true)
+        Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan,Func<ShopSettings,ShopPlan>? layoutPlan=null,IReadOnlyList<string>? dialogueSignals=null,bool normalAvailable=true,ShopSettings? existing=null)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
@@ -24,7 +24,7 @@ internal sealed class ShopWindow:Window
         static ComboBox Pick(string name,object[] options,int index=0)=>new(){Name=name,ItemsSource=options,SelectedIndex=options.Length>index?index:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         static TextBox Entry(string name,string value)=>new(){Name=name,Text=value,MaxLength=7,MinHeight=32};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int v)?v:-1;
-        Title=L("Торговец","Shop")+" · "+ownerName;Name="ShopWindow";Width=1030;Height=690;MinWidth=720;MinHeight=500;
+        Title=(existing is null?L("Торговец","Shop"):L("Изменить предложения","Edit offers"))+" · "+ownerName;Name="ShopWindow";Width=1030;Height=690;MinWidth=720;MinHeight=500;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var available=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(i=>new ItemChoice(i)).ToArray();
         var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
@@ -47,7 +47,7 @@ internal sealed class ShopWindow:Window
         var rows=new List<OfferRow>();
         var status=Text("");status.Name="ShopStatus";
         var wallet=Text("");wallet.Name="ShopWalletPreview";wallet.FontWeight=FontWeight.Bold;
-        var apply=new Button{Name="ShopCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var apply=new Button{Name="ShopCreate",Content=existing is null?L("Создать черновик","Create draft"):L("Изменить черновик","Update draft")};apply.Classes.Add("primary");
         var cancel=new Button{Name="ShopCancel",Content=L("Отмена","Cancel")};
         var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
         // Draw the same ordinary HUD geometry the authoring operation will create, not a fictional card layout.
@@ -90,9 +90,39 @@ internal sealed class ShopWindow:Window
             var previewRow=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=8};previewRow.Children.Add(picture);Grid.SetColumn(summary,1);previewRow.Children.Add(summary);
             previewCards.Children.Add(StudioAssetCatalog.Surface(previewRow));cards.Children.Add(card);rows.Add(new(card,item,price,amount,stock,requirement,minimum,saleEnabled,salePrice,picture,summary));
         }
+        if(existing is not null)
+        {
+            mode.SelectedIndex=existing.DialogueSignal is null?0:normalAvailable?1:0;mode.IsEnabled=false;
+            signal.IsEnabled=false;radius.IsReadOnly=true;
+            if(existing.DialogueSignal is {} linked)
+            {signal.SelectedItem=signalKeys.SingleOrDefault(k=>k.Key==linked.Key);radius.Text=linked.Radius.ToString(System.Globalization.CultureInfo.InvariantCulture);}
+            currency.SelectedItem=keys.SingleOrDefault(k=>k.Key==existing.CurrencyKey);currency.IsEnabled=false;
+            count.SelectedItem=existing.Offers.Length;count.IsEnabled=false;
+            for(int i=0;i<rows.Count;i++)
+            {
+                var row=rows[i];row.Item.IsEnabled=false;row.Stock.IsEnabled=false;row.Requirement.IsEnabled=false;row.SaleEnabled.IsEnabled=false;
+                if(i>=existing.Offers.Length)continue;
+                var offer=existing.Offers[i];
+                row.Item.SelectedItem=available.SingleOrDefault(c=>c.Item.Id==offer.Item.Id);
+                row.Price.Text=offer.Price.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.Amount.Text=offer.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.Stock.SelectedItem=stocks.SingleOrDefault(k=>k.Key==offer.StockKey);
+                row.Requirement.SelectedItem=requirements.SingleOrDefault(k=>k.Key==offer.Requirement?.Key);
+                row.Minimum.Text=(offer.Requirement?.Minimum??1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.SaleEnabled.IsChecked=offer.SellPrice.HasValue;
+                row.SalePrice.Text=(offer.SellPrice??1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
         int Initial(string key)=>report.Rows.FirstOrDefault(r=>r.Key==key)?.InitialValue??0;
         ShopSettings? Settings()
         {
+            if(existing is not null)
+            {
+                var changed=existing with{Offers=existing.Offers.Select((o,i)=>o with{Price=Number(rows[i].Price),
+                    Amount=Number(rows[i].Amount),SellPrice=o.SellPrice.HasValue?Number(rows[i].SalePrice):null,
+                    Requirement=o.Requirement is {} requirement?requirement with{Minimum=Number(rows[i].Minimum)}:null}).ToArray()};
+                return changed.IsValid&&changed.SourcesAvailable(report,items)?changed:null;
+            }
             if(currency.SelectedItem is not KeyChoice {Key:{ } key} money||count.SelectedItem is not int n)return null;
             var offers=new List<ShopOffer>();
             foreach(var r in rows.Take(n))
@@ -150,11 +180,17 @@ internal sealed class ShopWindow:Window
                 }
                 catch(Exception e){layoutFrame.IsVisible=false;status.Text=e.Message;return;}
             }
-            status.Text=L("Готово. Покупки проверят кошелёк, запас и вместимость.","Ready. Each purchase checks wallet, stock and capacity.");apply.IsEnabled=true;
+            status.Text=existing is null?L("Готово. Покупки проверят кошелёк, запас и вместимость.","Ready. Each purchase checks wallet, stock and capacity."):
+                L("Готово. Изменяются цены, количество за сделку и существующие пороги. Предметы, ключи, накопленные запасы и сигнал остаются прежними.",
+                    "Ready. Edit prices, stack sizes and existing thresholds. Items, keys, persisted stock and signal remain unchanged.");apply.IsEnabled=true;
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
         currency.SelectionChanged+=Changed;count.SelectionChanged+=Changed;mode.SelectionChanged+=Changed;signal.SelectionChanged+=Changed;radius.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)_=Refresh();};
-        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Price.TextChanged+=Changed;r.Amount.TextChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.Minimum.TextChanged+=Changed;r.SaleEnabled.IsCheckedChanged+=Changed;r.SalePrice.TextChanged+=Changed;}
+        foreach(var r in rows)
+        {
+            r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.SaleEnabled.IsCheckedChanged+=Changed;
+            foreach(var field in new[]{r.Price,r.Amount,r.Minimum,r.SalePrice})field.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)_=Refresh();};
+        }
         apply.Click+=(_,_)=>{
             try
             {
@@ -170,7 +206,8 @@ internal sealed class ShopWindow:Window
         };
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;layoutPreview.ClearDocument();foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
-        var left=new StackPanel{Spacing=10,Children={Text(L("Выберите валюту из общих параметров проекта и товары из библиотеки предметов. Начальный запас задаётся в общем состоянии. До 8 товаров размещаются в два ряда.","Select a currency from shared project values and items from the library. Initial stock is set in shared state. Up to 8 offers fit in two rows.")),Field(L("Открытие магазина","Open shop"),mode),signalPanel,Field(L("Валюта","Currency"),currency),Field(L("Число предложений","Number of offers"),count),cards}};
+        var left=new StackPanel{Spacing=10,Children={Text(existing is null?L("Выберите валюту из общих параметров проекта и товары из библиотеки предметов. Начальный запас задаётся в общем состоянии. До 8 товаров размещаются в два ряда.","Select a currency from shared project values and items from the library. Initial stock is set in shared state. Up to 8 offers fit in two rows."):
+            L("Редактируйте цены и размер сделки. Существующие предметы, запас, тип открытия и сигнал не меняются.","Edit prices and stack sizes. Existing items, stock, opening mode and signal do not change.")),Field(L("Открытие магазина","Open shop"),mode),signalPanel,Field(L("Валюта","Currency"),currency),Field(L("Число предложений","Number of offers"),count),cards}};
         var preview=new StackPanel{Spacing=10,Children={new TextBlock{Text=L("Предварительный вид","Preview"),FontWeight=FontWeight.Bold},wallet,layoutFrame,previewCards,Text(L("В игре: откройте магазин через выбранный способ и нажмите «Купить». Продажа возвращает валюту и пополняет конечный запас. Общее требование применяется к покупке и продаже. При недостатке ресурсов или переполнении ничего не меняется. Выход из зоны закрывает окно.","In game: open the shop by the chosen method and click Buy. Selling returns currency and replenishes finite stock. The same requirement applies to buying and selling. Insufficient resources or overflow prevent any change. Leaving the zone closes the shop."))}};
         var content=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
         content.Children.Add(new ScrollViewer{Content=left});var right=new ScrollViewer{Content=preview};Grid.SetColumn(right,1);content.Children.Add(right);
