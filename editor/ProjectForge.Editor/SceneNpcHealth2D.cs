@@ -25,7 +25,7 @@ internal readonly record struct SceneNpcHealth2D(int MaxHealth)
         !StringComparer.OrdinalIgnoreCase.Equals(movement.ActivationKey,DamageKey(entity.Id))&&
         !StringComparer.OrdinalIgnoreCase.Equals(movement.StateKey,DamageKey(entity.Id))&&
         entity.Components.All(c=>c.TypeId is "forge.transform2d" or "forge.sprite2d" or SceneSpritePresentation.TypeId or SceneSpriteRegion.TypeId or
-            SceneSpriteAnimation.TypeId or SceneMaterials.TypeId or SceneShadow2D.TypeId or SceneDecorBehaviour.TypeId or TypeId)&&!ForgeSceneTransform2D.PersistWorld(entity);
+            SceneSpriteAnimation.TypeId or SceneMaterials.TypeId or SceneShadow2D.TypeId or SceneDecorBehaviour.TypeId or TypeId);
     internal static bool Eligible(ForgeSceneEntity[] entities,Guid? player,ForgeSceneEntity entity)=>entity.Id!=player&&Supports(entity)&&
         !entities.Any(e=>e.ParentId==entity.Id||SceneDistanceJoint2D.Read(e) is {} joint&&joint.Target==entity.Id);
     internal static ForgeSceneEntity Write(ForgeSceneEntity entity,SceneNpcHealth2D? settings)

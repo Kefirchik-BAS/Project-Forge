@@ -158,11 +158,11 @@ public partial class MainWindow
         static void ChangeRemembered(EngineRuntimeService runtime,Guid id)
         {
             if(!runtime.TryReadPreviewTrialPose(id,out var before)||
-                !runtime.TryApplyPreviewTrialPose(id,before,before with{PositionX=218,PositionY=71}))
+                !runtime.TryApplyPreviewTrialPose(id,before,before with{PositionX=218,PositionY=71,RotationDegrees=37.5,ScaleX=1.5,ScaleY=.75}))
                 throw new Exception("Cannot move marked object in live world.");
             runtime.SetPreviewVisibility(id,false);
         }
-        bool RememberedState(SavedWorldObject[]? state)=>state?.Any(v=>v.SceneId==main.SceneId&&v.EntityId==rememberedId&&v.X==218&&v.Y==71&&!v.Visible)==true;
+        bool RememberedState(SavedWorldObject[]? state)=>state?.Any(v=>v.SceneId==main.SceneId&&v.EntityId==rememberedId&&v.X==218&&v.Y==71&&!v.Visible&&v.Pose is {RotationDegrees:37.5,ScaleX:1.5,ScaleY:.75})==true;
 
         // Edit the portal's shared integer using the same node search and property editor as the user.
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Adventure source graph");
@@ -400,7 +400,8 @@ public partial class MainWindow
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
             if(game.GameSessionStateForTest.Read(initialKey)!=11)throw new Exception("Load reapplied the seed rather than the refreshed checkpoint.");
             var liveRemembered=game.GameRuntimeForTest.CaptureSnapshot().Single(e=>e.Id==rememberedId);
-            if(liveRemembered.Transform.PositionX!=218||liveRemembered.Transform.PositionY!=71||liveRemembered.Visible)
+            if(liveRemembered.Transform.PositionX!=218||liveRemembered.Transform.PositionY!=71||liveRemembered.Transform.RotationDegrees!=37.5||
+                liveRemembered.Transform.ScaleX!=1.5||liveRemembered.Transform.ScaleY!=.75||liveRemembered.Visible)
                 throw new Exception("Loaded world object position or visibility wrong.");
             var stale=levels.Select(l=>l.SceneId==main.SceneId?l with{Entities=l.Entities.Where(e=>e.Id!=rememberedId).ToArray()}:l).ToArray();
             try{_=GameCheckpointPersistence.Restore(exported.ProjectId,stale,slot.Load());throw new Exception("Removed marked object accepted.");}
@@ -415,7 +416,8 @@ public partial class MainWindow
             if(!slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11))
                 throw new Exception("New game rewrote a saved checkpoint.");
             var freshRemembered=game.GameRuntimeForTest.CaptureSnapshot().Single(e=>e.Id==rememberedId);
-            if(freshRemembered.Transform.PositionX!=210||freshRemembered.Transform.PositionY!=55||!freshRemembered.Visible)
+            if(freshRemembered.Transform.PositionX!=210||freshRemembered.Transform.PositionY!=55||freshRemembered.Transform.RotationDegrees!=0||
+                freshRemembered.Transform.ScaleX!=1||freshRemembered.Transform.ScaleY!=1||!freshRemembered.Visible)
                 throw new Exception("New game reused a previously saved object.");
 
         }

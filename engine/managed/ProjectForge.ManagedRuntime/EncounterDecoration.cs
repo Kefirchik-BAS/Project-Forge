@@ -16,7 +16,7 @@ public sealed class EncounterDecoration:GameBehaviour
     private double _cycleLength;
     private int _routeIndex;
     private double _originX,_originY;
-    private bool _initialized,_outbound=true;
+    private bool _initialized,_outbound=true,_resumePrepared;
     private int _mode,_lastPublished=-1;
     private readonly int _navigationCellSize;
     private TileRouteCursor2D? _navigation;
@@ -49,13 +49,44 @@ public sealed class EncounterDecoration:GameBehaviour
     private bool Enabled()=>_activationKey.Length==0||World.TryReadSessionInt(_activationKey,out int value)&&value!=0;
     private static double Distance(double x,double y,double tx,double ty)=>Math.Sqrt((tx-x)*(tx-x)+(ty-y)*(ty-y));
 
-    /// <summary>Capture the authored world origin once; shared state never replaces a saved transform.</summary>
+    /// <summary>Exact continuation state; native paths are intentionally replanned on the next step.</summary>
+    public readonly record struct ResumeState(double OriginX,double OriginY,int Mode,bool Outbound,int RouteIndex);
+
+    /// <summary>Read the live patrol/approach state without mutating the simulation.</summary>
+    public bool TryCaptureResume(double x,double y,out ResumeState state)
+    {
+        state=new(_originX,_originY,_mode,_outbound,_routeIndex);
+        if(_initialized||_resumePrepared)return true;
+        // A checkpoint can occur before the first fixed tick. Describe the pending first-start
+        // origin without causing OnStart or changing the running behaviour.
+        if(!Range(x,-10000,10000)||!Range(y,-10000,10000))return false;
+        int first=_route?.Any(p=>Math.Clamp(x+p.X,-10000,10000)!=x||Math.Clamp(y+p.Y,-10000,10000)!=y)==true?1:0;
+        state=new(x,y,0,true,first);return true;
+    }
+
+    /// <summary>Prepare a restored state before attachment; reject a waypoint incompatible with the authored route.</summary>
+    public bool TryPrepareResume(ResumeState state)
+    {
+        if(_initialized||_resumePrepared||!Range(state.OriginX,-10000,10000)||!Range(state.OriginY,-10000,10000)||
+            state.Mode is <0 or >2||state.RouteIndex<0)return false;
+        _originX=state.OriginX;_originY=state.OriginY;
+        if(_route is not null)BuildCycle(_route);
+        if(state.RouteIndex>=Math.Max(1,_cycle.Length))return false;
+        _mode=state.Mode;_outbound=state.Outbound;_routeIndex=state.RouteIndex;_resumePrepared=true;
+        return true;
+    }
+
+    /// <summary>Capture the authored world origin once, or resume the exact saved patrol origin.</summary>
     protected override void OnStart()
     {
         if(!Entity.TryGet<Transform2D>(out var pose)||!ValidPose(pose))return;
-        _originX=pose.X;_originY=pose.Y;_initialized=true;
-        if(_route is not null)BuildCycle(_route);
-        Publish(Enabled()?0:3);
+        if(!_resumePrepared)
+        {
+            _originX=pose.X;_originY=pose.Y;
+            if(_route is not null)BuildCycle(_route);
+        }
+        _initialized=true;
+        Publish(Enabled()?_mode:3);
     }
 
     /// <summary>Advance one bounded simulation step. Returning NPCs must reach their start before

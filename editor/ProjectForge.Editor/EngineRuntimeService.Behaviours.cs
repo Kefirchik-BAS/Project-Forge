@@ -485,6 +485,13 @@ internal sealed partial class EngineRuntimeService
                 continue;
             }
             if(settings.Create(_controlledId,TileMap.CellSize) is not {} behaviour)continue;
+            if(behaviour is EncounterDecoration encounter&&_persistentEncounters.ContainsKey(item.Entity.Id))
+            {
+                var old=_entryWorldObjects.SingleOrDefault(x=>x.SceneId==_worldSceneId&&x.EntityId==item.Entity.Id);
+                if(old?.Encounter is {} saved&&!encounter.TryPrepareResume(SceneWorldPersistence.Resume(saved)))
+                    throw new InvalidDataException("Invalid saved patrol route state.");
+                _persistentEncounterInstances.Add(item.Entity.Id,encounter);
+            }
             var binding=AttachTrustedBehaviour(item.Entity.Id,behaviour);
             if(_npcHealth.ContainsKey(item.Entity.Id))_npcHealthBindings.Add(item.Entity.Id,(binding,settings.StateKey));
             if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))

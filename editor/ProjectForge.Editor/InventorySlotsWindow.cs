@@ -134,8 +134,10 @@ internal sealed class InventorySlotsWindow:Window
         var cancel=new Button{Name="InventorySlotsCancel",Content=L("Cancel")};
         var introduction=Caption(ProjectItems.L("Совет: создайте предметы один раз в Настройки проекта → Игровое состояние → Библиотека предметов, затем выбирайте их здесь.","Tip: define items once in Project settings → Game state → Item library, then select them here."));
         introduction.IsVisible=itemChoices.Length==1;
+        var capacity=Caption(ProjectItems.L("Свободная ёмкость HUD: ","Available HUD capacity: ")+Math.Max(0,maximum)+" / "+InventorySlotsSettings.MaximumSlots);
+        var bulk=new Button{Name="InventorySlotsBulk",Content=ProjectItems.L("Добавить предметы из библиотеки","Add items from library"),IsVisible=itemChoices.Length>1};
         var settings=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsHelp")),introduction,Field(L("InventorySlotsScreen"),screen),
-            Field(L("InventorySlotsCount"),count),Field(L("InventorySlotsToggle"),key),cards}};
+            Field(L("InventorySlotsCount"),count),Field(L("InventorySlotsToggle"),key),capacity,bulk,cards}};
         var previewStock=Pick("InventorySlotsPreviewStock",[L("InventorySlotsPreviewInitial"),L("InventorySlotsPreviewEnough"),L("InventorySlotsPreviewEmpty")],0);
         var previewHealth=Pick("InventorySlotsPreviewHealth",["40 / 100","100 / 100","0 / 100"],0);
         var previewRun=new Button{Name="InventorySlotsPreviewRun",Content=L("InventorySlotsPreviewRun"),IsEnabled=false};
@@ -150,6 +152,7 @@ internal sealed class InventorySlotsWindow:Window
         var right=new ScrollViewer{Content=StudioAssetCatalog.Surface(previewBody)};Grid.SetColumn(right,1);grid.Children.Add(right);
         var footer=new StackPanel{Spacing=6,Children={status,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
         var dock=new DockPanel{Margin=new Thickness(14),LastChildFill=true};DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(grid);Content=dock;
+        bool batching=false;
         int Count()=>count.SelectedItem is int n?n:2;
         InventorySlotsSettings Values()=>new(screen.Text?.Trim()??"",key.SelectedItem as string??"",
             rows.Take(Count()).Select(r=>
@@ -162,6 +165,81 @@ internal sealed class InventorySlotsWindow:Window
                     action==InventorySlotAction.GrantShared?(r.EffectKey.SelectedItem as Choice)?.Value:null,
                     action==InventorySlotAction.GrantShared?Number(r.EffectAmount):0);
             }).ToArray());
+        bool Pristine(int i)
+        {
+            var r=rows[i];
+            return r.Item.SelectedItem is ProjectItems.Choice {Item:null}&&r.Name.Text==F("InventorySlotDefaultName",i+1)&&
+                r.Key.SelectedIndex==(known.Length>i?i:-1)&&r.Icon.SelectedIndex<0&&r.Effect.SelectedIndex==0&&
+                r.Cost.Text=="1"&&r.Healing.Text=="25"&&r.EffectAmount.Text=="1"&&
+                r.EffectKey.SelectedIndex==(effectKeys.Length>0?0:-1);
+        }
+        int[] FreeRows()
+        {
+            if(maximum<2)return [];
+            int visible=Math.Min(Count(),maximum);
+            var available=Enumerable.Range(0,visible).Where(Pristine).ToList();
+            for(int i=visible;i<maximum&&Pristine(i);i++)available.Add(i);
+            return available.ToArray();
+        }
+        InventorySlotSpec[] Configured()=>Values().Slots.Where((_,i)=>!Pristine(i)).ToArray();
+        bool PairCompatible(IEnumerable<InventorySlotSpec> specs)
+        {
+            var slots=specs.ToArray();var keys=slots.Select(s=>s.Key).Where(k=>k.Length>0).ToArray();
+            return keys.Distinct(StringComparer.Ordinal).Count()==keys.Length&&
+                slots.All(s=>s.EffectKey is null||!keys.Contains(s.EffectKey,StringComparer.Ordinal));
+        }
+        ProjectItems.Choice[] BulkChoices()
+        {
+            if(report.Incomplete)return [];
+            var configured=Configured();
+            return itemChoices.Where(c=>c.Item is {} item&&item.Valid&&known.Any(k=>k.Value==item.QuantityKey)&&assetSet.Contains(item.Icon)&&
+                (item.EffectKey is null||effectKeys.Any(k=>k.Value==item.EffectKey))&&PairCompatible(configured.Append(item.Slot()))).ToArray();
+        }
+        async Task FillCatalogueAsync()
+        {
+            var free=FreeRows();var offered=BulkChoices();if(free.Length==0||offered.Length==0)return;
+            var dialog=new Window{Name="InventorySlotsBulkWindow",Title=ProjectItems.L("Предметы из библиотеки","Items from library"),Width=620,Height=550,MinWidth=440,MinHeight=360,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var hint=Caption(ProjectItems.L("Будут заполнены только пустые стопки. Настроенные стопки останутся без изменений.","Only blank stacks will be filled. Configured stacks stay unchanged."));
+            var search=new TextBox{Name="InventorySlotsBulkSearch",PlaceholderText=ProjectItems.L("Название или ключ","Name or key")};
+            var list=new StackPanel{Spacing=5};var statusText=Caption("");
+            var accept=new Button{Name="InventorySlotsBulkApply",Content=ProjectItems.L("Добавить выбранные","Add selected"),IsEnabled=false};accept.Classes.Add("primary");
+            var cancelBulk=new Button{Name="InventorySlotsBulkCancel",Content=L("Cancel")};
+            var checks=offered.Select(c=>{
+                var item=c.Item!;var choice=new CheckBox{Name="InventoryBulk_"+item.Id.ToString("N"),
+                    Content=Caption(item.Name+" · "+item.QuantityKey+" · "+ProjectItems.L("Лимит: ","Capacity: ")+(item.Capacity?.ToString()??"∞")+"\n"+item.Slot().Description)};
+                list.Children.Add(choice);return (Choice:c,Check:choice);}).ToArray();
+            ProjectItems.Choice[] Selected()=>checks.Where(c=>c.Check.IsChecked==true).Select(c=>c.Choice).ToArray();
+            void Update()
+            {
+                var chosen=Selected();var filter=search.Text?.Trim()??"";
+                foreach(var c in checks)
+                {
+                    var item=c.Choice.Item!;
+                    c.Check.IsVisible=item.Name.Contains(filter,StringComparison.CurrentCultureIgnoreCase)||item.QuantityKey.Contains(filter,StringComparison.OrdinalIgnoreCase);
+                }
+                accept.IsEnabled=chosen.Length>=1&&chosen.Length<=free.Length&&PairCompatible(Configured().Concat(chosen.Select(c=>c.Item!.Slot())));
+                statusText.Text=ProjectItems.L("Выбрано / свободно: ","Selected / free: ")+chosen.Length+" / "+free.Length+(chosen.Length>0&&!accept.IsEnabled?ProjectItems.L(" · несовместимые ключи или слишком много"," · incompatible keys or too many"):"");
+            }
+            foreach(var c in checks)c.Check.PropertyChanged+=(_,args)=>{if(args.Property==CheckBox.IsCheckedProperty)Update();};
+            search.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Update();};
+            accept.Click+=(_,_)=>{Update();if(accept.IsEnabled)dialog.Close(Selected());};cancelBulk.Click+=(_,_)=>dialog.Close(null);
+            var head=new StackPanel{Spacing=6,Children={hint,search}};
+            var footerBulk=new StackPanel{Spacing=6,Children={statusText,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancelBulk,accept}}}};
+            var panel=new DockPanel{Margin=new Thickness(14),LastChildFill=true};DockPanel.SetDock(head,Dock.Top);panel.Children.Add(head);
+            DockPanel.SetDock(footerBulk,Dock.Bottom);panel.Children.Add(footerBulk);panel.Children.Add(new ScrollViewer{Content=list});dialog.Content=panel;Update();
+            var selected=await dialog.ShowDialog<ProjectItems.Choice[]?>(this);
+            var currentOffers=BulkChoices();
+            if(closed||selected is null||selected.Length<1||selected.Length>free.Length||!free.SequenceEqual(FreeRows())||selected.Any(c=>!currentOffers.Contains(c))||!PairCompatible(Configured().Concat(selected.Select(c=>c.Item!.Slot()))))return;
+            batching=true;
+            try
+            {
+                int nextCount=Math.Max(Count(),free[selected.Length-1]+1);
+                for(int i=0;i<selected.Length;i++)rows[free[i]].Item.SelectedItem=selected[i];
+                count.SelectedItem=nextCount;
+            }
+            finally{batching=false;}
+            Refresh();
+        }
         // The rehearsal is recreated only on explicit request; form edits always discard it.
         void ShowRehearsal()
         {
@@ -220,6 +298,8 @@ internal sealed class InventorySlotsWindow:Window
         };
         async void Refresh()
         {
+            if(batching)return;
+            bulk.IsEnabled=FreeRows().Length>0&&BulkChoices().Length>0;
             long request=++generation;
             foreach(var (row,index) in rows.Select((r,i)=>(r,i)))
             {
@@ -288,6 +368,11 @@ internal sealed class InventorySlotsWindow:Window
             field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
         foreach(var picker in rows.SelectMany(r=>new[]{r.Key,r.Icon,r.Effect,r.EffectKey}).Concat(new[]{key,count}))
             picker.SelectionChanged+=(_,_)=>Refresh();
+        bulk.Click+=async(_,_)=>
+        {
+            try{await FillCatalogueAsync();}
+            catch(Exception error) when(error is InvalidOperationException or InvalidDataException or ArgumentException){status.Text=error.Message;}
+        };
         apply.Click+=(_,_)=>{if(candidate is not null&&candidate.Settings.SourcesAvailable(scene,source,report,assetSet))Close(candidate);else Refresh();};
         cancel.Click+=(_,_)=>Close(null);Refresh();
     }

@@ -1,4 +1,5 @@
 using ProjectForge.VisualLogic;
+using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
@@ -159,7 +160,7 @@ public partial class MainWindow
         // Add health to an already configured NPC, retaining the contact and reputation graph identities.
         var healthReadyNpc=ForgeSceneSprite2D.Write(configured,tile);
         var healthReadyScene=plan.Scene with{Entities=[player,healthReadyNpc]};
-        var healthNpc=SceneNpcHealth2D.Write(healthReadyNpc,new SceneNpcHealth2D(30));
+        var healthNpc=ForgeSceneTransform2D.WritePersistWorld(SceneNpcHealth2D.Write(healthReadyNpc,new SceneNpcHealth2D(30)),true);
         var healthScene=healthReadyScene with{Entities=[player,healthNpc]};
         SceneNpcHealth2D.ValidateScene(healthScene.Entities,player.Id);
         var relationSource=new SceneGraphSource(authored.Draft.Document,GraphJson.Serialize(authored.Draft.Document));
@@ -184,9 +185,10 @@ public partial class MainWindow
         healthDraft.Draft.SetProperties(award,reward,null,1,sessionOperation:"add");
         healthDraft.Draft.Connect(reaction,"out",award);healthDraft.Draft.Connect(award,"out",rewardEnd);
         var compiled=healthDraft.Draft.Compile();
-        GraphSessionState saved;
+        if(!SceneWorldPersistence.Eligible(healthScene.Entities,player.Id,healthNpc))throw new Exception("Persistent NPC not eligible.");
+        GraphSessionState saved;SavedWorldObject[] savedNpcWorld;
         using(var world=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",
-            graph:compiled,session:GraphSessionState.FromValues([new("Faction.Reputation",-1)]),tileMap:SceneTileMap.Empty))
+            graph:compiled,session:GraphSessionState.FromValues([new("Faction.Reputation",-1)]),tileMap:SceneTileMap.Empty,sceneId:scene.SceneId))
         {
             world.SetPaused(true);for(int i=0;i<24;i++)world.Step();
             if(world.PlayerHealth>=100)throw new Exception("Living NPC lost contact.");
@@ -204,14 +206,45 @@ public partial class MainWindow
             world.SessionState.TryWrite(damage,0);world.SetPreviewVisibility(npc.Id,true);world.Step();
             if(world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible||world.SessionState.Read(latch)!=1||world.SessionState.Read(reward)!=1)
                 throw new Exception("NPC defeat was not persistent.");
-            saved=GraphSessionState.FromValues(world.SessionState.Inspect());
+            saved=GraphSessionState.FromValues(world.SessionState.Inspect());savedNpcWorld=world.CaptureWorldObjects();
+            if(savedNpcWorld.Single().Visible||savedNpcWorld.Single().Pose is null)throw new Exception("Defeated NPC world snapshot missing.");
         }
-        using(var restored=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",graph:compiled,session:saved,tileMap:SceneTileMap.Empty))
+        using(var restored=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",graph:compiled,
+            session:saved,tileMap:SceneTileMap.Empty,sceneId:scene.SceneId,worldObjects:savedNpcWorld))
         {
             restored.SetPaused(true);for(int i=0;i<36;i++)restored.Step();
             if(restored.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible||restored.PlayerHealth!=100||
-                restored.SessionState.Read(latch)!=1||restored.SessionState.Read(reward)!=1)
+                restored.SessionState.Read(latch)!=1||restored.SessionState.Read(reward)!=1||
+                restored.CaptureWorldObjects().Single().X!=savedNpcWorld.Single().X)
                 throw new Exception("Restored NPC defeat revived NPC or repeated award.");
         }
+        // A live patrol must continue its original waypoint and origin instead of re-anchoring to the saved position.
+        var patrolSettings=settings with{NavigateTiles=false,DetectionRadius=48,Route="64,0;64,32",RoutePingPong=true,StateKey="SavedNpc.State"};
+        var patrolNpc=ForgeSceneTransform2D.WritePersistWorld(patrolSettings.Write(ForgeSceneTransform2D.Write(
+            healthReadyNpc,new ForgeTransform2D(-800,25,12,1.5,1))),true);
+        ForgeSceneEntity[] patrolEntities=[player,patrolNpc];
+        SavedWorldObject[] patrolState;GraphSessionState patrolKeys;ForgeTransform2D continuousPose;
+        using(var continuous=EngineRuntimeService.StartScene(directory,patrolEntities,player,180,"WASD",tileMap:SceneTileMap.Empty,sceneId:scene.SceneId))
+        {
+            continuous.SetPaused(true);
+            for(int i=0;i<80;i++)continuous.Step();
+            patrolState=continuous.CaptureWorldObjects();patrolKeys=continuous.SessionState.Clone();
+            var point=patrolState.Single();
+            if(point.Encounter is not {OriginX:-800,OriginY:25,Mode:0,RouteIndex:>0}||point.X==-800&&point.Y==25)
+                throw new Exception("Patrol state did not capture original origin and active waypoint.");
+            for(int i=0;i<30;i++)continuous.Step();
+            continuousPose=continuous.CaptureSnapshot().Single(x=>x.Id==patrolNpc.Id).Transform;
+        }
+        using(var resumed=EngineRuntimeService.StartScene(directory,patrolEntities,player,180,"WASD",tileMap:SceneTileMap.Empty,
+            session:patrolKeys,sceneId:scene.SceneId,worldObjects:patrolState))
+        {
+            resumed.SetPaused(true);
+            if(!resumed.CaptureWorldObjects().SequenceEqual(patrolState))throw new Exception("Patrol restore changed checkpoint pose/route.");
+            for(int i=0;i<30;i++)resumed.Step();
+            var resumedPose=resumed.CaptureSnapshot().Single(x=>x.Id==patrolNpc.Id).Transform;
+            if(resumedPose!=continuousPose)throw new Exception("Resumed NPC shifted its patrol origin or waypoint.");
+        }
+        if(SceneWorldPersistence.ValidSaved((patrolSettings with{Route="32,0"}).Write(patrolNpc),player.Id,patrolState.Single(),patrolKeys.Read))
+            throw new Exception("Edited patrol route accepted an incompatible movement state.");
     }
 }

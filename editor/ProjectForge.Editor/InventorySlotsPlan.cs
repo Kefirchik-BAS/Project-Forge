@@ -43,7 +43,7 @@ internal sealed record InventorySlotSpec(string Name,string Key,string Icon,Inve
 
 internal sealed record InventorySlotsSettings(string Screen,string ToggleKey,InventorySlotSpec[] Slots)
 {
-    internal const int MaximumSlots=8;
+    internal const int MaximumSlots=12;
     internal bool IsValid=>Screen is {Length:>0 and <=60}&&!string.IsNullOrWhiteSpace(Screen)&&!Screen.Any(char.IsControl)&&
         GraphInputKeys.IsSupported(ToggleKey)&&Slots is {Length:>=2 and <=MaximumSlots}&&Slots.All(s=>s is not null&&s.IsValid)&&
         Slots.Select(s=>s.Key).Distinct(StringComparer.Ordinal).Count()==Slots.Length&&
@@ -75,31 +75,31 @@ internal sealed record InventorySlotsPlan(HudDocument Hud,InventorySlotsSettings
             source.Buttons.Length+settings.Slots.Length+2>HudLayout.MaxButtons)throw Unavailable();
         var texts=new List<HudText>(source.Texts);var images=new List<HudImage>(source.Images);var buttons=new List<HudButton>(source.Buttons);
         var slots=new List<InventorySlotIdentity>();var members=new List<Guid>();
-        // Preserve the original two/three slot layout. Larger inventories use at most four columns
-        // and two rows on the same 960×540 reference canvas; no new runtime element kind is needed.
+        // Preserve the exact layout of 2–8 stacks. Nine to twelve use a compact third row.
+        // The same 960×540 reference canvas and ordinary HUD elements are used.
         int total=settings.Slots.Length;
-        bool grid=total>3;
-        int columns=grid?(total+1)/2:total;
+        bool compact=total>8,grid=total>3;
+        int columns=compact?4:grid?(total+1)/2:total;
         double spacing=grid?220:total==2?330:270;
         for(int i=0;i<total;i++)
         {
             int row=i/columns,column=i%columns,rowCount=Math.Min(columns,total-row*columns);
             var spec=settings.Slots[i];double x=(column-(rowCount-1)/2d)*spacing;
-            double imageY=grid?-195+row*155:-116;
-            double countY=grid?imageY+52:-43;
-            double selectorY=grid?imageY+90:8;
+            double imageY=compact?-205+row*112:grid?-195+row*155:-116;
+            double countY=compact?imageY+39:grid?imageY+52:-43;
+            double selectorY=compact?imageY+66:grid?imageY+90:8;
             var image=new HudImage{Id=Guid.NewGuid(),Text=spec.Name,AssetPath=spec.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=imageY,Width=grid?68:100,Height=grid?68:100,FontSize=16,Color="#FFFFFF",Stretch=false,Screen=settings.Screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=imageY,Width=compact?52:grid?68:100,Height=compact?52:grid?68:100,FontSize=16,Color="#FFFFFF",Stretch=false,Screen=settings.Screen,HiddenAtStart=true};
             var count=new HudText{Id=Guid.NewGuid(),Text=spec.Name+" × ",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=spec.Key},
-                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=countY,Width=grid?200:230,Height=grid?28:34,FontSize=grid?16:18,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
-            var selector=Button(spec.Name,x,selectorY,grid?200:230,grid?36:44);
+                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=countY,Width=grid?200:230,Height=compact?24:grid?28:34,FontSize=compact?14:grid?16:18,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
+            var selector=Button(spec.Name,x,selectorY,grid?200:230,compact?28:grid?36:44);
             images.Add(image);texts.Add(count);buttons.Add(selector);
             slots.Add(new(spec,image.Id,count.Id,selector.Id));members.AddRange([image.Id,count.Id,selector.Id]);
         }
         var detail=new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("InventorySlotChoose"),Anchor=HudAnchor.Center,
-            OffsetX=0,OffsetY=grid?109:76,Width=790,Height=58,FontSize=19,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
-        var apply=Button(EditorLocalization.Get("InventorySlotUse"),-112,grid?183:157,200);
-        var close=Button(EditorLocalization.Get("InventorySlotClose"),112,grid?183:157,200);
+            OffsetX=0,OffsetY=compact?140:grid?109:76,Width=790,Height=compact?42:58,FontSize=compact?16:19,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
+        var apply=Button(EditorLocalization.Get("InventorySlotUse"),-112,compact?207:grid?183:157,200);
+        var close=Button(EditorLocalization.Get("InventorySlotClose"),112,compact?207:grid?183:157,200);
         texts.Add(detail);buttons.Add(apply);buttons.Add(close);members.AddRange([detail.Id,apply.Id,close.Id]);
         var candidate=source with{Texts=texts.ToArray(),Images=images.ToArray(),Buttons=buttons.ToArray()};
         HudLayout.Validate(candidate);
