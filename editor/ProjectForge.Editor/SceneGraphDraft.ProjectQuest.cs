@@ -11,7 +11,7 @@ internal sealed partial class SceneGraphDraft
     {
         var settings=plan.Settings;
         if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||!settings.TriggersAvailable(plan.Scene,Document)||
-            ProjectQuestSettings.ConflictingGraph(Document,settings.StateKey)||
+            ProjectQuestSettings.ConflictingGraph(Document,settings.StateKey)||settings.RequiresAcceptance&&ProjectQuestSettings.ConflictingGraph(Document,settings.AcceptedKey)||
             settings.ExperienceKey is not null&&ProgressionAuthoring.ExperienceKey(plan.Scene,Document)!=settings.ExperienceKey||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
             !_hudTexts.Contains(plan.Caption)||!_hudTexts.Contains(plan.Progress)||!_sceneButtons.Contains(plan.Claim)||
@@ -19,7 +19,7 @@ internal sealed partial class SceneGraphDraft
             Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&ReadId(n,"button_id")==plan.Claim))
             throw ProjectQuestAuthoring.Unavailable();
         var hud=SceneHud.Read(plan.Scene);string screen=ProjectQuestAuthoring.Screen(settings.StateKey);
-        if(!new[]{plan.Caption,plan.Progress}.All(id=>hud.Texts.Any(t=>t.Id==id&&t.Screen==screen&&t.Binding is null&&!t.HiddenAtStart))||
+        if(!new[]{plan.Caption,plan.Progress}.All(id=>hud.Texts.Any(t=>t.Id==id&&t.Screen==screen&&t.Binding is null&&t.HiddenAtStart==settings.RequiresAcceptance))||
             !hud.Buttons.Any(b=>b.Id==plan.Claim&&b.Screen==screen&&b.HiddenAtStart))throw ProjectQuestAuthoring.Unavailable();
         var next=CreateIsolatedDraft();double row=Math.Max(50,Document.Nodes.Select(n=>n.Position.Y).DefaultIfEmpty(0).Max()+360);
         string L(string ru,string en)=>ProjectQuestAuthoring.L(ru,en);
@@ -56,6 +56,16 @@ internal sealed partial class SceneGraphDraft
             return first;
         }
         Guid prior=render.Entry;string port="out";
+        if(settings.RequiresAcceptance)
+        {
+            Guid accepted=Branch(settings.AcceptedKey,"eq",1,1);
+            Guid Hide(Guid id,int col)=>Node(GraphNodeTypes.SetHudVisible,col,id:id,visible:false);
+            Guid Show(Guid id,int col)=>Node(GraphNodeTypes.SetHudVisible,col,id:id,visible:true);
+            Chain(render.Entry,accepted);var hideCaption=Hide(plan.Caption,2);
+            Link(accepted,"false",hideCaption);Chain(hideCaption,Hide(plan.Progress,3),Claim(false,4),render.Return);
+            var showCaption=Show(plan.Caption,2);var showProgress=Show(plan.Progress,3);
+            Link(accepted,"true",showCaption);Chain(showCaption,showProgress);prior=showProgress;row+=260;
+        }
         for(int i=0;i<settings.Goals.Length;i++)
         {
             Guid match=Branch(settings.StateKey,"eq",i,1);Link(prior,port,match);prior=match;port="false";
@@ -107,7 +117,15 @@ internal sealed partial class SceneGraphDraft
         Guid finish=State(settings.Done,2+grants.Length);
         var completion=grants.Append(finish).Append(display).ToArray();
         Link(checkTail,checkPort,completion[0]);Chain(completion);
-        Chain(evaluate.Entry,route.Count>0?route[0].Match:ready);
+        Guid first=route.Count>0?route[0].Match:ready;
+        if(settings.RequiresAcceptance)
+        {
+            Guid accepted=Branch(settings.AcceptedKey,"eq",1,1),condition=Branch(settings.AcceptanceKey!,"eq",settings.AcceptanceValue,2);
+            Guid mark=Shared(GraphNodeTypes.CommandSessionInt,settings.AcceptedKey,"set",1,3);
+            Chain(evaluate.Entry,accepted);Link(accepted,"true",first);Link(accepted,"false",condition);
+            Link(condition,"false",display);Link(condition,"true",mark);Chain(mark,first);row+=260;
+        }
+        else Chain(evaluate.Entry,first);
         for(int i=0;i<route.Count;i++)
         {
             Guid target=i+1<route.Count?route[i+1].Match:ready;
@@ -129,12 +147,19 @@ internal sealed partial class SceneGraphDraft
             Chain(watch,Call(function,2),end);row+=260;
         }
         Observe(settings.StateKey,render.Function);
-        foreach(string key in settings.GoalKeys)Observe(key,evaluate.Function);
+        foreach(string key in settings.GoalKeys.Concat(settings.RequiresAcceptance?new[]{settings.AcceptanceKey!}:Array.Empty<string>()).Distinct(StringComparer.Ordinal))
+            Observe(key,evaluate.Function);
         for(int i=0;i<settings.Goals.Length;i++)
             if(settings.Goals[i].TriggerId is Guid zone)
             {
                 Guid enter=Node(GraphNodeTypes.TriggerEnter,0,id:zone),active=Branch(settings.StateKey,"eq",i,1);
-                Chain(enter,active);Link(active,"false",end);
+                if(settings.RequiresAcceptance)
+                {
+                    Guid accepted=Branch(settings.AcceptedKey,"eq",1,1);Chain(enter,accepted);
+                    Link(accepted,"false",end);Link(accepted,"true",active);
+                }
+                else Chain(enter,active);
+                Link(active,"false",end);
                 Guid advance=State(i+1,2);Link(active,"true",advance);Chain(advance,Call(evaluate.Function,3),end);
                 row+=260;
             }

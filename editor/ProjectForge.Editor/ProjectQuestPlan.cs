@@ -18,28 +18,36 @@ internal sealed record QuestItemReward(ForgeItemDefinition Item,int Amount)
     internal int Capacity=>Item.Capacity??int.MaxValue;
     internal bool IsValid=>Item is {Valid:true}&&Amount is >=1 and <=1_000_000&&Amount<=Capacity;
 }
-internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition? Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0,QuestItemReward[]? AdditionalRewards=null,string? ParameterRewardKey=null,int ParameterRewardAmount=0)
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition? Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0,QuestItemReward[]? AdditionalRewards=null,string? ParameterRewardKey=null,int ParameterRewardAmount=0,string? AcceptanceKey=null,int AcceptanceValue=0)
 {
     internal const int MaximumGoals=8;
     internal const int MaximumItemRewards=4;
     internal const int PositionCount=6;
+    internal const string AcceptedPrefix="Quest.Accepted.";
+    internal bool RequiresAcceptance=>AcceptanceKey is not null;
+    internal static string AcceptanceFlag(string state)=>AcceptedPrefix+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(state)))[..32];
+    internal string AcceptedKey=>AcceptanceFlag(StateKey);
     internal int Pending=>Goals.Length;
     internal int Done=>Goals.Length+1;
     internal int Capacity=>Reward?.Capacity??int.MaxValue;
     internal QuestItemReward[] ItemRewards=>Reward is {} item ? [new QuestItemReward(item,RewardAmount), .. (AdditionalRewards??[])] : AdditionalRewards??[];
     internal string[] GoalKeys=>Goals.Select(g=>g.Key).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=1 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&!StateKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&Goals is {Length:>=1 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
         (Title is null||Title is {Length:>0 and <=40}&&Title==Title.Trim()&&!Title.Any(char.IsControl))&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
         (Reward is not null||RewardAmount==0)&&ItemRewards.Length<=MaximumItemRewards&&
-        ItemRewards.All(r=>r is {IsValid:true}&&r.Item.QuantityKey!=StateKey&&!GoalKeys.Contains(r.Item.QuantityKey))&&
+        ItemRewards.All(r=>r is {IsValid:true}&&r.Item.QuantityKey!=StateKey&&!r.Item.QuantityKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&!GoalKeys.Contains(r.Item.QuantityKey))&&
         ItemRewards.Select(r=>r.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==ItemRewards.Length&&
-        Goals.All(g=>g.Key!=StateKey)&&
+        Goals.All(g=>g.Key!=StateKey&&g.Key?.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)!=true)&&
         (ExperienceKey is null?ExperienceAmount==0:CollectibleScriptSettings.IsCounterKey(ExperienceKey)&&
-            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ItemRewards.All(r=>r.Item.QuantityKey!=ExperienceKey)&&!GoalKeys.Contains(ExperienceKey))&&
+            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&!ExperienceKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&ItemRewards.All(r=>r.Item.QuantityKey!=ExperienceKey)&&!GoalKeys.Contains(ExperienceKey))&&
         (ParameterRewardKey is null?ParameterRewardAmount==0:CollectibleScriptSettings.IsCounterKey(ParameterRewardKey)&&
-            ParameterRewardAmount is >=1 and <=1_000_000&&ParameterRewardKey!=StateKey&&ParameterRewardKey!=ExperienceKey&&
-            ItemRewards.All(r=>r.Item.QuantityKey!=ParameterRewardKey)&&!GoalKeys.Contains(ParameterRewardKey));
+            ParameterRewardAmount is >=1 and <=1_000_000&&ParameterRewardKey!=StateKey&&!ParameterRewardKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&ParameterRewardKey!=ExperienceKey&&
+            ItemRewards.All(r=>r.Item.QuantityKey!=ParameterRewardKey)&&!GoalKeys.Contains(ParameterRewardKey))&&
+        (AcceptanceKey is null?AcceptanceValue==0:CollectibleScriptSettings.IsCounterKey(AcceptanceKey)&&AcceptanceKey!=StateKey&&
+            !AcceptanceKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&AcceptanceKey!=ExperienceKey&&AcceptanceKey!=ParameterRewardKey&&
+            ItemRewards.All(r=>r.Item.QuantityKey!=AcceptanceKey)&&AcceptanceValue!=0&&
+            !GoalKeys.Contains(AcceptedKey)&&ItemRewards.All(r=>r.Item.QuantityKey!=AcceptedKey));
     internal static bool ConflictingGraph(GraphDocument? source,string state)=>source?.Nodes.Any(n=>
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==state)==true;
     internal bool TriggersAvailable(ForgeSceneManifest scene,GraphDocument? source)=>Goals.Where(g=>g.TriggerId.HasValue).All(g=>
@@ -58,6 +66,9 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
                 !report.Rows.Any(r=>r.Key==ExperienceKey))||
             ParameterRewardKey is not null&&(items.Any(i=>i.QuantityKey==ParameterRewardKey)||
                 !report.Rows.Any(r=>r.Key==ParameterRewardKey&&r.ItemName is null)))return false;
+        if(RequiresAcceptance&&(!report.Rows.Any(r=>r.Key==AcceptanceKey&&r.ItemName is null)||items.Any(i=>i.QuantityKey==AcceptanceKey||i.QuantityKey==AcceptedKey)||
+            report.Rows.Any(r=>r.Key==AcceptedKey)||report.Rows.Length+(report.Rows.Any(r=>r.Key==StateKey)?1:2)>GraphSessionState.MaxKeys||
+            ConflictingGraph(source,AcceptedKey)))return false;
         var state=report.Rows.SingleOrDefault(r=>r.Key==StateKey);
         return state is null||state.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
             state.InitialValue is null or 0;
@@ -108,9 +119,9 @@ internal static class ProjectQuestAuthoring
             hud.Buttons.Length+1>HudLayout.MaxButtons)throw Unavailable();
         var (anchor,offset)=Position(settings.HudPosition);
         var caption=new HudText{Id=Guid.NewGuid(),Text=GoalCaption(settings.Goals[0]),Anchor=anchor,
-            OffsetX=18,OffsetY=offset,Width=420,Height=54,FontSize=18,Color="#FFFFFF",Screen=screen};
+            OffsetX=18,OffsetY=offset,Width=420,Height=54,FontSize=18,Color="#FFFFFF",Screen=screen,HiddenAtStart=settings.RequiresAcceptance};
         var progress=new HudText{Id=Guid.NewGuid(),Text=Progress(0,settings.Goals.Length,settings.Title),Anchor=anchor,
-            OffsetX=18,OffsetY=offset+58,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen};
+            OffsetX=18,OffsetY=offset+58,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=settings.RequiresAcceptance};
         var claim=new HudButton{Id=Guid.NewGuid(),Text=L("Получить награду","Claim reward"),Anchor=anchor,
             OffsetX=18,OffsetY=offset+94,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
         var next=hud with{Texts=hud.Texts.Concat([caption,progress]).ToArray(),Buttons=hud.Buttons.Append(claim).ToArray()};
@@ -152,6 +163,8 @@ internal static class ProjectQuestAuthoring
         bool Visible(bool show)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id")==plan.Claim&&
             n.Properties.TryGetValue("visible",out var value)&&value.ValueKind==(show?System.Text.Json.JsonValueKind.True:System.Text.Json.JsonValueKind.False));
         if(!Watch(settings.StateKey)||!settings.GoalKeys.All(Watch)||
+            settings.RequiresAcceptance&&(!Watch(settings.AcceptanceKey!)||!Command(settings.AcceptedKey,"set",1)||
+                !new[]{plan.Caption,plan.Progress}.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id")==id)))||
             !settings.Goals.Select(g=>g.TriggerId).OfType<Guid>().All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&
                 SceneGraphDraft.ReadId(n,"entity_id")==id&&Executable(n)))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==plan.Claim&&Executable(n))||

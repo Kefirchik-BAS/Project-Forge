@@ -54,6 +54,66 @@ public partial class MainWindow
         }
     }
 
+    private sealed class ShopDistanceReader(Guid owner,Guid player):IGraphTransformReader
+    {
+        internal double Distance=20;
+        public bool TryReadTransform(Guid entity,out GraphTransformSample sample)
+        {
+            sample=new(entity==player?Distance:0,0,0,1,1);
+            return entity==owner||entity==player;
+        }
+    }
+
+    private static void VerifyDialogueShop(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,ShopSettings baseline)
+    {
+        const string signal="Shop.Dialogue";
+        var talk=new DialoguePlan{Pages=[new(){Speaker="Merchant",Line="Trade?",Answers=[new(){Text="Trade",Next=0,
+            Actions=[new(){Key=signal,Operation="add",Amount=1}]}]}]};
+        var dialogue=ObjectDialogueAuthoring.Create(zone,owner,talk,true);
+        Guid talkPrompt=dialogue.Prompt??throw new Exception("Test dialogue has no prompt.");
+        var original=ObjectDialogueAuthoring.Prepare(dialogue,[zone],source);
+        var graph=original.Draft.Document;var talkSource=new SceneGraphSource(graph,GraphJson.Serialize(graph));
+        var settings=baseline with{Offers=[baseline.Offers[0] with{SellPrice=3}],DialogueSignal=new(signal,80)};
+        var plan=ShopAuthoring.Create(dialogue.Scene,owner,settings,graph);
+        var prepared=ShopAuthoring.Prepare(plan,[plan.Scene],talkSource);var result=prepared.Draft.Document;
+        if(plan.Prompt!=Guid.Empty||!graph.Nodes.All(n=>result.Nodes.Contains(n))||
+            result.Nodes.Count(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)!=graph.Nodes.Count(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit))
+            throw new Exception("Dialogue shop replaced original nodes or generated another invitation/zone.");
+        ShopAuthoring.RequireActions(result,plan,prepared);
+        var state=GraphSessionState.FromValues([new(signal,7),new(settings.CurrencyKey,12),new(settings.Offers[0].StockKey!,2)]);
+        var spatial=new ShopDistanceReader(owner,ScenePlayer.Read(zone).Id!.Value);
+        var context=new GraphGameSnapshot(100,0,0){TransformReader=spatial};
+        var program=prepared.Draft.Compile();var runtime=program.Instantiate(session:state);_=runtime.Start(context);
+        GraphGameCommand[] Tick()
+        {
+            var commands=new List<GraphGameCommand>();
+            foreach(Guid timer in runtime.AdvanceTimerTick())commands.AddRange(runtime.FireTimer(timer,GraphCompiler.MaxExecutionSteps,context).Commands);
+            return commands.ToArray();
+        }
+        bool Shown(IEnumerable<GraphGameCommand> commands,Guid id,bool visible)=>commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudVisible&&c.HudElementId==id&&c.Visible==visible);
+        GraphDispatchResult Click(Guid id)=>runtime.ClickUi(id,GraphCompiler.MaxExecutionSteps,context);
+        for(int i=0;i<6;i++)if(Shown(Tick(),plan.Close,true))throw new Exception("Saved dialogue result auto-opened shop.");
+        _=runtime.Enter(owner,game:context);_=Click(talkPrompt);_=Click(dialogue.Replies[0]);
+        var opened=Tick();
+        if(state.Read(signal)!=8||!Shown(opened,plan.Close,true)||!Shown(opened,talkPrompt,false))
+            throw new Exception("Terminal reply did not open shop or hide dialogue invitation.");
+        _=Click(plan.Offers[0].Buy);
+        if(state.Read(settings.CurrencyKey)!=7||state.Read(settings.Offers[0].Item.QuantityKey)!=1)throw new Exception("Dialogue shop buy failed.");
+        spatial.Distance=200;
+        _=Click(plan.Offers[0].Buy);_=Click(plan.Offers[0].Sell!.Value);
+        if(state.Read(settings.CurrencyKey)!=7||state.Read(settings.Offers[0].Item.QuantityKey)!=1)throw new Exception("Far dialogue shop accepted a stale click.");
+        _=runtime.Exit(owner,game:context);
+        var closing=Enumerable.Range(0,6).SelectMany(_=>Tick()).ToArray();
+        if(!Shown(closing,plan.Close,false)||Shown(closing,talkPrompt,true))throw new Exception("Leaving did not hide shop or incorrectly restored dialogue prompt.");
+        spatial.Distance=20;_=runtime.Enter(owner,game:context);_=Click(talkPrompt);_=Click(dialogue.Replies[0]);
+        if(!Shown(Tick(),plan.Close,true)||state.Read(signal)!=9)throw new Exception("Repeated dialogue did not rearm the shop.");
+        var closed=Click(plan.Close);
+        if(!Shown(closed.Commands,talkPrompt,true)||!Shown(closed.Commands,plan.Close,false))throw new Exception("Manual close did not restore idle dialogue invitation.");
+        runtime=program.Instantiate(session:state.Clone());_=runtime.Start(context);
+        if(Shown(Tick(),plan.Close,true))throw new Exception("Saved repeated result opened shop on load.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Dialogue shop was not one Undo.");
+    }
+
     private static void VerifyShopSale(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,ShopSettings baseline)
     {
         var offer=baseline.Offers[0] with {SellPrice=3,Requirement=new SharedValueRequirement("Shop.Level",2)};
@@ -116,6 +176,7 @@ public partial class MainWindow
         var plan=ShopAuthoring.Create(zone,merchant.Id,settings);
         VerifyExpandedShop(zone,merchant.Id,source);
         VerifyShopSale(zone,merchant.Id,source,settings);
+        VerifyDialogueShop(zone,merchant.Id,source,settings);
         var prepared=ShopAuthoring.Prepare(plan,[scene],source);
         var authored=prepared.Draft.Document;prepared.Draft.Undo(false);
         if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Shop draft was not one Undo.");

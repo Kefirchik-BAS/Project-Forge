@@ -87,6 +87,27 @@ public partial class MainWindow
         var editDialog=editWindow.ShowDialog<QuestEditValues?>(this);
         await Task.Delay(150);editWindow.UpdateLayout();CaptureTestWindow(editWindow,"quest-edit-authoring");
         editWindow.Close(null);await editDialog;
+        var gatedSettings=settings with{StateKey="Quest.AcceptedStory",AcceptanceKey=currencyKey,AcceptanceValue=1};
+        if(!gatedSettings.SourcesAvailable(scene,source.Document,report,[item,reward,bonus])||
+            (gatedSettings with{AcceptanceValue=0}).IsValid)throw new Exception("Quest acceptance source validation failed.");
+        var gated=ProjectQuestAuthoring.Create(scene,gatedSettings);
+        var gatedDraft=ProjectQuestAuthoring.Prepare(gated,[scene],source).Draft;
+        if(!SceneHud.Read(gated.Scene).Texts.Where(t=>gated.Elements.Contains(t.Id)).All(t=>t.HiddenAtStart)||
+            ProjectQuestEdit.Recognize(gated.Scene,gatedDraft.Document,ProjectQuestAuthoring.Screen(gatedSettings.StateKey),[item,reward,bonus]) is null)
+            throw new Exception("Accepted quest was visible before acceptance or not editable.");
+        var gatedSession=GraphSessionState.FromValues([new(resultKey,1),new(itemKey,2),new(rewardKey,0),new(currencyKey,0)]);
+        var gatedGraph=gatedDraft.Compile();var process=gatedGraph.Instantiate(session:gatedSession);
+        process.Start();process.Enter(zone.Id);
+        if(gatedSession.Read(gatedSettings.AcceptedKey)!=0||gatedSession.Read(gatedSettings.StateKey)!=0)
+            throw new Exception("Dormant quest advanced before dialogue result.");
+        gatedSession.TryWrite(currencyKey,1);
+        for(int tick=0;tick<4;tick++)foreach(Guid timer in process.AdvanceTimerTick())process.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
+        if(gatedSession.Read(gatedSettings.AcceptedKey)!=1||gatedSession.Read(gatedSettings.StateKey)!=2)
+            throw new Exception("Dialogue result did not accept and advance quest.");
+        gatedSession.TryWrite(currencyKey,0);
+        var gatedRestored=gatedGraph.Instantiate(session:gatedSession);gatedRestored.Start();gatedRestored.Enter(zone.Id);
+        if(gatedSession.Read(gatedSettings.AcceptedKey)!=1||gatedSession.Read(gatedSettings.StateKey)!=4||gatedSession.Read(rewardKey)!=1)
+            throw new Exception("Accepted quest failed after signal reset and reload.");
         var compiled=prepared.Draft.Compile();
         var unknown=GraphSessionState.FromValues([new(stateKey,99),new(rewardKey,0)]);
         var started=compiled.Instantiate(session:unknown).Start();
@@ -104,6 +125,14 @@ public partial class MainWindow
         Pick<ComboBox>(window,"QuestReward").SelectedIndex=0;
         if(!Pick<Button>(window,"QuestCreate").IsEnabled||Pick<TextBox>(window,"QuestRewardAmount").IsEnabled)throw new Exception("Single-goal no-reward authoring is unavailable.");
         window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-simple-no-reward");
+        var acceptancePanel=Pick<Expander>(window,"QuestAcceptance");acceptancePanel.IsExpanded=true;
+        await Until(()=>{window.UpdateLayout();return window.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestAcceptanceKey"&&c.IsVisible);},"Quest acceptance controls did not expand.");
+        var acceptPicker=Pick<ComboBox>(window,"QuestAcceptanceKey");
+        acceptPicker.BringIntoView();window.UpdateLayout();
+        acceptPicker.SelectedItem=acceptPicker.Items.Cast<object>().Single(o=>o.ToString()!.Contains(currencyKey,StringComparison.Ordinal));
+        Pick<TextBox>(window,"QuestAcceptanceValue").Text="1";
+        await Until(()=>Pick<Button>(window,"QuestCreate").IsEnabled,"Quest acceptance authoring unavailable.");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-acceptance-authoring");
         Press(Pick<Button>(window,"QuestCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Quest cancel did not finish.");
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Quest cancel changed source.");

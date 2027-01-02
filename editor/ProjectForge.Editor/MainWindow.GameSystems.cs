@@ -78,8 +78,11 @@ public partial class MainWindow
                     if(shop&&items.Length==0)return Make(e.Id,Label(e),MissingItems,false);
                     if(shop&&report.Rows.Count(r=>CollectibleScriptSettings.IsCounterKey(r.Key))<2)
                         return Make(e.Id,Label(e),L("Добавьте валюту и количество предмета в общие параметры.","Create currency and an item quantity in shared data."),false);
-                    bool available=ZoneAvailable(e);
-                    return Make(e.Id,Label(e),available?Ready:L("Зона уже занята, объект несовместим или входит в связанный шаблон.","Interaction zone occupied, object incompatible or linked prefab."),available);
+                    bool dialogueShop=shop&&hud.Any(h=>h.Screen=="Dialogue "+e.Id.ToString("N"))&&ShopAuthoring.AvailableDialogueSignals(scene,e.Id,graph,report).Any();
+                    bool available=ZoneAvailable(e)||dialogueShop;
+                    string hint=dialogueShop?L("Торговля по результату завершённого диалога этого NPC.","Trade after a completed dialogue with this NPC."):
+                        available?Ready:L("Зона уже занята, объект несовместим или входит в связанный шаблон.","Interaction zone occupied, object incompatible or linked prefab.");
+                    return Make(e.Id,Label(e),hint,available);
                 }
                 var enter=graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==e.Id);
                 if(enter is not null&&graph!.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(e.Id)))

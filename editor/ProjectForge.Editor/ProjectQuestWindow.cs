@@ -25,7 +25,7 @@ internal sealed class ProjectQuestWindow:Window
             System.Globalization.CultureInfo.InvariantCulture,out int value)?value:int.MinValue;
         Title=L("Создать цепочку задания","Create quest chain");Name="ProjectQuestWindow";Width=1040;Height=740;MinWidth=740;MinHeight=520;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
+        var keys=report.Rows.Where(r=>!r.Key.StartsWith(ProjectQuestSettings.AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&CollectibleScriptSettings.IsCounterKey(r.Key))
             .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(r=>new KeyChoice(r.Key,r.Caption)).ToArray();
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new ItemChoice(x)).ToArray();
         var used=source?.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)
@@ -59,10 +59,14 @@ internal sealed class ProjectQuestWindow:Window
         string? experienceKey=ProgressionAuthoring.ExperienceKey(scene,source);
         if(experienceKey is not null&&items.Any(i=>i.QuantityKey==experienceKey))experienceKey=null;
         var xpAmount=new TextBox{Name="QuestExperienceAmount",Text="0",MaxLength=7,IsEnabled=experienceKey is not null};
-        var parameterKeys=report.Rows.Where(r=>r.ItemName is null&&r.Key!=experienceKey&&CollectibleScriptSettings.IsCounterKey(r.Key))
+        var parameterKeys=report.Rows.Where(r=>r.ItemName is null&&r.Key!=experienceKey&&!r.Key.StartsWith(ProjectQuestSettings.AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&CollectibleScriptSettings.IsCounterKey(r.Key))
             .OrderBy(r=>r.Caption,StringComparer.CurrentCultureIgnoreCase).Select(r=>new KeyChoice(r.Key,r.Caption)).ToArray();
         var parameterReward=Pick("QuestParameterReward",new object[]{L("Без параметра","No parameter")}.Concat(parameterKeys).ToArray());
         var parameterAmount=new TextBox{Name="QuestParameterRewardAmount",Text="1",MaxLength=7,IsEnabled=false};
+        var acceptanceKeys=report.Rows.Where(r=>r.ItemName is null&&!r.Key.StartsWith(ProjectQuestSettings.AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&CollectibleScriptSettings.IsCounterKey(r.Key))
+            .OrderBy(r=>r.Caption,StringComparer.CurrentCultureIgnoreCase).Select(r=>new KeyChoice(r.Key,r.Caption)).ToArray();
+        var acceptance=Pick("QuestAcceptanceKey",new object[]{L("Сразу при запуске","Immediately on start")}.Concat(acceptanceKeys).ToArray());
+        var acceptedValue=new TextBox{Name="QuestAcceptanceValue",Text="1",MaxLength=11,IsEnabled=false};
         var cards=new StackPanel{Spacing=8};var rows=new List<Row>();
         var status=Text("");status.Name="QuestStatus";
         var apply=new Button{Name="QuestCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -115,9 +119,11 @@ internal sealed class ProjectQuestWindow:Window
             }
             var parameter=parameterReward.SelectedItem as KeyChoice;
             if(parameter is not null&&Number(parameterAmount)<1)return null;
+            var accept=acceptance.SelectedItem as KeyChoice;
+            if(accept is not null&&(Number(acceptedValue)==int.MinValue||Number(acceptedValue)==0))return null;
             var questTitle=titleInput.Text?.Trim();
             var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),(reward.SelectedItem as ItemChoice)?.Item,reward.SelectedItem is ItemChoice?Number(rewardAmount):0,xp>0?experienceKey:null,xp,
-                string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id,additional.ToArray(),parameter?.Key,parameter is null?0:Number(parameterAmount));
+                string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id,additional.ToArray(),parameter?.Key,parameter is null?0:Number(parameterAmount),accept?.Key,accept is null?0:Number(acceptedValue));
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
         }
         void Refresh()
@@ -138,6 +144,7 @@ internal sealed class ProjectQuestWindow:Window
                 r.Summary.Text=(i+1)+". "+r.Title.Text+"\n"+detail;
             }
             rewardAmount.IsEnabled=reward.SelectedItem is ItemChoice;
+            acceptedValue.IsEnabled=acceptance.SelectedItem is KeyChoice;
             string itemReward=reward.SelectedItem is ItemChoice choice?choice.Item.Name+" × "+rewardAmount.Text:"";
             string xpReward=Number(xpAmount)>0?xpAmount.Text+" XP":"";
             foreach(var row in extraRewards)row.Amount.IsEnabled=row.Item.SelectedItem is ItemChoice;
@@ -152,12 +159,17 @@ internal sealed class ProjectQuestWindow:Window
         }
         void Changed(object? sender,EventArgs args)=>Refresh();
         state.TextChanged+=Changed;count.SelectionChanged+=Changed;position.SelectionChanged+=Changed;titleInput.TextChanged+=Changed;reward.SelectionChanged+=Changed;rewardAmount.TextChanged+=Changed;xpAmount.TextChanged+=Changed;
+        acceptance.SelectionChanged+=Changed;acceptedValue.TextChanged+=Changed;
         parameterReward.SelectionChanged+=Changed;parameterAmount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
         foreach(var r in extraRewards){r.Item.SelectionChanged+=Changed;r.Amount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};}
         foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
-        var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),Field(L("Число целей","Number of objectives"),count),cards}};
+        var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),
+            new Expander{Name="QuestAcceptance",Header=L("Когда принять задание","When to accept quest"),IsExpanded=false,
+                Content=new StackPanel{Spacing=5,Children={Field(L("Начало задания","Quest activation"),acceptance),Field(L("Значение результата (не 0)","Result value (nonzero)"),acceptedValue),
+                    Text(L("Например, ответ NPC устанавливает общий параметр. После первого принятия задание остаётся активным и сохраняется.","For example, an NPC reply sets a shared value. After first acceptance the quest stays active and persists."))}}},
+            Field(L("Число целей","Number of objectives"),count),cards}};
         var right=new StackPanel{Spacing=9,Children={new TextBlock{Text=L("Отображение и награда","Display and reward"),FontWeight=FontWeight.Bold},Field(L("Положение задания на экране","Quest HUD position"),position),
             Text(L("Занятые другими заданиями места исключены. Остальные элементы HUD можно переставить в редакторе интерфейса.","Positions occupied by other quests are excluded. Other HUD elements can be moved in the UI editor.")),Field(L("Предмет награды (необязательно)","Reward item (optional)"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),extraExpander,
             Field(experienceKey is null?L("Опыт (сначала настройте развитие)","XP (configure progression first)"):L("Дополнительный опыт · ","Bonus XP · ")+experienceKey,xpAmount),

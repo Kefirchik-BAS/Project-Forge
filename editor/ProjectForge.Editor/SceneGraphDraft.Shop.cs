@@ -11,9 +11,11 @@ internal sealed partial class SceneGraphDraft
         if(!plan.Settings.IsValid||!plan.Offers.Select(o=>o.Offer).SequenceEqual(plan.Settings.Offers)||
             plan.Offers.Any(o=>o.Offer.SellPrice.HasValue!=o.Sell.HasValue)||
             !_triggers.Contains(plan.Owner)||!_sceneEntities.Contains(plan.Owner)||
+            (plan.Settings.DialogueSignal is null?plan.Dialogue is not null||plan.Prompt==Guid.Empty:
+                plan.Dialogue is null||plan.Prompt!=Guid.Empty||ShopAuthoring.DialogueBinding(plan.Scene,plan.Owner,Document,plan.Settings.DialogueSignal.Key)!=plan.Dialogue)||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
             !plan.Buttons.All(_sceneButtons.Contains)||!_hudTexts.Contains(plan.Status)||
-            Document.Nodes.Any(n=>(n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)&&
+            Document.Nodes.Any(n=>plan.Dialogue is null&&(n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)&&
                 ReadId(n,"entity_id")==plan.Owner||
                 n.NodeTypeId==GraphNodeTypes.UiClick&&ReadId(n,"button_id") is Guid b&&plan.Buttons.Contains(b)))
             throw ShopAuthoring.Unavailable();
@@ -37,14 +39,16 @@ internal sealed partial class SceneGraphDraft
             for(int i=2;next.Document.Variables.Any(v=>v.Name.Equals(name,StringComparison.OrdinalIgnoreCase));i++)name=root+" "+i;
             return next.AddVariable(name,0);
         }
-        Guid near=Local("Shop near"),opened=Local("Shop opened");
-        Guid Node(string type,int col,string text="",Guid? id=null,int value=0,bool visible=true,string? operation=null)
+        Guid near=plan.Dialogue?.Near??Local("Shop near"),opened=Local("Shop opened");
+        Guid player=ScenePlayer.Read(plan.Scene).Id??throw ShopAuthoring.Unavailable();
+        Guid Node(string type,int col,string text="",Guid? id=null,int value=0,bool visible=true,string? operation=null,Guid? other=null)
         {
             if(row>99500)throw ShopAuthoring.Unavailable();
             Guid n=next.AddNode(type,40+col*290,row);
-            if(type!=GraphNodeTypes.End)next.SetProperties(n,text,id,value,visible:visible,sessionOperation:operation);
+            if(type!=GraphNodeTypes.End)next.SetProperties(n,text,id,value,visible:visible,sessionOperation:operation,otherEntity:other);
             return n;
         }
+        Guid Distance(int col)=>Node(GraphNodeTypes.BranchDistance2D,col,id:plan.Owner,value:plan.Settings.DialogueSignal!.Radius,other:player);
         Guid End()=>Node(GraphNodeTypes.End,25);
         Guid Set(Guid id,int value,int col)=>Node(GraphNodeTypes.SetInt,col,id:id,value:value);
         Guid Is(Guid id,int value,int col)=>Node(GraphNodeTypes.BranchIntEq,col,id:id,value:value);
@@ -59,29 +63,61 @@ internal sealed partial class SceneGraphDraft
         Guid hide=Set(opened,0,0),tail=hide;int column=1;
         foreach(Guid element in plan.PanelElements){Guid n=Show(element,false,column++);Chain(tail,n);tail=n;}
         Guid nearAfterClose=Is(near,1,column++);Chain(tail,nearAfterClose);
-        Guid showPrompt=Show(plan.Prompt,true,column),hidePrompt=Show(plan.Prompt,false,column+1);
-        Link(nearAfterClose,"true",showPrompt);Link(nearAfterClose,"false",hidePrompt);Chain(showPrompt,end);Chain(hidePrompt,end);
-        row+=260;
-        Guid exit=Event(GraphNodeTypes.TriggerExit,plan.Owner);Chain(exit,Set(near,0,1),hide);
-        row+=260;
-        Guid enter=Event(GraphNodeTypes.TriggerEnter,plan.Owner),notOpened=Is(opened,0,2),promptOnEnter=Show(plan.Prompt,true,3);
-        Chain(enter,Set(near,1,1),notOpened);
-        Link(notOpened,"true",promptOnEnter);Chain(promptOnEnter,end);Link(notOpened,"false",end);
-        row+=260;
-        Guid prompt=Event(GraphNodeTypes.UiClick,plan.Prompt),inZone=Is(near,1,1),closed=Is(opened,0,2);
-        Chain(prompt,inZone);Link(inZone,"false",end);Link(inZone,"true",closed);Link(closed,"false",end);
-        Guid open=Set(opened,1,3);Link(closed,"true",open);tail=Show(plan.Prompt,false,4);Chain(open,tail);column=5;
-        foreach(Guid element in plan.PanelElements){Guid n=Show(element,true,column++);Chain(tail,n);tail=n;}
-        Chain(tail,Notice(ShopAuthoring.Ready,column));
-        row+=260;
+        Guid entry;
+        if(plan.Dialogue is {} dialogue)
+        {
+            // Restore the original talk invitation only if the original dialogue is still idle and its actual zone is occupied.
+            Guid idle=Is(dialogue.Stage,0,column),showPrompt=Show(dialogue.Prompt,true,column+1);
+            Link(nearAfterClose,"true",idle);Link(nearAfterClose,"false",end);
+            Link(idle,"true",showPrompt);Link(idle,"false",end);Chain(showPrompt,end);row+=260;
+            // No second trigger or prompt, and the shared result is read-only. Its watcher baseline is the loaded session.
+            entry=Node(GraphNodeTypes.SessionIntChanged,0,dialogue.Key,operation:"1");
+            Guid distance=Distance(1),nearNow=Is(near,1,2),stageIdle=Is(dialogue.Stage,0,3),closed=Is(opened,0,4);
+            Chain(entry,distance);Link(distance,"false",end);Link(distance,"true",nearNow);
+            Link(nearNow,"false",end);Link(nearNow,"true",stageIdle);
+            Link(stageIdle,"false",end);Link(stageIdle,"true",closed);Link(closed,"false",end);
+            Guid open=Set(opened,1,5);Link(closed,"true",open);tail=Show(dialogue.Prompt,false,6);Chain(open,tail);column=7;
+            foreach(Guid element in plan.PanelElements){Guid n=Show(element,true,column++);Chain(tail,n);tail=n;}
+            Chain(tail,Notice(ShopAuthoring.Ready,column));row+=260;
+            // The existing dialogue exit is left untouched. A short gameplay timer closes the merchant even for a missing/moving target.
+            Guid timer=Node(GraphNodeTypes.Timer,0,value:1),active=Is(opened,1,1),stillNear=Distance(2),stillInZone=Is(near,1,3),stillIdle=Is(dialogue.Stage,0,4);
+            Chain(timer,active);Link(active,"false",end);Link(active,"true",stillNear);
+            Link(stillNear,"false",hide);Link(stillNear,"true",stillInZone);
+            Link(stillInZone,"false",hide);Link(stillInZone,"true",stillIdle);
+            Guid keepHidden=Show(dialogue.Prompt,false,5);Link(stillIdle,"false",hide);Link(stillIdle,"true",keepHidden);
+            // A same-step re-entry may reveal the original prompt; keep it hidden while the shop is open.
+            Chain(keepHidden,end);row+=260;
+        }
+        else
+        {
+            Guid showPrompt=Show(plan.Prompt,true,column),hidePrompt=Show(plan.Prompt,false,column+1);
+            Link(nearAfterClose,"true",showPrompt);Link(nearAfterClose,"false",hidePrompt);Chain(showPrompt,end);Chain(hidePrompt,end);
+            row+=260;
+            Guid exit=Event(GraphNodeTypes.TriggerExit,plan.Owner);Chain(exit,Set(near,0,1),hide);
+            row+=260;
+            entry=Event(GraphNodeTypes.TriggerEnter,plan.Owner);Guid notOpened=Is(opened,0,2),promptOnEnter=Show(plan.Prompt,true,3);
+            Chain(entry,Set(near,1,1),notOpened);
+            Link(notOpened,"true",promptOnEnter);Chain(promptOnEnter,end);Link(notOpened,"false",end);
+            row+=260;
+            Guid prompt=Event(GraphNodeTypes.UiClick,plan.Prompt),inZone=Is(near,1,1),closed=Is(opened,0,2);
+            Chain(prompt,inZone);Link(inZone,"false",end);Link(inZone,"true",closed);Link(closed,"false",end);
+            Guid open=Set(opened,1,3);Link(closed,"true",open);tail=Show(plan.Prompt,false,4);Chain(open,tail);column=5;
+            foreach(Guid element in plan.PanelElements){Guid n=Show(element,true,column++);Chain(tail,n);tail=n;}
+            Chain(tail,Notice(ShopAuthoring.Ready,column));row+=260;
+        }
         Guid close=Event(GraphNodeTypes.UiClick,plan.Close),isOpen=Is(opened,1,1);
         Chain(close,isOpen);Link(isOpen,"true",hide);Link(isOpen,"false",end);
         row+=260;
         foreach(var identity in plan.Offers)
         {
             var offer=identity.Offer;string name=offer.Item.Name;
-            Guid purchase=Event(GraphNodeTypes.UiClick,identity.Buy),nearCheck=Is(near,1,1),openCheck=Is(opened,1,2);
-            Chain(purchase,nearCheck);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
+            Guid purchase=Event(GraphNodeTypes.UiClick,identity.Buy);Guid nearCheck;
+            if(plan.Dialogue is not null)
+            {
+                Guid distance=Distance(1);Chain(purchase,distance);Link(distance,"false",end);row+=260;nearCheck=Is(near,1,1);Link(distance,"true",nearCheck);
+            }
+            else{nearCheck=Is(near,1,1);Chain(purchase,nearCheck);}
+            Guid openCheck=Is(opened,1,2);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
             Guid funds=Shared(GraphNodeTypes.BranchSessionInt,plan.Settings.CurrencyKey,"ge",offer.Price,3);
             if(offer.Requirement is {} requirement)
             {
@@ -122,8 +158,13 @@ internal sealed partial class SceneGraphDraft
         foreach(var identity in plan.Offers.Where(o=>o.Sell.HasValue))
         {
             var offer=identity.Offer;int price=offer.SellPrice!.Value;
-            Guid sell=Event(GraphNodeTypes.UiClick,identity.Sell!.Value),nearCheck=Is(near,1,1),openCheck=Is(opened,1,2);
-            Chain(sell,nearCheck);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
+            Guid sell=Event(GraphNodeTypes.UiClick,identity.Sell!.Value);Guid nearCheck;
+            if(plan.Dialogue is not null)
+            {
+                Guid distance=Distance(1);Chain(sell,distance);Link(distance,"false",end);row+=260;nearCheck=Is(near,1,1);Link(distance,"true",nearCheck);
+            }
+            else{nearCheck=Is(near,1,1);Chain(sell,nearCheck);}
+            Guid openCheck=Is(opened,1,2);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
             Guid prior=openCheck;string port="true";
             void Guard(string key,string op,int amount,string text,int col)
             {
@@ -150,6 +191,6 @@ internal sealed partial class SceneGraphDraft
         var owned=WithObjectRuleOwners(next.Document,events.Select(id=>new KeyValuePair<Guid,Guid>(id,plan.Owner)));
         var final=CreateIsolatedDraft(owned);_=final.Compile();
         ShopAuthoring.RequireActions(owned,plan);
-        Change(owned);return enter;
+        Change(owned);return entry;
     }
 }
