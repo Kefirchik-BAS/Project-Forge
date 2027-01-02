@@ -105,6 +105,32 @@ public partial class MainWindow
         await Task.Delay(150);contactWindow.UpdateLayout();CaptureTestWindow(contactWindow,"npc-contact-authoring");
         if(contactWindow.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="EncounterContactObstacles").IsEnabled)throw new Exception("LOS option allowed a non-dynamic player.");
         contactWindow.Close(null);await dialog;
+        var contactShape=EncounterContactEdit.Recognize(contactScene,prepared.Draft.Document,near)
+            ??throw new Exception("Generated contact was not recognized for editing.");
+        EncounterContactAuthoring.Prepared? editedContact=null;
+        var editContactWindow=new EncounterContactWindow(contactScene,near,contactShape.Source,
+            s=>editedContact=EncounterContactEdit.Apply(contactShape,s,[contactScene]),contactShape);
+        var editContactDialog=editContactWindow.ShowDialog<EncounterContactSettings?>(this);
+        await Task.Delay(150);editContactWindow.UpdateLayout();
+        var editContactApply=editContactWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EncounterContactCreate");
+        if(editContactApply.IsEnabled||editContactWindow.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="EncounterContactObstacles").IsEnabled)
+            throw new Exception("Contact edit did not lock identity or disable no-op.");
+        editContactWindow.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="EncounterContactInterval").Text="0.4";
+        editContactWindow.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="EncounterContactDamage").Text="7";
+        if(!editContactApply.IsEnabled)throw new Exception("Contact editor rejected a valid numerical change.");
+        CaptureTestWindow(editContactWindow,"npc-contact-edit");
+        editContactApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await editContactDialog is null||editedContact is null)throw new Exception("Contact edit did not apply.");
+        var editedShape=EncounterContactEdit.Recognize(contactScene,editedContact.Draft.Document,near)
+            ??throw new Exception("Edited contact was not recognized.");
+        if(editedShape.Entry!=contactShape.Entry||editedShape.Settings.IntervalTicks!=24||editedShape.Settings.Damage!=7||
+            !editedContact.Draft.Document.Nodes.Select(n=>n.Id).SequenceEqual(contactShape.Source.Nodes.Select(n=>n.Id))||
+            !editedContact.Draft.Document.Connections.SequenceEqual(contactShape.Source.Connections))
+            throw new Exception("Contact edit changed identities or failed to update values.");
+        editedContact.Draft.Undo(false);
+        if(!ReferenceEquals(editedContact.Draft.Document,contactShape.Source))
+            throw new Exception("Contact edit did not undo atomically.");
+
         using(var world=EngineRuntimeService.StartScene(directory,contactScene.Entities,player,180,"WASD",
             graph:prepared.Draft.Compile(),session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty))
         {
@@ -176,6 +202,13 @@ public partial class MainWindow
             EncounterContactSettings.Existing(authored.Draft.Document).Single().Entry!=rawContact.Entry)
             throw new Exception("NPC relation did not preserve existing contact identity.");
         NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);
+        var relatedContact=EncounterContactEdit.Recognize(plan.Scene,authored.Draft.Document,configured)
+            ??throw new Exception("Contact with relationship guard was not recognized.");
+        var relatedEdited=EncounterContactEdit.Apply(relatedContact,relatedContact.Settings with{Damage=8},[plan.Scene]);
+        if(NpcRelationshipSettings.Existing(relatedEdited.Draft.Document,configured)!=authored.Entry||
+            !relatedEdited.Draft.Document.Connections.SequenceEqual(authored.Draft.Document.Connections))
+            throw new Exception("Contact edit altered relationship logic.");
+
         authored.Draft.Undo(false);bool rejected=false;
         try{NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);}catch(InvalidOperationException){rejected=true;}
         if(!rejected)throw new Exception("Undone relation would publish scene activation.");
@@ -288,5 +321,70 @@ public partial class MainWindow
         }
         if(SceneWorldPersistence.ValidSaved((patrolSettings with{Route="32,0"}).Write(patrolNpc),player.Id,patrolState.Single(),patrolKeys.Read))
             throw new Exception("Edited patrol route accepted an incompatible movement state.");
+        // Reuse the authored contact fixture to verify the existing dashboard route, cancellation, and persistence.
+        await _projectService.SaveSceneAsync(project,contactScene);
+        var savedContactScene=await _projectService.LoadMainSceneAsync(project);
+        var savedContactGraph=await ProjectService.SaveSceneGraphAsync(project,savedContactScene,prepared.Draft.Document,null);
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);
+        byte[] contactSceneBytes=File.ReadAllBytes(savedContactScene.SceneFilePath);
+        static T ContactControl<T>(Control parent,string name) where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static async Task ContactUntil(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        async Task<EncounterContactWindow> OpenContactEdit()
+        {
+            OnGameSystemsClick(this,new RoutedEventArgs());
+            await ContactUntil(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Contact dashboard did not open.");
+            var dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+            var rows=ContactControl<ListBox>(dashboard,"GameSystemsRows");
+            rows.SelectedItem=rows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow row&&row.Kind==GameSystemsWindow.SystemKind.NpcContact);
+            if(ContactControl<ComboBox>(dashboard,"GameSystemsTarget").SelectedItem is not GameSystemsWindow.Target {ExistingWizard:true} target||
+                target.Entity!=npc.Id||target.Node.HasValue||!target.Available)
+                throw new Exception("Existing contact did not route to the selected NPC's authoring window.");
+            ContactControl<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await ContactUntil(()=>OwnedWindows.OfType<EncounterContactWindow>().Any(w=>w.IsVisible),"Existing contact authoring window not opened.");
+            return OwnedWindows.OfType<EncounterContactWindow>().Single(w=>w.IsVisible);
+        }
+        var cancelledContact=await OpenContactEdit();
+        ContactControl<TextBox>(cancelledContact,"EncounterContactDamage").Text="8";
+        ContactControl<Button>(cancelledContact,"EncounterContactCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>!cancelledContact.IsVisible&&!_confirming,"Contact edit cancel failed.");
+        if(!contactSceneBytes.SequenceEqual(File.ReadAllBytes(savedContactScene.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,savedContactScene))?.Digest!=savedContactGraph.Digest)
+            throw new Exception("Cancelled existing contact edit modified authored source.");
+        var actualContact=await OpenContactEdit();
+        if(ContactControl<TextBox>(actualContact,"EncounterContactDamage").Text!="10"||
+            ContactControl<Button>(actualContact,"EncounterContactCreate").IsEnabled)
+            throw new Exception("Existing contact did not reopen its unchanged values after cancel.");
+        ContactControl<TextBox>(actualContact,"EncounterContactDamage").Text="7";
+        ContactControl<TextBox>(actualContact,"EncounterContactInterval").Text="0.4";
+        var applyContact=ContactControl<Button>(actualContact,"EncounterContactCreate");
+        await ContactUntil(()=>applyContact.IsEnabled,"Valid contact numeric edit unavailable.");
+        actualContact.UpdateLayout();await Task.Delay(130);CaptureTestWindow(actualContact,"npc-contact-edit-existing");
+        applyContact.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Contact edit draft missing.");
+        var contactGraphWindow=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,savedContactScene))?.Digest!=savedContactGraph.Digest)
+            throw new Exception("Contact applied before graph save.");
+        ContactControl<Button>(contactGraphWindow,"GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>!contactGraphWindow.IsVisible&&!_confirming,"Contact edit graph did not save.");
+        var reopenedContactScene=await _projectService.LoadMainSceneAsync(project);
+        var reopenedContactGraph=await ProjectService.ReadSceneGraphSourceAsync(project,reopenedContactScene)??throw new Exception("Saved contact missing.");
+        var reopenedContactShape=EncounterContactEdit.Recognize(reopenedContactScene,reopenedContactGraph.Document,reopenedContactScene.Entities.Single(e=>e.Id==npc.Id))
+            ??throw new Exception("Saved edited contact not recognized.");
+        if(reopenedContactShape.Entry!=prepared.Entry||reopenedContactShape.Settings.Damage!=7||reopenedContactShape.Settings.IntervalTicks!=24||
+            !reopenedContactGraph.Document.Nodes.Select(n=>n.Id).SequenceEqual(savedContactGraph.Document.Nodes.Select(n=>n.Id))||
+            !reopenedContactGraph.Document.Connections.SequenceEqual(savedContactGraph.Document.Connections)||
+            _selectedEntityId!=npc.Id)throw new Exception("Existing contact edit failed to preserve identity, links or selection.");
+        var editedAsset=await ProjectService.LoadSceneGraphAsync(project,reopenedContactScene)??throw new Exception("Edited contact graph missing.");
+        using(var editedWorld=EngineRuntimeService.StartScene(directory,reopenedContactScene.Entities,player,180,"WASD",
+            graph:editedAsset.Compiled,session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty))
+        {
+            editedWorld.SetPaused(true);for(int i=0;i<23;i++)editedWorld.Step();
+            if(editedWorld.PlayerHealth!=100)throw new Exception("Edited interval fired too early.");
+            for(int i=0;i<2;i++)editedWorld.Step();
+            if(editedWorld.PlayerHealth!=93)throw new Exception("Edited contact amount or interval had no runtime effect.");
+        }
+        var reopenedContact=await OpenContactEdit();
+        if(ContactControl<TextBox>(reopenedContact,"EncounterContactDamage").Text!="7")throw new Exception("Saved contact value did not reopen.");
+        reopenedContact.Close();await ContactUntil(()=>!reopenedContact.IsVisible&&!_confirming,"Reopened contact edit did not close.");
     }
 }

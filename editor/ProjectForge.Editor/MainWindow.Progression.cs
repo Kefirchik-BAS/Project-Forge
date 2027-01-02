@@ -22,15 +22,25 @@ public partial class MainWindow
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             if(!Current())return;
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
-            if(!ConsumableRecipeSettings.HasPlayer(acquired)||SceneHud.Elements(acquired).Any(e=>e.Screen==ProgressionAuthoring.Screen))
-                throw ProgressionAuthoring.Unavailable();
-            ProgressionPlan? plan=null;ProgressionAuthoring.Prepared? prepared=null;
+            if(!ConsumableRecipeSettings.HasPlayer(acquired))throw ProgressionAuthoring.Unavailable();
+            var existing=ProgressionEdit.Recognize(acquired,source?.Document);
+            if(SceneHud.Elements(acquired).Any(e=>e.Screen==ProgressionAuthoring.Screen)&&
+                (existing is null||!ProgressionEdit.SourcesAvailable(existing,report)))throw ProgressionEdit.Unavailable();
+            ProgressionPlan? plan=null;ProgressionAuthoring.Prepared? prepared=null;ProgressionEditResult? edited=null;
             var creator=new ProgressionWindow(acquired,source?.Document,report,settings=>{
-                if(!Current()||!settings.SourcesAvailable(acquired,source?.Document,report))throw ProgressionAuthoring.Unavailable();
+                if(!Current())throw ProgressionAuthoring.Unavailable();
+                if(existing is {} shape)
+                {
+                    if(!shape.Accepts(settings)||shape.Matches(settings)||!ProgressionEdit.SourcesAvailable(shape,report))throw ProgressionEdit.Unavailable();
+                    var edit=ProgressionEdit.Apply(shape,settings,catalog);
+                    edited=edit;plan=shape.Plan with{Scene=edit.Scene,Settings=settings};
+                    prepared=new(edit.Draft,edit.Baseline,edit.Expected,edit.Entry);return;
+                }
+                if(!settings.SourcesAvailable(acquired,source?.Document,report))throw ProgressionAuthoring.Unavailable();
                 var candidate=ProgressionAuthoring.Create(acquired,settings);
                 var draft=ProgressionAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=draft;
-            });
+            },existing);
             var result=await creator.ShowDialog<ProgressionSettings?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -42,7 +52,14 @@ public partial class MainWindow
                 if(!Current()||latest?.Digest!=source?.Digest)return false;
                 catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
                 var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
-                return Current()&&chosen.Settings.SourcesAvailable(acquired,latest?.Document,currentReport);
+                if(!Current())return false;
+                if(existing is {} old)
+                {
+                    var current=ProgressionEdit.Recognize(acquired,latest?.Document);
+                    return current is not null&&current.Entry==old.Entry&&current.Matches(old.Settings)&&
+                        current.Accepts(chosen.Settings)&&ProgressionEdit.SourcesAvailable(current,currentReport);
+                }
+                return chosen.Settings.SourcesAvailable(acquired,latest?.Document,currentReport);
             }
             if(!await ExactAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
             var prospective=chosen.Scene;var proposed=prospective with{SourceRevision=scene.SourceRevision};bool staged=false;
@@ -57,7 +74,10 @@ public partial class MainWindow
                 }
                 _history.Record((scene,selection));UpdateHistoryMenu();staged=true;RefreshHierarchy(entity.Id);
                 return prospective with{SourceRevision=_savedSceneRevision};
-            }) {ValidateBeforeSave=document=>ProgressionAuthoring.RequireActions(document,draft)};
+            }) {ValidateBeforeSave=document=>{
+                if(edited is {} edit)ProgressionEdit.RequireActions(document,edit);
+                else ProgressionAuthoring.RequireActions(document,draft);
+            }};
             var session=new GraphEditorWindow.GraphSession{Pending=pending};
             session.Tabs[prospective.SceneId]=new GraphEditorWindow.GraphTab(prospective,source,draft.Draft,draft.Baseline,draft.Entry);
             var graph=new GraphEditorWindow(project,prospective,source,catalog,allowSceneSwitch:false,session:session);

@@ -9,14 +9,14 @@ namespace ProjectForge.Editor;
 /// <summary>Configure a persistent progression system and see exact level/point calculations before creating any graph.</summary>
 internal sealed class ProgressionWindow:Window
 {
-    internal ProgressionWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,Action<ProgressionSettings> validate)
+    internal ProgressionWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,Action<ProgressionSettings> validate,ProgressionEditShape? existing=null)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
         static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
         static TextBox Entry(string name,string text,int max=48)=>new(){Name=name,Text=text,MaxLength=max};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out int n)?n:-1;
-        Title=L("Развитие игрока · опыт и характеристики","Player progression · XP and attributes");Name="ProgressionWindow";
+        Title=existing is null?L("Развитие игрока · опыт и характеристики","Player progression · XP and attributes"):L("Изменить развитие игрока","Edit player progression");Name="ProgressionWindow";
         Width=880;Height=690;MinWidth=650;MinHeight=470;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var xp=Entry("ProgressionXp","Progress.XP");
         var known=new ComboBox{Name="ProgressionKnownXp",ItemsSource=report.Rows.Where(r=>r.ItemName is null&&(r.InitialValue is null or >=0)&&CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>r.Key).ToArray(),
@@ -24,7 +24,7 @@ internal sealed class ProgressionWindow:Window
         known.SelectionChanged+=(_,_)=>{if(known.SelectedItem is string key)xp.Text=key;};
         var level=Entry("ProgressionLevel","Progress.Level");var points=Entry("ProgressionPoints","Progress.Points");
         var threshold=Entry("ProgressionThreshold","100",7);var max=Entry("ProgressionMaximum","20",3);var perLevel=Entry("ProgressionPerLevel","1",2);
-        var available=QuestTurnInSettings.AvailableKeys(scene,source);
+        var available=existing is null?QuestTurnInSettings.AvailableKeys(scene,source):new[]{existing.Settings.ToggleKey};
         var toggle=new ComboBox{Name="ProgressionToggle",ItemsSource=available,SelectedItem=available.Contains("P")?"P":available.FirstOrDefault(),
             HorizontalAlignment=HorizontalAlignment.Stretch};
         var defaultNames=new[]{L("Мастерство","Mastery"),L("Выносливость","Endurance"),L("Ловкость","Agility"),
@@ -42,7 +42,7 @@ internal sealed class ProgressionWindow:Window
         var rankThresholds=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>Entry("ProgressionRankThreshold"+i,"1",2)).ToArray();
         var cards=new List<Control>();
         var status=Text("");status.Name="ProgressionStatus";var preview=Text("");preview.Name="ProgressionPreview";
-        var apply=new Button{Name="ProgressionCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var apply=new Button{Name="ProgressionCreate",Content=existing is null?L("Создать черновик","Create draft"):L("Изменить черновик","Edit draft")};apply.Classes.Add("primary");
         var cancel=new Button{Name="ProgressionCancel",Content=L("Отмена","Cancel")};cancel.Click+=(_,_)=>Close(null);
         var left=new StackPanel{Spacing=8,Children={Text(L("Опыт накапливается в общем параметре. Уровень и свободные очки рассчитываются автоматически по нему и сохранённым рангам.",
             "XP accumulates in a shared value. Level and free points derive automatically from XP and saved ranks.")),
@@ -73,7 +73,7 @@ internal sealed class ProgressionWindow:Window
                     keys[i].Text?.Trim()??"",Number(costs[i]),Number(caps[i]),Number(minimumLevels[i]),
                     requiredRanks[i].SelectedIndex>0?keys[requiredRanks[i].SelectedIndex-1].Text?.Trim()??"":null,
                     requiredRanks[i].SelectedIndex>0?Number(rankThresholds[i]):0)).ToArray());
-            return s.IsValid&&s.SourcesAvailable(scene,source,report)?s:null;
+            return s.IsValid&&(existing is null?s.SourcesAvailable(scene,source,report):existing.Accepts(s)&&ProgressionEdit.SourcesAvailable(existing,report))?s:null;
         }
         bool refreshing=false;
         void Refresh()
@@ -95,7 +95,7 @@ internal sealed class ProgressionWindow:Window
                     }
                     rankThresholds[i].IsEnabled=requiredRanks[i].SelectedIndex>0;
                 }
-                var s=Settings();apply.IsEnabled=s is not null;
+                var s=Settings();apply.IsEnabled=s is not null&&(existing is null||!existing.Matches(s));
                 if(s is null){preview.Text=L("Проверьте значения, неповторяющиеся ключи и требования: уровень не выше максимума, ранг не выше предела выбранной характеристики.",
                     "Check values, distinct keys and requirements: level must not exceed the maximum, and rank must not exceed the selected attribute cap.");status.Text=ProgressionAuthoring.Unavailable().Message;return;}
                 int next=Math.Min(s.MaxLevel,2),maximum=(s.MaxLevel-1)*s.PointsPerLevel;
@@ -105,15 +105,34 @@ internal sealed class ProgressionWindow:Window
                         (a.HasPrerequisite?"\n  "+string.Join("; ",new[]{s.LevelRequirement(a),s.RankRequirement(a)}.OfType<string>()):"")))+
                     (s.Attributes.Any(a=>a.HasPrerequisite)?"\n"+L("* В игре: при недостаточном уровне или ранге выводится точная причина отказа.",
                         "* In game: an unmet level or rank shows the exact reason for refusal."):"");
-                status.Text=L("Каждое улучшение оплачивается один раз; после загрузки очки пересчитываются без повторной выдачи.",
-                    "Each upgrade spends points once; reloading recalculates without duplicate awards.");
+                status.Text=existing is null?L("Каждое улучшение оплачивается один раз; после загрузки очки пересчитываются без повторной выдачи.",
+                    "Each upgrade spends points once; reloading recalculates without duplicate awards."):L("Опыт и купленные ранги сохраняются. Новые цены, порог и уровень пересчитывают свободные очки; ранг выше нового предела блокирует улучшения без удаления ранга.",
+                    "XP and purchased ranks are preserved. New costs, threshold and level recalculate free points; a saved rank above its new cap disables upgrades without deleting the rank.");
             }
             finally{refreshing=false;}
+        }
+        if(existing is {} shape)
+        {
+            var s=shape.Settings;
+            xp.Text=s.ExperienceKey;level.Text=s.LevelKey;points.Text=s.PointsKey;threshold.Text=s.XpPerLevel.ToString();
+            max.Text=s.MaxLevel.ToString();perLevel.Text=s.PointsPerLevel.ToString();toggle.SelectedItem=s.ToggleKey;count.SelectedItem=s.Attributes.Length;
+            xp.IsReadOnly=level.IsReadOnly=points.IsReadOnly=true;known.IsEnabled=toggle.IsEnabled=count.IsEnabled=false;
+            for(int i=0;i<s.Attributes.Length;i++)
+            {
+                var a=s.Attributes[i];names[i].Text=a.Name;keys[i].Text=a.Key;costs[i].Text=a.Cost.ToString();caps[i].Text=a.Maximum.ToString();
+                minimumLevels[i].Text=a.MinimumLevel.ToString();minimumLevels[i].IsEnabled=a.MinimumLevel>0;
+                names[i].IsReadOnly=keys[i].IsReadOnly=true;requiredRanks[i].IsEnabled=false;
+                requiredRanks[i].ItemsSource=Enumerable.Range(0,i).Select(j=>(j+1)+". "+s.Attributes[j].Name).Prepend(L("Нет","None")).ToArray();
+                requiredRanks[i].SelectedIndex=a.RequiredRankKey is null?0:Array.FindIndex(s.Attributes,p=>p.Key==a.RequiredRankKey)+1;
+                rankThresholds[i].Text=a.RequiredRank.ToString();
+            }
+            left.Children.Insert(1,Text(L("Состав, названия, ключи и существующие условия остаются прежними. Изменяются только числа.",
+                "Composition, names, keys and existing conditions remain fixed. Only numbers change.")));
         }
         foreach(var field in new[]{xp,level,points,threshold,max,perLevel}.Concat(names).Concat(keys).Concat(costs).Concat(caps).Concat(minimumLevels).Concat(rankThresholds))field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
         foreach(var picker in requiredRanks)picker.SelectionChanged+=(_,_)=>Refresh();
         toggle.SelectionChanged+=(_,_)=>Refresh();count.SelectionChanged+=(_,_)=>Refresh();
-        apply.Click+=(_,_)=>{try{if(Settings() is {} s){validate(s);Close(s);}}catch(Exception error){status.Text=error.Message;}};
+        apply.Click+=(_,_)=>{try{if(Settings() is {} s&&(existing is null||!existing.Matches(s))){validate(s);Close(s);}}catch(Exception error){status.Text=error.Message;}};
         var grid=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};grid.Children.Add(new ScrollViewer{Content=left});
         var scroll=new ScrollViewer{Content=right};Grid.SetColumn(scroll,1);grid.Children.Add(scroll);
         var root=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8,Children={grid}};
