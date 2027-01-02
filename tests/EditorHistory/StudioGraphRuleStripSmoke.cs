@@ -1146,9 +1146,19 @@ public partial class MainWindow
                 throw new Exception("Cancelling independent event creation changed authored logic.");
             eventPicker=await EventPicker();
             Find<TextBox>(eventPicker,"GraphQuickAddSearch").Text=GraphNodeTypes.Timer;
+            eventPicker.UpdateLayout();
+            var ticksBox=Find<TextBox>(eventPicker,"GraphStepNumber");
+            ticksBox.Text="0";
+            if(Find<Button>(eventPicker,"GraphQuickAddConfirm").IsEnabled)
+                throw new Exception("Invalid timer interval was accepted.");
+            ticksBox.Text="120";
+            Find<CheckBox>(eventPicker,"GraphStepFlag").IsChecked=false;
             Click(Find<Button>(eventPicker,"GraphQuickAddConfirm"));
             await Task.Delay(100);
             var withEvent=window.ObjectScriptDocumentForSmoke;
+            var configuredTimer=withEvent.Nodes.Single(n=>!ownedGraph.Nodes.Any(old=>old.Id==n.Id));
+            if(configuredTimer.Properties["interval_ticks"].GetInt32()!=120||configuredTimer.Properties["repeat"].GetBoolean())
+                throw new Exception("Timer settings were lost during creation.");
             if(withEvent.Events.Length!=ownedGraph.Events.Length+1||
                 withEvent.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)!=ownedGraph.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.Timer)+1||
                 withEvent.Connections.Length!=ownedGraph.Connections.Length)
@@ -1752,6 +1762,7 @@ public partial class MainWindow
                 throw new Exception("Port palette did not open.");
             }
             var freePort=await OpenPort(loose,"Condition",GraphNodeTypes.BranchIntGe);
+            Find<TextBox>(freePort,"GraphStepNumber").Text="42";
             Find<Button>(freePort,"GraphQuickAddCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(100);
             if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
@@ -1770,11 +1781,15 @@ public partial class MainWindow
             ExpectIntent(appendPicker,"at least",GraphNodeTypes.BranchIntGe);
             ExpectIntent(appendPicker,"прибавить к счетчику",GraphNodeTypes.AddInt);
             ExpectIntent(appendPicker,"больше или равно",GraphNodeTypes.BranchIntGe);
+            appendPicker.UpdateLayout();
+            Find<TextBox>(appendPicker,"GraphStepNumber").Text="7";
             Find<Button>(appendPicker,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(120);
             var appendedDoc=targetWindow.ObjectScriptDocumentForSmoke;
             var appendedId=appendedDoc.Connections.Single(e=>e.FromNodeId==loose&&e.FromPortId=="out").ToNodeId;
-            if(appendedDoc.Nodes.Single(n=>n.Id==appendedId).NodeTypeId!=GraphNodeTypes.BranchIntGe)
+            var insertedComparison=appendedDoc.Nodes.Single(n=>n.Id==appendedId);
+            if(insertedComparison.NodeTypeId!=GraphNodeTypes.BranchIntGe||insertedComparison.Properties["value"].GetInt32()!=7||
+                SceneGraphDraft.ReadId(insertedComparison,"variable_id")!=counter)
                 throw new Exception("Free output did not append the requested condition.");
             UndoCard();
             var negativePicker=await OpenPort(branch,"","нанести урон","false");
@@ -1790,6 +1805,13 @@ public partial class MainWindow
                 throw new Exception("Reset lost the locked output.");
             ExpectIntent(negativePicker,"показать число",GraphNodeTypes.MessageInt);
             ExpectIntent(negativePicker,"показать сообщение",GraphNodeTypes.Message);
+            negativePicker.UpdateLayout();
+            Find<TextBox>(negativePicker,"GraphStepText").Text=" ";
+            if(Find<Button>(negativePicker,"GraphQuickAddConfirm").IsEnabled)
+                throw new Exception("A blank message was accepted.");
+            Find<TextBox>(negativePicker,"GraphStepText").Text="Нужен ключ";
+            ExpectIntent(negativePicker,"нанести урон",GraphNodeTypes.ChangeHealth);
+            ExpectIntent(negativePicker,"показать сообщение",GraphNodeTypes.Message);
             var proposedPath=Find<TextBlock>(negativePicker,"GraphQuickRoute").Text??"";
             if(!proposedPath.Contains(EditorLocalization.Get("GraphFalse"))||
                 !proposedPath.Contains(GraphEditorWindow.NodeLabel(GraphNodeTypes.End))||
@@ -1802,6 +1824,8 @@ public partial class MainWindow
             await Task.Delay(120);
             var routedDoc=targetWindow.ObjectScriptDocumentForSmoke;
             var negativeId=routedDoc.Connections.Single(e=>e.FromNodeId==branch&&e.FromPortId=="false").ToNodeId;
+            if(SceneGraphDraft.ReadValue(routedDoc.Nodes.Single(n=>n.Id==negativeId),"text")!="Нужен ключ")
+                throw new Exception("Message was lost on result change or insertion.");
             if(!routedDoc.Connections.Any(e=>e.FromNodeId==negativeId&&e.ToNodeId==end)||
                 !routedDoc.Connections.Any(e=>e.FromNodeId==branch&&e.FromPortId=="true"&&e.ToNodeId==yes))
                 throw new Exception("Continuation changed the sibling output or lost the original destination.");

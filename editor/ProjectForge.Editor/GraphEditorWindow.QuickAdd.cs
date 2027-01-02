@@ -237,10 +237,41 @@ internal sealed partial class GraphEditorWindow
                     portPreview.Children.Add(chip);
                 }
             }
+            var forms=new Dictionary<(string Type,bool Connected),StepForm?>();
+            var fieldHost=new StackPanel{Spacing=5};
+            var fieldError=new TextBlock{Name="GraphStepError",Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap};
+            var fieldSurface=StudioSurface(new StackPanel{Spacing=4,Children={fieldHost,fieldError}});
+            StepForm? activeForm=null;
+            SceneGraphDraft.PreparedStep? prepared=null;
+            void ValidateFields()
+            {
+                fieldError.IsVisible=false;
+                add.IsEnabled=list.SelectedItem is QuickPaletteRow&&CurrentResults();
+                if(activeForm is null||!add.IsEnabled)return;
+                try { activeForm.Read(); }
+                catch(InvalidOperationException error)
+                {
+                    fieldError.Text=error.Message;fieldError.IsVisible=true;add.IsEnabled=false;
+                }
+            }
             void UpdateDetails()
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
-                add.IsEnabled = selected is not null && CurrentResults();
+                StepForm? form=null;
+                if(selected is not null)
+                {
+                    var key=(selected.Type,shownConnect);
+                    if(!forms.TryGetValue(key,out form))
+                        forms[key]=form=CreateStepForm(selected.Type,shownConnect?output?.Id:null,ValidateFields);
+                }
+                if(!ReferenceEquals(activeForm,form))
+                {
+                    activeForm=form;
+                    fieldHost.Children.Clear();
+                    if(form is not null)fieldHost.Children.Add(form.Panel);
+                }
+                fieldSurface.IsVisible=activeForm is not null;
+                ValidateFields();
                 add.Content = selected?.Ready is not null || routed&&selected?.Function is not null
                     ? T("GraphReadyConfigure") : T(fromCard?(linked?"GraphQuickInsertStep":"GraphQuickAddStep"):"GraphAddNode");
                 routeText.Text=RoutePreview(selected);
@@ -285,7 +316,21 @@ internal sealed partial class GraphEditorWindow
             void Confirm()
             {
                 if (!CurrentResults()) { Rebuild(); return; }
-                if (add.IsEnabled && list.SelectedItem is QuickPaletteRow row) dialog.Close(row.Choice);
+                if(!add.IsEnabled||list.SelectedItem is not QuickPaletteRow row)return;
+                if(activeForm is not null)
+                {
+                    try
+                    {
+                        if(!ReferenceEquals(original,_draft.Document))throw new InvalidOperationException(T("GraphQuickAddStale"));
+                        prepared=_draft.PrepareStep(row.Choice.Type,PalettePosition(row.Choice,x,y),
+                            shownConnect?output:null,activeForm.Read());
+                    }
+                    catch(InvalidOperationException error)
+                    {
+                        fieldError.Text=error.Message;fieldError.IsVisible=true;return;
+                    }
+                }
+                dialog.Close(row.Choice);
             }
             // Use the synchronous text property notification; a fast confirmation must not observe the previous result set.
             search.PropertyChanged += (_, change) => { if(change.Property==TextBox.TextProperty)Rebuild(); };
@@ -347,7 +392,7 @@ internal sealed partial class GraphEditorWindow
             connect.Content=new TextBlock{Text=fromCard?T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree"):connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
             var connectSurface=StudioSurface(connect);connectSurface.IsVisible=offer;
             var scroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                Content=new StackPanel{Spacing=6,Children={routeSurface,connectSurface,StudioSurface(details),portPreview}}};
+                Content=new StackPanel{Spacing=6,Children={routeSurface,fieldSurface,connectSurface,StudioSurface(details),portPreview}}};
             Grid.SetRow(scroll,1);right.Children.Add(scroll);Grid.SetColumn(right,2);body.Children.Add(right);
             var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={disconnect,cancel,add}};
             Grid.SetRow(actions,1);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
@@ -405,9 +450,14 @@ internal sealed partial class GraphEditorWindow
                 }
                 TryEdit(()=>
                 {
-                    var position=PalettePosition(chosen,x,y);
-                    var id=linked?_draft.InsertOnConnection(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id):
-                        _draft.AppendOnOutput(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id);
+                    Guid id;
+                    if(prepared is not null)id=_draft.ApplyStep(prepared);
+                    else
+                    {
+                        var position=PalettePosition(chosen,x,y);
+                        id=linked?_draft.InsertOnConnection(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id):
+                            _draft.AppendOnOutput(target.Id,target.Port,chosen.Type,position.X,position.Y,chosen.Function?.Id);
+                    }
                     _armed=null;
                     if(fromCard)ShowGraphSidebar(GraphSidebarSection.Properties);
                     if (fromRule) { _selected = id; _ruleFilter.Text = ""; }
@@ -417,7 +467,12 @@ internal sealed partial class GraphEditorWindow
             else TryEdit(() =>
             {
                 if (eventsOnly) { ShowRules(false); ShowGraphSidebar(GraphSidebarSection.Properties); }
-                AddPaletteChoice(chosen, x, y, focus: true);
+                if(prepared is not null)
+                {
+                    var newId=_draft.ApplyStep(prepared);
+                    _armed=null;Refresh();FocusNode(newId);
+                }
+                else AddPaletteChoice(chosen, x, y, focus: true);
                 if (eventsOnly && _selected is Guid created) RevealCreatedStructureNode(created, "GraphStructureEvents");
             });
             if (fromRule) _ruleRows.Focus(); else _scroll.Focus();
