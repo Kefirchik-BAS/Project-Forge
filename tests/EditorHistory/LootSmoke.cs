@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
@@ -121,46 +122,109 @@ public partial class MainWindow
         if(!npcEdited.Expected.Nodes.Select(n=>n.Id).SequenceEqual(defeatGraph.Nodes.Select(n=>n.Id))||
            !npcEdited.Expected.Connections.SequenceEqual(defeatGraph.Connections))
             throw new Exception("Defeat loot edit changed identities.");
-        var compiledDefeats=npcEdited.Draft.Compile();
+        // A genuine authored keyboard/HUD action replaces synthetic writes of the damage keys.
+        // The NPC and crate are both in range, the third selected object is not.
+        var nearNpc=ForgeSceneTransform2D.Write(npc,new ForgeTransform2D(40,0,0,1,1));
+        var nearCrate=ForgeSceneTransform2D.Write(crate,new ForgeTransform2D(-50,0,0,1,1));
+        var farCrate=SceneBreakable2D.Write(SceneBox2D.Write(ForgeSceneSprite2D.Write(Entity("Far crate",-800),InventoryTestAsset),
+            new SceneBox2D(32,32)),new SceneBreakable2D(10));
+        var actionButton=new HudButton{Id=Guid.NewGuid(),Text="Game action",Anchor=HudAnchor.BottomRight,OffsetX=10,OffsetY=10,
+            Width=150,Height=40,FontSize=18,Color="#FFFFFF",Background="#303C50"};
+        var actionScene=SceneHud.Write(scene with{Entities=[player,pickup,nearNpc,nearCrate,farCrate]},SceneHud.Read(scene) with{Buttons=[actionButton]});
+        var actionSource=new SceneGraphSource(npcEdited.Expected,GraphJson.Serialize(npcEdited.Expected));
+        ForgeItemDefinition[] actionItems=[one,two,..extras];
+        var expectedAction=new PlayerObjectActionSettings(player.Id,[npc.Id,crate.Id,farCrate.Id],80,6,"F",actionButton.Id,extras[0],1);
+        if(!expectedAction.SourcesAvailable(actionScene,actionSource.Document,actionItems)||
+            (expectedAction with{Targets=[npc.Id,npc.Id]}).IsValid||
+            (expectedAction with{Targets=[player.Id]}).SourcesAvailable(actionScene,actionSource.Document,actionItems)||
+            (expectedAction with{Key="W"}).SourcesAvailable(actionScene,actionSource.Document,actionItems)||
+            (expectedAction with{Cost=extras[0].Capacity!.Value+1}).SourcesAvailable(actionScene,actionSource.Document,actionItems))
+            throw new Exception("Player action accepted invalid target, input or item cost.");
+        PlayerObjectActionAuthoring.Prepared? action=null;
+        var actionWindow=new PlayerObjectActionWindow(actionScene,actionSource.Document,actionItems,
+            selection=>action=PlayerObjectActionAuthoring.Prepare(actionScene,[actionScene],actionSource,selection,actionItems));
+        var actionDialog=actionWindow.ShowDialog<PlayerObjectActionSettings?>(this);
+        await Task.Delay(150);actionWindow.UpdateLayout();
+        T ActionPick<T>(string name)where T:Control=>actionWindow.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        void ActionSelect(string name,string match){var box=ActionPick<ComboBox>(name);box.SelectedItem=box.Items.Cast<object>().Single(o=>o.ToString()!.Contains(match,StringComparison.Ordinal));}
+        void ActionPress(string name)=>ActionPick<Button>(name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // Add in the wrong order and move NPC up: the selected order, not name or UUID, determines priority.
+        ActionSelect("PlayerActionTarget","Loot crate");ActionPress("PlayerActionAdd");
+        ActionSelect("PlayerActionTarget","Loot NPC");ActionPress("PlayerActionAdd");ActionPress("PlayerActionUp");
+        ActionSelect("PlayerActionTarget","Far crate");ActionPress("PlayerActionAdd");
+        ActionSelect("PlayerActionKey","F");ActionSelect("PlayerActionButton","Game action");
+        ActionPick<NumericUpDown>("PlayerActionDamage").Value=6;
+        ActionSelect("PlayerActionCostItem",extras[0].Name);
+        actionWindow.UpdateLayout();CaptureTestWindow(actionWindow,"combined-player-object-action");
+        var actionStatus=ActionPick<TextBlock>("PlayerActionStatus");
+        ActionPress("PlayerActionCreate");
+        for(int i=0;i<80&&actionWindow.IsVisible;i++)await Task.Delay(25);
+        if(actionWindow.IsVisible){var error=actionStatus.Text;actionWindow.Close(null);await actionDialog;throw new Exception("Player action wizard refused valid input: "+error);}
+        var actionChoice=await actionDialog;
+        if(actionChoice is null||action is null||!actionChoice.Targets.SequenceEqual(expectedAction.Targets)||actionChoice.CostItem!=extras[0]||
+            actionChoice.Key!="F"||actionChoice.Button!=actionButton.Id||actionChoice.Damage!=6||actionChoice.Radius!=80)
+            throw new Exception("Player action wizard changed selected data or priority.");
+        var actionGraph=action.Draft.Document;action.Draft.Undo(false);if(!ReferenceEquals(action.Draft.Document,action.Baseline))throw new Exception("Player action was not one Undo.");
+        action.Draft.Undo(true);if(!ReferenceEquals(action.Draft.Document,actionGraph))throw new Exception("Player action redo changed identities.");
+        LootAuthoring.RequireActions(actionGraph,npcPlan);LootAuthoring.RequireActions(actionGraph,cratePlan);
+        var compiledDefeats=action.Draft.Compile();
         string npcFlag=CollectibleScriptSettings.FlagKey(npc.Id),crateFlag=CollectibleScriptSettings.FlagKey(crate.Id);
+        string costKey=extras[0].QuantityKey,npcDamage=SceneNpcHealth2D.DamageKey(npc.Id),crateDamage=SceneBreakable2D.DamageKey(crate.Id),farDamage=SceneBreakable2D.DamageKey(farCrate.Id);
         GraphSessionState pending;
         void RequireNative(bool valid,string reason){if(!valid)throw new Exception(reason);}
-        using(var defeats=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
-            session:GraphSessionState.FromValues([new(a,6),new(b,0)]),sceneId:scene.SceneId))
+        void KeyAction(EngineRuntimeService world)
         {
-            defeats.SetPaused(true);
+            RequireNative(world.SetGraphKey("F",true)&&world.SetGraphKey("F",true),"Player action key was not routed.");
+            world.Step();world.SetGraphKey("F",false);world.Step();
+        }
+        void HudAction(EngineRuntimeService world){RequireNative(world.QueueHudClick(actionButton.Id),"Player action HUD input missing.");world.Step();}
+        using(var defeats=EngineRuntimeService.StartScene(directory,actionScene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:GraphSessionState.FromValues([new(a,6),new(b,0),new(costKey,1)]),hud:SceneHud.Read(actionScene),sceneId:scene.SceneId))
+        {
+            defeats.SetPaused(true);defeats.SetPreviewFocus(true);
             for(int i=0;i<62;i++)defeats.Step();
             RequireNative(defeats.SessionState.Read(npcFlag)==0&&defeats.SessionState.Read(crateFlag)==0&&
                 defeats.SessionState.Read(a)==6&&defeats.SessionState.Read(b)==0,"Live objects produced a defeat reward.");
-            defeats.SessionState.TryWrite(SceneNpcHealth2D.DamageKey(npc.Id),10);
+            KeyAction(defeats);
+            RequireNative(defeats.SessionState.Read(npcDamage)==6&&defeats.SessionState.Read(crateDamage)==0&&defeats.SessionState.Read(costKey)==0,
+                "Duplicate held key or incorrect priority/spending.");
+            HudAction(defeats);
+            RequireNative(defeats.SessionState.Read(npcDamage)==6&&defeats.SessionState.Read(costKey)==0,"Empty stock applied action.");
+            defeats.SessionState.TryWrite(costKey,4);
+            HudAction(defeats);
             for(int i=0;i<62;i++)defeats.Step();
             RequireNative(defeats.SessionState.Read(SceneNpcHealth2D.LatchKey(npc.Id))==1&&
                 !defeats.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible&&defeats.SessionState.Read(npcFlag)==0&&
-                defeats.SessionState.Read(a)==6,"Full inventory lost pending defeat reward.");
+                defeats.SessionState.Read(a)==6&&defeats.SessionState.Read(costKey)==3,"Full inventory lost pending defeat reward.");
             pending=defeats.SessionState.Clone();
         }
         GraphSessionState collected;
-        using(var defeats=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
-            session:pending,sceneId:scene.SceneId))
+        using(var defeats=EngineRuntimeService.StartScene(directory,actionScene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:pending,hud:SceneHud.Read(actionScene),sceneId:scene.SceneId))
         {
-            defeats.SetPaused(true);for(int i=0;i<62;i++)defeats.Step();
+            defeats.SetPaused(true);defeats.SetPreviewFocus(true);for(int i=0;i<62;i++)defeats.Step();
             RequireNative(defeats.SessionState.Read(npcFlag)==0&&defeats.SessionState.Read(a)==6,"A loaded pending reward overfilled inventory.");
             defeats.SessionState.TryWrite(a,0);
             for(int i=0;i<122;i++)defeats.Step();
             RequireNative(defeats.SessionState.Read(npcFlag)==1&&defeats.SessionState.Read(a)==1&&
                 !defeats.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible,"Pending NPC loot did not grant exactly once after space freed.");
-            defeats.SessionState.TryWrite(SceneBreakable2D.DamageKey(crate.Id),10);
+            KeyAction(defeats);
+            RequireNative(defeats.SessionState.Read(crateDamage)==6&&defeats.SessionState.Read(costKey)==2,"Defeated first target blocked next live target.");
+            HudAction(defeats);
             for(int i=0;i<122;i++)defeats.Step();
             RequireNative(defeats.SessionState.Read(crateFlag)==1&&defeats.SessionState.Read(b)==3&&
-                defeats.SessionState.Read(SceneBreakable2D.LatchKey(crate.Id))==1,"Actual destroyed crate failed one-time award.");
+                defeats.SessionState.Read(SceneBreakable2D.LatchKey(crate.Id))==1&&defeats.SessionState.Read(costKey)==1,"Actual destroyed crate failed one-time award.");
+            KeyAction(defeats);
+            RequireNative(defeats.SessionState.Read(costKey)==1&&defeats.SessionState.Read(farDamage)==0,"Out-of-range target spent stock.");
             collected=defeats.SessionState.Clone();
         }
-        using(var restored=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
-            session:collected,sceneId:scene.SceneId))
+        using(var restored=EngineRuntimeService.StartScene(directory,actionScene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:collected,hud:SceneHud.Read(actionScene),sceneId:scene.SceneId))
         {
-            restored.SetPaused(true);for(int i=0;i<122;i++)restored.Step();
-            RequireNative(restored.SessionState.Read(a)==1&&restored.SessionState.Read(b)==3&&
-                restored.SessionState.Read(npcFlag)==1&&restored.SessionState.Read(crateFlag)==1,"Reload duplicated defeat rewards.");
+            restored.SetPaused(true);restored.SetPreviewFocus(true);for(int i=0;i<122;i++)restored.Step();HudAction(restored);
+            RequireNative(restored.SessionState.Read(a)==1&&restored.SessionState.Read(b)==3&&restored.SessionState.Read(costKey)==1&&
+                restored.SessionState.Read(npcFlag)==1&&restored.SessionState.Read(crateFlag)==1&&restored.SessionState.Read(farDamage)==0,
+                "Reload duplicated defeat rewards or spent stock.");
         }
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
         await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(pickup.Id);

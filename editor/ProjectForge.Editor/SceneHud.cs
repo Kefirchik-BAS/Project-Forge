@@ -83,6 +83,10 @@ internal static class SceneHud
             throw new InvalidDataException(EditorLocalization.Get("HudBindingMissing"));
     }
 
+    /// <summary>Compare complete authored HUD values, including state-label arrays, rather than record array identity.</summary>
+    internal static bool Equivalent(HudDocument left,HudDocument right)=>
+        JsonSerializer.SerializeToUtf8Bytes(left,Options).AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(right,Options));
+
     /// <summary>Creates a new setting snapshot without changing other scene settings.</summary>
     internal static ForgeSceneManifest Write(ForgeSceneManifest scene, HudDocument document)
     {

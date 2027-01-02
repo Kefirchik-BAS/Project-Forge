@@ -26,7 +26,7 @@ public partial class MainWindow
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
             if(SceneHud.Elements(acquired).Any(e=>e.Screen==GearAuthoring.Screen))
             {
-                if(source is null||GearEdit.Recognize(acquired,source.Document,items) is not {} existing||!GearEdit.SourcesAvailable(existing,report,items))
+                if(source is null||GearEdit.Recognize(acquired,source.Document,items) is not {} existing||!await SharedLoadoutCatalog.CanEditGearAsync(project,acquired,source,catalog,report,items,existing)||!Current())
                     throw GearEdit.Unavailable();
                 await EditPlayerGearAsync(project,scene,acquired,entity,source,catalog,report,items,existing,Current);
                 return;
@@ -96,7 +96,7 @@ public partial class MainWindow
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         GearEditResult? edited=null;
         var creator=new GearWindow(acquired,source.Document,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
-            if(!current()||!GearEdit.SourcesAvailable(shape,report,items))throw GearEdit.Unavailable();
+            if(!current())throw GearEdit.Unavailable();
             edited=GearEdit.Apply(shape,settings,catalog,items);
         },existing:shape.Settings);
         var result=await creator.ShowDialog<GearWindow.Result?>(this);
@@ -112,7 +112,7 @@ public partial class MainWindow
             catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
             var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest.Document,catalog);
             var currentItems=ProjectItems.List(project);
-            if(!current()||!GearEdit.SourcesAvailable(shape,currentReport,currentItems)||
+            if(!current()||!await SharedLoadoutCatalog.CanEditGearAsync(project,acquired,latest,catalog,currentReport,currentItems,shape)||!current()||
                 !shape.Settings.AllOptions.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
             foreach(var (path,digest) in result.IconDigests)
             {

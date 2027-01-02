@@ -16,12 +16,12 @@ public partial class MainWindow
     private async Task VerifyCombinedSystemsExportAsync(DirectoryInfo root)
     {
         const string cash="Wallet.Cash",stock="Shop.Stock",bootKey="Items.Boots",gemKey="Items.Gem",rewardKey="Items.Reward",
-            gearKey="Gear.Slot",questKey="Quest.Stage",dayKey="Environment.Day",weatherKey="Environment.Weather",
+            gearKey="Gear.Slot",questKey="Quest.Stage",acceptKey="Quest.DialogueResult",dayKey="Environment.Day",weatherKey="Environment.Weather",
             xpKey="Progress.XP",levelKey="Progress.Level",pointsKey="Progress.Points",masteryKey="Progress.Mastery",enduranceKey="Progress.Endurance";
         const string asset="Assets/Sprites/combined-item.png",speedPrefix="Combined speed: ",supplyKey="Items.Supply";
         var project=await _projectService.CreateAsync(root.FullName,"Combined systems export");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(cash,12),new(stock,2),new(bootKey,0),new(gemKey,0),
-            new(rewardKey,0),new(dayKey,0),new(weatherKey,0),new(xpKey,0),new(supplyKey,2)]);
+            new(rewardKey,0),new(acceptKey,0),new(dayKey,0),new(weatherKey,0),new(xpKey,0),new(supplyKey,2)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,asset));
@@ -33,16 +33,22 @@ public partial class MainWindow
             Guid.NewGuid(),"Material "+i,"Items.Material"+i,asset,1,6,"none",0,0)),supplies];
         project=await ProjectService.UpdateItemsAsync(project,items);
         var scene=await _projectService.LoadMainSceneAsync(project);
+        var journalScene=await _projectService.CreateSceneAsync(project,"Quest journal room");
         ForgeSceneEntity Entity(string name,double x,double y=0)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},
             new ForgeTransform2D(x,y,0,1,1));
         var player=SceneBox2D.Write(Entity("Player",0),new SceneBox2D(20,24));
         // Merchant is off the walking line: the independent proximity area reaches it, the solid body does not block the route.
         var merchant=SceneBox2D.Write(Entity("Merchant",230,45),new SceneBox2D(20,24));
+        var giver=Entity("Quest giver",40,45);
+        var toJournal=SceneBox2D.Write(Entity("Journal portal",-90),new SceneBox2D(20,24,IsTrigger:true,TriggerAction:7,TargetScene:journalScene.SceneId));
+        var journalPlayer=SceneBox2D.Write(Entity("Journal player",0),new SceneBox2D(20,24));
+        var fromJournal=SceneBox2D.Write(Entity("Return portal",90),new SceneBox2D(20,24,IsTrigger:true,TriggerAction:7,TargetScene:scene.SceneId));
+        journalScene=new ScenePlayer(journalPlayer.Id,80).Write(journalScene with{Entities=[journalPlayer,fromJournal]});
         var loot=SceneBox2D.Write(ForgeSceneSprite2D.Write(Entity("Loot",90),asset),new SceneBox2D(20,24,IsTrigger:true));
         var checkpoint=SceneBox2D.Write(Entity("Checkpoint",420),new SceneBox2D(20,24,IsTrigger:true,TriggerAction:6));
         var decor=ForgeSceneSprite2D.Write(Entity("Weather decoration",300,55),asset);
         var persistent=ForgeSceneTransform2D.WritePersistWorld(ForgeSceneSprite2D.Write(Entity("Remembered sprite",300,-90),asset),true);
-        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,merchant,loot,checkpoint,decor,persistent]});
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,merchant,giver,toJournal,loot,checkpoint,decor,persistent]});
         var speedHud=new HudText{Id=Guid.NewGuid(),Text=speedPrefix,Binding=new HudBinding{Source=HudValueSource.PlayerSpeedPercent},
             Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=8,Width=240,Height=34,FontSize=18,Color="#FFFFFF"};
         scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[speedHud]});
@@ -145,7 +151,17 @@ public partial class MainWindow
         if(!gearSettings.SourcesAvailable(scene,source?.Document,await Report(),items))throw new Exception("Combined gear source unavailable.");
         var gear=GearAuthoring.Create(scene,gearSettings);
         Accept(gear.Scene,GearAuthoring.Prepare(gear,[scene],source).Draft);
-        var questSettings=new ProjectQuestSettings(questKey,[new("Find a gem",gemKey,1,gem),new("Buy boots",bootKey,1,boots)],reward,1,xpKey,250);
+        // The quest is accepted only through an actual generated NPC reply, not injected shared state.
+        var conversation=new DialoguePlan{Pages=[new(){Speaker="Quest giver",Line="Help the village?",Answers=[
+            new(){Text="Accept the request",Next=0,Actions=[new(){Key=acceptKey,Operation="set",Amount=5}]},new(){Text="Not now",Next=0}]}]};
+        if(!ObjectDialogueAuthoring.KeysAvailable(conversation,await Report()))throw new Exception("Combined dialogue result source unavailable.");
+        scene=ObjectDialogueAuthoring.ZoneScene(scene,giver.Id,source?.Document,32,32);
+        var dialogue=ObjectDialogueAuthoring.Create(scene,giver.Id,conversation,true);
+        Accept(dialogue.Scene,ObjectDialogueAuthoring.Prepare(dialogue,[scene],source).Draft);
+        var reply=ProjectQuestAuthoring.DialogueAnswers(scene,source?.Document,await Report()).Single();
+        if(reply.Owner!=giver.Id||reply.Key!=acceptKey||reply.Value!=5)throw new Exception("Combined quest did not bind the exact NPC reply.");
+        var questSettings=new ProjectQuestSettings(questKey,[new("Find a gem",gemKey,1,gem),new("Buy boots",bootKey,1,boots)],reward,1,xpKey,250,
+            Title:"Village request",AcceptanceKey:reply.Key,AcceptanceValue:reply.Value);
         if(!questSettings.SourcesAvailable(scene,source?.Document,await Report(),items))throw new Exception("Combined quest source unavailable.");
         var quest=ProjectQuestAuthoring.Create(scene,questSettings);
         Accept(quest.Scene,ProjectQuestAuthoring.Prepare(quest,[scene],source).Draft);
@@ -182,6 +198,55 @@ public partial class MainWindow
         if(!saved.Bytes.SequenceEqual(graph.Bytes)||!saved.Document.Nodes.Select(n=>n.Id).SequenceEqual(composed.Document.Nodes.Select(n=>n.Id)))
             throw new Exception("Combined authoring changed stored identities.");
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);byte[] graphBytes=saved.Bytes.ToArray();
+
+        // Connect a second real scene to the same item quantities and equipment selection, then add a linked journal.
+        var journalSpeed=speedHud with{Id=Guid.NewGuid()};
+        journalScene=SceneHud.Write(journalScene,new HudDocument{Version=1,Texts=[journalSpeed]});
+        var journalCatalog=new[]{scene,journalScene};
+        var sharedReport=await ProjectService.ReadProjectSharedKeysAsync(project,journalScene,null,journalCatalog);
+        var loadouts=await SharedLoadoutCatalog.ReadAsync(project,journalScene,null,journalCatalog,sharedReport);
+        var invSet=loadouts.Inventories.Single(x=>x.SceneId==scene.SceneId&&x.Settings.Screen==inventorySettings.Screen);
+        var gearSet=loadouts.Gear.Single(x=>x.SceneId==scene.SceneId);
+        if(!loadouts.SharedGearAvailable(gearSet.Settings,sharedReport,items))throw new Exception("Combined exact shared equipment rejected.");
+        // Any unowned writer in another scene makes an equipment key unsafe for reuse.
+        var corrupt=sharedReport with{Rows=sharedReport.Rows.Select(r=>r.Key==gearKey?r with{References=[..r.References,
+            new ProjectSharedKeyReference(journalScene.SceneId,journalScene.Name,"foreign",new SceneSessionKeyUsage(gearKey,GraphWrites:1))]}:r).ToArray()};
+        if(loadouts.SharedGearAvailable(gearSet.Settings,corrupt,items))throw new Exception("Foreign equipment writer accepted.");
+        SharedLoadoutPrepared? linked=null;
+        var loadoutWindow=new SharedLoadoutWindow([invSet],[gearSet],["B","I","J"],c=>linked=SharedLoadoutAuthoring.Prepare(journalScene,journalCatalog,null,loadouts,c,sharedReport,items,new HashSet<string>{asset}));
+        var loadoutDialog=loadoutWindow.ShowDialog<SharedLoadoutChoice?>(this);
+        await Task.Delay(150);loadoutWindow.UpdateLayout();
+        T PickLoadout<T>(string name)where T:Control=>loadoutWindow.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        PickLoadout<ComboBox>("SharedLoadoutInventory").SelectedIndex=1;PickLoadout<ComboBox>("SharedLoadoutGear").SelectedIndex=1;
+        loadoutWindow.UpdateLayout();CaptureTestWindow(loadoutWindow,"combined-shared-loadout");
+        var loadoutStatus=PickLoadout<TextBlock>("SharedLoadoutStatus");
+        PickLoadout<Button>("SharedLoadoutApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!loadoutWindow.IsVisible,"Shared loadout wizard rejected valid sets: "+loadoutStatus.Text);
+        if(await loadoutDialog is null||linked is null||linked.Inventory is not {} linkedInventory||linked.Gear is not {} linkedGear)
+            throw new Exception("Shared loadout wizard did not prepare both systems.");
+        if(linkedInventory.Slots.Select(s=>s.Spec).SequenceEqual(inventory.Slots.Select(s=>s.Spec))==false||
+            linkedInventory.Elements.Intersect(inventory.Elements).Any()||linkedGear.Elements.Intersect(gear.Elements).Any()||linkedGear.Settings.SlotKey!=gearKey)
+            throw new Exception("Shared loadout copied local identities or changed item data.");
+        var linkedGraph=linked.Draft.Document;linked.Draft.Undo(false);
+        if(!ReferenceEquals(linked.Draft.Document,linked.Baseline))throw new Exception("Shared loadout was not one graph undo.");
+        linked.Draft.Undo(true);if(!ReferenceEquals(linked.Draft.Document,linkedGraph))throw new Exception("Shared loadout redo changed identities.");
+        var journalEntries=QuestJournalCatalog.Read(project,journalCatalog,new Dictionary<Guid,GraphDocument>{{scene.SceneId,graph.Document}});
+        var journalEntry=journalEntries.Single(e=>e.State==questKey&&e.SceneId==scene.SceneId&&e.RequiresAcceptance);
+        var journalPlan=QuestJournalAuthoring.Create(linked.Scene,new([journalEntry],"J"));
+        var journalDraft=QuestJournalAuthoring.Prepare(journalPlan,journalCatalog,new SceneGraphSource(linked.Draft.Document,GraphJson.Serialize(linked.Draft.Document)));
+        QuestJournalAuthoring.RequireActions(journalDraft.Draft.Document,journalPlan,journalCatalog);
+        await _projectService.SaveSceneAsync(project,journalPlan.Scene);
+        journalScene=await _projectService.LoadSceneAsync(project,Path.GetFileName(journalScene.SceneFilePath));
+        var journalSaved=await ProjectService.SaveSceneGraphAsync(project,journalScene,journalDraft.Draft.Document,null);
+        var journalRow=SceneHud.Read(journalScene).Texts.Single(t=>t.QuestReference==journalEntry.Reference);
+        var journalActive=HudLayout.DisplayText(journalRow,1,1);
+        var journalComplete=HudLayout.DisplayText(journalRow,questSettings.Done,1);
+        if(!journalActive.Contains("Buy boots",StringComparison.Ordinal)||journalActive==journalComplete)
+            throw new Exception("Combined journal failed to link the exact second objective.");
+        var mirroredCatalog=new[]{scene,journalScene};var mirroredReport=await ProjectService.ReadProjectSharedKeysAsync(project,scene,saved.Document,mirroredCatalog);
+        var mirrored=await SharedLoadoutCatalog.ReadAsync(project,scene,new SceneGraphSource(saved.Document,saved.Bytes),mirroredCatalog,mirroredReport);
+        if(mirrored.Gear.Length!=2||!mirrored.SharedGearAvailable(gearSet.Settings,mirroredReport,items))throw new Exception("Mirrored gear selection became uneditable.");
+        byte[] journalBytes=File.ReadAllBytes(journalScene.SceneFilePath);
 
         // The real editor F5/F6 entry, not a synthetic GraphInstance or a fixture executable.
         await ShowProjectAsync(project);
@@ -358,6 +423,10 @@ public partial class MainWindow
         string data=Path.Combine(Path.GetDirectoryName(exe)!,"Data","Project.forgeproj"),saves=Path.Combine(root.FullName,"CombinedSaves");
         var exported=await _projectService.OpenAsync(data);var exportedScene=await _projectService.LoadMainSceneAsync(exported);
         var exportedGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedScene)??throw new Exception("Combined exported graph missing.");
+        var exportedJournal=(await _projectService.LoadSceneCatalogAsync(exported)).Single(s=>s.SceneId==journalScene.SceneId);
+        var exportedJournalGraph=await ProjectService.LoadSceneGraphAsync(exported,exportedJournal)??throw new Exception("Combined exported journal graph missing.");
+        if(!exportedJournalGraph.Bytes.SequenceEqual(journalSaved.Bytes)||SceneHud.Read(exportedJournal).Texts.Single(t=>t.Id==journalRow.Id).QuestReference!=journalEntry.Reference||
+            !File.ReadAllBytes(journalScene.SceneFilePath).SequenceEqual(journalBytes))throw new Exception("Combined export changed the journal or source quest reference.");
         if(exported.ProjectId!=project.ProjectId||exportedScene.SceneId!=scene.SceneId||
             !ProjectItems.List(exported).SequenceEqual(items)||!exportedGraph.Bytes.SequenceEqual(graphBytes)||
             !File.Exists(Path.Combine(Path.GetDirectoryName(data)!,asset))||
@@ -373,7 +442,20 @@ public partial class MainWindow
         Button Control(string name)=>game.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get(name));
         bool Displays(string text)=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==text);
         async Task Click(Guid id){await Until(()=>Hud(id) is {IsEnabled:true},"Combined HUD button unavailable: "+id);Hud(id)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Task.Delay(50);}
-        void Move(bool held)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
+        void Move(bool held,PhysicalKey key=PhysicalKey.D)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=key});
+        async Task VisitJournal(string expected)
+        {
+            Move(true,PhysicalKey.A);
+            await Until(()=>game.GameSceneIdForTest==journalScene.SceneId,"Combined journal portal did not change the active scene.");
+            Move(false,PhysicalKey.A);
+            await Click(journalPlan.Panel.OpenButton!.Value);
+            await Until(()=>Displays(expected),"Remote journal did not display real committed quest stage: "+expected);
+            await Click(journalPlan.Panel.CloseButton!.Value);
+        }
+        async Task ReturnToQuest()
+        {
+            Move(true);await Until(()=>game.GameSceneIdForTest==scene.SceneId,"Combined return portal did not restore the source scene.");Move(false);
+        }
         void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.Escape});
         bool VisibleEntity(Guid id)=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible);
         bool ProgressDone()=>Key(questKey)==questSettings.Done&&Key(rewardKey)==1&&Key(gemKey)==1&&Key(bootKey)==1&&Key(cash)==7&&Key(stock)==1&&Key(xpKey)==250&&Key(levelKey)==3;
@@ -382,9 +464,15 @@ public partial class MainWindow
         {
             game.Width=1280;game.Height=720;game.Show();
             await Until(()=>Displays(speedPrefix+"100")&&VisibleEntity(loot.Id),"Combined exported startup HUD/world missing.");
-            Move(true);
-            await Until(()=>Key(gemKey)==1&&Key(questKey)==1&&Hud(shop.Prompt) is not null,"Combined standalone loot/merchant interaction missing.");
-            Move(false);
+            await Until(()=>Hud(dialogue.Prompt!.Value) is not null,"Combined quest giver prompt unavailable.");
+            await Click(dialogue.Prompt!.Value);await Click(dialogue.Replies[1]);
+            if(Key(questSettings.AcceptedKey)!=0||Key(acceptKey)!=0)throw new Exception("Declining quest incorrectly accepted it.");
+            await Click(dialogue.Prompt!.Value);await Click(dialogue.Replies[0]);
+            await Until(()=>Key(questSettings.AcceptedKey)==1&&Key(acceptKey)==5,"Actual NPC reply did not accept the quest.");
+            Move(true);await Until(()=>Key(gemKey)==1&&Key(questKey)==1,"Accepted quest did not reach its second objective.");Move(false);
+            await VisitJournal(journalActive);
+            if(Key(questKey)!=1||Key(questSettings.AcceptedKey)!=1||Key(rewardKey)!=0||Key(xpKey)!=0)throw new Exception("Remote active journal changed quest or awarded it early.");
+            await ReturnToQuest();Move(true);await Until(()=>Hud(shop.Prompt) is not null,"Merchant interaction missing after return.");Move(false);
             // The owned gem is not equipable at level one; the trade gate also cannot spend money.
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
@@ -450,7 +538,7 @@ public partial class MainWindow
                 savedObject.SceneId!=scene.SceneId||savedObject.EntityId!=persistent.Id||savedObject.X!=300||savedObject.Y!=-90||!savedObject.Visible||savedObject.Pose is not {RotationDegrees:0,ScaleX:1,ScaleY:1})
                 throw new Exception("Combined checkpoint omitted exact marked world object.");
             if(captured.ZoneId!=checkpoint.Id||Saved(cash)!=7||Saved(stock)!=1||Saved(bootKey)!=1||
-                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(supplyKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
+                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(supplyKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(questSettings.AcceptedKey)!=1||Saved(acceptKey)!=5||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
                 Saved(CollectibleScriptSettings.FlagKey(loot.Id))!=1||Saved(dayKey) is <0 or >3||Saved(weatherKey) is <0 or >1)
                 throw new Exception("Combined actual checkpoint omitted gameplay/environment state.");
         }
@@ -460,11 +548,11 @@ public partial class MainWindow
         try
         {
             game.Width=1280;game.Height=720;game.Show();
-            await Until(()=>Key(cash)==12&&Key(bootKey)==0&&Key(supplyKey)==2&&Displays(speedPrefix+"100"),"Combined standalone new run not independent.");
+            await Until(()=>Key(cash)==12&&Key(bootKey)==0&&Key(supplyKey)==2&&Key(questSettings.AcceptedKey)==0&&Key(acceptKey)==0&&Displays(speedPrefix+"100"),"Combined standalone new run not independent.");
             Pause();await Until(()=>Control("GameLoadCheckpoint").IsEnabled,"Combined standalone saved slot unavailable.");
             Control("GameLoadCheckpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>ProgressDone()&&Key(gearKey)==gearValue&&Displays(speedPrefix+"125")&&
-                game.GameCheckpointForTest?.Zone==checkpoint.Id&&Key(supplyKey)==1&&Key(pointsKey)==0&&Key(masteryKey)==1&&Key(enduranceKey)==1,"Combined standalone reopen lost shared state or equipment.");
+                game.GameCheckpointForTest?.Zone==checkpoint.Id&&Key(questSettings.AcceptedKey)==1&&Key(acceptKey)==5&&Key(supplyKey)==1&&Key(pointsKey)==0&&Key(masteryKey)==1&&Key(enduranceKey)==1,"Combined standalone reopen lost shared state or equipment.");
             // Real fixed-step environment continues from the restored phase; HUD always reflects a valid live state.
             await Until(()=>Key(dayKey) is >=0 and <=3&&Key(weatherKey) is >=0 and <=1&&
                 Displays(DayCycleAuthoring.Caption(Key(dayKey)))&&Displays(WeatherAuthoring.Caption(states[Key(weatherKey)].Name)),
@@ -474,6 +562,18 @@ public partial class MainWindow
                 throw new Exception("Combined restore replayed reward or showed collected loot.");
             game.UpdateLayout();await Task.Delay(150);game.UpdateLayout();
             CaptureTestWindow(game,"combined-standalone-restored");
+            await VisitJournal(journalComplete);
+            await Until(()=>Displays(speedPrefix+"125")&&Key(gearKey)==gearValue&&Key(supplyKey)==1,"Mirrored equipment or stock lost on scene transition.");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.B});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.B});
+            await Until(()=>Hud(linkedInventory.Use) is not null,"Mirrored inventory did not open.");
+            await Click(linkedInventory.Close);
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
+            await Until(()=>Hud(linkedGear.Close) is not null,"Mirrored equipment did not open.");
+            await Click(linkedGear.Close);
+            if(!ProgressDone()||Key(questSettings.AcceptedKey)!=1||store.Load().Session.Single(p=>p.Key==rewardKey).Value!=1)
+                throw new Exception("Restored remote journal re-awarded the completed quest.");
         }
         finally{game.Close();}
         Console.WriteLine(packaged?"Combined packaged Data gameplay PASS; launch Game.exe separately in Windows release harness.":
