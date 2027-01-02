@@ -179,10 +179,10 @@ public partial class MainWindow
         healthWindow.Close(null);await healthDialog;
         string damage=SceneNpcHealth2D.DamageKey(npc.Id),latch=SceneNpcHealth2D.LatchKey(npc.Id),reward="NPC.DefeatReward";
         var reaction=healthDraft.Draft.EnsureBreakableEvent(healthScene,npc.Id,40,1200,900);
-        var end=healthDraft.Draft.Document.Connections.Single(e=>e.FromNodeId==reaction).ToNodeId;
+        var rewardEnd=healthDraft.Draft.Document.Connections.Single(e=>e.FromNodeId==reaction).ToNodeId;
         Guid award=healthDraft.Draft.AddNode(GraphNodeTypes.CommandSessionInt,400,1200);
         healthDraft.Draft.SetProperties(award,reward,null,1,sessionOperation:"add");
-        healthDraft.Draft.Connect(reaction,"out",award);healthDraft.Draft.Connect(award,"out",end);
+        healthDraft.Draft.Connect(reaction,"out",award);healthDraft.Draft.Connect(award,"out",rewardEnd);
         var compiled=healthDraft.Draft.Compile();
         GraphSessionState saved;
         using(var world=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",
