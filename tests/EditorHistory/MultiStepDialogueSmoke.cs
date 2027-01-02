@@ -660,7 +660,10 @@ public partial class MainWindow
     /// <summary>One isolated NPC, four distinct eligible clips and two incompatible alternatives.</summary>
     private static (ForgeSceneManifest Scene,ForgeSceneEntity Player,ForgeSceneEntity Npc,Guid[] Clips) EncounterAnimationFixture(ForgeSceneManifest scene)
     {
-        var player=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player"},new ForgeTransform2D(210,0,0,1,1)),new(12,12,Dynamic:true));
+        // Exercise the same movement and clip transitions on the baseline and Box2D runners.
+        var player=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player"},new ForgeTransform2D(210,0,0,1,1));
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+            player=SceneBox2D.Write(player,new SceneBox2D(12,12,Dynamic:true));
         var npc=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="NPC"},new ForgeTransform2D(0,0,0,1,1));
         npc=new SceneDecorBehaviour("encounter",30,100,ApproachSpeed:80,DetectionRadius:100,StopDistance:12,ActivationKey:"Npc.Active",StateKey:"Npc.State").Write(npc);
         var ids=Enumerable.Range(0,6).Select(_=>Guid.NewGuid()).ToArray();
