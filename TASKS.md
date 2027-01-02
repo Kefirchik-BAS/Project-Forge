@@ -30,7 +30,9 @@
 | EXISTING-SYSTEMS-UX-05 | Готово · [#873](https://github.com/Kefirchik-BAS/Project-Forge/pull/873) | EXISTING-SYSTEMS-UX-04 | Без потери черновика сохраняются начальные параметры; условие действующего диалога выбирается по названию задания и факту завершения, без внутренних ключей. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-05.md) |
 
 | EXISTING-SYSTEMS-UX-06 | Готово · [#874](https://github.com/Kefirchik-BAS/Project-Forge/pull/874) | EXISTING-SYSTEMS-UX-05 | Выбор источника HUD и общего параметра сохраняется при поиске; магазин, мастерская и добыча объясняют точную причину ошибки конкретной строки. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-06.md) |
-| EXISTING-SYSTEMS-UX-07 | На проверке · dot/EXISTING-SYSTEMS-UX-07 | EXISTING-SYSTEMS-UX-06 | Явный запуск текущей или стартовой сцены без потери черновика; при поиске ошибок экспорта восстанавливается точная выбранная ошибка. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-07.md) |
+| EXISTING-SYSTEMS-UX-07 | Готово · [#875](https://github.com/Kefirchik-BAS/Project-Forge/pull/875) | EXISTING-SYSTEMS-UX-06 | Явный запуск текущей или стартовой сцены без потери черновика; при поиске ошибок экспорта восстанавливается точная выбранная ошибка. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-07.md) |
+
+| EXISTING-SYSTEMS-UX-08 | На проверке · dot/EXISTING-SYSTEMS-UX-08 | EXISTING-SYSTEMS-UX-07 | Мастер объектов не подменяет выбранный спрайт при поиске, сохраняет параметры каждой роли и показывает конкретную ошибку рядом с созданием. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-08.md) |
 
 ## Реестр выполненных и ранее начатых задач
 

@@ -555,6 +555,32 @@ public partial class MainWindow
         playerArt.SelectedItem=playerArt.Items.OfType<GameObjectArt>().Single(c=>c.Path=="Assets/Sprites/existing.png");
         Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text="Wizard player";
         Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text="120";Wizard<TextBox>(gameObjectWizard,"GameObjectY").Text="80";
+        var playerWidth=Wizard<TextBox>(gameObjectWizard,"GameObjectWidth");var playerHeight=Wizard<TextBox>(gameObjectWizard,"GameObjectHeight");
+        string? originalWidth=playerWidth.Text,originalHeight=playerHeight.Text;
+        playerWidth.Text="96";playerHeight.Text="72";
+        availableRoles=Wizard<ListBox>(gameObjectWizard,"GameObjectRolePicker");
+        var playerRole=availableRoles.SelectedItem as GameObjectChoice??throw new Exception("Missing selected player role.");
+        availableRoles.SelectedItem=availableRoles.Items.OfType<GameObjectChoice>().Single(c=>c.Role==GameObjectRole.Block);
+        if(Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text=="Wizard player")throw new Exception("New role inherited the wrong name.");
+        availableRoles.SelectedItem=playerRole;
+        if(Wizard<TextBox>(gameObjectWizard,"GameObjectName").Text!="Wizard player"||playerWidth.Text!="96"||playerHeight.Text!="72"||
+            playerArt.SelectedItem is not GameObjectArt {Path:"Assets/Sprites/existing.png"}||Wizard<TextBox>(gameObjectWizard,"GameObjectX").Text!="120")
+            throw new Exception("Browsing another object role lost the authored draft or selected sprite.");
+        playerWidth.Text=originalWidth;playerHeight.Text=originalHeight;
+        var playerArtSearch=Wizard<TextBox>(gameObjectWizard,"GameObjectArtSearch");
+        var exactPlayerArt=playerArt.SelectedItem;
+        var playerCreate=Wizard<Button>(gameObjectWizard,"GameObjectCreate");
+        var playerReview=Wizard<TextBlock>(gameObjectWizard,"GameObjectExactPreview");
+        playerArtSearch.Text="__no_matching_art__";
+        await Until(()=>playerArt.SelectedItem is null&&!playerCreate.IsEnabled&&playerReview.Text!.Contains("Assets/Sprites/existing.png",StringComparison.Ordinal),"Hiding an image silently substituted another sprite or allowed creation.");
+        await Task.Delay(80);CaptureTestWindow(gameObjectWizard,"prototype-game-object-art-hidden");
+        playerArtSearch.Text="";
+        await Until(()=>ReferenceEquals(playerArt.SelectedItem,exactPlayerArt)&&playerCreate.IsEnabled,"Clearing image search did not restore the exact sprite.");
+        await Task.Delay(80);CaptureTestWindow(gameObjectWizard,"prototype-game-object-art-restored");
+        if(!ReferenceEquals(plainScene,_currentScene)||!Images().SequenceEqual(bootstrapBefore))throw new Exception("Browsing object role or image changed the scene/resources.");
+        playerWidth.Text="0";
+        await Until(()=>!playerCreate.IsEnabled&&playerReview.Text!.Contains(EditorLocalization.Get("GameObjectWidth"),StringComparison.Ordinal),"Invalid width did not name the failing field.");
+        playerWidth.Text=originalWidth;
         Wizard<TextBox>(gameObjectWizard,"GameObjectPlayerSpeed").Text="175";
         Wizard<TextBox>(gameObjectWizard,"GameObjectMovementKeys").Text="IIII";
         await Until(()=>!Wizard<Button>(gameObjectWizard,"GameObjectCreate").IsEnabled,"Repeated movement keys enabled player creation.");
