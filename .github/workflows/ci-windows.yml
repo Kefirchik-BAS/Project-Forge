@@ -108,7 +108,7 @@ jobs:
       - name: Подготовка нативного ABI редактора
         shell: pwsh
         run: |
-          if ('${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true' -or '${{ needs.quick.outputs.studio_npc }}' -eq 'true' -or '${{ needs.quick.outputs.studio_inventory }}' -eq 'true') {
+          if ('${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true' -or '${{ needs.quick.outputs.studio_npc }}' -eq 'true' -or '${{ needs.quick.outputs.studio_inventory }}' -eq 'true' -or '${{ needs.quick.outputs.studio_graph }}' -eq 'true') {
             cmake --preset windows-msvc -DFORGE_ENABLE_BOX2D=ON
           } else {
             cmake --preset windows-msvc
@@ -196,6 +196,7 @@ jobs:
           FORGE_STUDIO_HUD: ${{ needs.quick.outputs.studio_hud }}
         run: |
           $env:FORGE_WINDOW_PART = 'studio-graph'
+          if ('${{ needs.quick.outputs.studio_graph }}' -eq 'true' -or '${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true' -or '${{ needs.quick.outputs.studio_npc }}' -eq 'true' -or '${{ needs.quick.outputs.studio_inventory }}' -eq 'true') { $env:FORGE_TEST_BOX2D = '1' }
           $env:FORGE_CAPTURE_WINDOWS = '1'
           $p = Start-Process out/test-studio-group/ProjectForge.Editor.exe -PassThru -RedirectStandardOutput "$env:RUNNER_TEMP/studio-graph.out" -RedirectStandardError "$env:RUNNER_TEMP/studio-graph.err"
           if (!$p.WaitForExit(240000)) {
