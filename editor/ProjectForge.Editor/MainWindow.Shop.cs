@@ -27,17 +27,24 @@ public partial class MainWindow
             if(items.Length==0||report.Rows.Count(r=>CollectibleScriptSettings.IsCounterKey(r.Key))<2)
                 throw new InvalidOperationException(ProjectItems.L("Сначала создайте предметы и валюту в «Проект → Игровое состояние → Библиотека предметов».","First create items and currency under Project → Game state → Item library."));
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
-            ForgeSceneManifest zoneScene;
+            ForgeSceneManifest? zoneScene=null;
             try{zoneScene=ObjectDialogueAuthoring.ZoneScene(acquired,entity.Id,source?.Document,width,height);}
-            catch(InvalidOperationException){throw new InvalidOperationException(ProjectItems.L("Нужен отдельный объект торговца с игроком и свободной зоной взаимодействия. Уже используемые зоны не заменяются.","A separate merchant object, a player and an unused interaction zone are required. Existing interactions are not replaced."));}
+            catch(InvalidOperationException){/* Existing dialogue may own the zone; do not replace it. */}
+            var signals=ShopAuthoring.AvailableDialogueSignals(acquired,entity.Id,source?.Document,report);
+            if(zoneScene is null&&signals.Length==0)throw new InvalidOperationException(ProjectItems.L(
+                "Нужна свободная зона или завершённый диалог этого NPC с отдельным общим параметром, который финальный ответ увеличивает.",
+                "An unused zone or this NPC's completed dialogue with a separate shared value increased by its final answer is required."));
+            ShopPlan Candidate(ShopSettings settings)=>ShopAuthoring.Create(settings.DialogueSignal is null?
+                zoneScene??throw ShopAuthoring.Unavailable():acquired,entity.Id,settings,source?.Document);
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             ShopPlan? plan=null;ShopAuthoring.Prepared? prepared=null;
             var creator=new ShopWindow(entity.Name,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
-                if(!Current()||!settings.SourcesAvailable(report,items))throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
-                var candidate=ShopAuthoring.Create(zoneScene,entity.Id,settings);
+                if(!Current()||!settings.SourcesAvailable(report,items)||settings.DialogueSignal is {} signal&&!signals.Contains(signal.Key,StringComparer.Ordinal))
+                    throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                var candidate=Candidate(settings);
                 var draft=ShopAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=draft;
-            },settings=>ShopAuthoring.Create(zoneScene,entity.Id,settings));
+            },Candidate,signals,normalAvailable:zoneScene is not null);
             var result=await creator.ShowDialog<ShopWindow.Result?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -50,6 +57,7 @@ public partial class MainWindow
                 catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
                 var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
                 if(!Current()||!chosen.Settings.SourcesAvailable(currentReport,ProjectItems.List(project))||
+                    chosen.Settings.DialogueSignal is {} signal&&!ShopAuthoring.AvailableDialogueSignals(acquired,entity.Id,latest?.Document,currentReport).Contains(signal.Key,StringComparer.Ordinal)||
                     !chosen.Settings.Offers.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
                 foreach(var (path,digest) in result.IconDigests)
                 {
@@ -74,7 +82,7 @@ public partial class MainWindow
                 }
                 _history.Record((scene,selection));UpdateHistoryMenu();staged=true;RefreshHierarchy(entity.Id);
                 return prospective with{SourceRevision=_savedSceneRevision};
-            }) {ValidateBeforeSave=document=>ShopAuthoring.RequireActions(document,chosen)};
+            }) {ValidateBeforeSave=document=>ShopAuthoring.RequireActions(document,chosen,draft)};
             var session=new GraphEditorWindow.GraphSession{Pending=pending};
             session.Tabs[prospective.SceneId]=new GraphEditorWindow.GraphTab(prospective,source,draft.Draft,draft.Baseline,draft.Entry);
             var graph=new GraphEditorWindow(project,prospective,source,catalog,allowSceneSwitch:false,session:session);

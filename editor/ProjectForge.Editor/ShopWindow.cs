@@ -16,7 +16,7 @@ internal sealed class ShopWindow:Window
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
     private sealed record OfferRow(Border Card,ComboBox Item,TextBox Price,TextBox Amount,ComboBox Stock,ComboBox Requirement,TextBox Minimum,CheckBox SaleEnabled,TextBox SalePrice,Image Picture,TextBlock Summary);
     internal ShopWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
-        Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan,Func<ShopSettings,ShopPlan>? layoutPlan=null)
+        Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan,Func<ShopSettings,ShopPlan>? layoutPlan=null,IReadOnlyList<string>? dialogueSignals=null,bool normalAvailable=true)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
@@ -30,6 +30,15 @@ internal sealed class ShopWindow:Window
         var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
             .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(row=>new KeyChoice(row.Key,
             row.Caption+" · "+L("начало","initial")+": "+(row.InitialValue??0),row.ItemName??row.Key)).ToArray();
+        var signalKeys=keys.Where(k=>k.Key is string key&&dialogueSignals?.Contains(key,StringComparer.Ordinal)==true).ToArray();
+        var modeOptions=normalAvailable?(signalKeys.Length>0?new[]{L("Своя зона и приглашение","Own zone and invitation"),L("По результату диалога","From dialogue result")}:
+            new[]{L("Своя зона и приглашение","Own zone and invitation")}):new[]{L("По результату диалога","From dialogue result")};
+        var mode=Pick("ShopOpenMode",modeOptions);var signal=Pick("ShopDialogueSignal",signalKeys);var radius=Entry("ShopDialogueRadius","100");
+        bool FromDialogue()=>!normalAvailable||mode.SelectedIndex==1;
+        var signalPanel=new StackPanel{Spacing=4,Children={Field(L("Сигнал финального ответа","Final-answer signal"),signal),
+            Field(L("Расстояние до NPC (1–500)","Distance to NPC (1–500)"),radius),
+            Text(L("Выбранный финальный ответ должен увеличивать этот отдельный параметр. Магазин открывается только при новом повышении рядом с NPC; после загрузки сам не откроется. Сигнал не сбрасывается, поэтому можно повторить диалог.",
+                "The selected final answer must increase this separate value. The shop opens only on a new increase near the NPC, not on loading. The signal is not reset, so the dialogue can be repeated."))}};
         var requirements=keys.Prepend(new KeyChoice(null,L("Без требования","No requirement"),"")).ToArray();
         var stocks=keys.Prepend(new KeyChoice(null,L("Без ограничения","Unlimited"),"")).ToArray();
         var currency=Pick("ShopCurrency",keys,0);var count=Pick("ShopOfferCount",Enumerable.Range(1,Math.Min(available.Length,ShopSettings.MaximumOffers)).Cast<object>().ToArray(),0);
@@ -91,12 +100,19 @@ internal sealed class ShopWindow:Window
                 if(r.Item.SelectedItem is not ItemChoice selected||r.Stock.SelectedItem is not KeyChoice stock)return null;
                 offers.Add(new(selected.Item,Number(r.Price),Number(r.Amount),stock.Key,r.Requirement.SelectedItem is KeyChoice {Key:string req}?new SharedValueRequirement(req,Number(r.Minimum)):null,r.SaleEnabled.IsChecked==true?Number(r.SalePrice):null));
             }
-            var result=new ShopSettings(key,money.Name.Length>40?money.Name[..40]:money.Name,offers.ToArray());
+            ShopDialogueSignal? openSignal=null;
+            if(FromDialogue())
+            {
+                if(signal.SelectedItem is not KeyChoice{Key:string signalKey})return null;
+                openSignal=new(signalKey,Number(radius));
+            }
+            var result=new ShopSettings(key,money.Name.Length>40?money.Name[..40]:money.Name,offers.ToArray(),openSignal);
             return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
         }
         async Task Refresh()
         {
             long request=++generation;int n=count.SelectedItem is int size?size:1;
+            signalPanel.IsVisible=FromDialogue();
             wallet.Text=currency.SelectedItem is KeyChoice {Key:{ } key} money?L("Кошелёк: ","Wallet: ")+money.Name+" · "+Initial(key):L("Выберите валюту","Select currency");
             foreach(var (r,i) in rows.Select((r,i)=>(r,i)))
             {
@@ -110,7 +126,7 @@ internal sealed class ShopWindow:Window
                 if(r.Requirement.SelectedItem is KeyChoice {Key:string req})r.Summary.Text+="\n"+L("Требование: ","Requirement: ")+req+" ≥ "+r.Minimum.Text;
             }
             var settings=Settings();apply.IsEnabled=false;layoutPreview.ClearDocument();layoutFrame.IsVisible=false;
-            if(settings is null){status.Text=L("Выберите разные предметы, валюту и отдельные ключи запасов. Цена и количество должны быть положительными; продажа не дороже покупки. Покупки + продажи + 2 кнопки не должны превышать 16.","Choose distinct items, currency and separate stock keys. Price and amount must be positive; sell price cannot exceed buy price. Buy + sell + 2 buttons must not exceed 16.");return;}
+            if(settings is null){status.Text=L("Выберите разные предметы, валюту и отдельные ключи запасов. Цена и количество должны быть положительными; продажа не дороже покупки. Проверьте сигнал и расстояние, если выбраны. Число кнопок должно укладываться в лимит HUD (16).","Choose distinct items, currency and separate stock keys. Price and amount must be positive; sell price cannot exceed buy price. Check signal and distance if selected. Button count must fit the HUD limit (16).");return;}
             status.Text=L("Проверяем иконки…","Checking icons…");
             foreach(var r in rows.Take(n))
             {
@@ -137,7 +153,7 @@ internal sealed class ShopWindow:Window
             status.Text=L("Готово. Покупки проверят кошелёк, запас и вместимость.","Ready. Each purchase checks wallet, stock and capacity.");apply.IsEnabled=true;
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
-        currency.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
+        currency.SelectionChanged+=Changed;count.SelectionChanged+=Changed;mode.SelectionChanged+=Changed;signal.SelectionChanged+=Changed;radius.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)_=Refresh();};
         foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Price.TextChanged+=Changed;r.Amount.TextChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.Minimum.TextChanged+=Changed;r.SaleEnabled.IsCheckedChanged+=Changed;r.SalePrice.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{
             try
@@ -154,8 +170,8 @@ internal sealed class ShopWindow:Window
         };
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;layoutPreview.ClearDocument();foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
-        var left=new StackPanel{Spacing=10,Children={Text(L("Выберите валюту из общих параметров проекта и товары из библиотеки предметов. Начальный запас задаётся в общем состоянии. До 8 товаров размещаются в два ряда.","Select a currency from shared project values and items from the library. Initial stock is set in shared state. Up to 8 offers fit in two rows.")),Field(L("Валюта","Currency"),currency),Field(L("Число предложений","Number of offers"),count),cards}};
-        var preview=new StackPanel{Spacing=10,Children={new TextBlock{Text=L("Предварительный вид","Preview"),FontWeight=FontWeight.Bold},wallet,layoutFrame,previewCards,Text(L("В игре: подойдите к объекту, откройте магазин, нажмите «Купить». Продажа возвращает валюту и пополняет конечный запас. Общее требование применяется к покупке и продаже. При недостатке ресурсов или переполнении ничего не меняется. Выход из зоны закрывает окно.","In game: approach, open shop, click Buy. Selling returns currency and replenishes finite stock. The same requirement applies to buying and selling. Insufficient resources or overflow prevent any change. Leaving the zone closes the shop."))}};
+        var left=new StackPanel{Spacing=10,Children={Text(L("Выберите валюту из общих параметров проекта и товары из библиотеки предметов. Начальный запас задаётся в общем состоянии. До 8 товаров размещаются в два ряда.","Select a currency from shared project values and items from the library. Initial stock is set in shared state. Up to 8 offers fit in two rows.")),Field(L("Открытие магазина","Open shop"),mode),signalPanel,Field(L("Валюта","Currency"),currency),Field(L("Число предложений","Number of offers"),count),cards}};
+        var preview=new StackPanel{Spacing=10,Children={new TextBlock{Text=L("Предварительный вид","Preview"),FontWeight=FontWeight.Bold},wallet,layoutFrame,previewCards,Text(L("В игре: откройте магазин через выбранный способ и нажмите «Купить». Продажа возвращает валюту и пополняет конечный запас. Общее требование применяется к покупке и продаже. При недостатке ресурсов или переполнении ничего не меняется. Выход из зоны закрывает окно.","In game: open the shop by the chosen method and click Buy. Selling returns currency and replenishes finite stock. The same requirement applies to buying and selling. Insufficient resources or overflow prevent any change. Leaving the zone closes the shop."))}};
         var content=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
         content.Children.Add(new ScrollViewer{Content=left});var right=new ScrollViewer{Content=preview};Grid.SetColumn(right,1);content.Children.Add(right);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};

@@ -40,8 +40,9 @@ internal static class ProjectQuestEdit
             var state=screen[6..];Require(GraphNodeTypes.IsSessionWatchKey(state));
             var hud=SceneHud.Read(scene);
             var claim=hud.Buttons.Single(b=>b.Screen==screen&&b.HiddenAtStart);
-            var texts=hud.Texts.Where(t=>t.Screen==screen&&t.Binding is null&&!t.HiddenAtStart).ToArray();
-            Require(texts.Length==2&&SceneHud.Elements(scene).Count(e=>e.Screen==screen)==3);
+            var texts=hud.Texts.Where(t=>t.Screen==screen&&t.Binding is null).ToArray();
+            Require(texts.Length==2&&texts[0].HiddenAtStart==texts[1].HiddenAtStart&&SceneHud.Elements(scene).Count(e=>e.Screen==screen)==3);
+            bool gated=texts[0].HiddenAtStart;string flag=ProjectQuestSettings.AcceptanceFlag(state);
             var nodes=graph.Nodes.ToDictionary(n=>n.Id);
             GraphNode Next(GraphNode n,string port="out")=>nodes[graph.Connections.Single(e=>e.FromNodeId==n.Id&&e.FromPortId==port&&e.ToPortId=="in").ToNodeId];
             string Text(GraphNode n,string key)=>n.Properties[key].ValueKind==System.Text.Json.JsonValueKind.String?
@@ -85,10 +86,29 @@ internal static class ProjectQuestEdit
                 Require(captionId==Ref(label,"element_id")&&progressId==Ref(detail,"element_id")&&ret.Id==returnId);
                 captionNodes.Add(label);progressNodes.Add(detail.Id);progressText.Add(Text(detail,"text"));
             }
-            var row=Next(nodes[render.EntryNodeId]);
+            var row=Next(nodes[render.EntryNodeId]);Guid shownCaption=Guid.Empty,shownProgress=Guid.Empty;
+            if(gated)
+            {
+                Branch(row,flag,"eq",1);
+                var showCaption=Next(row,"true");var showProgress=Next(showCaption);
+                var hideCaption=Next(row,"false");var hideProgress=Next(hideCaption);var hideClaim=Next(hideProgress);
+                void Visibility(GraphNode n,bool visible,Guid target)
+                {
+                    Shape(n,GraphNodeTypes.SetHudVisible,"element_id","visible");Require(Ref(n,"element_id")==target&&
+                        n.Properties["visible"].ValueKind==(visible?System.Text.Json.JsonValueKind.True:System.Text.Json.JsonValueKind.False));
+                }
+                shownCaption=Ref(showCaption,"element_id");shownProgress=Ref(showProgress,"element_id");
+                Visibility(showCaption,true,shownCaption);Visibility(showProgress,true,shownProgress);
+                Visibility(hideCaption,false,shownCaption);Visibility(hideProgress,false,shownProgress);Visibility(hideClaim,false,claim.Id);
+                Require(Next(hideClaim).NodeTypeId==GraphNodeTypes.ReturnFunction);
+                row=Next(showProgress);
+                var accepted=Next(evalEntry);Branch(accepted,flag,"eq",1);var condition=Next(accepted,"false");
+                Shape(condition,GraphNodeTypes.BranchSessionInt,"key","operation","value");Require(Text(condition,"operation")=="eq"&&Text(condition,"key")!=flag&&Num(condition)!=0);
+                var mark=Next(condition,"true");Command(mark,flag,"set",1);Require(Next(mark).Id==Next(accepted,"true").Id&&Next(condition,"false").Id==display.Id);
+            }
             for(int i=0;i<=pending+1;i++){Branch(row,state,"eq",i);Display(Next(row,"true"),i==pending);row=Next(row,"false");}
             Display(row,false);
-            Require(texts.Select(t=>t.Id).ToHashSet().SetEquals([captionId,progressId]));
+            Require(texts.Select(t=>t.Id).ToHashSet().SetEquals([captionId,progressId])&&(!gated||shownCaption==captionId&&shownProgress==progressId));
             string ru="Цели: 0/"+pending,en="Goals: 0/"+pending;
             var first=progressText[0];string suffix=first.EndsWith(ru,StringComparison.Ordinal)?ru:first.EndsWith(en,StringComparison.Ordinal)?en:throw new InvalidDataException();
             string title=first==suffix?"":first.EndsWith(" · "+suffix,StringComparison.Ordinal)?first[..^(suffix.Length+3)]:throw new InvalidDataException();
@@ -108,10 +128,11 @@ internal static class ProjectQuestEdit
                 {
                     var triggers=graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter).Where(n=>{
                         var n2=graph.Connections.FirstOrDefault(e=>e.FromNodeId==n.Id&&e.FromPortId=="out");
-                        return n2 is {} e&&nodes[e.ToNodeId] is {NodeTypeId:GraphNodeTypes.BranchSessionInt} gate&&
-                            SceneGraphDraft.ReadValue(gate,"key")==state&&SceneGraphDraft.ReadValue(gate,"value")==i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        if(n2 is not {} e||nodes[e.ToNodeId] is not {NodeTypeId:GraphNodeTypes.BranchSessionInt} gate)return false;
+                        if(gated&&SceneGraphDraft.ReadValue(gate,"key")==flag)gate=Next(gate,"true");
+                        return gate.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(gate,"key")==state&&SceneGraphDraft.ReadValue(gate,"value")==i.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     }).ToArray();
-                    Require(triggers.Length==1);var gate=Next(triggers[0]);Branch(gate,state,"eq",i);var advance=Next(gate,"true");Command(advance,state,"set",i+1);
+                    Require(triggers.Length==1);var gate=Next(triggers[0]);if(gated){Branch(gate,flag,"eq",1);gate=Next(gate,"true");}Branch(gate,state,"eq",i);var advance=Next(gate,"true");Command(advance,state,"set",i+1);
                     Require(Called(Next(advance)).Id==evaluate.Id);
                     goals.Add(new(captionNodes[i].Id,label,null,null,null,0,0,0));continue;
                 }

@@ -176,6 +176,7 @@ jobs:
             out/editor-views/equipment-authoring.png
             out/editor-views/quest-chain-authoring.png
             out/editor-views/quest-edit-authoring.png
+            out/editor-views/quest-acceptance-authoring.png
             out/editor-views/quest-simple-no-reward.png
             out/editor-views/day-cycle-authoring.png
             out/editor-views/weather-authoring.png
