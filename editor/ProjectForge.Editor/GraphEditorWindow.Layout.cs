@@ -45,7 +45,7 @@ internal sealed partial class GraphEditorWindow
         }
         y += Horizontal("top", y);
         // The title grid reserves a separate 20px glyph column and 4px margins.
-        double titleHeight = Math.Max(TextHeight(CardTitle(node), width - 2 * pad - 28, 14, true),
+        double titleHeight = Math.Max(TextHeight(CardTitle(node), width - 2 * pad - 28 - (HasEditableNumber(node) ? 26 : 0), 14, true),
             TextHeight("■", 20, 14, true)) + 8;
         var title = new Rect(pad, y, width - 2 * pad, titleHeight);
         y += titleHeight + gap;
@@ -139,6 +139,7 @@ internal sealed partial class GraphEditorWindow
             title.Children[1] is not TextBlock label) return;
         bool overview = _zoom < .7;
         content.Children[1].IsVisible = !overview;
+        if (title.Children.Count > 2) title.Children[2].IsVisible = !overview;
         var area = overview ? new Rect(layout.Title.X, layout.Title.Y, layout.Title.Width,
             layout.Summary.Bottom-layout.Title.Y) : layout.Title;
         PlaceControl(header,area);

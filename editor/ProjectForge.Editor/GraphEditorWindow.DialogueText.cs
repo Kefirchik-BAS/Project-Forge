@@ -9,7 +9,7 @@ internal sealed partial class GraphEditorWindow
     private Button? _dialogueInteractionButton;
 
     /// <summary>Offer synchronized text authoring only for a recognized existing two-branch graph.</summary>
-    private void AddDialogueTextButton(WrapPanel toolbar)
+    private void AddDialogueTextButton(WrapPanel toolbar, WrapPanel creation)
     {
         _dialogueTextButton=MakeButton("DialogueExistingButton",OpenDialogueText);
         _dialogueTextButton.Name="GraphDialogueTextButton";
@@ -21,11 +21,11 @@ internal sealed partial class GraphEditorWindow
         _dialogueInteractionButton=MakeButton("DialogueInteractionButton",OpenDialogueInteraction);
         _dialogueInteractionButton.Name="GraphDialogueInteractionButton";
         ToolTip.SetTip(_dialogueInteractionButton,T("DialogueInteractionHelp"));toolbar.Children.Add(_dialogueInteractionButton);
-        AddMultiStepDialogueButton(toolbar);
-        AddStagedQuestButton(toolbar);
-        AddStageHudButton(toolbar);
-        AddHudPanelButton(toolbar);
-        AddEncounterAnimationButton(toolbar);
+        AddMultiStepDialogueButton(toolbar,creation);
+        AddStagedQuestButton(toolbar,creation);
+        AddStageHudButton(toolbar,creation);
+        AddHudPanelButton(toolbar,creation);
+        AddEncounterAnimationButton(creation);
         AddStagedConversationTextButton(toolbar);
         AddBranchConversationEditButton(toolbar);
         AddChoicePortalEditButton(toolbar);

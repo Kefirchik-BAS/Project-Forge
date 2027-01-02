@@ -8,12 +8,12 @@ internal sealed partial class GraphEditorWindow
     private Button? _multiDialogueEditButton;
 
     /// <summary>Always offer authoring for existing scenes, including explicit guidance when prerequisites are missing.</summary>
-    private void AddMultiStepDialogueButton(WrapPanel toolbar)
+    private void AddMultiStepDialogueButton(WrapPanel toolbar, WrapPanel creation)
     {
         var button=MakeButton("ScriptMultiDialogueTitle",OpenMultiStepDialogue);
         button.Name="GraphMultiDialogueButton";
         ToolTip.SetTip(button,T("ScriptMultiDialogueHelp"));
-        toolbar.Children.Add(button);
+        creation.Children.Add(button);
         _multiDialogueEditButton=MakeButton("ScriptMultiDialogueEditTitle",OpenMultiStepDialogueEdit);
         _multiDialogueEditButton.Name="GraphMultiDialogueEditButton";
         ToolTip.SetTip(_multiDialogueEditButton,T("ScriptMultiDialogueEditHelp"));

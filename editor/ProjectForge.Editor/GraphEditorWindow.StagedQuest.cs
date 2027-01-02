@@ -7,10 +7,10 @@ internal sealed partial class GraphEditorWindow
     private bool _authoringStagedQuest;
     private Button? _stagedQuestEditButton;
     /// <summary>Expose creation with existing-scene zones and free inputs; the wizard never saves the scene.</summary>
-    private void AddStagedQuestButton(WrapPanel toolbar)
+    private void AddStagedQuestButton(WrapPanel toolbar, WrapPanel creation)
     {
         var button=MakeButton("ScriptStagedQuestTitle",OpenStagedQuest);
-        button.Name="GraphStagedQuestButton";ToolTip.SetTip(button,T("ScriptStagedQuestHelp"));toolbar.Children.Add(button);
+        button.Name="GraphStagedQuestButton";ToolTip.SetTip(button,T("ScriptStagedQuestHelp"));creation.Children.Add(button);
         _stagedQuestEditButton=MakeButton("ScriptStagedQuestEditTitle",OpenStagedQuestEdit);
         _stagedQuestEditButton.Name="GraphStagedQuestEditButton";ToolTip.SetTip(_stagedQuestEditButton,T("ScriptStagedQuestEditHelp"));toolbar.Children.Add(_stagedQuestEditButton);
     }
