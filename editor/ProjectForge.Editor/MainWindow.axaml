@@ -1174,6 +1174,7 @@
             </StackPanel>
             <StackPanel x:Name="DecorEncounterFields" IsVisible="False" IsEnabled="False" Spacing="6">
               <Button x:Name="DecorEncounterRoute" Content="{DynamicResource DecorRouteEdit}" Click="OnDecorEncounterRouteClick" HorizontalAlignment="Stretch"/>
+              <Button x:Name="DecorEncounterContact" Click="OnEncounterContactClick" HorizontalAlignment="Stretch" IsEnabled="False"/>
               <CheckBox x:Name="DecorEncounterNavigation" Content="{DynamicResource DecorEncounterNavigation}"/>
               <TextBlock Text="{DynamicResource DecorEncounterNavigationHint}" FontSize="11" TextWrapping="Wrap"/>
               <TextBlock x:Name="DecorEncounterRouteSummary" Text="{DynamicResource DecorRouteLegacy}" FontSize="11" TextWrapping="Wrap"/>

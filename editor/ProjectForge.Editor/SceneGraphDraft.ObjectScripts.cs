@@ -394,6 +394,9 @@ internal sealed partial class SceneGraphDraft
             foreach (var child in children[current]) pending.Enqueue(child);
         }
         var branch = Document.Nodes.Where(n => ids.ContainsKey(n.Id)).ToArray();
+        // Object-only copying cannot implicitly remap both endpoints of a scene-specific distance condition.
+        if(branch.Any(n=>n.NodeTypeId==GraphNodeTypes.BranchDistance2D))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphDistanceCopyUnsupported"));
         var slots=GraphObjectScriptAnimationBindings.Slots(branch);
         if(branch.Any(n=>GraphObjectScriptAnimationBindings.Reference(n).HasValue&&ReadId(n,"entity_id")!=source))
             throw GraphObjectScriptPackageFile.Invalid();

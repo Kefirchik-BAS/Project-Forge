@@ -170,6 +170,11 @@ internal static class VisualLogicSmoke
     }
 
 
+    private sealed class DistanceReader(IReadOnlyDictionary<Guid,GraphTransformSample> poses):IGraphTransformReader
+    {
+        public bool TryReadTransform(Guid entity,out GraphTransformSample sample)=>poses.TryGetValue(entity,out sample);
+    }
+
     /// <summary>Large authored graphs can compile and round-trip; no dispatch or failed transaction gains extra steps.</summary>
     internal static void VerifySeparatedGraphCapacity()
     {
@@ -510,6 +515,27 @@ internal static class VisualLogicSmoke
         Reject(() => GraphCompiler.Compile(MutateRay("mask", 256)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(MutateRay("include_sensors", 1)), "GRAPH_TYPE");
         Reject(() => GraphCompiler.Compile(rayGraph with { Connections = rayGraph.Connections.Where(c => c.FromNodeId != ray.Id || c.FromPortId != "false").ToArray() }), "GRAPH_CONNECTION");
+
+        // Distance uses exact live world positions, not physical bodies or rounded graph integers.
+        var distance=Node(GraphNodeTypes.BranchDistance2D,("entity_id",from),("other_entity_id",to),("radius",5)) with {Id=ray.Id};
+        var distanceGraph=rayGraph with{Nodes=rayGraph.Nodes.Select(n=>n.Id==ray.Id?distance:n).ToArray()};
+        var distanceProgram=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(distanceGraph)),sceneEntities:rayEntities);
+        string? CheckDistance(GraphTransformSample? target)
+        {
+            var poses=new Dictionary<Guid,GraphTransformSample>{{from,new(10.25,-2,0,1,1)}};
+            if(target is {} pose)poses.Add(to,pose);
+            return distanceProgram.Instantiate().Start(new GraphGameSnapshot(100,0,0){TransformReader=new DistanceReader(poses)}).Message;
+        }
+        if(CheckDistance(new(13.25,2,0,1,1))!="Собрано"||CheckDistance(new(13.26,2,0,1,1))!="Ещё один"||
+            CheckDistance(null)!="Ещё один"||CheckDistance(new(double.NaN,2,0,1,1))!="Ещё один"||
+            CheckDistance(new(double.MaxValue,2,0,1,1))!="Ещё один"||distanceProgram.Instantiate().Start().Message!="Ещё один")
+            throw new Exception("Live distance branch, boundary or unavailable transform");
+        GraphDocument MutateDistance(string key,object value)=>distanceGraph with{Nodes=distanceGraph.Nodes.Select(n=>n.Id==distance.Id?
+            n with{Properties=new(n.Properties){[key]=JsonSerializer.SerializeToElement(value)}}:n).ToArray()};
+        Reject(()=>GraphCompiler.Compile(MutateDistance("other_entity_id",from)),"GRAPH_REFERENCE");
+        Reject(()=>GraphCompiler.Compile(MutateDistance("radius",0)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(MutateDistance("radius",501)),"GRAPH_TYPE");
+        Reject(()=>GraphCompiler.Compile(distanceGraph,sceneEntities:new HashSet<Guid>{from}),"GRAPH_REFERENCE");
 
         var route=Node(GraphNodeTypes.BranchTileRoute2D,("entity_id",from),("other_entity_id",to),("padding_cells",6));
         var routeGraph=rayGraph with{GraphId=Guid.NewGuid(),Nodes=[start,set,route,win,keep,end],
