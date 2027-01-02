@@ -118,5 +118,43 @@ public partial class MainWindow
             world.SetPaused(true);for(int i=0;i<36;i++)world.Step();
             if(world.PlayerHealth!=100)throw new Exception("Far NPC applied contact.");
         }
+        // A shared reputation threshold controls existing NPC movement and its previously authored contact.
+        var relationNpc=(contactMovement with{ActivationKey=""}).Write(near);
+        var relationScene=contactScene with{Entities=[player,relationNpc]};
+        var rawContact=EncounterContactAuthoring.Prepare(relationScene,[relationScene],null,options with{ActivationKey=""});
+        var source=new SceneGraphSource(rawContact.Draft.Document,GraphJson.Serialize(rawContact.Draft.Document));
+        var report=new ProjectSharedKeyReport([new("Faction.Reputation",[],InitialValue:5)],1,1,0,false);
+        var relation=new NpcRelationshipSettings(npc.Id,"Faction.Reputation",NpcRelationshipSettings.Output(relationNpc),"lt",0);
+        var plan=NpcRelationshipAuthoring.Create(relationScene,relation,source.Document,report);
+        var authored=NpcRelationshipAuthoring.Prepare(plan,[plan.Scene],source);
+        var configured=plan.Scene.Entities.Single(e=>e.Id==npc.Id);
+        if(SceneDecorBehaviour.Read(configured)?.ActivationKey!=relation.Activation||
+            NpcRelationshipSettings.Existing(authored.Draft.Document,configured)!=authored.Entry||
+            EncounterContactSettings.Existing(authored.Draft.Document).Single().Entry!=rawContact.Entry)
+            throw new Exception("NPC relation did not preserve existing contact identity.");
+        NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);
+        authored.Draft.Undo(false);bool rejected=false;
+        try{NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);}catch(InvalidOperationException){rejected=true;}
+        if(!rejected)throw new Exception("Undone relation would publish scene activation.");
+        authored.Draft.Undo(true);NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);
+        var relationWindow=new NpcRelationshipWindow(relationScene,relationNpc,source.Document,report,_=>{});
+        var relationDialog=relationWindow.ShowDialog<NpcRelationshipSettings?>(this);
+        await Task.Delay(150);relationWindow.UpdateLayout();CaptureTestWindow(relationWindow,"npc-relationship-authoring");
+        relationWindow.Close(null);await relationDialog;
+        using(var world=EngineRuntimeService.StartScene(directory,plan.Scene.Entities,player,180,"WASD",
+            graph:authored.Draft.Compile(),session:GraphSessionState.FromValues([new("Faction.Reputation",5),new(relation.Activation,1)]),tileMap:SceneTileMap.Empty))
+        {
+            world.SetPaused(true);
+            void Steps(int count){for(int i=0;i<count;i++)world.Step();}
+            Steps(24);
+            if(world.SessionState.Read(relation.Activation)!=0||world.PlayerHealth!=100)
+                throw new Exception("Reputation was not reapplied on scene start.");
+            world.SessionState.TryWrite("Faction.Reputation",-1);Steps(24);
+            if(world.SessionState.Read(relation.Activation)!=1||world.PlayerHealth>=100)
+                throw new Exception("Reputation did not activate existing NPC contact.");
+            world.SessionState.TryWrite("Faction.Reputation",5);Steps(2);int remaining=world.PlayerHealth;Steps(24);
+            if(world.SessionState.Read(relation.Activation)!=0||world.PlayerHealth!=remaining)
+                throw new Exception("Reputation did not deactivate NPC contact.");
+        }
     }
 }
