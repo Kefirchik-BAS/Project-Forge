@@ -113,7 +113,9 @@
 | GENERIC-PROXIMITY-01 | Готово · [#834](https://github.com/Kefirchik-BAS/Project-Forge/pull/834) | VL-33 | Узел ветвления по расстоянию между точными активными объектами 2D; реальная позиция, границы, выбор обоих объектов |
 | NPC-CONTACT-01 | Готово · [#834](https://github.com/Kefirchik-BAS/Project-Forge/pull/834) | GENERIC-PROXIMITY-01 | Настроить игровой контакт NPC из инспектора и игровых систем, обычный редактируемый граф |
 
-| PROGRESSION-PREREQ-03 | На проверке · dot/DIALOGUE-EDIT-PROGRESSION-03 | PROGRESSION-SCALE-02 | Условия улучшения по уровню и рангу предыдущей характеристики, точный отказ до покупки |
-| DIALOGUE-EDIT-04 | На проверке · dot/DIALOGUE-EDIT-PROGRESSION-03 | DIALOGUE-LIBRARY-03, UX-01 | Открыть уже созданный диалог объекта в доске, изменить тексты, переходы и действия без пересоздания UUID |
+| PROGRESSION-PREREQ-03 | Готово · [#835](https://github.com/Kefirchik-BAS/Project-Forge/pull/835) | PROGRESSION-SCALE-02 | Условия улучшения по уровню и рангу предыдущей характеристики, точный отказ до покупки |
+| DIALOGUE-EDIT-04 | Готово · [#835](https://github.com/Kefirchik-BAS/Project-Forge/pull/835) | DIALOGUE-LIBRARY-03, UX-01 | Открыть уже созданный диалог объекта в доске, изменить тексты, переходы и действия без пересоздания UUID |
+
+| NPC-RELATION-01 | На проверке · dot/NPC-RELATION-01 | NPC-CONTACT-01, STATE-01 | Отношение NPC по общему числу репутации или фракции; настройка активности существующего поведения и контакта |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.

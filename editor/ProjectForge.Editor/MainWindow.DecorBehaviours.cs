@@ -48,6 +48,8 @@ public partial class MainWindow
         DecorEncounterFields.IsEnabled=eligible;
         DecorEncounterContact.Content=ProjectItems.L("Настроить игровой контакт","Configure gameplay contact");
         DecorEncounterContact.IsEnabled=eligible&&settings is {Mode:"encounter"}&&entity is {Enabled:true,PrefabInstance:null}&&ScenePlayer.Read(_currentScene).Id.HasValue;
+        DecorNpcRelationship.Content=ProjectItems.L("Настроить отношение к игроку","Configure relationship to player");
+        DecorNpcRelationship.IsEnabled=DecorEncounterContact.IsEnabled;
         DecorEncounterDistance.Text=(settings is {Mode:"encounter"} encounter?encounter.Amplitude:120).ToString("G",CultureInfo.CurrentCulture);
         _encounterRoute=settings is {Mode:"encounter"} routeSettings?routeSettings.Route:"";
         _encounterRoutePingPong=settings is {Mode:"encounter"} routeMode&&routeMode.RoutePingPong;
