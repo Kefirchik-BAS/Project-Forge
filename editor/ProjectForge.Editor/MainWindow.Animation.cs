@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -204,6 +205,52 @@ public partial class MainWindow
         catch(Exception error){ReportError(EditorLocalization.Get("AnimationBoardTitle"),error);}
     }
 
+    /// <summary>Check only changes that would remove a graph input or stop an authored completion event.</summary>
+    private static bool AnimationNeedsDependencyCheck(NamedSpriteClip selected, SceneSpriteAnimation? next)
+    {
+        if (next is null || (!selected.Clip.Loop && next.Loop)) return true;
+        var retained = next.MarkerValues().OfType<AnimationFrameMarker>().Select(marker => marker.Id).ToHashSet();
+        return selected.Clip.MarkerValues().OfType<AnimationFrameMarker>().Any(marker => !retained.Contains(marker.Id));
+    }
+
+    /// <summary>Use the exact saved graph, including disconnected nodes; other objects' legacy clip IDs are independent.</summary>
+    private static async Task<string?> AnimationDependencyIssueAsync(ForgeProjectManifest project, ForgeSceneManifest scene,
+        ForgeSceneEntity entity, NamedSpriteClip selected, SceneSpriteAnimation? next)
+    {
+        if (!AnimationNeedsDependencyCheck(selected, next)) return null;
+        SceneGraphSource? source;
+        try
+        {
+            source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
+            if (source is null)
+            {
+                // A failed File.Exists is not proof of absence. Reuse the established safe graph absence check.
+                var absent = await GroupComponentRemovalGuard.ReadAsync(project, scene);
+                return absent.Known && absent.Digest is null ? null : EditorLocalization.Get("AnimationEditGraphUnavailable");
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { return EditorLocalization.Get("AnimationEditGraphUnavailable"); }
+
+        var retained = next?.MarkerValues().OfType<AnimationFrameMarker>().Select(marker => marker.Id).ToHashSet() ?? [];
+        var removedMarkers = selected.Clip.MarkerValues().OfType<AnimationFrameMarker>()
+            .Where(marker => !retained.Contains(marker.Id)).ToArray();
+        bool removeLibrary = next is null && SceneAnimationLibrary.Read(entity)?.Clips.Length == 1;
+        foreach (var node in source.Document.Nodes)
+        {
+            if (SceneGraphDraft.ReadId(node, "entity_id") != entity.Id) continue;
+            if (removedMarkers.FirstOrDefault(candidate => SceneGraphDraft.ReadId(node, "marker_id") == candidate.Id) is {} marker)
+                return EditorLocalization.Format("AnimationEditLinkedMarker", marker.Name);
+            if (next is null && (SceneGraphDraft.ReadId(node, "clip_id") == selected.Id ||
+                removeLibrary && (node.NodeTypeId is GraphNodeTypes.ControlAnimation or GraphNodeTypes.ReadAnimationState)))
+                return EditorLocalization.Format("AnimationEditLinkedClip", selected.Name);
+            if (next is {Loop:true} && !selected.Clip.Loop && node.NodeTypeId == GraphNodeTypes.AnimationCompleted &&
+                SceneGraphDraft.ReadId(node, "clip_id") == selected.Id)
+                return EditorLocalization.Format("AnimationEditLinkedCompletion", selected.Name);
+        }
+        return null;
+    }
+
     /// <summary>Edit a detached frame-order draft and commit the selected clip once, only while its scene and identity are unchanged.</summary>
     private async void OnAnimationTimelineEditClick(object? sender, RoutedEventArgs args)
     {
@@ -214,11 +261,18 @@ public partial class MainWindow
         int maxFrames = selected.Clip.Frames.Length + AnimationCapacity(entity);
         try
         {
+            bool ScopeValid() => ReferenceEquals(project, _currentProject) && ReferenceEquals(scene, _currentScene) &&
+                _selectedEntityId == entity.Id && !_fixedObjects.Contains(entity.Id) && _groupSelection.Length <= 1 &&
+                !_switching && !_saving && SelectedAnimation(entity)?.Id == selected.Id;
+            async Task<string?> ValidateDraft(SceneSpriteAnimation next)
+            {
+                if (!ScopeValid()) return EditorLocalization.Get("AnimationEditScopeChanged");
+                var issue = await AnimationDependencyIssueAsync(project, scene, entity, selected, next);
+                return ScopeValid() ? issue : EditorLocalization.Get("AnimationEditScopeChanged");
+            }
             var result = await new AnimationPreviewWindow(Path.GetDirectoryName(project.ProjectFilePath)!, selected.Clip,
-                maxFrames, AnimationFrameList.SelectedIndex).ShowDialog<AnimationPreviewWindow.EditResult?>(this);
-            if (result is null || !ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
-                _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id) || _groupSelection.Length > 1 ||
-                SelectedAnimation(entity)?.Id != selected.Id || selected.Clip.SameAuthoredClip(result.Clip)) return;
+                maxFrames, AnimationFrameList.SelectedIndex, ValidateDraft).ShowDialog<AnimationPreviewWindow.EditResult?>(this);
+            if (result is null || !ScopeValid() || selected.Clip.SameAuthoredClip(result.Clip)) return;
             result.Clip.Validate();
             if (result.Clip.Frames.Length > maxFrames) throw new InvalidDataException("Animation frame budget exceeded.");
             CommitAnimationEntity(scene, WriteSelectedAnimation(entity, result.Clip), result.AuthoredIndex);
@@ -250,13 +304,14 @@ public partial class MainWindow
     private void OnAnimationFrameSelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdateAnimationButtons();
 
     /// <summary>Appends, removes, clears, or changes playback options as one undoable edit.</summary>
-    private void OnAnimationClick(object? sender, RoutedEventArgs args)
+    private async void OnAnimationClick(object? sender, RoutedEventArgs args)
     {
         if (_currentScene is not { } scene || _dragEntityId.HasValue || _switching || _confirming || _saving)
             return;
         var entity = scene.Entities.FirstOrDefault(item => item.Id == _selectedEntityId);
         if (entity is null) return;
-        var current = SelectedAnimation(entity)?.Clip;
+        var selectedClip = SelectedAnimation(entity);
+        var current = selectedClip?.Clip;
         var frames = current?.Frames ?? [];
         var regions=current?.Regions?.ToArray()??new TileSourceRect?[frames.Length];
         var holds=current?.HoldValues()??[];
@@ -325,8 +380,23 @@ public partial class MainWindow
         }
         else return;
 
-        var updated = WriteSelectedAnimation(entity, frames.Length == 0 ? null :
-            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse,regions.Any(r=>r.HasValue)?regions:null,SceneSpriteAnimation.NormalizeHolds(holds),SceneSpriteAnimation.NormalizeMarkers(markers)));
-        CommitAnimationEntity(scene, updated, selected);
+        var proposedClip = frames.Length == 0 ? null :
+            new SceneSpriteAnimation(frames, rate, loop, motion, pingPong, reverse,regions.Any(r=>r.HasValue)?regions:null,SceneSpriteAnimation.NormalizeHolds(holds),SceneSpriteAnimation.NormalizeMarkers(markers));
+        if (selectedClip is not null && AnimationNeedsDependencyCheck(selectedClip, proposedClip))
+        {
+            if (_currentProject is not {} project) return;
+            _confirming = true;
+            try
+            {
+                var issue = await AnimationDependencyIssueAsync(project, scene, entity, selectedClip, proposedClip);
+                if (!ReferenceEquals(project, _currentProject) || !ReferenceEquals(scene, _currentScene) ||
+                    _selectedEntityId != entity.Id || _fixedObjects.Contains(entity.Id) || _groupSelection.Length > 1 ||
+                    _switching || _saving || SelectedAnimation(entity)?.Id != selectedClip.Id)
+                { SetStatus(EditorLocalization.Get("AnimationEditScopeChanged"), warning:true); return; }
+                if (issue is not null) { SetStatus(issue, warning:true); return; }
+            }
+            finally { _confirming = false; }
+        }
+        CommitAnimationEntity(scene, WriteSelectedAnimation(entity, proposedClip), selected);
     }
 }
