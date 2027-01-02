@@ -23,7 +23,7 @@ internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
         bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
-        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null,int initialRecipe=0,bool lockRecipe=false)
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null,int initialRecipe=0,bool lockRecipe=false,ForgeItemDefinition[]? projectItems=null)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
@@ -91,8 +91,13 @@ internal sealed class TriggerScriptPickerWindow : Window
                 .Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray() };
         suggestions.IsVisible = suggestions.Items.Count != 0;
         var preview = new TextBlock { Name = "TriggerCollectiblePreview", TextWrapping = TextWrapping.Wrap, Opacity = .8 };
+        var itemChoices=ProjectItems.Choices(projectItems??[]);
+        var itemPicker=new ComboBox{Name="TriggerCollectibleItem",ItemsSource=itemChoices,SelectedIndex=0,IsVisible=itemChoices.Length>1,HorizontalAlignment=HorizontalAlignment.Stretch};
+        collect.Children.Add(itemPicker);
+        if(itemChoices.Length==1)collect.Children.Add(new TextBlock{Text=ProjectItems.L("Готовые предметы настраиваются в библиотеке предметов проекта.","Configure reusable items in the project item library."),TextWrapping=TextWrapping.Wrap,Opacity=.8});
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptCollectibleCounter") });
-        collect.Children.Add(counter); collect.Children.Add(suggestions);collect.Children.Add(ProjectKeyButton(counter));
+        var counterProjectButton=ProjectKeyButton(counter);
+        collect.Children.Add(counter); collect.Children.Add(suggestions);collect.Children.Add(counterProjectButton);
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionStep") }); collect.Children.Add(collectAmount);
         collect.Children.Add(new TextBlock { Text = EditorLocalization.Get("ScriptInteractionPrefix") }); collect.Children.Add(collectPrefix);
         collect.Children.Add(limitEnabled);collect.Children.Add(capacityPanel);collect.Children.Add(preview);
@@ -460,7 +465,7 @@ internal sealed class TriggerScriptPickerWindow : Window
                     if(!int.TryParse(capacity.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int parsed))return null;
                     limit=parsed;
                 }
-                var collectible = new CollectibleScriptSettings(counter.Text ?? "", add, collectPrefix.Text ?? "",limit);
+                var collectible = itemPicker.SelectedItem is ProjectItems.Choice{Item:{ } linked}?linked.Pickup():new CollectibleScriptSettings(counter.Text ?? "", add, collectPrefix.Text ?? "",limit);
                 return collectible.IsValid ? new(recipe, null, collectible) : null;
             }
             if (recipe != 3) return new(recipe, null);
@@ -571,6 +576,17 @@ internal sealed class TriggerScriptPickerWindow : Window
         amount.TextChanged += (_, _) => Validate(); prefix.TextChanged += (_, _) => Validate();
         counter.TextChanged += (_, _) => Validate(); collectAmount.TextChanged += (_, _) => Validate(); collectPrefix.TextChanged += (_, _) => Validate();limitEnabled.IsCheckedChanged+=(_,_)=>{if(limitEnabled.IsChecked==true&&Height<600)Height=600;Validate();};capacity.TextChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged += (_, _) => { if (suggestions.SelectedItem is string value) counter.Text = value; };
+        itemPicker.SelectionChanged+=(_,_)=>
+        {
+            bool manual=itemPicker.SelectedItem is not ProjectItems.Choice{Item:not null};
+            if(itemPicker.SelectedItem is ProjectItems.Choice{Item:{ } item})
+            {
+                var pick=item.Pickup();counter.Text=pick.CounterKey;collectAmount.Text=pick.Amount.ToString(CultureInfo.InvariantCulture);
+                collectPrefix.Text=pick.Prefix;limitEnabled.IsChecked=pick.Capacity.HasValue;capacity.Text=(pick.Capacity??10).ToString(CultureInfo.InvariantCulture);
+            }
+            counter.IsReadOnly=!manual;collectAmount.IsReadOnly=!manual;collectPrefix.IsReadOnly=!manual;
+            suggestions.IsEnabled=manual;counterProjectButton.IsEnabled=manual;limitEnabled.IsEnabled=manual;capacity.IsReadOnly=!manual;Validate();
+        };
         goalSuggestions.SelectionChanged += (_, _) => { if (goalSuggestions.SelectedItem is string value) goalKey.Text = value; };
         secondSuggestions.SelectionChanged+=(_,_)=>{if(secondSuggestions.SelectedItem is string value)secondKey.Text=value;};
         secondKey.TextChanged+=(_,_)=>Validate();secondThreshold.TextChanged+=(_,_)=>Validate();conditionMode.SelectionChanged+=(_,_)=>Validate();

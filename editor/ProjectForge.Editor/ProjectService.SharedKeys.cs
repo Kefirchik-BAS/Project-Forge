@@ -4,8 +4,9 @@ namespace ProjectForge.Editor;
 
 /// <summary>One authored exact-key reference in a known scene; never a live value.</summary>
 internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false,string? SavedGraphDigest=null);
-internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References,int? InitialValue=null)
+internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References,int? InitialValue=null,string? ItemName=null)
 {
+    internal string Caption=>ItemName is {Length:>0}?ItemName+" · "+Key:Key;
     public override string ToString()=>Key+" · "+References.Length;
 }
 internal sealed record ProjectSharedKeyReport(ProjectSharedKeyRow[] Rows,int ScannedScenes,int TotalScenes,int UnreadableGraphs,bool Truncated)
@@ -78,8 +79,10 @@ public sealed partial class ProjectService
         }
         var defaults=(project.SessionDefaults??[]).ToDictionary(d=>d.Key,d=>d.Value,StringComparer.Ordinal);
         var grouped=references.GroupBy(r=>r.Usage.Key,StringComparer.Ordinal).ToDictionary(g=>g.Key,g=>g.ToArray(),StringComparer.Ordinal);
-        var rows=grouped.Keys.Union(defaults.Keys,StringComparer.Ordinal).OrderBy(key=>key,StringComparer.Ordinal)
-            .Select(key=>new ProjectSharedKeyRow(key,grouped.GetValueOrDefault(key)??[],defaults.TryGetValue(key,out int value)?value:null)).ToArray();
+        var itemNames=ProjectItems.List(project).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
+        var rows=grouped.Keys.Union(defaults.Keys,StringComparer.Ordinal)
+            .Union(itemNames.Keys,StringComparer.Ordinal).OrderBy(key=>key,StringComparer.Ordinal)
+            .Select(key=>new ProjectSharedKeyRow(key,grouped.GetValueOrDefault(key)??[],defaults.TryGetValue(key,out int value)?value:null,itemNames.GetValueOrDefault(key))).ToArray();
         return new(rows,scanned,catalog.Length,unreadable,truncated);
     }
 }

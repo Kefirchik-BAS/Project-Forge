@@ -170,6 +170,9 @@ internal sealed partial class GraphEditorWindow
         var button = new ComboBox { Name = "GraphConsumableButton", HorizontalAlignment = HorizontalAlignment.Stretch,
             ItemsSource = buttons, SelectedIndex = 0 };
         var preview = new TextBlock { Name = "GraphConsumablePreview", TextWrapping = Avalonia.Media.TextWrapping.Wrap, Opacity = .8 };
+        var itemChoices=ProjectItems.Choices(ProjectItems.List(_project).Where(i=>i.UseMode=="heal"));
+        var itemPicker=new ComboBox{Name="GraphConsumableItem",ItemsSource=itemChoices,SelectedIndex=0,IsVisible=itemChoices.Length>1,HorizontalAlignment=HorizontalAlignment.Stretch};
+        consumable.Children.Add(itemPicker);
         consumable.Children.Add(Label(T("ScriptCollectibleCounter"))); consumable.Children.Add(resource); consumable.Children.Add(suggestions);
         consumable.Children.Add(Label(T("GraphConsumableCost"))); consumable.Children.Add(cost);
         consumable.Children.Add(Label(T("GraphConsumableHealing"))); consumable.Children.Add(heal);
@@ -278,7 +281,7 @@ internal sealed partial class GraphEditorWindow
                     return null;
                 string? selectedKey=key.SelectedItem is KeyOption {Key.Length:>0} choice ? choice.Key : null;
                 Guid? selectedButton=button.SelectedItem is Choice choiceButton&&choiceButton.Id!=Guid.Empty?choiceButton.Id:null;
-                var settings=new ConsumableRecipeSettings(resource.Text??"",units,healing,selectedKey,selectedButton);
+                var settings=itemPicker.SelectedItem is ProjectItems.Choice{Item:{ } item}?new ConsumableRecipeSettings(item.QuantityKey,item.Cost,item.Healing,selectedKey,selectedButton):new ConsumableRecipeSettings(resource.Text??"",units,healing,selectedKey,selectedButton);
                 return settings.SourcesAvailable(_scene,_draft.Document)?new(index,"","",1,settings):null;
             }
             string msg=message.Text?.Trim()??"",name=variable.Text?.Trim()??"";
@@ -313,6 +316,12 @@ internal sealed partial class GraphEditorWindow
         resource.TextChanged+=(_,_)=>Validate();cost.TextChanged+=(_,_)=>Validate();heal.TextChanged+=(_,_)=>Validate();
         key.SelectionChanged+=(_,_)=>Validate();button.SelectionChanged+=(_,_)=>Validate();
         suggestions.SelectionChanged+=(_,_)=>{if(suggestions.SelectedItem is string value)resource.Text=value;};
+        itemPicker.SelectionChanged+=(_,_)=>{
+            bool manual=itemPicker.SelectedItem is not ProjectItems.Choice{Item:not null};
+            if(itemPicker.SelectedItem is ProjectItems.Choice{Item:{ } item})
+            {resource.Text=item.QuantityKey;cost.Text=item.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture);heal.Text=item.Healing.ToString(System.Globalization.CultureInfo.InvariantCulture);}
+            resource.IsReadOnly=!manual;cost.IsReadOnly=!manual;heal.IsReadOnly=!manual;suggestions.IsEnabled=manual;Validate();
+        };
         missionMode.IsCheckedChanged+=(_,_)=>Validate();missionSecondKey.TextChanged+=(_,_)=>Validate();missionSecondThreshold.TextChanged+=(_,_)=>Validate();
         missionSecondSuggestions.SelectionChanged+=(_,_)=>{if(missionSecondSuggestions.SelectedItem is string value)missionSecondKey.Text=value;};
         missionKey.TextChanged+=(_,_)=>Validate();missionThreshold.TextChanged+=(_,_)=>Validate();

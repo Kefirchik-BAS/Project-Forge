@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 /// <summary>Set shared resources and flags once per new run, without authoring a resetting Start rule.</summary>
 internal sealed class SessionDefaultsWindow : Window
 {
-    private sealed record Entry(string Key,int? Value,ProjectSharedKeyReference[] References);
+    private sealed record Entry(string Key,int? Value,ProjectSharedKeyReference[] References,string Caption);
     internal SessionDefaultsWindow(ForgeProjectManifest project,ProjectSharedKeyReport report)
     {
         string L(string key)=>EditorLocalization.Get(key);
@@ -19,7 +19,7 @@ internal sealed class SessionDefaultsWindow : Window
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=project.SessionDefaults??[];
         var draft=original.ToDictionary(d=>d.Key,d=>d.Value,StringComparer.Ordinal);
-        var known=report.Rows.ToDictionary(r=>r.Key,r=>r.References,StringComparer.Ordinal);
+        var known=report.Rows.ToDictionary(r=>r.Key,StringComparer.Ordinal);
         var search=new TextBox{Name="SessionDefaultsSearch",PlaceholderText=L("ProjectSharedKeysSearch"),MaxLength=150};
         var list=new ListBox{Name="SessionDefaultsList"};
         var keyInput=new TextBox{Name="SessionDefaultsKey",MaxLength=GraphSessionState.MaxKeyLength};
@@ -35,7 +35,7 @@ internal sealed class SessionDefaultsWindow : Window
         var reportStatus=new TextBlock{Text=EditorLocalization.Format(report.Incomplete?"ProjectSharedKeysPartial":"ProjectSharedKeysComplete",report.ScannedScenes,report.TotalScenes,report.UnreadableGraphs),
             Foreground=report.Incomplete?Brushes.Gold:Brushes.LightGray,TextWrapping=TextWrapping.Wrap};
         list.ItemTemplate=new FuncDataTemplate<Entry>((entry,_)=>entry is null?null:new StackPanel{Spacing=3,Margin=new Thickness(3),
-            Children={new TextBlock{Text=entry.Key,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            Children={new TextBlock{Text=entry.Caption,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
                 new TextBlock{Text=(entry.Value is int n?EditorLocalization.Format("SessionDefaultValue",n):L("SessionDefaultImplicitZero"))+
                     " · "+EditorLocalization.Format("StudioSharedKeyScenes",entry.References.Length),FontSize=11,TextWrapping=TextWrapping.Wrap}}});
         static Control Field(string title,Control control)=>new StackPanel{Spacing=3,Children={new TextBlock{Text=title,TextWrapping=TextWrapping.Wrap},control}};
@@ -72,7 +72,7 @@ internal sealed class SessionDefaultsWindow : Window
             count.Text=EditorLocalization.Format("SessionDefaultsCount",draft.Count,ForgeSessionDefaults.MaxEntries);
             notice.Text=string.IsNullOrEmpty(key)?L("SessionDefaultsChoose"):!valid?L("SessionDefaultsInvalid"):
                 set.IsEnabled?(pendingInput?L("SessionDefaultsPending"):L("SessionDefaultsChoose")):draft.ContainsKey(key)?L("SessionDefaultsStaged"):L("SessionDefaultImplicitZero");
-            var references=known.GetValueOrDefault(key)??[];
+            var references=known.GetValueOrDefault(key)?.References??[];
             detail.Text=references.Length==0?L("SessionDefaultsNoReferences"):
                 string.Join("\n\n",references.Select(r=>PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+
                     EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)));
@@ -80,8 +80,8 @@ internal sealed class SessionDefaultsWindow : Window
         void Refresh(string? select)
         {
             refreshing=true;
-            var rows=known.Keys.Union(draft.Keys,StringComparer.Ordinal).Where(k=>k.Contains(search.Text??"",StringComparison.OrdinalIgnoreCase))
-                .OrderBy(k=>k,StringComparer.Ordinal).Select(k=>new Entry(k,draft.TryGetValue(k,out int n)?n:null,known.GetValueOrDefault(k)??[])).ToArray();
+            var rows=known.Keys.Union(draft.Keys,StringComparer.Ordinal).Where(k=>(known.GetValueOrDefault(k)?.Caption??k).Contains(search.Text??"",StringComparison.OrdinalIgnoreCase))
+                .OrderBy(k=>k,StringComparer.Ordinal).Select(k=>new Entry(k,draft.TryGetValue(k,out int n)?n:null,known.GetValueOrDefault(k)?.References??[],known.GetValueOrDefault(k)?.Caption??k)).ToArray();
             list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(e=>e.Key==select);
             refreshing=false;Review();
         }

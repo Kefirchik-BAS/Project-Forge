@@ -62,7 +62,7 @@ public partial class MainWindow
             string[] Icons()=>ProjectResourceCatalog.Scan(directory).Entries.Where(e=>e.Kind==ProjectResourceKind.Sprite)
                 .Select(e=>e.RelativePath).Distinct(StringComparer.Ordinal).ToArray();
             var iconPaths=Icons();
-            var plan=await new InventorySlotsWindow(acquired,source?.Document,report,iconPaths,path=>InventorySlotIconReview.ReadAsync(directory,path)).ShowDialog<InventorySlotsPlan?>(this);
+            var plan=await new InventorySlotsWindow(acquired,source?.Document,report,iconPaths,path=>InventorySlotIconReview.ReadAsync(directory,path),ProjectItems.List(project)).ShowDialog<InventorySlotsPlan?>(this);
             if(plan is null||!Current())return;
 
             async Task<bool> ExactAsync()

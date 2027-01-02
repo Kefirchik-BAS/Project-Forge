@@ -34,7 +34,7 @@ internal sealed class ProjectSharedKeysWindow:Window
         var count=new TextBlock{Name="StudioSharedKeyCount",TextWrapping=TextWrapping.Wrap,Opacity=.8};
         list.ItemTemplate=new FuncDataTemplate<ProjectSharedKeyRow>((row,_)=>row is null?null:new StackPanel
         {Margin=new Thickness(3),Spacing=3,Children={
-            new TextBlock{Text=row.Key,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
+            new TextBlock{Text=row.Caption,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text=EditorLocalization.Format("StudioSharedKeyScenes",row.References.Count())+(row.InitialValue is int value?" · "+EditorLocalization.Format("SessionDefaultValue",value):""),FontSize=11,Opacity=.75}}});
         var apply=new Button{Name="ProjectSharedKeysApply",Content=L("ProjectSharedKeysChoose"),IsEnabled=false,IsVisible=graphScene is null};
         var sites=new ComboBox{Name="ProjectSharedKeysLocalSites",HorizontalAlignment=HorizontalAlignment.Stretch,PlaceholderText=L(acrossScenes?"ProjectSharedKeysAllSites":"ProjectSharedKeysLocalSites")};
@@ -56,7 +56,7 @@ internal sealed class ProjectSharedKeysWindow:Window
         void Selection()
         {
             var selected=list.SelectedItem as ProjectSharedKeyRow;apply.IsEnabled=graphScene is null&&selected is not null;
-            selectedTitle.Text=selected?.Key??L("ProjectSharedKeysSelect");
+            selectedTitle.Text=selected?.Caption??L("ProjectSharedKeysSelect");
             if(graphScene is Guid current)
             {
                 var currentSites=selected?.References.Where(r=>r.SceneId==current||(acrossScenes&&r.SavedGraphDigest is not null))
@@ -67,14 +67,14 @@ internal sealed class ProjectSharedKeysWindow:Window
                 sites.ItemsSource=currentSites;sites.SelectedIndex=currentSites.Length==1?0:-1;jump.IsEnabled=sites.SelectedItem is SiteChoice;
             }
             details.Text=selected is null?L("ProjectSharedKeysSelect"):
-                selected.Key+"\n"+(selected.InitialValue is int value?EditorLocalization.Format("SessionDefaultValue",value)+"\n":"")+"\n"+string.Join("\n\n",selected.References.Select(r=>
+                selected.Caption+"\n"+(selected.InitialValue is int value?EditorLocalization.Format("SessionDefaultValue",value)+"\n":"")+"\n"+string.Join("\n\n",selected.References.Select(r=>
                     PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+r.SceneId.ToString("D")+"\n"+
                     EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)+
                     "\n"+string.Join("\n",(r.Sites??[]).Select(site=>
                         L(site.Kind)+" · "+L(site.Reads&&site.Writes?"SharedKeySiteReadWrite":site.Reads?"SharedKeySiteRead":"SharedKeySiteWrite")+
                         " · "+SiteLabel(site)+"\n"+site.Id.ToString("D")))+(r.SitesTruncated?"\n"+L("SharedKeyDetailsClipped"):"")));
         }
-        search.TextChanged+=(_,_)=>{string term=search.Text?.Trim()??"";list.ItemsSource=report.Rows.Where(r=>r.Key.Contains(term,StringComparison.OrdinalIgnoreCase)||
+        search.TextChanged+=(_,_)=>{string term=search.Text?.Trim()??"";list.ItemsSource=report.Rows.Where(r=>r.Caption.Contains(term,StringComparison.OrdinalIgnoreCase)||
             r.References.Any(s=>s.SceneName.Contains(term,StringComparison.OrdinalIgnoreCase)||s.SceneId.ToString("D").Contains(term,StringComparison.OrdinalIgnoreCase))).ToArray();list.SelectedIndex=-1;
             count.Text=EditorLocalization.Format("StudioSharedKeyCount",list.ItemCount,report.Rows.Count());Selection();};
         list.SelectionChanged+=(_,_)=>Selection();

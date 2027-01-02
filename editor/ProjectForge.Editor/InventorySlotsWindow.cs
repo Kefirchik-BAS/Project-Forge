@@ -27,10 +27,10 @@ internal sealed record InventorySlotIconReview(Bitmap Preview,string Digest):IDi
 internal sealed class InventorySlotsWindow:Window
 {
     private sealed record Choice(string Value,string Label){public override string ToString()=>Label;}
-    private sealed record Row(Control Card,TextBox Name,ComboBox Key,ComboBox Icon,ComboBox Effect,TextBox Cost,TextBox Healing);
+    private sealed record Row(Control Card,ComboBox Item,Control Manual,TextBlock Linked,TextBox Name,ComboBox Key,ComboBox Icon,ComboBox Effect,TextBox Cost,TextBox Healing);
 
     internal InventorySlotsWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,
-        string[] icons,Func<string,Task<InventorySlotIconReview?>> readIcon)
+        string[] icons,Func<string,Task<InventorySlotIconReview?>> readIcon,ForgeItemDefinition[]? projectItems=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
         string F(string key,params object[] args)=>EditorLocalization.Format(key,args);
@@ -54,18 +54,22 @@ internal sealed class InventorySlotsWindow:Window
         var key=Pick("InventorySlotsToggle",keys.Cast<object>().ToArray(),Array.IndexOf(keys,"I"));
         if(key.SelectedIndex<0&&keys.Length>0)key.SelectedIndex=0;
         var cards=new StackPanel{Spacing=8};var rows=new List<Row>();
+        var itemChoices=ProjectItems.Choices(projectItems??[]);
         for(int i=0;i<3;i++)
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var item=Pick("InventorySlotItem"+suffix,itemChoices,0);item.IsVisible=itemChoices.Length>1;
             var name=Entry("InventorySlotName"+suffix,F("InventorySlotDefaultName",i+1),40);
             var quantity=Pick("InventorySlotKey"+suffix,known,known.Length>i?i:-1);
             var icon=Pick("InventorySlotIcon"+suffix,assets);
             var effect=Pick("InventorySlotEffect"+suffix,[L("InventorySlotNone"),L("InventorySlotConsume"),L("InventorySlotHeal")],0);
             var cost=Entry("InventorySlotCost"+suffix,"1",7);var healing=Entry("InventorySlotHealing"+suffix,"25",3);
+            var manual=new StackPanel{Spacing=5,Children={Field(L("InventorySlotName"),name),Field(L("InventorySlotKey"),quantity),Field(L("InventorySlotIcon"),icon),
+                Field(L("InventorySlotEffect"),effect),Field(L("InventorySlotCost"),cost),Field(L("InventorySlotHealing"),healing)}};
+            var linked=new TextBlock{TextWrapping=TextWrapping.Wrap,IsVisible=false};
             var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={new TextBlock{Text=F("InventorySlotNumber",i+1),FontWeight=FontWeight.Bold},
-                Field(L("InventorySlotName"),name),Field(L("InventorySlotKey"),quantity),Field(L("InventorySlotIcon"),icon),
-                Field(L("InventorySlotEffect"),effect),Field(L("InventorySlotCost"),cost),Field(L("InventorySlotHealing"),healing)}});
-            rows.Add(new(card,name,quantity,icon,effect,cost,healing));cards.Children.Add(card);
+                item,linked,manual}});
+            rows.Add(new(card,item,manual,linked,name,quantity,icon,effect,cost,healing));cards.Children.Add(card);
         }
         // Thumbnails are owned only by this window, capped and decoded serially even during rapid selection.
         var iconReviews=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
@@ -120,7 +124,9 @@ internal sealed class InventorySlotsWindow:Window
         var status=Caption("");status.Name="InventorySlotsStatus";
         var apply=new Button{Name="InventorySlotsApply",Content=L("InventorySlotsApply")};apply.Classes.Add("primary");
         var cancel=new Button{Name="InventorySlotsCancel",Content=L("Cancel")};
-        var settings=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsHelp")),Field(L("InventorySlotsScreen"),screen),
+        var introduction=Caption(ProjectItems.L("Совет: создайте предметы один раз в Настройки проекта → Игровое состояние → Библиотека предметов, затем выбирайте их здесь.","Tip: define items once in Project settings → Game state → Item library, then select them here."));
+        introduction.IsVisible=itemChoices.Length==1;
+        var settings=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsHelp")),introduction,Field(L("InventorySlotsScreen"),screen),
             Field(L("InventorySlotsCount"),count),Field(L("InventorySlotsToggle"),key),cards}};
         var previewStock=Pick("InventorySlotsPreviewStock",[L("InventorySlotsPreviewInitial"),L("InventorySlotsPreviewEnough"),L("InventorySlotsPreviewEmpty")],0);
         var previewHealth=Pick("InventorySlotsPreviewHealth",["40 / 100","100 / 100","0 / 100"],0);
@@ -140,6 +146,7 @@ internal sealed class InventorySlotsWindow:Window
         InventorySlotsSettings Values()=>new(screen.Text?.Trim()??"",key.SelectedItem as string??"",
             rows.Take(Count()).Select(r=>
             {
+                if(r.Item.SelectedItem is ProjectItems.Choice{Item:{ } item})return item.Slot();
                 var action=(InventorySlotAction)r.Effect.SelectedIndex;
                 return new InventorySlotSpec(r.Name.Text?.Trim()??"",(r.Key.SelectedItem as Choice)?.Value??"",
                     (r.Icon.SelectedItem as Choice)?.Value??"",action,action==InventorySlotAction.None?0:Number(r.Cost),
@@ -200,7 +207,13 @@ internal sealed class InventorySlotsWindow:Window
         {
             long request=++generation;
             foreach(var (row,index) in rows.Select((r,i)=>(r,i)))
-            {row.Card.IsVisible=index<Count();row.Cost.IsEnabled=row.Effect.SelectedIndex>0;row.Healing.IsEnabled=row.Effect.SelectedIndex==2;}
+            {
+                bool manual=row.Item.SelectedItem is not ProjectItems.Choice{Item:not null};
+                row.Card.IsVisible=index<Count();row.Manual.IsVisible=manual;row.Linked.IsVisible=!manual;
+                row.Linked.Text=row.Item.SelectedItem is ProjectItems.Choice{Item:{ } linked}?linked.Slot().Description+" · "+Path.GetFileName(linked.Icon):"";
+                row.Name.IsEnabled=manual;row.Key.IsEnabled=manual;row.Icon.IsEnabled=manual;row.Effect.IsEnabled=manual;
+                row.Cost.IsEnabled=manual&&row.Effect.SelectedIndex>0;row.Healing.IsEnabled=manual&&row.Effect.SelectedIndex==2;
+            }
             var values=Values();candidate=null;apply.IsEnabled=false;previewRun.IsEnabled=false;
             StopRehearsal();preview.ClearDocument();detail.Text="";
             bool available=values.SourcesAvailable(scene,source,report,assetSet),invalidIcons=false;
@@ -242,6 +255,16 @@ internal sealed class InventorySlotsWindow:Window
             foreach(var task in iconReviews.Values)
                 if(task.IsCompletedSuccessfully)task.Result?.Dispose();
             iconReviews.Clear();
+        };
+        foreach(var row in rows)row.Item.SelectionChanged+=(_,_)=>
+        {
+            if(row.Item.SelectedItem is ProjectItems.Choice{Item:{ } item})
+            {
+                var spec=item.Slot();row.Name.Text=spec.Name;row.Key.SelectedItem=known.FirstOrDefault(k=>k.Value==spec.Key);
+                row.Icon.SelectedItem=assets.FirstOrDefault(a=>a.Value==spec.Icon);row.Effect.SelectedIndex=(int)spec.Action;
+                row.Cost.Text=spec.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture);row.Healing.Text=spec.Healing.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            Refresh();
         };
         foreach(var field in rows.SelectMany(r=>new[]{r.Name,r.Cost,r.Healing}).Append(screen))
             field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};

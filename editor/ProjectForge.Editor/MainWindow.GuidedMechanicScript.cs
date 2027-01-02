@@ -44,7 +44,7 @@ public partial class MainWindow
                 var report=await ProjectService.ReadProjectSharedKeysAsync(project,prospective,source?.Document,catalog);
                 if(!Current())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
                 return report;
-            },initialRecipe:recipe,lockRecipe:true).ShowDialog<TriggerScriptSelection?>(this);
+            },initialRecipe:recipe,lockRecipe:true,projectItems:ProjectItems.List(project)).ShowDialog<TriggerScriptSelection?>(this);
         if(selection is null||selection.Recipe!=recipe||!Current())return;
         if(!await ExactSourceAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
         Guid? destination=selection.CompositeGate?.Destination??selection.LockedPortal?.Destination??(selection.Quest is {Action:QuestTurnInAction.ChangeScene}?selection.Quest.Destination:

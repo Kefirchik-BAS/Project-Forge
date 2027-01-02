@@ -580,6 +580,28 @@ def validate_semantics(instance: dict, schema_path: str, root: Path) -> list[dic
                         for c in stem)):
                     add_diagnostic(diagnostics, "SEM-PROJECT-MATERIAL-002", f"/materials/{index}/sound/asset_path",
                                    "Invalid canonical project WAV path.")
+        item_ids: set[str] = set()
+        item_keys: set[str] = set()
+        for index, item in enumerate(instance.get("items") or []):
+            path = f"/items/{index}"
+            identity, key, name, icon = item["id"].lower(), item["quantity_key"], item["name"], item["icon"]
+            if identity in item_ids or key in item_keys:
+                add_diagnostic(diagnostics, "SEM-PROJECT-ITEM-001", path, "Duplicate item UUID or exact quantity key.")
+            item_ids.add(identity)
+            item_keys.add(key)
+            if (key.lower().startswith("forgepickup.") or
+                any(not (unicodedata.category(c).startswith("L") or unicodedata.category(c) == "Nd" or c in "_-.") for c in key) or
+                any(ord(c) > 0xFFFF for c in key)):
+                add_diagnostic(diagnostics, "SEM-PROJECT-ITEM-002", path + "/quantity_key", "Invalid public quantity key.")
+            if name.strip() != name or len(name.encode("utf-16-le", errors="surrogatepass")) // 2 > 40 or any(unicodedata.category(c) == "Cc" for c in name):
+                add_diagnostic(diagnostics, "SEM-PROJECT-ITEM-003", path + "/name", "Invalid item name.")
+            if (not icon.lower().endswith((".png", ".jpg", ".jpeg")) or
+                len(icon.encode("utf-16-le", errors="surrogatepass")) // 2 > 240 or
+                any(unicodedata.category(c) == "Cc" or c in ':\\*?"<>|' for c in icon) or
+                any(part in {"", ".", ".."} or part.endswith((".", " ")) for part in icon.split("/"))):
+                add_diagnostic(diagnostics, "SEM-PROJECT-ITEM-004", path + "/icon", "Invalid canonical item icon path.")
+            if item["capacity"] is not None and item["capacity"] < item["pickup_amount"]:
+                add_diagnostic(diagnostics, "SEM-PROJECT-ITEM-005", path + "/capacity", "Capacity must cover one pickup.")
         return diagnostics
     if schema_path.endswith("forgePrefab.schema.json"):
         return validate_prefab_branch(instance)

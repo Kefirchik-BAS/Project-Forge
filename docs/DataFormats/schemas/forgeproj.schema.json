@@ -114,6 +114,32 @@
         }
       }
     },
+    "items": {
+      "description": "Optional authoring catalogue. The exact quantity_key is the runtime link; existing graphs and saves keep their keys.",
+      "type": ["array", "null"],
+      "maxItems": 64,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "quantity_key", "icon", "pickup_amount", "capacity", "use_mode", "cost", "healing"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "not": { "const": "00000000-0000-0000-0000-000000000000" } },
+          "name": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "\\S" },
+          "quantity_key": { "type": "string", "minLength": 1, "maxLength": 48 },
+          "icon": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^Assets/Sprites/" },
+          "pickup_amount": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "capacity": { "type": ["integer", "null"], "minimum": 1, "maximum": 1000000 },
+          "use_mode": { "enum": ["none", "consume", "heal"] },
+          "cost": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+          "healing": { "type": "integer", "minimum": 0, "maximum": 100 }
+        },
+        "allOf": [
+          { "if": { "properties": { "use_mode": { "const": "none" } } }, "then": { "properties": { "cost": { "const": 0 }, "healing": { "const": 0 } } } },
+          { "if": { "properties": { "use_mode": { "const": "consume" } } }, "then": { "properties": { "cost": { "minimum": 1 }, "healing": { "const": 0 } } } },
+          { "if": { "properties": { "use_mode": { "const": "heal" } } }, "then": { "properties": { "cost": { "minimum": 1, "maximum": 100 }, "healing": { "minimum": 1 } } } }
+        ]
+      }
+    },
     "settings": {
       "type": "object",
       "additionalProperties": true

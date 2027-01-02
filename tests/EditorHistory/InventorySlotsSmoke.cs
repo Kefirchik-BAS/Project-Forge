@@ -15,8 +15,9 @@ public partial class MainWindow
         ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1));
         var player=SceneBox2D.Write(Object("Actor",0),new SceneBox2D(4,4));
         var damage=SceneBox2D.Write(Object("Damage",100),new SceneBox2D(8,20,IsTrigger:true,TriggerAction:4,TriggerAmount:60));
+        var checkpoint=SceneBox2D.Write(Object("Checkpoint",160),new SceneBox2D(12,20,IsTrigger:true,TriggerAction:6));
         var hud=new HudDocument{Version=1,Texts=[new HudText{Id=Guid.NewGuid(),Text="Previous HUD",Anchor=HudAnchor.TopLeft,OffsetX=6,OffsetY=6,Width=200,Height=30,FontSize=16,Color="#FFFFFF"}]};
-        return SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,damage]}),hud);
+        return SceneHud.Write(new ScenePlayer(player.Id,60).Write(scene with{Entities=[player,damage,checkpoint]}),hud);
     }
     private static InventorySlotsSettings InventoryFixtureSettings(bool third=false)=>new("Items","I",third?
         [new("Medkit",InventoryTestMedkits,InventoryTestAsset,InventorySlotAction.Heal,2,25),new("Coin",InventoryTestCoins,InventoryTestAsset,InventorySlotAction.Consume,1,0),new("Gem","Inventory.Gems",InventoryTestAsset,InventorySlotAction.None,0,0)]:
@@ -171,6 +172,73 @@ public partial class MainWindow
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        // Through the actual project command, define the two item cards once, with the original legacy keys.
+        OnProjectItemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<ProjectItemsWindow>().Any(w=>w.IsVisible),"Item library missing.");
+        var library=OwnedWindows.OfType<ProjectItemsWindow>().Single(w=>w.IsVisible);
+        byte[] manifestBefore=File.ReadAllBytes(project.ProjectFilePath);
+        void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup)
+        {
+            var key=Pick<ComboBox>(library,"ItemLibraryKeyChoice");
+            if(quantity is not null)key.SelectedItem=key.Items.Cast<object>().Single(o=>o.ToString()==quantity);
+            Pick<TextBox>(library,"ItemLibraryName").Text=name;
+            Pick<ComboBox>(library,"ItemLibraryIcon").SelectedIndex=0;
+            Pick<TextBox>(library,"ItemLibraryPickup").Text=pickup.ToString();
+            Pick<TextBox>(library,"ItemLibraryCapacity").Text="10";
+            Pick<ComboBox>(library,"ItemLibraryUse").SelectedIndex=useMode;
+            Pick<TextBox>(library,"ItemLibraryCost").Text=units.ToString();
+            Pick<TextBox>(library,"ItemLibraryHealing").Text=heal.ToString();
+            var set=Pick<Button>(library,"ItemLibrarySet");if(!set.IsEnabled)throw new Exception("Valid item was rejected.");
+            Click(set);
+        }
+        FillItem("Medkit",InventoryTestMedkits,2,2,25,2);
+        Click(Pick<Button>(library,"ItemLibraryNew"));
+        FillItem("Coin",InventoryTestCoins,1,1,0,1);
+        Click(Pick<Button>(library,"ItemLibraryNew"));
+        FillItem("Gem",null,0,0,0,1);
+        if(!manifestBefore.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item form persisted before explicit save.");
+        library.UpdateLayout();await Task.Delay(130);library.UpdateLayout();CaptureTestWindow(library,"project-item-library");
+        Click(Pick<Button>(library,"ItemLibrarySave"));
+        await Until(()=>!library.IsVisible&&!_switching,"Item library save did not finish.");
+        project=_currentProject??throw new Exception("Item library lost project.");
+        var reopenedItems=await _projectService.OpenAsync(project.ProjectFilePath);
+        var definitions=ProjectItems.List(reopenedItems);
+        var medkit=definitions.Single(i=>i.QuantityKey==InventoryTestMedkits);var coin=definitions.Single(i=>i.QuantityKey==InventoryTestCoins);
+        var gem=definitions.Single(i=>i.Name=="Gem");var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,source.Document,[scene]);
+        if(medkit.Slot()!=InventoryFixtureSettings().Slots[0]||coin.Slot()!=InventoryFixtureSettings().Slots[1]||
+            medkit.Pickup().Amount!=2||gem.QuantityKey!=ProjectItems.NewKey(gem.Id)||
+            !report.Rows.Any(row=>row.Key==gem.QuantityKey&&row.ItemName=="Gem"&&row.InitialValue is null)||
+            reopenedItems.SessionDefaults is not {Length:2}||!ReferenceEquals(scene,_currentScene))
+            throw new Exception("Item library lost the user-authored key, effect, generated key or scene.");
+        bool immutable=false;byte[] publishedManifest=File.ReadAllBytes(project.ProjectFilePath);
+        try{await ProjectService.UpdateItemsAsync(reopenedItems,definitions.Select(i=>i.Id==gem.Id?i with{QuantityKey="Item.Replaced"}:i).ToArray());}
+        catch(InvalidDataException){immutable=true;}
+        if(!immutable||!publishedManifest.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item key rewrite was not rejected.");
+        // A selected library item feeds the existing pickup recipe and the exact same HUD/consumption graph.
+        var picker=new TriggerScriptPickerWindow(canCollect:true,initialRecipe:4,projectItems:definitions);
+        var openPicker=picker.ShowDialog<TriggerScriptSelection?>(this);
+        await Until(()=>picker.IsVisible,"Item pickup picker missing.");
+        var itemChoice=Pick<ComboBox>(picker,"TriggerCollectibleItem");
+        itemChoice.SelectedItem=itemChoice.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==medkit.Id);
+        if(!Pick<TextBox>(picker,"TriggerCollectibleCounter").IsReadOnly)throw new Exception("Linked pickup key was editable.");
+        Click(Pick<Button>(picker,"TriggerScriptApply"));await Until(()=>openPicker.IsCompleted,"Linked pickup did not finish.");
+        var pickup=(await openPicker)?.Collectible??throw new Exception("Linked pickup missing.");
+        if(pickup!=medkit.Pickup())throw new Exception("Pickup did not use the exact item definition.");
+        var pickupEntity=SceneBox2D.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity
+            {Id=Guid.NewGuid(),Name="Medkit pickup"},new ForgeTransform2D(240,0,0,1,1)),InventoryTestAsset),new SceneBox2D(6,20,IsTrigger:true));
+        var testScene=scene with{Entities=[..scene.Entities,pickupEntity]};
+        var itemPlan=InventorySlotsPlan.Create(SceneHud.Read(testScene),new("Items","I",[medkit.Slot(),coin.Slot()]));
+        testScene=SceneHud.Write(testScene,itemPlan.Hud);
+        var itemGraph=InventorySlotsAuthoring.Prepare(testScene,[testScene],null,itemPlan).Draft;
+        itemGraph.AttachPersistentCollectible(pickupEntity,pickup);
+        var shared=GraphSessionState.FromValues([new(InventoryTestMedkits,0),new(InventoryTestCoins,0)]);
+        var linkedRuntime=itemGraph.Compile().Instantiate(session:shared);
+        _=linkedRuntime.Start(new(40,0,0));_=linkedRuntime.Enter(pickupEntity.Id);_=linkedRuntime.Enter(pickupEntity.Id);
+        if(shared.Read(medkit.QuantityKey)!=2)throw new Exception("Pickup did not add to the linked quantity exactly once.");
+        _=linkedRuntime.KeyChanged("I",true,GraphCompiler.MaxNodes);_=linkedRuntime.ClickUi(itemPlan.Slots[0].Selector,GraphCompiler.MaxNodes,new(40,0,0));
+        var useLinked=linkedRuntime.ClickUi(itemPlan.Use,GraphCompiler.MaxNodes,new(40,0,0));
+        if(shared.Read(medkit.QuantityKey)!=0||!useLinked.Commands.Any(c=>c.Kind==GraphGameCommandKind.ChangeHealth&&c.Value==25))
+            throw new Exception("Linked item HUD/consumption did not spend the same pickup quantity.");
         async Task<InventorySlotsWindow> Open()
         {
             await Until(CanOpenInventorySlots,"Inventory command unavailable.");
@@ -187,13 +255,11 @@ public partial class MainWindow
         Pick<ComboBox>(modal,"InventorySlotsToggle").SelectedItem="I";
         for(int i=0;i<2;i++)
         {
-            var key=Pick<ComboBox>(modal,"InventorySlotKey"+i);
-            key.SelectedItem=key.Items.Cast<object>().Single(o=>o.ToString()!.StartsWith(i==0?InventoryTestMedkits:InventoryTestCoins,StringComparison.Ordinal));
-            Pick<ComboBox>(modal,"InventorySlotIcon"+i).SelectedIndex=0;
+            var linked=Pick<ComboBox>(modal,"InventorySlotItem"+i);
+            linked.SelectedItem=linked.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==(i==0?medkit:coin).Id);
+            if(Pick<ComboBox>(modal,"InventorySlotKey"+i).IsEnabled||Pick<TextBox>(modal,"InventorySlotName"+i).IsEnabled)
+                throw new Exception("Linked inventory item was not locked to its definition.");
         }
-        Pick<TextBox>(modal,"InventorySlotName0").Text="Medkit";Pick<TextBox>(modal,"InventorySlotName1").Text="Coin";
-        Pick<ComboBox>(modal,"InventorySlotEffect0").SelectedIndex=2;Pick<TextBox>(modal,"InventorySlotCost0").Text="2";Pick<TextBox>(modal,"InventorySlotHealing0").Text="25";
-        Pick<ComboBox>(modal,"InventorySlotEffect1").SelectedIndex=1;
         var apply=Pick<Button>(modal,"InventorySlotsApply");await Until(()=>apply.IsEnabled,"Reviewed inventory preview unavailable.");
         Pick<ComboBox>(modal,"InventorySlotsPreviewStock").SelectedIndex=1;
         Click(Pick<Button>(modal,"InventorySlotsPreviewRun"));
@@ -280,6 +346,8 @@ public partial class MainWindow
         Guid selectMedkit=hud.Buttons.Single(b=>b.Screen==screen&&b.Text=="Medkit").Id,selectCoin=hud.Buttons.Single(b=>b.Screen==screen&&b.Text=="Coin").Id;
         Guid use=hud.Buttons.Single(b=>b.Screen==screen&&b.Text==EditorLocalization.Get("InventorySlotUse")).Id,close=hud.Buttons.Single(b=>b.Screen==screen&&b.Text==EditorLocalization.Get("InventorySlotClose")).Id;
         var player=saved.Entities.Single(e=>e.Id==ScenePlayer.Read(saved).Id);
+        string saves=Path.Combine(root.FullName,"InventorySlotsCheckpointSaves");
+        var store=new ProjectForge.Gameplay.CheckpointSaveStore(saves,project.ProjectId);
         using(var world=EngineRuntimeService.StartScene(directory,saved.Entities,player,60,"WASD",graph:graphAsset.Compiled,hud:hud,session:ForgeSessionDefaults.CreateSession(project)))
         {
             world.SetPaused(true);world.SetPreviewFocus(true);
@@ -295,6 +363,43 @@ public partial class MainWindow
             Tap(selectCoin);Tap(use);Tap(use);if(world.SessionState.Read(InventoryTestCoins)!=0||world.PlayerHealth!=70)throw new Exception("Resource slot wrong.");
             if(!world.QueueHudClick(close)||!world.QueueHudClick(use))throw new Exception("Queue close/use rejected.");world.Step();
             if(items.Any(world.IsHudVisible)||world.QueueHudClick(use)||world.SessionState.Read(InventoryTestCoins)!=0)throw new Exception("Closed inventory failed to gate following clicks.");
+            // Capture an actually reached checkpoint, then mutate only the later live world.
+            world.SetMovementKey(3,true);
+            for(int i=0;i<180&&!world.HasCheckpoint;i++)world.Step();
+            world.SetMovementKey(3,false);
+            var reached=world.CaptureCheckpoint()??throw new Exception("Inventory checkpoint unreachable.");
+            if(reached.Zone!=saved.Entities.Single(e=>e.Name=="Checkpoint").Id||
+                reached.SharedState is not {} state||state.Read(InventoryTestMedkits)!=1||state.Read(InventoryTestCoins)!=0)
+                throw new Exception("Inventory checkpoint omitted committed stock.");
+            if(!world.SessionState.TryWrite(InventoryTestMedkits,99)||!world.SessionState.TryWrite(InventoryTestCoins,99))
+                throw new Exception("Inventory post-checkpoint fixture write rejected.");
+            store.Save(GameCheckpointPersistence.Capture(project.ProjectId,saved.SceneId,
+                world.CaptureCheckpoint()??throw new Exception("Inventory checkpoint lost.")));
+        }
+        // Fresh store, project/scene read and native world use the same path as Game.exe load.
+        var reopened=await _projectService.OpenAsync(project.ProjectFilePath);
+        var reloaded=await _projectService.LoadMainSceneAsync(reopened);
+        var restored=GameCheckpointPersistence.Restore(reopened.ProjectId,[reloaded],
+            new ProjectForge.Gameplay.CheckpointSaveStore(saves,reopened.ProjectId).Load());
+        var restoredGraph=await ProjectService.LoadSceneGraphAsync(reopened,restored.Scene)??throw new Exception("Saved inventory graph missing after reopen.");
+        var restoredHud=SceneHud.Read(restored.Scene);
+        using(var world=EngineRuntimeService.StartScene(directory,restored.Scene.Entities,
+            restored.Scene.Entities.Single(e=>e.Id==restored.Checkpoint.Player),60,"WASD",
+            restored.Checkpoint,graph:restoredGraph.Compiled,hud:restoredHud,session:ForgeSessionDefaults.CreateSession(reopened)))
+        {
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            if(world.SessionState.Read(InventoryTestMedkits)!=1||world.SessionState.Read(InventoryTestCoins)!=0||
+                world.ReadHudValue(restoredHud.Texts.Single(t=>t.Binding?.SessionKey==InventoryTestMedkits).Binding!)!=1||
+                world.ReadHudValue(restoredHud.Texts.Single(t=>t.Binding?.SessionKey==InventoryTestCoins).Binding!)!=0||
+                world.PlayerHealth!=100||items.Any(world.IsHudVisible)||world.QueueHudClick(use))
+                throw new Exception("Restored inventory stock, HUD, health reset or initial visibility wrong.");
+            if(!world.SetGraphKey("I",true))throw new Exception("Restored inventory toggle missing.");
+            world.Step();world.SetGraphKey("I",false);world.Step();
+            if(items.Any(id=>!world.IsHudVisible(id)))throw new Exception("Restored inventory did not open.");
+            void Tap(Guid id){if(!world.QueueHudClick(id))throw new Exception("Restored inventory button rejected.");world.Step();}
+            Tap(use);Tap(selectCoin);Tap(use);Tap(selectMedkit);Tap(use);
+            if(world.SessionState.Read(InventoryTestMedkits)!=1||world.SessionState.Read(InventoryTestCoins)!=0||world.PlayerHealth!=100)
+                throw new Exception("Restored no-selection, empty resource or full-health guard spent stock.");
         }
     }
 }
