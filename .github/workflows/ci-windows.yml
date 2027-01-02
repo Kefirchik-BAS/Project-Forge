@@ -37,6 +37,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  verify-release:
+    if: github.event_name == 'push' && github.event.before == '12b99668a49a8251f3ccc8dd8f5eaf8ea649a76c'
+    name: Проверка опубликованного обновления 709
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Проверить версию, целостность ZIP и состав архива
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          echo "$tag"
+          test "$tag" = forge-win-709
+          gh release download "$tag" -p Project-Forge-win-x64.zip
+          unzip -tq Project-Forge-win-x64.zip
+          unzip -Z1 Project-Forge-win-x64.zip | grep -Ei 'Project Forge.exe|forge_abi.*dll|audio.*dll|build.*json'
+          sha256sum Project-Forge-win-x64.zip
   quick:
     if: github.event_name == 'pull_request'
     name: Выборочная проверка изменений
@@ -450,7 +468,7 @@ jobs:
 
 
   windows-recipes:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
+    if: github.event_name == 'workflow_dispatch'
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22
@@ -503,7 +521,7 @@ jobs:
 
 
   windows-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
+    if: github.event_name == 'workflow_dispatch'
     name: Windows 2022 / x64
     runs-on: windows-2022
     timeout-minutes: 30
@@ -791,7 +809,7 @@ jobs:
 
 
   linux-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
+    if: github.event_name == 'workflow_dispatch'
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
