@@ -173,11 +173,14 @@ public partial class MainWindow
         await Until(()=>!editWindow.IsVisible&&!GraphJson.Serialize(generated).SequenceEqual(GraphJson.Serialize(graph.ObjectScriptDocumentForSmoke)),
             "Existing inventory edit did not change the graph.");
         var editedGraph=graph.ObjectScriptDocumentForSmoke;
-        if(!editedGraph.Nodes.Select(n=>n.Id).SequenceEqual(generated.Nodes.Select(n=>n.Id))||
-           !editedGraph.Connections.SequenceEqual(generated.Connections)||
-           !editedGraph.Variables.SequenceEqual(generated.Variables)||
-           !savedSceneBytes.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath)))
-            throw new Exception("Existing inventory edit changed identities, scene, or links.");
+        // The reopened graph contains freshly deserialized JsonElement defaults; record equality is not
+        // value equality across that round trip. Compare the entire unchanged document by serialized value.
+        if(!editedGraph.Nodes.Select(n=>n.Id).SequenceEqual(generated.Nodes.Select(n=>n.Id)))
+            throw new Exception("Existing inventory edit changed node identities.");
+        if(!GraphJson.Serialize(editedGraph with{Nodes=generated.Nodes}).SequenceEqual(GraphJson.Serialize(generated)))
+            throw new Exception("Existing inventory edit changed non-node graph data.");
+        if(!savedSceneBytes.SequenceEqual(File.ReadAllBytes(saved.SceneFilePath)))
+            throw new Exception("Existing inventory edit changed scene bytes.");
         Click(Pick<Button>(graph,"GraphSaveButton"));
         await Until(()=>!graph.IsVisible&&!_confirming,"Edited existing inventory save did not finish.");
         graphAsset=await ProjectService.LoadSceneGraphAsync(project,saved)??throw new Exception("Edited inventory graph missing.");
