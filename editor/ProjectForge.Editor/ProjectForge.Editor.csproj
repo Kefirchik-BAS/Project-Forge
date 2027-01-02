@@ -100,6 +100,7 @@
     <Compile Include="../../tests/EditorHistory/DayCycleSmoke.cs" Link="DayCycleSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/WeatherSmoke.cs" Link="WeatherSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/CombinedSystemsExportSmoke.cs" Link="CombinedSystemsExportSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/EncounterNavSmoke.cs" Link="EncounterNavSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InventorySlotsEditSmoke.cs" Link="InventorySlotsEditSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/MissionHudRecipeSmoke.cs" Link="MissionHudRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/QuestTurnInSmoke.cs" Link="QuestTurnInSmoke.cs" />
