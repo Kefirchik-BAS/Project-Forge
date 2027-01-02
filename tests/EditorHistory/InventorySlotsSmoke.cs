@@ -137,6 +137,12 @@ public partial class MainWindow
         var picker=board.OwnedWindows.Single(w=>w.IsVisible);
         Pick<ListBox>(picker,"DialogueLibraryList").SelectedIndex=0;ClickButton(Pick<Button>(picker,"DialogueLibraryOpenApply"));
         await Until(()=>!picker.IsVisible&&board.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Text=="Which route?"),"Saved dialogue was not loaded into board.");
+        // The library rebuild replaces the toolbar and cards; allow the layout/render pass before capturing.
+        board.UpdateLayout();await Task.Delay(130);board.UpdateLayout();
+        if(Pick<Button>(board,"DialogueBoardApply").Bounds.Width<1||
+            !board.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Text=="Which route?"&&t.Bounds.Width>0&&t.Bounds.Height>0)||
+            !board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any())
+            throw new Exception("Dialogue board did not arrange the loaded cards and links.");
         CaptureTestWindow(board,"object-dialogue-authoring");
         ClickButton(Pick<Button>(board,"DialogueBoardApply"));
         await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Object dialogue graph draft missing.");
