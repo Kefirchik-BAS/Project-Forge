@@ -10,7 +10,8 @@
 
 | ID | Статус | Зависит от | Задача и критерий готовности |
 |---|---|---|---|
-| STUDIO-09 | На проверке · dot/STUDIO-09 | STUDIO-08 | [Настройка шага при добавлении](docs/handoffs/STUDIO-09.md) |
+| STUDIO-10 | На проверке · dot/STUDIO-10 | STUDIO-09 | [Выбор объекта и визуальных параметров при вставке](docs/handoffs/STUDIO-10.md) |
+| STUDIO-09 | Готово · [#884](https://github.com/Kefirchik-BAS/Project-Forge/pull/884) | STUDIO-08 | [Настройка шага при добавлении](docs/handoffs/STUDIO-09.md) |
 | STUDIO-08 | Готово · [#883](https://github.com/Kefirchik-BAS/Project-Forge/pull/883) | STUDIO-07 | [Поиск по смыслу команды и путь до вставки](docs/handoffs/STUDIO-08.md) |
 | STUDIO-07 | Готово · [#882](https://github.com/Kefirchik-BAS/Project-Forge/pull/882) | STUDIO-06 | [Продолжение с выхода карточки](docs/handoffs/STUDIO-07.md) |
 | STUDIO-06 | Готово · [#880](https://github.com/Kefirchik-BAS/Project-Forge/pull/880) | STUDIO-05 | [Выражения, поля и проба условий без изменения данных](docs/handoffs/STUDIO-06.md) |
