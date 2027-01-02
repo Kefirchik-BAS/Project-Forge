@@ -8,9 +8,17 @@ internal sealed partial class SceneGraphDraft
     internal Guid InsertProgression(ProgressionPlan plan)
     {
         var s=plan.Settings;
-        if(!s.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||!plan.Elements.All(_hudElements.Contains)||
+        if(!s.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||plan.Ranks.Length!=s.Attributes.Length||
+            plan.Upgrade.Length!=s.Attributes.Length||plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
             !plan.Upgrade.Append(plan.Close).All(_sceneButtons.Contains)||!_hudTexts.Contains(plan.Status)||
             Document.Nodes.Any(n=>(n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&s.Outputs.Contains(ReadValue(n,"key"))))
+            throw ProgressionAuthoring.Unavailable();
+        var hud=SceneHud.Read(plan.Scene);
+        bool Bound(Guid id,string key)=>hud.Texts.Any(t=>t.Id==id&&t.Screen==ProgressionAuthoring.Screen&&
+            t.HiddenAtStart&&t.Binding is {Source:ProjectForge.GameUI.HudValueSource.SessionInt,SessionKey:var actual}&&actual==key);
+        if(!Bound(plan.Xp,s.ExperienceKey)||!Bound(plan.Level,s.LevelKey)||!Bound(plan.Points,s.PointsKey)||
+            !s.Attributes.Select((a,i)=>Bound(plan.Ranks[i],a.Key)).All(valid=>valid)||
+            !plan.Elements.All(id=>SceneHud.Elements(plan.Scene).Any(e=>e.Id==id&&e.Screen==ProgressionAuthoring.Screen&&e.HiddenAtStart)))
             throw ProgressionAuthoring.Unavailable();
         var next=CreateIsolatedDraft();_=next.InsertHudPanel(plan.Scene,new(plan.Elements,s.ToggleKey,null,plan.Close,false));
         double row=Math.Max(50,next.Document.Nodes.Select(n=>n.Position.Y).DefaultIfEmpty(0).Max()+360);

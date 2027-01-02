@@ -50,6 +50,7 @@ public partial class MainWindow
         {
             scene=next;_=draft.Compile();source=new SceneGraphSource(draft.Document,GraphJson.Serialize(draft.Document));
         }
+        VerifyExpandedProgression(scene,source);
         var progressionSettings=new ProgressionSettings(xpKey,levelKey,pointsKey,100,20,1,"P",
             [new("Мастерство",masteryKey,1,10),new("Выносливость",enduranceKey,1,10)]);
         // Start from the actual central window and publish the real progression wizard.
@@ -69,6 +70,15 @@ public partial class MainWindow
         startOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(()=>OwnedWindows.OfType<ProgressionWindow>().Any(w=>w.IsVisible),"Actual progression wizard did not open.");
         var progressionWindow=OwnedWindows.OfType<ProgressionWindow>().Single(w=>w.IsVisible);
+        var rankCount=Find<ComboBox>(progressionWindow,"ProgressionAttributeCount");rankCount.SelectedItem=6;
+        progressionWindow.UpdateLayout();
+        await Until(()=>Find<Button>(progressionWindow,"ProgressionCreate").IsEnabled&&
+            progressionWindow.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="ProgressionName5"&&t.IsEffectivelyVisible),
+            "Six-attribute progression form unavailable.");
+        progressionWindow.UpdateLayout();await Task.Delay(130);CaptureTestWindow(progressionWindow,"combined-progression-six-attributes");
+        rankCount.SelectedItem=2;
+        await Until(()=>!progressionWindow.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="ProgressionName5"&&t.IsEffectivelyVisible),
+            "Inactive rank fields visible.");
         Find<TextBox>(progressionWindow,"ProgressionName0").Text=progressionSettings.Attributes[0].Name;
         Find<TextBox>(progressionWindow,"ProgressionName1").Text=progressionSettings.Attributes[1].Name;
         var createProgression=Find<Button>(progressionWindow,"ProgressionCreate");
@@ -392,4 +402,41 @@ public partial class MainWindow
         Console.WriteLine(packaged?"Combined packaged Data gameplay PASS; launch Game.exe separately in Windows release harness.":
             "Combined exported Data gameplay PASS (fixture launcher, not an independent executable test).");
     }
+    /// <summary>Expanded rank panels stay in bounds; a six-rank graph uses the actual existing progression dispatch.</summary>
+    private static void VerifyExpandedProgression(ForgeSceneManifest scene,SceneGraphSource? source)
+    {
+        foreach(int count in new[]{1,3,4,5,6})
+        {
+            var attributes=Enumerable.Range(0,count).Select(i=>new ProgressionAttribute("Rank "+i,"Test.Progress.Rank"+i,i+1,1)).ToArray();
+            var settings=new ProgressionSettings("Test.Progress.Xp","Test.Progress.Level","Test.Progress.Points",100,20,2,"P",attributes);
+            var plan=ProgressionAuthoring.Create(scene,settings);
+            var hud=SceneHud.Read(plan.Scene);
+            var ids=plan.Elements.ToHashSet();
+            foreach(var (w,h) in new[]{(1920d,1080d),(1024d,768d),(768d,1024d)})
+            {
+                var layout=HudLayout.Arrange(hud,w,h).Where(p=>ids.Contains(p.Element.Id)).ToArray();
+                if(layout.Length!=5+2*count||layout.Any(p=>p.X<0||p.Y<0||p.X+p.Width>w+.001||p.Y+p.Height>h+.001))
+                    throw new Exception("Expanded progression panel clipping.");
+                for(int i=0;i<layout.Length;i++)for(int j=i+1;j<layout.Length;j++)
+                    if(Math.Min(layout[i].X+layout[i].Width,layout[j].X+layout[j].Width)-Math.Max(layout[i].X,layout[j].X)>.001&&
+                        Math.Min(layout[i].Y+layout[i].Height,layout[j].Y+layout[j].Height)-Math.Max(layout[i].Y,layout[j].Y)>.001)
+                        throw new Exception("Expanded progression overlap.");
+            }
+            if(count!=6)continue;
+            var prepared=ProgressionAuthoring.Prepare(plan,[plan.Scene],source);
+            var state=GraphSessionState.FromValues([new(settings.ExperienceKey,800)]);
+            var live=prepared.Draft.Compile().Instantiate(session:state);_=live.Start();
+            if(state.Read(settings.LevelKey)!=9||state.Read(settings.PointsKey)!=16)throw new Exception("Expanded progression initial points incorrect.");
+            _=live.KeyChanged("P",true,GraphCompiler.MaxExecutionSteps);_=live.ClickUi(plan.Upgrade[^1],GraphCompiler.MaxExecutionSteps);
+            if(state.Read(attributes[^1].Key)!=1||state.Read(settings.PointsKey)!=16-count)throw new Exception("Last attribute upgrade did not consume exact points.");
+            _=live.ClickUi(plan.Upgrade[^1],GraphCompiler.MaxExecutionSteps);
+            if(state.Read(attributes[^1].Key)!=1||state.Read(settings.PointsKey)!=16-count)throw new Exception("Attribute exceeded its cap.");
+            var restored=state.Clone();_=prepared.Draft.Compile().Instantiate(session:restored).Start();
+            if(restored.Read(settings.PointsKey)!=16-count||restored.Read(attributes[^1].Key)!=1)
+                throw new Exception("Expanded progression restore duplicated points.");
+            prepared.Draft.Undo(false);
+            if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Expanded progression was not one Undo.");
+        }
+    }
+
 }
