@@ -18,6 +18,31 @@ internal sealed partial class EngineRuntimeService
     internal GraphSessionState? RetryEntrySession() =>
         GameLost && RetryCheckpoint is null ? _entrySession?.Clone() : null;
 
+    /// <summary>Validate the union of runtime-owned damage and latch keys before a world is replaced or any keys are reserved.</summary>
+    internal static void ValidateReservedWorldState(ForgeSceneEntity[] entities,IReadOnlyDictionary<string,int> values)
+    {
+        var missing=new HashSet<string>(StringComparer.Ordinal);
+        void Require(string damage,string latch)
+        {
+            if(!values.ContainsKey(damage))missing.Add(damage);
+            if(!values.TryGetValue(latch,out int flag))missing.Add(latch);
+            else if(flag is not (0 or 1))
+                throw new InvalidDataException(ProjectItems.L("Некорректное сохранённое состояние разрушения или NPC.",
+                    "Invalid stored destruction or NPC defeat state."));
+        }
+        foreach(var entity in entities)
+        {
+            if(SceneNpcHealth2D.Read(entity).HasValue)
+                Require(SceneNpcHealth2D.DamageKey(entity.Id),SceneNpcHealth2D.LatchKey(entity.Id));
+            if(SceneBreakable2D.Read(entity).HasValue)
+                Require(SceneBreakable2D.DamageKey(entity.Id),SceneBreakable2D.LatchKey(entity.Id));
+        }
+        if(values.Count+missing.Count>GraphSessionState.MaxKeys)
+            throw new InvalidDataException(ProjectItems.L(
+                "Недостаточно места в общих параметрах для здоровья NPC и разрушаемых объектов этой сцены.",
+                "Not enough shared state capacity for NPC health and breakable objects in this scene."));
+    }
+
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
         ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null, ForgeMaterial[]? materials = null, bool deferBehaviourSignals = false,int masterAudioVolume=100,Guid? sceneId=null,SavedWorldObject[]? worldObjects=null)
@@ -37,6 +62,9 @@ internal sealed partial class EngineRuntimeService
             entities = entities.Select(entity => entity.Id == actor.Id ? replacement : entity).ToArray();
         }
         else checkpoint = null;
+
+        ValidateReservedWorldState(entities,((checkpoint?.SharedState??session)?.Inspect()??[])
+            .ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal));
 
         // The authored entity catalog remains unchanged. Only consolidated static tile bodies enter the live world;
         // their hidden snapshots retain valid IDs for SDK ray queries, contacts and F8 diagnostics.

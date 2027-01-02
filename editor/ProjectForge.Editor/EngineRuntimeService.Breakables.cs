@@ -17,19 +17,9 @@ internal sealed partial class EngineRuntimeService
             if (SceneBreakable2D.Read(e) is {} settings) _breakables.Add(e.Id, settings);
         if (_breakables.Count == 0) return;
         var keys = SessionState.Inspect().ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-        int required = 0;
         foreach (var id in _breakables.Keys)
-        {
-            string damage = SceneBreakable2D.DamageKey(id), latch = SceneBreakable2D.LatchKey(id);
-            if (!keys.ContainsKey(damage)) required++;
-            if (!keys.TryGetValue(latch, out int state)) required++;
-            else if (state is not (0 or 1)) throw new InvalidDataException("Invalid stored destruction state.");
-            if (graph?.SessionWriteKeys.Contains(latch, StringComparer.OrdinalIgnoreCase) == true)
+            if (graph?.SessionWriteKeys.Contains(SceneBreakable2D.LatchKey(id), StringComparer.OrdinalIgnoreCase) == true)
                 throw new InvalidDataException("A graph cannot write the private destruction latch.");
-        }
-        if (keys.Count + required > GraphSessionState.MaxKeys)
-            throw new InvalidDataException(ProjectItems.L("Недостаточно общих чисел для разрушаемых объектов (два на объект).",
-                "Not enough shared numbers for breakable objects (two per object)."));
         foreach (var id in _breakables.Keys)
         {
             string damage = SceneBreakable2D.DamageKey(id), latch = SceneBreakable2D.LatchKey(id);

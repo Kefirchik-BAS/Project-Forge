@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
+using ProjectForge.Gameplay;
 
 namespace ProjectForge.Editor;
 
@@ -173,6 +174,85 @@ public partial class MainWindow
                     throw new Exception("Restored game resurrected destroyed obstacle.");
             }
         }
+        // Loading a structurally valid legacy slot must reject the union of new runtime-owned keys
+        // before closing the current game. Individually each component would fit; together they do not.
+        var npc=SceneNpcHealth2D.Write(new SceneDecorBehaviour("encounter",60,64,ApproachSpeed:90,
+            DetectionRadius:150,StopDistance:16).Write(ForgeSceneSprite2D.Write(Entity("New NPC",-800),asset)),new SceneNpcHealth2D(10));
+        var marked=ForgeSceneTransform2D.WritePersistWorld(ForgeSceneSprite2D.Write(Entity("Saved sprite",-1000),asset),true);
+        var updatedScene=scene with{Entities=[..scene.Entities,npc,marked]};
+        string npcDamage=SceneNpcHealth2D.DamageKey(npc.Id),npcLatch=SceneNpcHealth2D.LatchKey(npc.Id);
+        var crowded=Enumerable.Range(0,GraphSessionState.MaxKeys-3).Select(i=>new SavedSessionValue{Key="Old."+i,Value=i}).ToArray();
+        var legacy=new CheckpointSave{Format=CheckpointSaveCodec.Format,Version=CheckpointSaveCodec.Version,
+            ProjectId=project.ProjectId,SceneId=scene.SceneId,PlayerId=player.Id,ZoneId=checkpoint.Id,
+            X=100,Y=0,Collected=[],UsedHealing=[],Session=crowded};
+        // The exact same slot was compatible before adding the new components.
+        var previousScene=scene with{Entities=scene.Entities.Select(e=>e.Id==wall.Id?SceneBreakable2D.Remove(e):e).ToArray()};
+        _=GameCheckpointPersistence.Restore(project.ProjectId,[previousScene],legacy);
+        void RejectSave(CheckpointSave candidate)
+        {
+            _=CheckpointSaveCodec.Encode(candidate,project.ProjectId);
+            try{_=GameCheckpointPersistence.Restore(project.ProjectId,[updatedScene],candidate);
+                throw new Exception("Incompatible reserved world keys accepted.");}
+            catch(InvalidDataException){}
+        }
+        RejectSave(legacy);
+        // Existing exact keys consume no additional slots, including a full compatible session.
+        var existing=crowded.Take(GraphSessionState.MaxKeys-4).Concat(new[]{damage,latch,npcDamage,npcLatch}
+            .Select(key=>new SavedSessionValue{Key=key,Value=0})).ToArray();
+        var compatible=legacy with{Session=existing};
+        var worldMarker=new SavedWorldObject{SceneId=scene.SceneId,EntityId=marked.Id,X=-1000,Y=0,Visible=true};
+        foreach(var saveVersion in new[]{
+            compatible,compatible with{Version=CheckpointSaveCodec.HealthVersion,Health=75},
+            compatible with{Version=CheckpointSaveCodec.WorldVersion,WorldObjects=[worldMarker]},
+            compatible with{Version=CheckpointSaveCodec.WorldPoseVersion,WorldObjects=[worldMarker with{
+                Pose=new SavedWorldPose{RotationDegrees=0,ScaleX=1,ScaleY=1}}]}})
+        {
+            var validated=CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(saveVersion,project.ProjectId),project.ProjectId);
+            if(GameCheckpointPersistence.Restore(project.ProjectId,[updatedScene],validated).Checkpoint.SharedState?.Count!=GraphSessionState.MaxKeys)
+                throw new Exception("Compatible full saved session was truncated.");
+        }
+        foreach(string flag in new[]{latch,npcLatch})
+            RejectSave(compatible with{Session=existing.Select(v=>v.Key==flag?v with{Value=2}:v).ToArray()});
+        var oldSession=GraphSessionState.FromValues(crowded.Select(v=>new KeyValuePair<string,int>(v.Key,v.Value)));
+        try{using var rejected=EngineRuntimeService.StartScene(directory,updatedScene.Entities,player,120,"WASD",session:oldSession);
+            throw new Exception("Insufficient combined reservation accepted at scene entry.");}
+        catch(InvalidDataException){if(oldSession.Count!=crowded.Length)throw new Exception("Combined reservation partly modified its source.");}
+
+        string slotRoot=Path.Combine(root.FullName,"BreakableResumeSaves");
+        var incompatibleSlot=new CheckpointSaveStore(slotRoot,project.ProjectId);
+        incompatibleSlot.Save(legacy);
+        var safeSlot=new CheckpointSaveStore(slotRoot,project.ProjectId,2);
+        var game=RuntimePreviewWindow.OpenPreparedGame(project,[updatedScene],new Dictionary<Guid,SceneGraphAsset>(),
+            scene.SceneId,slotRoot,initialSave:compatible);
+        try
+        {
+            game.Show();
+            await Task.Delay(150);
+            game.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.Escape});
+            Button Control(string key)=>game.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get(key)));
+            var live=game.GameRuntimeForTest;
+            var load=Control("GameLoadCheckpoint");
+            if(!load.IsEnabled||!game.GameSessionStateForTest.TryWrite("Old.0",99))
+                throw new Exception("Resume rejection setup failed.");
+            load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!ReferenceEquals(game.GameRuntimeForTest,live)||game.GameSceneIdForTest!=scene.SceneId||
+                game.GameSessionStateForTest.Read("Old.0")!=99||game.GameCheckpointForTest?.Zone!=checkpoint.Id||
+                !game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible&&t.Text==EditorLocalization.Format("GameLoadFailed",
+                    ProjectItems.L("Недостаточно места в общих параметрах для здоровья NPC и разрушаемых объектов этой сцены.",
+                        "Not enough shared state capacity for NPC health and breakable objects in this scene.")))||
+                !incompatibleSlot.Load().Session.SequenceEqual(crowded))
+                throw new Exception("Rejected load replaced the live game or changed the old slot.");
+            var slots=game.GetVisualDescendants().OfType<ComboBox>().Single(c=>c.Name=="GameSaveSlotChoice");
+            slots.SelectedIndex=1;
+            var save=Control("GameSaveCheckpoint");
+            if(!save.IsEnabled)throw new Exception("Rejected load disabled saving the current checkpoint.");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            for(int i=0;i<60&&!safeSlot.Exists();i++)await Task.Delay(25);
+            if(!safeSlot.Exists()||safeSlot.Load().Session.Single(v=>v.Key=="Old.0").Value!=0||
+                !ReferenceEquals(game.GameRuntimeForTest,live)||game.GameSessionStateForTest.Read("Old.0")!=99)
+                throw new Exception("Saving after a rejected load lost the current reached checkpoint or live progress.");
+        }
+        finally{game.Close();}
         // A Start action causes a real destruction; the first eligible tick publishes its reaction once.
         Guid start=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         Guid continuation=draft.Document.Connections.Single(e=>e.FromNodeId==start).ToNodeId;
