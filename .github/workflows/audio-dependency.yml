@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee')) && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'b2679d2535170a4416bcbe02ad14630841204c4a' && github.event.head_commit.message == 'Выпуск Windows x64 · b2679d253517 · совместимость проверки NPC с базовой сборкой')) && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -81,7 +81,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: (github.event_name == 'workflow_dispatch' && inputs.publish || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee')) && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' && inputs.publish || (github.event_name == 'push' && github.event.before == 'b2679d2535170a4416bcbe02ad14630841204c4a' && github.event.head_commit.message == 'Выпуск Windows x64 · b2679d253517 · совместимость проверки NPC с базовой сборкой')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

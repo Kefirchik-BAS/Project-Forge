@@ -59,7 +59,10 @@ public partial class MainWindow
     private static void VerifyEncounterCopyRuntimeForSmoke(DirectoryInfo root,ForgeSceneEntity npc)
     {
         // Start a real world from two authored entities with the same output. Both follow their own routes.
-        var actor=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player",Enabled=true},new ForgeTransform2D(-500,0,0,1,1)),new SceneBox2D(4,4,Dynamic:true));
+        // The observer stays outside both routes. Only the Box2D profile needs a dynamic player.
+        var actor=ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player",Enabled=true},new ForgeTransform2D(-500,0,0,1,1));
+        if(Environment.GetEnvironmentVariable("FORGE_TEST_BOX2D")=="1")
+            actor=SceneBox2D.Write(actor,new SceneBox2D(4,4,Dynamic:true));
         var oldDuplicate=ForgeSceneTransform2D.Write(npc with{Id=Guid.NewGuid()},new ForgeTransform2D(300,0,0,1,1));
         using(var world=EngineRuntimeService.StartScene(root.FullName,[actor,npc,oldDuplicate],actor,60,"WASD",
             session:ProjectForge.VisualLogic.GraphSessionState.FromValues([new("Npc.Active",1),new("Npc.State",77)])))

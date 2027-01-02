@@ -450,7 +450,7 @@ jobs:
 
 
   windows-recipes:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'b2679d2535170a4416bcbe02ad14630841204c4a' && github.event.head_commit.message == 'Выпуск Windows x64 · b2679d253517 · совместимость проверки NPC с базовой сборкой'))
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22
@@ -503,7 +503,7 @@ jobs:
 
 
   windows-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'b2679d2535170a4416bcbe02ad14630841204c4a' && github.event.head_commit.message == 'Выпуск Windows x64 · b2679d253517 · совместимость проверки NPC с базовой сборкой'))
     name: Windows 2022 / x64
     runs-on: windows-2022
     timeout-minutes: 30
@@ -791,7 +791,7 @@ jobs:
 
 
   linux-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == 'b2679d2535170a4416bcbe02ad14630841204c4a' && github.event.head_commit.message == 'Выпуск Windows x64 · b2679d253517 · совместимость проверки NPC с базовой сборкой'))
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
