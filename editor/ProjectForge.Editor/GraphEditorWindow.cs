@@ -323,9 +323,9 @@ internal sealed partial class GraphEditorWindow : Window
             choice.SelectedItem is PaletteChoice selected && _draft.CanInsertOnConnection(output.Id, output.Port, selected.Type);
         _refreshInsertConnection = RefreshInsert;
         var paletteCount=new TextBlock { Name="GraphPaletteCount", VerticalAlignment=VerticalAlignment.Center, Margin=new Thickness(0,0,8,3) };
-        void RefreshPalette(string? preferred=null)
+        void RefreshPalette(string? preferred=null,bool newQuery=false)
         {
-            var previous=choice.SelectedItem as PaletteChoice;
+            var previous=newQuery?null:choice.SelectedItem as PaletteChoice;
             var selected=preferred ?? previous?.Type;
             Guid? selectedFunction=preferred is null?previous?.Function?.Id:null;
             var results = PaletteChoices(category.SelectedIndex, paletteSearch.Text);
@@ -338,7 +338,7 @@ internal sealed partial class GraphEditorWindow : Window
         }
         _refreshPaletteAfterFavorite=()=>RefreshPalette();
         category.SelectionChanged+=(_,_)=>RefreshPalette();
-        paletteSearch.TextChanged+=(_,_)=>RefreshPalette();
+        paletteSearch.TextChanged+=(_,_)=>RefreshPalette(newQuery:true);
         choice.SelectionChanged+=(_,_)=>{
             add.IsEnabled=passport.IsEnabled=choice.SelectedItem is PaletteChoice;RefreshInsert();
             ToolTip.SetTip(choice,choice.SelectedItem is PaletteChoice selected?
