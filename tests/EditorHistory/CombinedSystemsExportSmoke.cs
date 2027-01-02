@@ -185,10 +185,25 @@ public partial class MainWindow
             if(entity is not null)targetPicker.SelectedItem=targetPicker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.Entity==entity);
         }
         SelectSystem(GameSystemsWindow.SystemKind.Shop,merchant.Id);
-        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:Guid shopNode,Available:true}||
-            !composed.Document.Nodes.Any(n=>n.Id==shopNode&&SceneGraphDraft.ReadId(n,"element_id") is Guid id&&shop.Elements.Contains(id)))
-            throw new Exception("Dashboard didn't resolve exact merchant graph evidence.");
+        // Recognized stores route to the editable wizard instead of sending the user into the raw graph.
+        // Require the exact generated graph and owner, and exercise the real dashboard command.
+        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:null,Available:true} merchantTarget||
+            merchantTarget.Entity!=merchant.Id||ShopEdit.Recognize(scene,composed.Document,merchant.Id,items) is not {} existingShop||
+            !existingShop.Nodes.Any(id=>composed.Document.Nodes.Any(n=>n.Id==id&&
+                SceneGraphDraft.ReadId(n,"element_id") is Guid element&&shop.Elements.Contains(element))))
+            throw new Exception("Dashboard didn't resolve exact editable merchant graph evidence.");
         dashboard.UpdateLayout();await Task.Delay(150);CaptureTestWindow(dashboard,"combined-game-systems");
+        Find<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<ShopWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen the actual merchant wizard.");
+        OwnedWindows.OfType<ShopWindow>().Single(w=>w.IsVisible).Close();
+        await Until(()=>!_confirming&&!OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog),"Dashboard cancelled merchant wizard did not finish.");
+        if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
+            !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
+            throw new Exception("Dashboard merchant cancellation changed authoring files.");
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen after merchant cancellation.");
+        dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        rows=Find<ListBox>(dashboard,"GameSystemsRows");targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
         SelectSystem(GameSystemsWindow.SystemKind.Loot,loot.Id);
         if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:Guid lootNode}||
             !composed.Document.Nodes.Any(n=>n.Id==lootNode&&n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==loot.Id))
