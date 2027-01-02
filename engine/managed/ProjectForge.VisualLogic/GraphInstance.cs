@@ -631,13 +631,18 @@ public sealed class GraphInstance
         List<GraphFunctionCallTrace>? functionTrace = null;
         int omittedCalls = 0, depth = 0;
         int listener=0;
+        // A named send records each occurrence, not a sampled shared key. The FIFO is
+        // local to this transaction; later physical listeners complete before queued receivers.
+        Queue<int>? userEvents=null;
+        int emittedEvents=0;
+        Guid? lastEmission=null;
         Guid currentEntry = captureValues ? _graph.Instructions[index].Node : Guid.Empty;
-        while (index >= 0||listener<following.Length)
+        while (index >= 0||listener<following.Length||userEvents is {Count:>0})
         {
             if(index<0)
             {
                 if(depth!=0)throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE",_graph.GraphId,null,"Function ended without returning.");
-                index=following[listener++];
+                index=listener<following.Length?following[listener++]:userEvents!.Dequeue();
                 if(captureValues)currentEntry=_graph.Instructions[index].Node;
             }
             var instruction = _graph.Instructions[index];
@@ -654,6 +659,12 @@ public sealed class GraphInstance
                 int beforeWrite = observeWrite ? values[instruction.Slot] : 0;
                 switch (instruction.Code)
                 {
+                    case Op.EmitUserEvent:
+                        if(instruction.FalseNext<0||++emittedEvents>GraphNodeTypes.MaxUserEventEmissions)
+                            throw new GraphDiagnosticException("GRAPH_USER_EVENT_QUEUE",_graph.GraphId,instruction.Node,"Named event dispatch limit exceeded.");
+                        (userEvents??=new()).Enqueue(instruction.FalseNext);
+                        lastEmission=instruction.Node;
+                        break;
                     case Op.CallFunction:
                         if (depth >= returns.Length || (depth > 0 && instruction.Next < 0) || instruction.FalseNext < 0)
                             throw new GraphDiagnosticException("GRAPH_FUNCTION", _graph.GraphId, instruction.Node, "Invalid function call or return stack limit.");
@@ -1058,6 +1069,10 @@ public sealed class GraphInstance
         }
         if (depth != 0)
             throw new GraphDiagnosticException("GRAPH_FUNCTION_SCOPE", _graph.GraphId, null, "Function ended without returning.");
+        // A combined physical input can run several independent source events. Do not
+        // silently drop queued host reactions after a terminal command from another listener.
+        if(emittedEvents>0&&commands?.Any(command=>command.Kind is GraphGameCommandKind.Win or GraphGameCommandKind.Lose or GraphGameCommandKind.ChangeScene)==true)
+            throw new GraphDiagnosticException("GRAPH_USER_EVENT_TERMINAL",_graph.GraphId,lastEmission,"Named event dispatch cannot stage an explicit game end or scene transition.");
         // Allocate the result before publishing either transaction.
         var result = new GraphDispatchResult(message, trace[..traceCount].ToArray())
         { Commands = commands?.ToArray() ?? [], FunctionCalls = functionTrace?.ToArray() ?? [], OmittedFunctionCalls = omittedCalls,

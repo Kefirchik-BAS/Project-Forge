@@ -128,6 +128,8 @@ internal static class GraphNodePurposeCatalog
         GraphNodeTypes.SensorExit3D=>"GraphPurposeSensorExit3D",
         GraphNodeTypes.SensorEnter=>"GraphPurposeSensorEnter",
         GraphNodeTypes.SensorExit=>"GraphPurposeSensorExit",
+        GraphNodeTypes.UserEvent=>"GraphPurposeUserEvent",
+        GraphNodeTypes.EmitUserEvent=>"GraphPurposeEmitUserEvent",
         GraphNodeTypes.FunctionEntry=>"GraphPurposeFunctionEntry",
         GraphNodeTypes.CallFunction=>"GraphPurposeCallFunction",
         GraphNodeTypes.ReturnFunction=>"GraphPurposeReturnFunction",

@@ -14,7 +14,7 @@ internal sealed partial class SceneGraphDraft
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchTileRoute2D, GraphNodeTypes.ReadTileRouteLength2D, GraphNodeTypes.BranchDistance2D, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
         GraphNodeTypes.ChangeHealth, GraphNodeTypes.PlayerSpeed, GraphNodeTypes.ApplyImpulse2D, GraphNodeTypes.SetVelocity2D, GraphNodeTypes.SetAngularVelocity2D, GraphNodeTypes.ApplyAngularImpulse2D, GraphNodeTypes.ReadGameInt, GraphNodeTypes.Win, GraphNodeTypes.Lose, GraphNodeTypes.TriggerExit, GraphNodeTypes.Timer, GraphNodeTypes.SessionIntChanged, GraphNodeTypes.ChangeScene, GraphNodeTypes.KeyDown, GraphNodeTypes.KeyUp, GraphNodeTypes.SetVisible, GraphNodeTypes.SetOpacity, GraphNodeTypes.SetMirror, GraphNodeTypes.SetTint, GraphNodeTypes.SetColor3D, GraphNodeTypes.SetVisible3D, GraphNodeTypes.SetVelocity3D, GraphNodeTypes.SetAngularVelocity3D, GraphNodeTypes.ApplyImpulse3D, GraphNodeTypes.ApplyAngularImpulse3D, GraphNodeTypes.ParticleBurst, GraphNodeTypes.SetLightIntensity, GraphNodeTypes.SetLightCone, GraphNodeTypes.SetLightRadius, GraphNodeTypes.SetLightColor, GraphNodeTypes.SetLightTint, GraphNodeTypes.SetAmbientLight, GraphNodeTypes.SetPosition2D, GraphNodeTypes.SetRotation2D, GraphNodeTypes.Translate2D, GraphNodeTypes.Rotate2D, GraphNodeTypes.SetScale2D, GraphNodeTypes.ReadTransform2D, GraphNodeTypes.ReadPosition3D, GraphNodeTypes.ReadPose3D, GraphNodeTypes.SetPosition3D, GraphNodeTypes.Translate3D, GraphNodeTypes.SetScale3D, GraphNodeTypes.SetRotation3D, GraphNodeTypes.Rotate3D, GraphNodeTypes.UiClick, GraphNodeTypes.SetHudVisible, GraphNodeTypes.SetHudText, GraphNodeTypes.SetHudButtonText, GraphNodeTypes.SetHudButtonEnabled, GraphNodeTypes.StoreSessionInt, GraphNodeTypes.LoadSessionInt, GraphNodeTypes.CommandSessionInt, GraphNodeTypes.BranchSessionInt, GraphNodeTypes.SendBehaviourInt, GraphNodeTypes.PlayAudio, GraphNodeTypes.PlayMaterialAudio, GraphNodeTypes.StopAudio, GraphNodeTypes.SetAudioVolume,
-        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.FunctionEntry, GraphNodeTypes.CallFunction, GraphNodeTypes.ReturnFunction
+        GraphNodeTypes.FollowCamera, GraphNodeTypes.ZoomCamera, GraphNodeTypes.ResetCamera, GraphNodeTypes.ControlAnimation, GraphNodeTypes.SelectAnimation, GraphNodeTypes.BranchAnimationClip, GraphNodeTypes.ReadAnimationState, GraphNodeTypes.ContactEnter, GraphNodeTypes.ContactExit, GraphNodeTypes.ContactEnter3D, GraphNodeTypes.ContactExit3D, GraphNodeTypes.SensorEnter3D, GraphNodeTypes.SensorExit3D, GraphNodeTypes.SensorEnter, GraphNodeTypes.SensorExit, GraphNodeTypes.FunctionEntry, GraphNodeTypes.CallFunction, GraphNodeTypes.ReturnFunction, GraphNodeTypes.UserEvent, GraphNodeTypes.EmitUserEvent
     ];
     private readonly HashSet<Guid> _triggers, _nativeSensors;
     private readonly HashSet<Guid> _sceneTargets;
@@ -268,7 +268,7 @@ internal sealed partial class SceneGraphDraft
     internal static bool IsContactEvent(string type) => GraphNodeTypes.IsPairEvent(type);
     internal static bool IsKeyEvent(string type) => type is GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp;
     internal static bool IsMovementEvent(string type) => type is GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop;
-    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.SessionIntChanged or GraphNodeTypes.UiClick or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
+    internal static bool IsEvent(string type) => type is GraphNodeTypes.Start or GraphNodeTypes.Timer or GraphNodeTypes.SessionIntChanged or GraphNodeTypes.UserEvent or GraphNodeTypes.UiClick or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent || IsMovementEvent(type) || IsTrigger(type) || IsContactEvent(type) || GraphNodeTypes.IsContactEvent3D(type) || IsKeyEvent(type);
     internal static Guid? ReadId(GraphNode node, string key) =>
         node.Properties.TryGetValue(key, out var item) && item.ValueKind == JsonValueKind.String && item.TryGetGuid(out var id) ? id : null;
     internal static string ReadValue(GraphNode node, string key) =>
@@ -330,6 +330,11 @@ internal sealed partial class SceneGraphDraft
             var function=LocalFunctions().FirstOrDefault(f=>!functionId.HasValue||f.Id==functionId.Value) ??
                 throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
             properties["function_id"]=JsonSerializer.SerializeToElement(function.Id);
+        }
+        else if(type==GraphNodeTypes.EmitUserEvent)
+        {
+            var receiver=UserEvents().FirstOrDefault()??throw UserEventInvalid();
+            properties["event_id"]=JsonSerializer.SerializeToElement(receiver.EntryNodeId);
         }
         else if (type == GraphNodeTypes.Message)
             properties["text"] = JsonSerializer.SerializeToElement(EditorLocalization.Get("GraphDefaultMessage"));
@@ -738,7 +743,7 @@ internal sealed partial class SceneGraphDraft
         var node = new GraphNode { Id = Guid.NewGuid(), NodeVersion = 1, NodeTypeId = type, Position = Position(x, y), Properties = properties, Ports = GraphNodeTypes.Ports(type) };
         var events = Document.Events;
         if (IsEvent(type))
-            events = events.Append(new GraphEvent { Id = Guid.NewGuid(), EntryNodeId = node.Id, EventTypeId = type, Name = type, PayloadParameters = [] }).ToArray();
+            events = events.Append(new GraphEvent { Id = Guid.NewGuid(), EntryNodeId = node.Id, EventTypeId = type, Name = type==GraphNodeTypes.UserEvent?NextUserEventName():type, PayloadParameters = [] }).ToArray();
         var next=Document with { Nodes = Document.Nodes.Append(node).ToArray(), Variables = variables, Events = events };
         if(eventOwner is Guid exactOwner)next=WithObjectRuleOwners(next,[new(node.Id,exactOwner)]);
         return (next,node.Id);
@@ -767,6 +772,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
     internal bool CanAppendOnOutput(Guid source,string port,string type)
     {
+        if(type==GraphNodeTypes.EmitUserEvent&&UserEvents().Length==0)return false;
         if(!Types.Contains(type)||Document.Nodes.Length>=GraphCompiler.MaxGraphNodes||
             Document.Connections.Length>=GraphCompiler.MaxGraphConnections||Find(source) is not { } origin||
             Document.Connections.Any(edge=>edge.FromNodeId==source&&edge.FromPortId==port)||
@@ -792,6 +798,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Only a single Flow input and single Flow output can preserve an existing route.</summary>
     internal bool CanInsertOnConnection(Guid source, string port, string type)
     {
+        if(type==GraphNodeTypes.EmitUserEvent&&UserEvents().Length==0)return false;
         if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxGraphNodes ||
             Document.Connections.Length >= GraphCompiler.MaxGraphConnections) return false;
         var ports = GraphNodeTypes.Ports(type);
@@ -824,6 +831,8 @@ internal sealed partial class SceneGraphDraft
     internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null, Guid? animationMarkerId = null, string? sessionOperation = null,Guid? watchVariable=null,int watchDirection=0,int? watchThreshold=null)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
+        if(node.NodeTypeId==GraphNodeTypes.UserEvent){RenameUserEvent(id,text);return;}
+        if(node.NodeTypeId==GraphNodeTypes.EmitUserEvent){SetUserEventTarget(id,reference??Guid.Empty);return;}
         var properties = new Dictionary<string, JsonElement>();
         if (node.NodeTypeId == GraphNodeTypes.CallFunction)
         {
@@ -1452,7 +1461,7 @@ internal sealed partial class SceneGraphDraft
     internal bool CanDuplicate(Guid id) => Document.Nodes.Length < GraphCompiler.MaxGraphNodes &&
         Find(id) is { } node && !IsEvent(node.NodeTypeId) && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
 
-    internal bool CanRemove(Guid id) => Find(id) is { } node && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
+    internal bool CanRemove(Guid id) => Find(id) is { } node && node.NodeTypeId!=GraphNodeTypes.FunctionEntry&&(node.NodeTypeId!=GraphNodeTypes.UserEvent||UserEventReferences(id)==0);
 
     /// <summary>Clones one node's authored value fields at a new position, with a new UUID and no incident edges.</summary>
     internal Guid Duplicate(Guid id, double x, double y)
