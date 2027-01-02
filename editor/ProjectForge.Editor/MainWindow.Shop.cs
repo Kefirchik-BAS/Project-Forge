@@ -1,0 +1,88 @@
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Build a merchant on the selected object using ordinary HUD, proximity and visual logic.</summary>
+    private async Task OpenObjectShopAsync(ForgeSceneManifest scene,ForgeSceneEntity entity)
+    {
+        if(_currentProject is not {} project||!ReferenceEquals(scene,_currentScene)||_selectedEntityId!=entity.Id||
+            _fixedObjects.Contains(entity.Id)||_hiddenObjects.Contains(entity.Id)||_switching||_saving||_confirming)return;
+        double width=0,height=0;
+        if(TryComponentSpriteBounds(entity,out var bounds)){width=bounds.Width;height=bounds.Height;}
+        _confirming=true;
+        try
+        {
+            var acquired=scene with{SourceRevision=_savedSceneRevision};
+            bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
+                acquired.SourceRevision==_savedSceneRevision&&_selectedEntityId==entity.Id&&_groupSelection.Length<=1&&
+                !_fixedObjects.Contains(entity.Id)&&!_hiddenObjects.Contains(entity.Id)&&!_switching&&!_saving;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
+            var items=ProjectItems.List(project);
+            if(!Current())return;
+            if(items.Length==0||report.Rows.Count(r=>CollectibleScriptSettings.IsCounterKey(r.Key))<2)
+                throw new InvalidOperationException(ProjectItems.L("Сначала создайте предметы и валюту в «Проект → Игровое состояние → Библиотека предметов».","First create items and currency under Project → Game state → Item library."));
+            if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
+            ForgeSceneManifest zoneScene;
+            try{zoneScene=ObjectDialogueAuthoring.ZoneScene(acquired,entity.Id,source?.Document,width,height);}
+            catch(InvalidOperationException){throw new InvalidOperationException(ProjectItems.L("Нужен отдельный объект торговца с игроком и свободной зоной взаимодействия. Уже используемые зоны не заменяются.","A separate merchant object, a player and an unused interaction zone are required. Existing interactions are not replaced."));}
+            string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+            ShopPlan? plan=null;ShopAuthoring.Prepared? prepared=null;
+            var creator=new ShopWindow(entity.Name,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
+                if(!Current()||!settings.SourcesAvailable(report,items))throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                var candidate=ShopAuthoring.Create(zoneScene,entity.Id,settings);
+                var draft=ShopAuthoring.Prepare(candidate,catalog,source);
+                plan=candidate;prepared=draft;
+            });
+            var result=await creator.ShowDialog<ShopWindow.Result?>(this);
+            if(result is null||plan is null||prepared is null||!Current())return;
+            var chosen=plan;var draft=prepared;
+            async Task<bool> ExactAsync()
+            {
+                if(!Current())return false;
+                await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+                var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+                if(!Current()||latest?.Digest!=source?.Digest)return false;
+                catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+                var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
+                if(!Current()||!chosen.Settings.SourcesAvailable(currentReport,ProjectItems.List(project))||
+                    !chosen.Settings.Offers.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
+                foreach(var (path,digest) in result.IconDigests)
+                {
+                    var reviewed=await SceneSpriteSwap.ReadTargetAsync(directory,new(ProjectResourceKind.Sprite,Path.GetFileName(path),path));
+                    if(!Current()||reviewed.Digest!=digest)return false;
+                }
+                return true;
+            }
+            if(!await ExactAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+            var prospective=chosen.Scene;var proposed=prospective with{SourceRevision=scene.SourceRevision};
+            SceneHud.ValidateImageReferences(directory,prospective);
+            bool staged=false;
+            var pending=new GraphEditorWindow.PendingSceneSave(prospective,async()=>{
+                if(!await ExactAsync())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                SceneHud.ValidateImageReferences(directory,prospective);
+                var savedBefore=_savedScene;var selection=SelectedIds();CancelSpritePlacement();_currentScene=proposed;
+                if(!await SaveCurrentAsync()||!ReferenceEquals(proposed,_currentScene)||!ReferenceEquals(project,_currentProject))
+                {
+                    if(ReferenceEquals(project,_currentProject)&&ReferenceEquals(proposed,_currentScene)&&ReferenceEquals(savedBefore,_savedScene))
+                    {_currentScene=scene;UpdateWindowTitle();RefreshFirstProjectGuideContext();}
+                    throw new InvalidOperationException(EditorLocalization.Get("GraphSceneWriteFailed"));
+                }
+                _history.Record((scene,selection));UpdateHistoryMenu();staged=true;RefreshHierarchy(entity.Id);
+                return prospective with{SourceRevision=_savedSceneRevision};
+            }) {ValidateBeforeSave=document=>ShopAuthoring.RequireActions(document,chosen)};
+            var session=new GraphEditorWindow.GraphSession{Pending=pending};
+            session.Tabs[prospective.SceneId]=new GraphEditorWindow.GraphTab(prospective,source,draft.Draft,draft.Baseline,draft.Entry);
+            var graph=new GraphEditorWindow(project,prospective,source,catalog,allowSceneSwitch:false,session:session);
+            if(await graph.ShowDialog<bool>(this))SetStatus(ProjectItems.L("Торговец сохранён.","Shop saved."));
+            else if(staged)SetStatus(EditorLocalization.Get("PresetGuidedGraphPending"));
+            RefreshOwnedParameters();
+        }
+        catch(Exception error){ReportError(ProjectItems.L("Настроить торговца","Set up shop"),error);}
+        finally{_confirming=false;}
+    }
+}

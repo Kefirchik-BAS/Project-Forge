@@ -26,6 +26,7 @@ internal static class GraphNodePurposeCatalog
         GraphNodeTypes.MultiplyInt=>"GraphPurposeMultiplyInt",
         GraphNodeTypes.DivideInt=>"GraphPurposeDivideInt",
         GraphNodeTypes.ModuloInt=>"GraphPurposeModuloInt",
+        GraphNodeTypes.RandomInt=>"GraphPurposeRandomInt",
         GraphNodeTypes.BranchIntGe=>"GraphPurposeBranchIntGe",
         GraphNodeTypes.BranchIntGt=>"GraphPurposeBranchIntGt",
         GraphNodeTypes.BranchIntLe=>"GraphPurposeBranchIntLe",

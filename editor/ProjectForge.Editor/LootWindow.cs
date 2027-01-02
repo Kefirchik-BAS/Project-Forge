@@ -1,0 +1,119 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Review the exact weighted outcomes from the project item library before creating an editable graph.</summary>
+internal sealed class LootWindow:Window
+{
+    private sealed record Choice(ForgeItemDefinition Item)
+    {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
+    private sealed record Row(Border Card,ComboBox Item,TextBox Amount,TextBox Weight,Image Icon,TextBlock Summary);
+    internal LootWindow(string name,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
+        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<LootSettings> validate)
+    {
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
+        static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
+        static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out int value)?value:0;
+        Title=L("Случайная добыча","Random loot")+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
+        var count=new ComboBox{Name="LootCount",ItemsSource=Enumerable.Range(1,Math.Min(3,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var rows=new List<Row>();var cards=new StackPanel{Spacing=8};
+        var status=Text("");status.Name="LootStatus";
+        var apply=new Button{Name="LootCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var cancel=new Button{Name="LootCancel",Content=L("Отмена","Cancel")};
+        var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
+        var gate=new SemaphoreSlim(1);long generation=0;bool closed=false;
+        async Task<InventorySlotIconReview?> Load(string path)
+        {
+            await gate.WaitAsync();
+            try
+            {
+                if(closed)return null;
+                var icon=await iconReader(path);
+                if(closed){icon?.Dispose();return null;}return icon;
+            }
+            finally{gate.Release();}
+        }
+        Task<InventorySlotIconReview?> Icon(string path)
+        {
+            if(!cache.TryGetValue(path,out var task))cache[path]=task=Load(path);
+            return task;
+        }
+        for(int i=0;i<3;i++)
+        {
+            string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var pick=new ComboBox{Name="LootItem"+suffix,ItemsSource=choices,SelectedIndex=choices.Length>i?i:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+            var amount=new TextBox{Name="LootAmount"+suffix,Text="1",MaxLength=7};
+            var weight=new TextBox{Name="LootWeight"+suffix,Text="10",MaxLength=7};
+            var fields=new Grid{ColumnDefinitions=new("*,*,*"),ColumnSpacing=8};
+            fields.Children.Add(Field(L("Предмет","Item"),pick));var a=Field(L("Количество","Amount"),amount);Grid.SetColumn(a,1);fields.Children.Add(a);
+            var w=Field(L("Вес","Weight"),weight);Grid.SetColumn(w,2);fields.Children.Add(w);
+            var picture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};
+            var summary=Text("");summary.Name="LootSummary"+suffix;
+            var inner=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=9};
+            inner.Children.Add(picture);var values=new StackPanel{Spacing=5,Children={fields,summary}};Grid.SetColumn(values,1);inner.Children.Add(values);
+            var card=StudioAssetCatalog.Surface(inner);cards.Children.Add(card);rows.Add(new(card,pick,amount,weight,picture,summary));
+        }
+        LootSettings? Settings()
+        {
+            if(count.SelectedItem is not int n)return null;
+            var offers=new List<LootOffer>();
+            foreach(var r in rows.Take(n))
+            {
+                if(r.Item.SelectedItem is not Choice c)return null;
+                offers.Add(new(c.Item,Number(r.Amount),Number(r.Weight)));
+            }
+            var result=new LootSettings(offers.ToArray());
+            return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
+        }
+        async Task Refresh()
+        {
+            long request=++generation;int n=count.SelectedItem is int size?size:0;
+            var settings=Settings();apply.IsEnabled=false;
+            for(int i=0;i<rows.Count;i++)
+            {
+                var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;
+                if(i>=n||r.Item.SelectedItem is not Choice choice)continue;
+                int initial=report.Rows.FirstOrDefault(x=>x.Key==choice.Item.QuantityKey)?.InitialValue??0;
+                string share=settings is null?"—":(100d*settings.Offers[i].Weight/settings.TotalWeight).ToString("0.##")+"%";
+                r.Summary.Text= L("Вероятность: ","Chance: ")+share+" · "+L("У игрока: ","Owned: ")+initial+
+                    " · "+L("Вместимость: ","Capacity: ")+(choice.Item.Capacity?.ToString()??"∞");
+            }
+            if(settings is null){status.Text=L("Нужны разные предметы, положительные количество и вес (сумма весов до 1 000 000).","Select distinct items and positive amounts and weights (total weight up to 1,000,000).");return;}
+            status.Text=L("Загрузка иконок…","Loading icons…");
+            for(int i=0;i<n;i++)
+            {
+                var icon=await Icon(settings.Offers[i].Item.Icon);
+                if(closed||request!=generation)return;
+                // The icon is a preview only: a missing image does not change item identity or the graph.
+                if(icon is not null)rows[i].Icon.Source=icon.Preview;
+            }
+            if(closed||request!=generation)return;
+            status.Text=L("Готово: будет выдан один из вариантов, только один раз.","Ready: one outcome is granted, once only.");apply.IsEnabled=true;
+        }
+        void Changed(object? sender,EventArgs args)=>_=Refresh();
+        count.SelectionChanged+=Changed;
+        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Amount.TextChanged+=Changed;r.Weight.TextChanged+=Changed;}
+        apply.Click+=(_,_)=>{
+            try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}
+            catch(Exception e){status.Text=e.Message;}
+        };
+        cancel.Click+=(_,_)=>Close(null);
+        Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
+        var body=new StackPanel{Spacing=10,Children={
+            Text(L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%.")),
+            Field(L("Число вариантов","Number of outcomes"),count),cards,
+            Text(L("Для честного розыгрыша необходимо свободное место для каждого возможного результата. Если места нет, объект останется и награда не будет потрачена. После успешного подбора объект скрывается, факт подбора сохраняется контрольной точкой.","Every possible outcome must fit before the draw. If there is no space, the pickup remains and no reward is consumed. After success the pickup is hidden and the checkpoint preserves its collected flag."))
+        }};
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8};
+        layout.Children.Add(new ScrollViewer{Content=body});Grid.SetRow(status,1);layout.Children.Add(status);Grid.SetRow(buttons,2);layout.Children.Add(buttons);Content=layout;
+        _=Refresh();
+    }
+}

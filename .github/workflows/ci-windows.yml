@@ -157,6 +157,8 @@ jobs:
             out/editor-views/inventory-item-slots.png
             out/editor-views/object-dialogue-authoring.png
             out/editor-views/project-item-library.png
+            out/editor-views/merchant-authoring.png
+            out/editor-views/loot-authoring.png
           if-no-files-found: warn
           retention-days: 7
 

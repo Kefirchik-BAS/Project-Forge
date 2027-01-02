@@ -144,6 +144,24 @@ public partial class MainWindow
             StartDialogue("InspectorDialogueClick","ObjectDialogueClick",true);
             StartDialogue("InspectorDialogueEnter","ObjectDialogueEnter",false);
             items.Add(dialogue);
+            var shop=new MenuItem{Name="InspectorLogicShop",Header=ProjectItems.L("Настроить торговца…","Set up shop…")};
+            shop.Click+=async(_,_)=>{
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenObjectShopAsync(scene,entity);
+            };
+            items.Add(shop);
+            if(CollectibleScriptSettings.SupportsEntity(entity,true)&&!SceneTriggerZone2D.Read(entity).HasValue)
+            {
+                var loot=new MenuItem{Name="InspectorLogicLoot",Header=ProjectItems.L("Настроить случайную добычу…","Set up random loot…")};
+                loot.Click+=async(_,_)=>
+                {
+                    if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                        !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                    await OpenObjectLootAsync(scene,entity);
+                };
+                items.Add(loot);
+            }
         }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);

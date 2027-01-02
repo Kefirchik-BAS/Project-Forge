@@ -559,7 +559,7 @@ public sealed class GraphInstance
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
     /// <summary>Only operations with a true destination variable, never arbitrary instruction slots.</summary>
-    private static bool IsObservedLocalWrite(Op code) => code is Op.SetInt or Op.AddInt or Op.SubtractInt or
+    private static bool IsObservedLocalWrite(Op code) => code is Op.RandomInt or Op.SetInt or Op.AddInt or Op.SubtractInt or
         Op.MultiplyInt or Op.DivideInt or Op.ModuloInt or Op.LoadSessionInt or Op.ReadGameInt or
         Op.ReadLinearSpeed3D or Op.ReadAngularSpeed3D or Op.ReadPosition3D or Op.ReadPose3D or
         Op.ReadTransform2D or Op.ReadAnimationState or Op.ReadTileRouteLength or Op.ReadSphereCount3D;
@@ -865,6 +865,7 @@ public sealed class GraphInstance
                             throw new GraphDiagnosticException("GRAPH_CONTEXT", _graph.GraphId, instruction.Node, "Game counter snapshot is unavailable or invalid.");
                         values[instruction.Slot] = counter;
                         break;
+                    case Op.RandomInt: values[instruction.Slot]=System.Security.Cryptography.RandomNumberGenerator.GetInt32(instruction.Value);break;
                     case Op.SetInt: values[instruction.Slot] = operand; break;
                     case Op.AddInt: values[instruction.Slot] = checked(values[instruction.Slot] + operand); break;
                     case Op.SubtractInt: values[instruction.Slot] = checked(values[instruction.Slot] - operand); break;

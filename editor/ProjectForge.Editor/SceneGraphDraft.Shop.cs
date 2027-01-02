@@ -1,0 +1,118 @@
+using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+internal sealed partial class SceneGraphDraft
+{
+    /// <summary>Exactly one reviewed object-owned shop. All checks precede the atomic shared-state purchase.</summary>
+    internal Guid InsertShop(ShopPlan plan)
+    {
+        if(!plan.Settings.IsValid||!plan.Offers.Select(o=>o.Offer).SequenceEqual(plan.Settings.Offers)||
+            !_triggers.Contains(plan.Owner)||!_sceneEntities.Contains(plan.Owner)||
+            plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
+            !plan.Buttons.All(_sceneButtons.Contains)||!_hudTexts.Contains(plan.Status)||
+            Document.Nodes.Any(n=>(n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)&&
+                ReadId(n,"entity_id")==plan.Owner||
+                n.NodeTypeId==GraphNodeTypes.UiClick&&ReadId(n,"button_id") is Guid b&&plan.Buttons.Contains(b)))
+            throw ShopAuthoring.Unavailable();
+        var hud=SceneHud.Read(plan.Scene);
+        string screen=ShopAuthoring.Screen(plan.Owner);
+        bool Bound(Guid id,string key)=>hud.Texts.Any(t=>t.Id==id&&t.Screen==screen&&t.HiddenAtStart&&
+            t.Binding is {Source:HudValueSource.SessionInt,SessionKey:var actual}&&actual==key);
+        if(!Bound(plan.Wallet,plan.Settings.CurrencyKey)||!plan.Elements.All(id=>SceneHud.Elements(plan.Scene).Any(e=>e.Id==id&&e.Screen==screen&&e.HiddenAtStart))||
+            plan.Offers.Any(o=>!Bound(o.Count,o.Offer.Item.QuantityKey)||
+                !hud.Images.Any(i=>i.Id==o.Icon&&i.AssetPath==o.Offer.Item.Icon)||
+                o.Stock is not Guid stock|| (o.Offer.StockKey is string key?!Bound(stock,key):
+                    !hud.Texts.Any(t=>t.Id==stock&&t.Binding is null))))
+            throw ShopAuthoring.Unavailable();
+
+        var next=CreateIsolatedDraft();double row=Math.Max(50,Document.Nodes.Select(n=>n.Position.Y).DefaultIfEmpty(0).Max()+320);
+        var events=new List<Guid>();
+        string L(string ru,string en)=>ShopAuthoring.L(ru,en);
+        Guid Local(string prefix)
+        {
+            string root=prefix+" "+plan.Owner.ToString("N")[..8],name=root;
+            for(int i=2;next.Document.Variables.Any(v=>v.Name.Equals(name,StringComparison.OrdinalIgnoreCase));i++)name=root+" "+i;
+            return next.AddVariable(name,0);
+        }
+        Guid near=Local("Shop near"),opened=Local("Shop opened");
+        Guid Node(string type,int col,string text="",Guid? id=null,int value=0,bool visible=true,string? operation=null)
+        {
+            if(row>99500)throw ShopAuthoring.Unavailable();
+            Guid n=next.AddNode(type,40+col*290,row);
+            if(type!=GraphNodeTypes.End)next.SetProperties(n,text,id,value,visible:visible,sessionOperation:operation);
+            return n;
+        }
+        Guid End()=>Node(GraphNodeTypes.End,25);
+        Guid Set(Guid id,int value,int col)=>Node(GraphNodeTypes.SetInt,col,id:id,value:value);
+        Guid Is(Guid id,int value,int col)=>Node(GraphNodeTypes.BranchIntEq,col,id:id,value:value);
+        Guid Show(Guid id,bool visible,int col)=>Node(GraphNodeTypes.SetHudVisible,col,id:id,visible:visible);
+        Guid Shared(string type,string key,string op,int amount,int col)=>Node(type,col,key,value:amount,operation:op);
+        Guid Event(string type,Guid id){Guid n=Node(type,0,id:id);events.Add(n);return n;}
+        void Link(Guid from,string port,Guid to)=>next.Connect(from,port,to);
+        void Chain(params Guid[] ids){for(int i=1;i<ids.Length;i++)Link(ids[i-1],"out",ids[i]);}
+        Guid end=End();row+=260;
+        Guid Notice(string text,int col){Guid n=Node(GraphNodeTypes.SetHudText,col,text,plan.Status);Chain(n,end);return n;}
+        // Leaving or closing the shop shares the exact hide path; the prompt is shown only while nearby.
+        Guid hide=Set(opened,0,0),tail=hide;int column=1;
+        foreach(Guid element in plan.PanelElements){Guid n=Show(element,false,column++);Chain(tail,n);tail=n;}
+        Guid nearAfterClose=Is(near,1,column++);Chain(tail,nearAfterClose);
+        Guid showPrompt=Show(plan.Prompt,true,column),hidePrompt=Show(plan.Prompt,false,column+1);
+        Link(nearAfterClose,"true",showPrompt);Link(nearAfterClose,"false",hidePrompt);Chain(showPrompt,end);Chain(hidePrompt,end);
+        row+=260;
+        Guid exit=Event(GraphNodeTypes.TriggerExit,plan.Owner);Chain(exit,Set(near,0,1),hide);
+        row+=260;
+        Guid enter=Event(GraphNodeTypes.TriggerEnter,plan.Owner),notOpened=Is(opened,0,2),promptOnEnter=Show(plan.Prompt,true,3);
+        Chain(enter,Set(near,1,1),notOpened);
+        Link(notOpened,"true",promptOnEnter);Chain(promptOnEnter,end);Link(notOpened,"false",end);
+        row+=260;
+        Guid prompt=Event(GraphNodeTypes.UiClick,plan.Prompt),inZone=Is(near,1,1),closed=Is(opened,0,2);
+        Chain(prompt,inZone);Link(inZone,"false",end);Link(inZone,"true",closed);Link(closed,"false",end);
+        Guid open=Set(opened,1,3);Link(closed,"true",open);tail=Show(plan.Prompt,false,4);Chain(open,tail);column=5;
+        foreach(Guid element in plan.PanelElements){Guid n=Show(element,true,column++);Chain(tail,n);tail=n;}
+        Chain(tail,Notice(ShopAuthoring.Ready,column));
+        row+=260;
+        Guid close=Event(GraphNodeTypes.UiClick,plan.Close),isOpen=Is(opened,1,1);
+        Chain(close,isOpen);Link(isOpen,"true",hide);Link(isOpen,"false",end);
+        row+=260;
+        foreach(var identity in plan.Offers)
+        {
+            var offer=identity.Offer;string name=offer.Item.Name;
+            Guid purchase=Event(GraphNodeTypes.UiClick,identity.Buy),nearCheck=Is(near,1,1),openCheck=Is(opened,1,2);
+            Chain(purchase,nearCheck);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
+            Guid funds=Shared(GraphNodeTypes.BranchSessionInt,plan.Settings.CurrencyKey,"ge",offer.Price,3);
+            Link(openCheck,"true",funds);Link(funds,"false",Notice(L("Недостаточно валюты.","Not enough currency."),4));
+            row+=260;
+            Guid nonnegative=Shared(GraphNodeTypes.BranchSessionInt,offer.Item.QuantityKey,"ge",0,4);
+            Link(funds,"true",nonnegative);Link(nonnegative,"false",Notice(L("Некорректный остаток предмета.","Invalid item quantity."),5));
+            row+=260;
+            Guid capacity=Shared(GraphNodeTypes.BranchSessionInt,offer.Item.QuantityKey,"le",offer.Capacity-offer.Amount,5);
+            Link(nonnegative,"true",capacity);Link(capacity,"false",Notice(L("Нет места для покупки.","Not enough item capacity."),6));
+            row+=260;
+            Guid gate=capacity;
+            if(offer.StockKey is string stock)
+            {
+                Guid available=Shared(GraphNodeTypes.BranchSessionInt,stock,"ge",offer.Amount,6);
+                Link(gate,"true",available);Link(available,"false",Notice(L("У торговца нет нужного количества.","Not enough merchant stock."),7));
+                gate=available;row+=260;
+            }
+            // The runtime commits this entire dispatch or discards all writes on error/quota failure.
+            Guid spend=Shared(GraphNodeTypes.CommandSessionInt,plan.Settings.CurrencyKey,"subtract",offer.Price,7);
+            Link(gate,"true",spend);
+            Guid give=Shared(GraphNodeTypes.CommandSessionInt,offer.Item.QuantityKey,"add",offer.Amount,8);Chain(spend,give);
+            tail=give;
+            if(offer.StockKey is string stockKey)
+            {
+                Guid decrease=Shared(GraphNodeTypes.CommandSessionInt,stockKey,"subtract",offer.Amount,9);
+                Chain(tail,decrease);tail=decrease;
+            }
+            Chain(tail,Notice(L("Куплено: ","Purchased: ")+name+" × "+offer.Amount,10));
+            row+=260;
+        }
+        var owned=WithObjectRuleOwners(next.Document,events.Select(id=>new KeyValuePair<Guid,Guid>(id,plan.Owner)));
+        var final=CreateIsolatedDraft(owned);_=final.Compile();
+        ShopAuthoring.RequireActions(owned,plan);
+        Change(owned);return enter;
+    }
+}
