@@ -5,6 +5,9 @@ namespace ProjectForge.GameUI;
 /// <summary>Stable screen anchors; edges use inset offsets, center uses signed offsets.</summary>
 public enum HudAnchor { TopLeft, TopRight, BottomLeft, BottomRight, Center }
 
+/// <summary>Optional presentation focus; does not change graph visibility or persistent state.</summary>
+public enum HudFocusPolicy { Independent, ModalPanelMember, HideWhileModal }
+
 /// <summary>Supported read-only integer sources, independent of graph or renderer implementation.</summary>
 public enum HudValueSource { Health, Collected, Goal, GraphInt, SessionInt, PlayerSpeedPercent, PlayerMoving, Fps, FrameTime, Cpu, Memory, SystemCpu, SystemMemoryPercent, SystemMemoryUsedMiB, NvidiaGpu, NvidiaVramUsedMiB, WorstFrameTime, UpdateTime, ViewTime }
 
@@ -36,6 +39,8 @@ public record HudText
     public bool HiddenAtStart { get; init; }
     [JsonPropertyName("screen")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Screen { get; init; }
+    [JsonPropertyName("focus_policy")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public HudFocusPolicy FocusPolicy { get; init; }
     [JsonPropertyName("show_key")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ShowKey { get; init; }
     [JsonPropertyName("show_value")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -103,6 +108,7 @@ public static class HudLayout
         foreach (var item in document.Texts.Concat(document.Images).Concat(document.Meters).Concat(document.Buttons))
         {
             if (item is null || item.Screen is { } screen && (screen.Length > 60 || string.IsNullOrWhiteSpace(screen)) ||
+                !Enum.IsDefined(item.FocusPolicy) || item.FocusPolicy == HudFocusPolicy.ModalPanelMember && string.IsNullOrWhiteSpace(item.Screen) ||
                 item.ShowKey is { } show && (show.Length is 0 or > 48 || !show.All(c => char.IsLetterOrDigit(c) || c is '_' or '-' or '.')) ||
                 item.Id == Guid.Empty || !ids.Add(item.Id) ||
                 (item.Binding is null ? string.IsNullOrWhiteSpace(item.Text) : item.Text is null || item.Text.Length > 280) || item.Text.Length > 300 ||

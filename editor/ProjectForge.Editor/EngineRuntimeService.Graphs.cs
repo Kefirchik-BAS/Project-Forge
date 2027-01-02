@@ -685,6 +685,8 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
                     break;
             }
         }
+        // A session-only graph event may open a conditioned HUD group without a visibility command.
+        if (_hudHasConditionalModal) RefreshHudFocus();
         if (result.Trace.Length != 0)
         {
             RecordLogicHistory();

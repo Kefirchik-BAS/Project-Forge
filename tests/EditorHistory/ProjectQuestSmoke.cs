@@ -231,7 +231,7 @@ public partial class MainWindow
         Pick<ComboBox>(window,"QuestGoalCount").SelectedItem=1;
         Pick<ComboBox>(window,"QuestReward").SelectedIndex=0;
         if(!Pick<Button>(window,"QuestCreate").IsEnabled||Pick<TextBox>(window,"QuestRewardAmount").IsEnabled)throw new Exception("Single-goal no-reward authoring is unavailable.");
-        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-simple-no-reward");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-simple-original-no-reward");
         var acceptancePanel=Pick<Expander>(window,"QuestAcceptance");acceptancePanel.IsExpanded=true;
         await Until(()=>{window.UpdateLayout();return window.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestAcceptanceKey"&&c.IsVisible);},"Quest acceptance controls did not expand.");
         var acceptPicker=Pick<ComboBox>(window,"QuestAcceptanceKey");

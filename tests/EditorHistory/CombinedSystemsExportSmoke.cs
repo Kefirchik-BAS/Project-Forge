@@ -398,12 +398,25 @@ public partial class MainWindow
             await Click(shop.Close);
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.B});
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.B});
+            await Until(()=>Hud(inventory.Use) is not null&&Hud(shop.Prompt) is null,"Open inventory did not suppress the overlapping vendor prompt.");
+            // The real runtime gates input as well as rendering. Independent counters stay visible.
+            if(game.GameRuntimeForTest.QueueHudClick(shop.Prompt)||!Displays(speedPrefix+"100"))
+                throw new Exception("Modal focus permitted a hidden trade input or hid the independent HUD.");
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
+            await Until(()=>Hud(gear.Close) is not null&&Hud(inventory.Use) is null,
+                "Opening gear did not take focus from the inventory.");
+            if(game.GameRuntimeForTest.QueueHudClick(inventory.Use))
+                throw new Exception("Background inventory accepted a click while gear owned focus.");
+            await Click(gear.Close);
+            await Until(()=>Hud(inventory.Use) is not null&&Hud(gear.Close) is null&&Hud(shop.Prompt) is null,
+                "Closing gear did not restore the already opened inventory.");
             await Click(inventory.Slots[^1].Selector);
             await Click(inventory.Use);
             await Until(()=>Key(supplyKey)==1,"Combined inventory did not consume the last shared stack.");
             game.UpdateLayout();await Task.Delay(150);CaptureTestWindow(game,"combined-standalone-twelve-inventory");
             await Click(inventory.Close);
-            await Until(()=>Hud(inventory.Use) is null,"Combined inventory close did not hide the panel.");
+            await Until(()=>Hud(inventory.Use) is null&&Hud(shop.Prompt) is not null,"Combined inventory close did not restore the vendor prompt.");
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
             await Click(gear.Options[1].Equip);

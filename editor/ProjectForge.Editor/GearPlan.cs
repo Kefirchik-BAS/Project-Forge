@@ -87,7 +87,7 @@ internal static class GearAuthoring
         {
             var option=settings.Options[i];double x=(i-(settings.Options.Length-1)/2d)*spacing;
             var image=new HudImage{Id=Guid.NewGuid(),Text=option.Item.Name,AssetPath=option.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=duo?-190:-110,Width=duo?64:100,Height=duo?64:100,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=duo?-190:-110,Width=duo?64:100,Height=duo?64:100,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             images.Add(image);
             var count=Text(option.Item.Name+" · ",x,duo?-142:-36,246,duo?28:36,option.Item.QuantityKey);
             var equip=Button(L("Надеть · ","Equip · ")+option.SpeedPercent+"%"+(option.Requirement is null?"":" · "+L("условие","gate")),x,duo?-103:12,246);
@@ -99,7 +99,7 @@ internal static class GearAuthoring
         if(settings.Accessory is {} accessoryOption)
         {
             var picture=new HudImage{Id=Guid.NewGuid(),Text=accessoryOption.Item.Name,AssetPath=accessoryOption.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=-330,OffsetY=37,Width=64,Height=64,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+                OffsetX=-330,OffsetY=37,Width=64,Height=64,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             images.Add(picture);
             var amount=Text(accessoryOption.Item.Name+" · ",-135,37,280,36,accessoryOption.Item.QuantityKey);
             var equipAccessory=Button(L("Надеть аксессуар","Equip accessory")+" · "+accessoryOption.SpeedPercent+"%",180,37,300);
@@ -117,13 +117,13 @@ internal static class GearAuthoring
         HudText Text(string text,double x,double y,double width,double height,string? key=null)
         {
             var t=new HudText{Id=Guid.NewGuid(),Text=text,Binding=key is null?null:new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key},
-                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             texts.Add(t);return t;
         }
         HudButton Button(string text,double x,double y,double width)
         {
             var b=new HudButton{Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=44,
-                FontSize=17,Color="#FFFFFF",Background="#354457",Screen=Screen,HiddenAtStart=true};
+                FontSize=17,Color="#FFFFFF",Background="#354457",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             buttons.Add(b);return b;
         }
     }

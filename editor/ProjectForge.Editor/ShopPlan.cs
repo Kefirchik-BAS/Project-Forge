@@ -162,7 +162,7 @@ internal static class ShopAuthoring
         var offers=new List<ShopOfferIdentity>();
         bool trade=settings.SaleCount>0;
         string seller=entity.Name.Length>45?entity.Name[..45]:entity.Name;
-        var prompt=dialogue is null?Button(L("Торговля: ","Trade: ")+seller,0,180,360):null;
+        var prompt=dialogue is null?Button(L("Торговля: ","Trade: ")+seller,0,180,360,policy:HudFocusPolicy.HideWhileModal):null;
         // Preserve the established one-to-three offer geometry. Larger shops fit two centered
         // rows of up to four goods on the same reference canvas, without changing HUD quotas.
         int total=settings.Offers.Length;
@@ -180,7 +180,7 @@ internal static class ShopAuthoring
             var offer=settings.Offers[i];double x=(column-(rowCount-1)/2d)*spacing;
             double imageY=trade?-210+row*156:grid?-193+row*153:-108;
             var image=new HudImage{Id=Guid.NewGuid(),Text=offer.Item.Name,AssetPath=offer.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=imageY,Width=trade?40:grid?56:92,Height=trade?40:grid?56:92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=imageY,Width=trade?40:grid?56:92,Height=trade?40:grid?56:92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             images.Add(image);
             var count=Text(offer.Item.Name+" · ",x,trade?imageY+34:grid?imageY+43:-36,width,trade?24:grid?26:36,offer.Item.QuantityKey);
             HudText? stock=offer.StockKey is string key?Text(L("У торговца: ","In stock: "),x,trade?imageY+59:grid?imageY+71:4,width,trade?24:grid?26:30,key):null;
@@ -202,13 +202,13 @@ internal static class ShopAuthoring
         HudText Text(string text,double x,double y,double width,double height,string? key=null)
         {
             var item=new HudText{Id=Guid.NewGuid(),Text=text,Binding=key is null?null:new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key},
-                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
+                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Screen=screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             texts.Add(item);return item;
         }
-        HudButton Button(string text,double x,double y,double width,double height=44)
+        HudButton Button(string text,double x,double y,double width,double height=44,HudFocusPolicy policy=HudFocusPolicy.ModalPanelMember)
         {
             var item=new HudButton{Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
-                Width=width,Height=height,FontSize=trade&&height==28?14:17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+                Width=width,Height=height,FontSize=trade&&height==28?14:17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true,FocusPolicy=policy};
             buttons.Add(item);return item;
         }
     }
