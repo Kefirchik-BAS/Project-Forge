@@ -48,7 +48,7 @@ internal sealed partial class HudEditorWindow : Window
     private HudText[] Items => _draft.Texts.Concat(_draft.Images).Concat(_draft.Meters).Concat(_draft.Buttons).ToArray();
     private readonly TextBox _color = new() { MaxLength = 7 };
     // Reserve a status line from the first preview layout; ordinary group status must not resize the HUD canvas.
-    private readonly TextBlock _status = new() { Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, MinHeight = 32 };
+    private readonly TextBlock _status = new() { Name="HudDraftStatus", Foreground = Brushes.Gold, TextWrapping = TextWrapping.Wrap, MinHeight = 32 };
     private readonly TextBox _rotation = new() { Text = "0" };
     private readonly HudManipulationLayer _manipulation = new();
     private readonly HudPreviewCanvas _preview = new();
@@ -59,7 +59,8 @@ internal sealed partial class HudEditorWindow : Window
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
-        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false,string? screenGroup=null,Func<string,int>? initialSessionValue=null)
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false,string? screenGroup=null,Func<string,int>? initialSessionValue=null,
+        Func<HudDocument,Task<string?>>? validateSave=null)
     {
         _screenGroup=screenGroup;
         HudLayout.Validate(document);
@@ -308,7 +309,40 @@ internal sealed partial class HudEditorWindow : Window
             var screens=Button("HudScreens",async()=>await ManageScreensAsync(variables));
             screens.Name="HudScreensButton";actions.Children.Add(screens);
         }
-        var saveHud=Button("SaveNow", () => { if (Apply()) Close(_draft); });
+        var saveHud=new Button{Content=T("SaveNow"),Margin=new Thickness(0,0,5,3)};
+        saveHud.Click+=async(_,_)=>{
+            if(!saveHud.IsEnabled||!Apply())return;
+            if(validateSave is null){Close(_draft);return;}
+            var reviewed=_draft;
+            saveHud.IsEnabled=false;
+            try
+            {
+                string? error=await validateSave(reviewed);
+                if(!IsVisible)return;
+                // The user can correct fields or navigate while the current graph is being read.
+                // Never close with a stale review or silently discard newer, unapplied inspector fields.
+                if(!ReferenceEquals(reviewed,_draft)||_manipulation.GestureActive)
+                {
+                    _status.Text=ProjectItems.L("Черновик изменился. Нажмите «Сохранить» ещё раз.","Draft changed. Press Save again.");
+                    return;
+                }
+                int index=_list.SelectedIndex;
+                if(index>=0)
+                {
+                    if(!TryReadSelection(index,out _,out var pending))return;
+                    if(!Items.SequenceEqual(pending))
+                    {
+                        _status.Text=ProjectItems.L("Черновик изменился. Нажмите «Сохранить» ещё раз.","Draft changed. Press Save again.");
+                        return;
+                    }
+                }
+                if(error is not null){_status.Text=error;return;}
+                Close(reviewed);
+            }
+            catch(Exception error) when(error is InvalidDataException or IOException or UnauthorizedAccessException)
+            {if(IsVisible)_status.Text=error.Message;}
+            finally{if(IsVisible)saveHud.IsEnabled=true;}
+        };
         saveHud.Classes.Add("primary");actions.Children.Add(saveHud);
         actions.Children.Add(Button("Cancel", () => Close(null)));
         footer.Children.Add(actions);
@@ -795,9 +829,10 @@ internal sealed partial class HudEditorWindow : Window
     {
         int index = _list.SelectedIndex;
         if (index < 0) return;
-        _draft = WithItems(Items.Where((_, i) => i != index));
+        // A failed save can report that this UUID is still used by a graph.
+        // Keep the ordinary draft Undo available so the author can restore it without losing other edits.
+        CommitFocusChange(WithItems(Items.Where((_, i) => i != index)),index);
         _status.Text = "";
-        Refresh(index);
     }
 }
 
@@ -821,28 +856,44 @@ public partial class MainWindow
             var reuse = project is not null ? new HudReuseContext(_projectService, project, scene,
                 () => ReferenceEquals(_currentScene, scene) && ReferenceEquals(_currentProject, project) &&
                     !_saving && !_switching && !_confirming) : null;
-            var dialog = new HudEditorWindow(previous, originalGraph?.Document.Variables, directory, initialSelection,
-                originalGraph?.Document, scene.Entities, reuse);
-            var result = await dialog.ShowDialog<HudDocument?>(this);
-            if (result is null || !ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project) || (previous.Texts.SequenceEqual(result.Texts) && previous.Buttons.SequenceEqual(result.Buttons) && previous.Meters.SequenceEqual(result.Meters) && previous.Images.SequenceEqual(result.Images))) return;
-            var next = SceneHud.Write(scene, result);
-            if (directory is not null) SceneHud.ValidateImageReferences(directory, next);
-            // Do not remove a button still referenced by an authored event.
-            if (project is not null)
+            bool Current()=>ReferenceEquals(_currentScene,scene)&&ReferenceEquals(_currentProject,project)&&
+                !_saving&&!_switching&&!_confirming;
+            bool Same(HudDocument result)=>previous.Texts.SequenceEqual(result.Texts)&&previous.Buttons.SequenceEqual(result.Buttons)&&
+                previous.Meters.SequenceEqual(result.Meters)&&previous.Images.SequenceEqual(result.Images);
+            HudDocument? validatedDocument=null;
+            ForgeSceneManifest? validatedScene=null;
+            string Stale()=>ProjectItems.L("Сцена или проект изменились. Закройте окно и откройте редактор снова.",
+                "Scene or project changed. Close and reopen the editor.");
+            async Task<string?> ValidateSave(HudDocument result)
             {
-                var source = await ProjectService.ReadSceneGraphSourceAsync(project, scene);
-                if (!ReferenceEquals(_currentScene, scene) || !ReferenceEquals(_currentProject, project)) return;
-                SceneHud.ValidateBindings(next, source?.Document);
-                var elements = SceneHud.Elements(next).Select(element => element.Id).ToHashSet();
-                if (source?.Document.Nodes?.Any(n => n is not null &&
-                    (((n.NodeTypeId is GraphNodeTypes.UiClick or GraphNodeTypes.SetHudButtonText or GraphNodeTypes.SetHudButtonEnabled) && SceneGraphDraft.ReadId(n, "button_id") is Guid button && !result.Buttons.Any(b => b.Id == button)) ||
-                     (n.NodeTypeId == GraphNodeTypes.SetHudVisible && SceneGraphDraft.ReadId(n, "element_id") is Guid element && !elements.Contains(element)) ||
-                     (n.NodeTypeId == GraphNodeTypes.SetHudText && SceneGraphDraft.ReadId(n, "element_id") is Guid caption && !result.Texts.Any(t => t.Id == caption && t.Binding is null)))) == true)
-                { SetStatus(EditorLocalization.Get("HudElementInUse")); return; }
+                validatedDocument=null;validatedScene=null;
+                if(!Current())return Stale();
+                if(Same(result)){validatedDocument=result;validatedScene=scene;return null;}
+                var next=SceneHud.Write(scene,result);
+                if(directory is not null)SceneHud.ValidateImageReferences(directory,next);
+                // Review the actual current graph while the author's modal and draft are still open.
+                if(project is not null)
+                {
+                    var source=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+                    if(!Current())return Stale();
+                    SceneHud.ValidateBindings(next,source?.Document);
+                    var elements=SceneHud.Elements(next).Select(element=>element.Id).ToHashSet();
+                    if(source?.Document.Nodes?.Any(n=>n is not null&&
+                         (((n.NodeTypeId is GraphNodeTypes.UiClick or GraphNodeTypes.SetHudButtonText or GraphNodeTypes.SetHudButtonEnabled)&&SceneGraphDraft.ReadId(n,"button_id") is Guid button&&!result.Buttons.Any(b=>b.Id==button))||
+                         (n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id") is Guid element&&!elements.Contains(element))||
+                         (n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id") is Guid caption&&!result.Texts.Any(t=>t.Id==caption&&t.Binding is null))))==true)
+                        return EditorLocalization.Get("HudElementInUse");
+                }
+                else SceneHud.ValidateBindings(next,null);
+                validatedDocument=result;validatedScene=next;
+                return null;
             }
-            else SceneHud.ValidateBindings(next, null);
+            var dialog=new HudEditorWindow(previous,originalGraph?.Document.Variables,directory,initialSelection,
+                originalGraph?.Document,scene.Entities,reuse,validateSave:ValidateSave);
+            var result=await dialog.ShowDialog<HudDocument?>(this);
+            if(result is null||!Current()||Same(result)||!ReferenceEquals(result,validatedDocument)||validatedScene is null)return;
             RememberScene();
-            _currentScene = next;
+            _currentScene=validatedScene;
             SetStatus(EditorLocalization.Get("HudSaved"));
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException) { SetStatus(error.Message); }

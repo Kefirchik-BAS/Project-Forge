@@ -6,6 +6,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
 
@@ -660,6 +661,13 @@ public partial class MainWindow
         if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges || !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
             throw new Exception("Cancelling HUD studio modified authored scene.");
         // Apply one real copy as a normal scene-history edit; the cancelled draft above must not leak.
+        // The real current graph owns the original button. Removing it must fail within the same draft,
+        // not close the editor and discard the unrelated duplicate.
+        var buttonGraph=SceneGraphDraft.Create("HUD button reference",[],sceneButtons:new HashSet<Guid>{b.Id});
+        Guid entry=buttonGraph.AddNode(GraphNodeTypes.UiClick,0,200);
+        buttonGraph.SetProperties(entry,"",b.Id,0);
+        buttonGraph.Connect(entry,"out",buttonGraph.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id);
+        var savedButtonGraph=await ProjectService.SaveSceneGraphAsync(project,baseline,buttonGraph.Document,null);
         dialog=null;
         var saveAction=ShowHudEditorAsync();
         try
@@ -674,8 +682,27 @@ public partial class MainWindow
             await Until(()=>layer.Selected?.Invoke()==b.Id&&duplicate.IsEnabled,"HUD duplicate save fixture was not ready.");
             duplicate.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>layer.Document!().Buttons.Length==2,"HUD duplicate was not staged.");
-            editor.GetVisualDescendants().OfType<Button>().Single(button=>Equals(button.Content,EditorLocalization.Get("SaveNow")))
-                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var copiedDraft=layer.Document!();
+            list.SelectedIndex=Array.FindIndex(Elements(copiedDraft),item=>item.Id==b.Id);
+            var remove=Find<Button>(editor,"HudStudioRemove");
+            remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>layer.Document!().Buttons.Length==1&&layer.Document!().Buttons.All(button=>button.Id!=b.Id),
+                "Referenced button removal was not staged.");
+            var rejectedDraft=layer.Document!();var selectedAfterDeletion=layer.Selected?.Invoke();
+            var save=editor.GetVisualDescendants().OfType<Button>().Single(button=>Equals(button.Content,EditorLocalization.Get("SaveNow")));
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>editor.IsVisible&&save.IsEnabled&&Find<TextBlock>(editor,"HudDraftStatus").Text==EditorLocalization.Get("HudElementInUse"),
+                "Rejected HUD save closed the editor or failed to explain the reference.");
+            if(!ReferenceEquals(rejectedDraft,layer.Document!())||layer.Selected?.Invoke()!=selectedAfterDeletion||
+                !ReferenceEquals(baseline,_currentScene)||UndoMenu.IsEnabled||HasChanges||!File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source)||
+                !(await ProjectService.ReadSceneGraphSourceAsync(project,baseline))!.Bytes.SequenceEqual(savedButtonGraph.Bytes))
+                throw new Exception("Rejected HUD save lost other draft edits, selection, scene or graph.");
+            await Task.Delay(100);CaptureTestWindow(editor,"studio-graph-hud-save-reference-refusal");
+            var undoDelete=Find<Button>(editor,"HudGroupLayoutUndo");
+            if(!undoDelete.IsEnabled)throw new Exception("Referenced HUD deletion could not be undone.");
+            undoDelete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>ReferenceEquals(layer.Document!(),copiedDraft),"Undo after rejected HUD save lost the unrelated copy.");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>!editor.IsVisible,"HUD duplicate draft was not saved.");
             await saveAction;
             var savedHud=SceneHud.Read(_currentScene!);

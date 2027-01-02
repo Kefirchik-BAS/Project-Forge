@@ -36,7 +36,9 @@
 
 | EXISTING-SYSTEMS-UX-08 | Готово · [#876](https://github.com/Kefirchik-BAS/Project-Forge/pull/876) | EXISTING-SYSTEMS-UX-07 | Мастер объектов не подменяет выбранный спрайт при поиске, сохраняет параметры каждой роли и показывает конкретную ошибку рядом с созданием. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-08.md) |
 
-| EXISTING-SYSTEMS-UX-09 | На проверке · dot/EXISTING-SYSTEMS-UX-09 | EXISTING-SYSTEMS-UX-08, RESUME-01 | Точная выбранная запись ресурсов сохраняется при фильтрации, обновлении и смене панели; существующие параметры условий и последствий диалога показывают понятные имена, не меняя ключей. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-09.md) |
+| EXISTING-SYSTEMS-UX-09 | Готово · [#878](https://github.com/Kefirchik-BAS/Project-Forge/pull/878) | EXISTING-SYSTEMS-UX-08, RESUME-01 | Точная выбранная запись ресурсов сохраняется при фильтрации, обновлении и смене панели; существующие параметры условий и последствий диалога показывают понятные имена, не меняя ключей. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-09.md) |
+
+| EXISTING-SYSTEMS-UX-10 | На проверке · dot/EXISTING-SYSTEMS-UX-10 | EXISTING-SYSTEMS-UX-09, HUD-UX-01, FLOW-01 | Защита связанной анимации и сохранение редактируемого черновика HUD при отказе проверки; исправление на том же экране и одна отмена. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-10.md) |
 
 ## Реестр выполненных и ранее начатых задач
 

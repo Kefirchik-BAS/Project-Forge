@@ -16,7 +16,9 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly SceneSpriteAnimation _originalClip;
     private readonly int? _editableFrameLimit;
     private readonly EditHistory<EditResult> _draftHistory = new();
-    private bool _draftChanged;
+    private bool _draftChanged, _checkingApply;
+    private readonly Func<SceneSpriteAnimation,Task<string?>>? _validateApply;
+    private readonly TextBlock _applyIssue = new() { Name = "AnimationTimelineApplyIssue", TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Gold, IsVisible = false };
     private readonly Button _moveBefore = new() { Name = "AnimationTimelineMoveBefore" };
     private readonly Button _moveAfter = new() { Name = "AnimationTimelineMoveAfter" };
     private readonly Button _duplicate = new() { Name = "AnimationTimelineDuplicate" };
@@ -76,12 +78,13 @@ internal sealed class AnimationPreviewWindow : Window
     private readonly System.Diagnostics.Stopwatch _clock = new();
     private long _lastTick;
 
-    internal AnimationPreviewWindow(string directory, SceneSpriteAnimation clip, int? editableFrameLimit = null, int initialFrame = -1)
+    internal AnimationPreviewWindow(string directory, SceneSpriteAnimation clip, int? editableFrameLimit = null, int initialFrame = -1, Func<SceneSpriteAnimation,Task<string?>>? validateApply = null)
     {
         clip.Validate();
         if (editableFrameLimit is int limit && (limit < clip.Frames.Length || limit > SceneSpriteAnimation.MaxFrames))
             throw new ArgumentOutOfRangeException(nameof(editableFrameLimit));
         _editableFrameLimit = editableFrameLimit;
+        _validateApply = validateApply;
         _originalClip = clip;
         _clip = editableFrameLimit.HasValue ? clip with { Frames = clip.Frames.ToArray(), Regions = clip.Regions?.ToArray(), Holds = clip.Holds?.ToArray(), Markers = clip.Markers?.ToArray() } : clip;
         _cursor = new(_clip);
@@ -174,7 +177,7 @@ internal sealed class AnimationPreviewWindow : Window
             _remove.Click += (_, _) => ChangeDraft(DraftAction.Remove);
             _undo.Click += (_, _) => MoveDraftHistory(false);
             _redo.Click += (_, _) => MoveDraftHistory(true);
-            _apply.Click += (_, _) => { if (_draftChanged && ValidDraftRate() && ValidDraftHold()) Close(new EditResult(_clip, _cursor.CurrentIndex)); };
+            _apply.Click += async (_, _) => await ApplyDraftAsync();
             _cancel.Click += (_, _) => Close(null);
         }
         // The large image and timeline remain visible while editing the right-hand properties.
@@ -192,7 +195,8 @@ internal sealed class AnimationPreviewWindow : Window
             Grid.SetColumn(inspector,2);body.Children.Add(inspector);
             var focus=StudioPaneFocus.Create(this,body,divider,inspector,"StudioAnimationFocus");
             var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={focus,_cancel,_apply}};
-            Grid.SetRow(actions,2);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
+            var footer=new StackPanel{Spacing=4,Children={_applyIssue,actions}};
+            Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);body.Children.Add(footer);
         }
         var timeline=StudioDialog.Section(EditorLocalization.Get("AnimationPreviewTimeline"),bottom);timeline.Name="StudioAnimationTimeline";
         Grid.SetRow(timeline,1);Grid.SetColumnSpan(timeline,_editableFrameLimit.HasValue?3:1);body.Children.Add(timeline);
@@ -383,7 +387,32 @@ internal sealed class AnimationPreviewWindow : Window
             finally { _syncingDraftSettings = false; }
         }
         RefreshMarkerButtons();
-        _apply.IsEnabled = _draftChanged && ValidDraftRate() && ValidDraftHold();
+        _apply.IsEnabled = !_checkingApply && _draftChanged && ValidDraftRate() && ValidDraftHold();
+    }
+
+    /// <summary>Validate the current file-backed graph before closing, so a refused edit leaves the same local draft and Undo history.</summary>
+    private async Task ApplyDraftAsync()
+    {
+        if (_checkingApply || !_draftChanged || !ValidDraftRate() || !ValidDraftHold()) return;
+        var captured = _clip;
+        var index = _cursor.CurrentIndex;
+        _checkingApply = true;
+        RefreshDraftButtons();
+        try
+        {
+            var issue = _validateApply is null ? null : await _validateApply(captured);
+            if (!IsVisible) return;
+            if (!ReferenceEquals(captured, _clip) || !ValidDraftRate() || !ValidDraftHold())
+                issue = EditorLocalization.Get("AnimationEditDraftChanged");
+            if (issue is null) { Close(new EditResult(captured, index)); return; }
+            _applyIssue.Text = issue;
+            _applyIssue.IsVisible = true;
+        }
+        catch (Exception)
+        {
+            if (IsVisible) { _applyIssue.Text = EditorLocalization.Get("AnimationEditGraphUnavailable"); _applyIssue.IsVisible = true; }
+        }
+        finally { _checkingApply = false; if (IsVisible) RefreshDraftButtons(); }
     }
 
     /// <summary>Reorder, duplicate, or remove one authored frame and its source rectangle together; no project assets are copied or erased.</summary>
@@ -512,6 +541,8 @@ internal sealed class AnimationPreviewWindow : Window
     {
         Pause(refreshThumbnails: false);
         _clip = state.Clip;
+        _applyIssue.IsVisible = false;
+        _applyIssue.Text = "";
         _cursor = new(_clip);
         _cursor.SeekSequenceIndex(FirstPositionForFrame(state.AuthoredIndex));
         _draftChanged = !_clip.SameAuthoredClip(_originalClip);

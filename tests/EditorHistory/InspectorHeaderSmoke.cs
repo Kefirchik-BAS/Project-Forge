@@ -342,6 +342,88 @@ public partial class MainWindow
         await VerifyStudioRoomLayoutAsync(root);
         await VerifyStudioSpriteBatchLayoutAsync(root);
         await VerifyStudioSceneOverviewAsync(root);
+        await VerifyStudioAnimationGraphProtectionAsync(root);
+    }
+
+    /// <summary>Refuse broken authored animation links from the real inspector and keep the timeline draft editable.</summary>
+    private async Task VerifyStudioAnimationGraphProtectionAsync(DirectoryInfo root)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static T Field<T>(Window d,string n) where T:Control=>d.GetLogicalDescendants().OfType<T>().Single(x=>x.Name==n);
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<200;i++){if(done())return;await Task.Delay(25);}throw new Exception(error);}
+        var project=await _projectService.CreateAsync(root.FullName,"Связи анимации");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        string frame=PrototypeShapeAsset.Create(directory,PrototypeShape.Circle),second=PrototypeShapeAsset.Create(directory,PrototypeShape.Square);
+        Guid clipId=Guid.NewGuid(),freeId=Guid.NewGuid(),markerId=Guid.NewGuid();
+        var marker=new AnimationFrameMarker(markerId,"Контакт");
+        var clip=new SceneSpriteAnimation([frame,second],12,false,Markers:[marker,null]);
+        var library=new SceneAnimationLibrary(clipId,[new(clipId,"Действие",clip),new(freeId,"Свободная",new([frame],10,true))]);
+        var actor=library.Write(ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Персонаж"},frame));
+        scene=scene with{Entities=[actor]};await _projectService.SaveSceneAsync(project,scene);
+        var draft=SceneGraphDraft.Create("Animation links",[],sceneEntities:ProjectService.GraphEntities(scene),
+            sceneAnimations:ProjectService.GraphAnimations(scene),animationClips:ProjectService.GraphAnimationClips(scene),
+            animationMarkers:ProjectService.GraphAnimationMarkers(scene));
+        Guid end=draft.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.End).Id;
+        Guid completion=draft.AddNode(GraphNodeTypes.AnimationCompleted,40,220);
+        draft.SetProperties(completion,"",actor.Id,0,animationClipId:clipId);draft.Connect(completion,"out",end);
+        Guid mark=draft.AddNode(GraphNodeTypes.AnimationMarker,40,400);
+        draft.SetProperties(mark,"",actor.Id,0,animationMarkerId:markerId);draft.Connect(mark,"out",end);
+        await ProjectService.SaveSceneGraphAsync(project,scene,draft.Document,null);
+        var graph=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Animation graph unavailable.");
+        await ShowProjectAsync(project);RefreshHierarchy(actor.Id);
+        var baseline=_currentScene!;byte[] bytes=File.ReadAllBytes(baseline.SceneFilePath);
+        SceneAnimationLibrary Current()=>SceneAnimationLibrary.Read(_currentScene!.Entities.Single(e=>e.Id==actor.Id))!;
+        void Unchanged()
+        {
+            if(!ReferenceEquals(baseline,_currentScene)||HasChanges||UndoMenu.IsEnabled||
+                !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(bytes))
+                throw new Exception("Refused animation edit changed scene or history.");
+        }
+        AnimationFrameList.SelectedIndex=0;Click(RemoveAnimationFrame);
+        await Until(()=>!_confirming&&StatusText.Text?.Contains(marker.Name)==true,"Referenced marker removal was not refused.");
+        Unchanged();
+        Click(ClearAnimation);
+        await Until(()=>!_confirming&&StatusText.Text?.Contains("Действие")==true||
+            !_confirming&&StatusText.Text?.Contains(marker.Name)==true,"Referenced clip removal was not refused.");
+        Unchanged();
+        AnimationLoop.IsChecked=true;Click(ApplyAnimation);
+        await Until(()=>!_confirming&&StatusText.Text==EditorLocalization.Format("AnimationEditLinkedCompletion","Действие"),
+            "Looping a completion event was not refused.");
+        Unchanged();
+        AnimationLoop.IsChecked=false;
+        AnimationFrameList.SelectedIndex=0;Click(EditAnimationTimeline);
+        await Until(()=>OwnedWindows.OfType<AnimationPreviewWindow>().Any(w=>w.IsVisible),"Timeline did not open.");
+        var timeline=OwnedWindows.OfType<AnimationPreviewWindow>().Single(w=>w.IsVisible);
+        try
+        {
+            var rate=Field<NumericUpDown>(timeline,"AnimationTimelineFps");
+            var apply=Field<Button>(timeline,"AnimationTimelineApply");
+            var issue=Field<TextBlock>(timeline,"AnimationTimelineApplyIssue");
+            rate.Value=15;Click(Field<Button>(timeline,"AnimationTimelineRemoveMarker"));Click(apply);
+            await Until(()=>issue.IsVisible&&issue.Text?.Contains(marker.Name)==true&&apply.IsEnabled,
+                "Timeline closed or lost the draft after refusing marker removal.");
+            if(!timeline.IsVisible||rate.Value!=15||Field<Button>(timeline,"AnimationTimelineRemoveMarker").IsEnabled)
+                throw new Exception("Timeline refusal changed local draft.");
+            Unchanged();await Task.Delay(100);CaptureTestWindow(timeline,"studio-group-dashboard-animation-link-refusal");
+            Click(Field<Button>(timeline,"AnimationTimelineUndo"));
+            if(rate.Value!=15||issue.IsVisible||!Field<Button>(timeline,"AnimationTimelineRemoveMarker").IsEnabled)
+                throw new Exception("Timeline Undo did not restore the linked marker while keeping speed.");
+            Click(apply);await Until(()=>!timeline.IsVisible&&!ReferenceEquals(baseline,_currentScene),"Corrected timeline did not apply.");
+        }
+        finally{if(timeline.IsVisible)timeline.Close(null);}
+        if(Current().Find(clipId)?.Clip.FramesPerSecond!=15||Current().Find(clipId)?.Clip.MarkerAt(0)?.Id!=markerId||
+            !UndoMenu.IsEnabled||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=graph.Digest||
+            !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(bytes))
+            throw new Exception("Corrected timeline lost graph identity or wrote files.");
+        MoveHistory(false);Unchanged();
+        // Another clip of the same object is not protected merely because the object has logic.
+        AnimationClipList.SelectedIndex=1;Click(ClearAnimation);
+        await Until(()=>!_confirming&&Current().Clips.Length==1,"Unreferenced clip could not be removed.");
+        if(Current().DefaultId!=clipId||Current().Default.Clip.MarkerAt(0)?.Id!=markerId||!UndoMenu.IsEnabled)
+            throw new Exception("Removing the free clip changed the referenced one.");
+        MoveHistory(false);Unchanged();
     }
 
     /// <summary>Navigate to a free world point or exact object from the actual scene map without touching scene history.</summary>
