@@ -166,7 +166,7 @@ public partial class MainWindow
             throw new Exception("Player action wizard changed selected data or priority.");
         var actionGraph=action.Draft.Document;action.Draft.Undo(false);if(!ReferenceEquals(action.Draft.Document,action.Baseline))throw new Exception("Player action was not one Undo.");
         action.Draft.Undo(true);if(!ReferenceEquals(action.Draft.Document,actionGraph))throw new Exception("Player action redo changed identities.");
-        LootAuthoring.RequireActions(actionGraph,npcPlan);LootAuthoring.RequireActions(actionGraph,cratePlan);
+        LootAuthoring.RequireActions(actionGraph,npcEdited.Plan);LootAuthoring.RequireActions(actionGraph,cratePlan);
         var compiledDefeats=action.Draft.Compile();
         string npcFlag=CollectibleScriptSettings.FlagKey(npc.Id),crateFlag=CollectibleScriptSettings.FlagKey(crate.Id);
         string costKey=extras[0].QuantityKey,npcDamage=SceneNpcHealth2D.DamageKey(npc.Id),crateDamage=SceneBreakable2D.DamageKey(crate.Id),farDamage=SceneBreakable2D.DamageKey(farCrate.Id);
