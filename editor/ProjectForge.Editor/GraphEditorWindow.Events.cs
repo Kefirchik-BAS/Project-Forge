@@ -51,7 +51,10 @@ internal sealed partial class GraphEditorWindow
     {
         try
         {
-            var package=GraphFunctionPackage.Capture(_draft.Document,fn.Id);
+            var source=_draft.Document;
+            var review=GraphFunctionPackage.Review(source,fn.Id);
+            var package=await ReviewEventPublicationAsync(this,source,fn,review,FocusNode);
+            if(package is null)return;
             var path=await GraphEventCatalog.SaveAsync(_project,package);
             _status.Text="✓ "+fn.Name+" · "+path;
         }
@@ -250,11 +253,23 @@ internal sealed partial class GraphEditorWindow
                 else
                 {
                     details.Children.Add(MakeButton("GraphFunctionGoDefinition",()=>{dialog.Close(null);FocusNode(fn.EntryNodeId);}));
-                    details.Children.Add(MakeButton("EventPublish",async()=>{
-                        try{var pkg=GraphFunctionPackage.Capture(source,fn.Id);await GraphEventCatalog.SaveAsync(_project,pkg);
-                            rows.Add(new(fn.Name,T("EventSaved"),pkg));Filter();status.Text="✓ "+fn.Name;}
+                    var review=GraphFunctionPackage.Review(source,fn.Id);
+                    var portability=Label(review.Allowed?T("EventReviewReady"):T("EventReviewBlocked"));
+                    portability.Name="EventShelfPortability";portability.Foreground=Brush.Parse(review.Allowed?"#8BD7A5":"#FFA78F");
+                    details.Children.Add(portability);
+                    details.Children.Add(Label(EditorLocalization.Format("EventReviewCount",review.Rows.Count(r=>r.Category=="portable"),review.Issues.Length)));
+                    var publish=MakeButton("EventReviewTitle",async()=>{
+                        try
+                        {
+                            var pkg=await ReviewEventPublicationAsync(dialog,source,fn,review,id=>{dialog.Close(null);FocusNode(id);});
+                            if(pkg is null)return;
+                            await GraphEventCatalog.SaveAsync(_project,pkg);
+                            var saved=await GraphEventCatalog.ReadAsync(_project);
+                            rows.RemoveAll(r=>r.Section==T("EventSaved"));rows.AddRange(saved.Rows);Filter();status.Text="✓ "+fn.Name;
+                        }
                         catch(Exception ex){status.Text=ex.Message;}
-                    }));
+                    });
+                    publish.Name="EventShelfReview";details.Children.Add(publish);
                 }
                 details.Children.Add(MakeButton("EventCall",()=>dialog.Close(row)));
             }
