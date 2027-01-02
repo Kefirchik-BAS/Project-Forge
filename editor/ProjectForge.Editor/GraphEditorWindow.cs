@@ -3723,7 +3723,7 @@ public partial class MainWindow
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
     private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null, Guid? initialParameter = null,
-        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null,bool initialBreakableEvent=false)
+        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null,bool initialBreakableEvent=false,GuidedWorldEditRoute? initialWorldEdit=null)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -3745,7 +3745,7 @@ public partial class MainWindow
             if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
                 graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
             if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart,recordedEvent,
-                PendingGraphScene(project, scene, graphScene),initialBreakableEvent))
+                PendingGraphScene(project, scene, graphScene),initialBreakableEvent,initialWorldEdit))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
             RefreshOwnedParameters();
         }

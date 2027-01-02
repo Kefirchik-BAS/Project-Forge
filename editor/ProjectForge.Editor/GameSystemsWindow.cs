@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed class GameSystemsWindow : Window
 {
     internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction, PlayerObjectActionEdit, Storage, CraftStation, SceneSignals, Objects, TriggerZone, Checkpoint, LevelMap, SharedSwitch, ProgressZone, TimedActivation, LockedPortal, ChoicePortal, CompositeGate, RepeatableExchange }
-    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null,SystemKind? Prerequisite=null,bool LocateOnly=false)
+    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null,SystemKind? Prerequisite=null,bool LocateOnly=false,GuidedWorldEditRoute? WorldEdit=null)
     {
         public override string ToString()=>Label;
     }

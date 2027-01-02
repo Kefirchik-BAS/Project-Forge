@@ -106,7 +106,7 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Keep exactly one modal owner alive across tab changes; do not throw away a failed target's draft.</summary>
     internal static async Task<bool> RunSessionAsync(Window owner, ForgeProjectManifest project,
         ForgeSceneManifest scene, SceneGraphSource? source, ForgeSceneManifest[] catalog, Guid? initial, Guid? initialObject = null,Guid? initialParameter=null,
-        ObjectScriptStart initialObjectStart=ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null, PendingSceneSave? pending=null,bool initialBreakableEvent=false)
+        ObjectScriptStart initialObjectStart=ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null, PendingSceneSave? pending=null,bool initialBreakableEvent=false,GuidedWorldEditRoute? initialWorldEdit=null)
     {
         var session = new GraphSession { Pending = pending };
         var all = catalog.Where(c => c.SceneId != scene.SceneId).Prepend(scene).ToArray();
@@ -143,6 +143,19 @@ internal sealed partial class GraphEditorWindow
                 }, DispatcherPriority.Loaded);
             };
             first.Opened += opened;
+        }
+        if(initialWorldEdit is {} worldEdit&&initial==worldEdit.Entry)
+        {
+            var first=editor;
+            EventHandler? opened=null;
+            opened=(_,_)=>{
+                first.Opened-=opened;
+                Dispatcher.UIThread.Post(()=>{
+                    try{first.OpenGuidedWorldEdit(worldEdit);}
+                    catch(Exception error){if(first.IsVisible)first._status.Text=error.Message;}
+                },DispatcherPriority.Loaded);
+            };
+            first.Opened+=opened;
         }
         TabTransition? transition = null;
         bool anySaved = false;
