@@ -40,11 +40,11 @@ public partial class MainWindow
         bool marked=selected is not null&&ForgeSceneTransform2D.PersistWorld(selected);
         bool eligible=selected is not null&&SceneWorldPersistence.Eligible(_currentScene!.Entities,ScenePlayer.Read(_currentScene).Id,selected);
         bool capacity=marked||_currentScene?.Entities.Count(ForgeSceneTransform2D.PersistWorld)<ProjectForge.Gameplay.CheckpointSaveCodec.MaxWorldObjects;
-        PersistWorldLabel.Text=ProjectItems.L("Сохранять позицию и видимость в игре","Remember position and visibility in game");
+        PersistWorldLabel.Text=ProjectItems.L("Сохранять состояние объекта в игре","Remember object state in game");
         PersistWorldCheck.IsChecked=marked;
         PersistWorldCheck.IsVisible=PersistWorldHint.IsVisible=eligible||marked;
         PersistWorldCheck.IsEnabled=single&&writable&&(eligible&&capacity||marked);
-        PersistWorldHint.Text=eligible?ProjectItems.L("Между уровнями и в точке сохранения; новые игры начинают заново. Только X/Y и видимость, не поворот и масштаб.","Across levels and checkpoints; new games start fresh. X/Y and visibility only, not rotation or scale."):
+        PersistWorldHint.Text=eligible?ProjectItems.L("Между уровнями и в точке сохранения: позиция, поворот, масштаб, видимость и маршрут NPC. Новая игра начинает заново.","Across levels and checkpoints: position, rotation, scale, visibility and NPC patrol state. A new game starts fresh."):
             ProjectItems.L("Объект несовместим. Снимите отметку, чтобы запустить игру.","Object is incompatible. Clear this option before playing.");
         ToolTip.SetTip(PersistWorldCheck,PersistWorldHint.Text);
     }

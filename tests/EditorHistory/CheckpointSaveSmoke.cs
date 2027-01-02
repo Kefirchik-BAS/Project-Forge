@@ -53,6 +53,18 @@ internal static class CheckpointSaveSmoke
         Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker with{SceneId=Guid.Empty}]},project));
         Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker with{EntityId=save.PlayerId}]},project));
         Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[]},project));
+        var posed=marker with{Pose=new(){RotationDegrees=37.5,ScaleX=1.5,ScaleY=.75},Encounter=new()
+            {Signature=new string('a',64),OriginX=-100,OriginY=25,Mode=2,Outbound=false,RouteIndex=3}};
+        var v4=v3 with{Version=CheckpointSaveCodec.WorldPoseVersion,WorldObjects=[posed,marker with{EntityId=Guid.NewGuid()}]};
+        var decodedV4=CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(v4,project),project);
+        if(!decodedV4.WorldObjects!.SequenceEqual(v4.WorldObjects!))throw new Exception("Full pose/patrol v4 roundtrip");
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[posed]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[marker]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[posed with{Pose=posed.Pose! with{ScaleX=0}}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[posed with{Pose=posed.Pose! with{RotationDegrees=double.MaxValue}}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[posed with{Encounter=posed.Encounter! with{RouteIndex=16}}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[posed with{Encounter=posed.Encounter! with{Signature="different"}}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v4 with{WorldObjects=[posed with{Pose=null}]},project));
         Reject(()=>CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1]+",\"world_objects\":null}"),project));
 
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1]+",\"health\":null}"),project));

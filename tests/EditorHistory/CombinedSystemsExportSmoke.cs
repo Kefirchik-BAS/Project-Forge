@@ -407,8 +407,8 @@ public partial class MainWindow
             await Until(()=>store.Exists(),"Combined checkpoint slot not published.");
             captured=store.Load();
             int Saved(string key)=>captured.Session.SingleOrDefault(p=>p.Key==key)?.Value??0;
-            if(captured.Version!=CheckpointSaveCodec.WorldVersion||captured.WorldObjects?.SingleOrDefault() is not {} savedObject||
-                savedObject.SceneId!=scene.SceneId||savedObject.EntityId!=persistent.Id||savedObject.X!=300||savedObject.Y!=-90||!savedObject.Visible)
+            if(captured.Version!=CheckpointSaveCodec.WorldPoseVersion||captured.WorldObjects?.SingleOrDefault() is not {} savedObject||
+                savedObject.SceneId!=scene.SceneId||savedObject.EntityId!=persistent.Id||savedObject.X!=300||savedObject.Y!=-90||!savedObject.Visible||savedObject.Pose is not {RotationDegrees:0,ScaleX:1,ScaleY:1})
                 throw new Exception("Combined checkpoint omitted exact marked world object.");
             if(captured.ZoneId!=checkpoint.Id||Saved(cash)!=7||Saved(stock)!=1||Saved(bootKey)!=1||
                 Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||

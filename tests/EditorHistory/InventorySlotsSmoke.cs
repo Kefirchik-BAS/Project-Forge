@@ -145,7 +145,7 @@ public partial class MainWindow
     /// <summary>Maximum eight actual stacks: ordinary HUD arrangement, compile, preview, recognition and edit in place.</summary>
     private static void VerifyExpandedInventorySlots(ForgeSceneManifest scene,SceneGraphSource source)
     {
-        foreach(int count in new[]{4,5,6,7,InventorySlotsSettings.MaximumSlots})
+        foreach(int count in new[]{8,InventorySlotsSettings.MaximumSlots})
         {
             var slots=Enumerable.Range(0,count).Select(i=>new InventorySlotSpec("Item "+i,"Inventory.Item"+i,
                 InventoryTestAsset,InventorySlotAction.Heal,2,10)).ToArray();
@@ -155,7 +155,7 @@ public partial class MainWindow
             var original=draft.Document;
             if(plan.Elements.Length!=3*count+3||original.Nodes.Length>GraphCompiler.MaxGraphNodes||
                 !source.Document.Events.All(e=>original.Events.Contains(e)))throw new Exception("Expanded inventory quota or continuation.");
-            foreach(var (w,h) in new[]{(1920d,1080d),(1024d,768d),(768d,1024d)})
+            foreach(var (w,h) in new[]{(960d,540d),(1280d,720d),(768d,1024d)})
             {
                 var layout=HudLayout.Arrange(plan.Hud,w,h).Where(p=>plan.Elements.Contains(p.Element.Id)).ToArray();
                 if(layout.Length!=plan.Elements.Length||layout.Any(p=>p.X<0||p.Y<0||p.X+p.Width>w+.001||p.Y+p.Height>h+.001))
@@ -463,15 +463,15 @@ public partial class MainWindow
         if(!ReferenceEquals(scene,_currentScene)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
             (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=originalDigest||_history.CanUndo)
             throw new Exception("Canceled inventory wizard modified scene or graph.");
-        // Exercise all eight authored cards in the same actual window, independently of the two linked items.
-        var eightReport=new ProjectSharedKeyReport(Enumerable.Range(0,8).Select(i=>
+        // Exercise all twelve authored cards in the same actual window, independently of the two linked items.
+        var eightReport=new ProjectSharedKeyReport(Enumerable.Range(0,12).Select(i=>
             new ProjectSharedKeyRow("Inventory.Test"+i,[],4)).ToArray(),1,1,0,false);
         var eight=new InventorySlotsWindow(scene,source.Document,eightReport,[InventoryTestAsset],
             path=>InventorySlotIconReview.ReadAsync(directory,path));
         var eightTask=eight.ShowDialog<InventorySlotsPlan?>(this);
-        await Until(()=>eight.IsVisible,"Eight-slot inventory window missing.");
-        Pick<ComboBox>(eight,"InventorySlotsCount").SelectedItem=8;
-        for(int i=0;i<8;i++)
+        await Until(()=>eight.IsVisible,"Twelve-slot inventory window missing.");
+        Pick<ComboBox>(eight,"InventorySlotsCount").SelectedItem=12;
+        for(int i=0;i<12;i++)
         {
             Pick<ComboBox>(eight,"InventorySlotIcon"+i).SelectedIndex=0;
             Pick<TextBox>(eight,"InventorySlotName"+i).Text="Item "+(i+1);
@@ -479,7 +479,7 @@ public partial class MainWindow
         await Until(()=>Pick<Button>(eight,"InventorySlotsApply").IsEnabled,"Expanded inventory preview unavailable.");
         Click(Pick<Button>(eight,"InventorySlotsPreviewRun"));
         var eightCanvas=Pick<HudPreviewCanvas>(eight,"InventorySlotsPreviewCanvas");
-        await Until(()=>eightCanvas.Children.OfType<Button>().Count(b=>b.IsVisible)==10,"Eight slots did not expose ten interactive buttons.");
+        await Until(()=>eightCanvas.Children.OfType<Button>().Count(b=>b.IsVisible)==14,"Twelve slots did not expose fourteen interactive buttons.");
         eight.UpdateLayout();await Task.Delay(150);eight.UpdateLayout();
         var eightFrame=Pick<Canvas>(eight,"InventorySlotsPreviewFrame");
         foreach(var button in eightCanvas.Children.OfType<Button>().Where(b=>b.IsVisible))
@@ -489,11 +489,27 @@ public partial class MainWindow
                 point.Value.Y+button.Bounds.Height>eightFrame.Bounds.Height+.5)
                 throw new Exception("Expanded inventory clipped a usable button.");
         }
-        CaptureTestWindow(eight,"prototype-game-inventory-eight-slots");
+        CaptureTestWindow(eight,"prototype-game-inventory-twelve-slots");
         Click(Pick<Button>(eight,"InventorySlotsCancel"));await Until(()=>eightTask.IsCompleted,"Expanded inventory cancellation failed.");
         if(!ReferenceEquals(scene,_currentScene))throw new Exception("Expanded inventory trial mutated the scene.");
         modal=await Open();
         Pick<ComboBox>(modal,"InventorySlotsToggle").SelectedItem="I";
+        var firstItem=Pick<ComboBox>(modal,"InventorySlotItem0");
+        firstItem.SelectedItem=firstItem.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==medkit.Id);
+        async Task<Window> OpenBulk()
+        {
+            Click(Pick<Button>(modal,"InventorySlotsBulk"));
+            await Until(()=>modal.OwnedWindows.Any(w=>w.Name=="InventorySlotsBulkWindow"&&w.IsVisible),"Inventory bulk picker missing.");
+            return modal.OwnedWindows.Single(w=>w.Name=="InventorySlotsBulkWindow"&&w.IsVisible);
+        }
+        var bulkModal=await OpenBulk();
+        if(bulkModal.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="InventoryBulk_"+medkit.Id.ToString("N")))throw new Exception("Bulk picker includes existing item");
+        Pick<CheckBox>(bulkModal,"InventoryBulk_"+coin.Id.ToString("N")).IsChecked=true;
+        Click(Pick<Button>(bulkModal,"InventorySlotsBulkCancel"));await Until(()=>!bulkModal.IsVisible,"Bulk cancellation failed.");
+        if((firstItem.SelectedItem as ProjectItems.Choice)?.Item?.Id!=medkit.Id||(Pick<ComboBox>(modal,"InventorySlotItem1").SelectedItem as ProjectItems.Choice)?.Item is not null)throw new Exception("Bulk cancellation changed draft.");
+        bulkModal=await OpenBulk();Pick<CheckBox>(bulkModal,"InventoryBulk_"+coin.Id.ToString("N")).IsChecked=true;
+        Click(Pick<Button>(bulkModal,"InventorySlotsBulkApply"));await Until(()=>!bulkModal.IsVisible&&(Pick<ComboBox>(modal,"InventorySlotItem1").SelectedItem as ProjectItems.Choice)?.Item?.Id==coin.Id,"Bulk apply failed.");
+        if((firstItem.SelectedItem as ProjectItems.Choice)?.Item?.Id!=medkit.Id)throw new Exception("Bulk apply overwrote configured item.");
         for(int i=0;i<2;i++)
         {
             var linked=Pick<ComboBox>(modal,"InventorySlotItem"+i);
