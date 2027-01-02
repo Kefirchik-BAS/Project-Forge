@@ -273,6 +273,7 @@ public sealed partial class ProjectService
         SceneMaterials.Validate(project.Materials);
         project.GameWindow?.Validate();
         ForgeSessionDefaults.Validate(project.SessionDefaults);
+        ProjectItems.Validate(project.Items);
         if (project.Format != "forge-project" ||
             project.SchemaVersion != 1 ||
             project.ProjectId == Guid.Empty ||
@@ -457,6 +458,9 @@ public sealed record ForgeProjectManifest
     /// <summary>Optional public shared Int32 values, initialized once for each genuinely new game.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ForgeSessionDefault[]? SessionDefaults { get; init; }
+    /// <summary>Optional named reusable item definitions; old projects and their graph/save keys stay compatible.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ForgeItemDefinition[]? Items { get; init; }
     /// <summary>Shared, editable 2D appearance materials, embedded in the project manifest.</summary>
     public ForgeMaterial[] Materials { get; init; } = [];
     /// <summary>Gets the absolute path of this manifest; this editor-only field is not serialized.</summary>

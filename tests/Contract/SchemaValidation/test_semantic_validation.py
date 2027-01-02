@@ -15,6 +15,7 @@ from tools.validation.validate_schemas import (
     validate_graph,
     validate_ipc_sequence,
     validate_module_registry,
+    validate_semantics,
 )
 
 
@@ -79,6 +80,19 @@ class SemanticValidationTests(unittest.TestCase):
             with self.assertRaises(ValidationFailure):
                 load_json_file(constant_path, root)
 
+    def test_item_catalogue_identity_and_capacity(self) -> None:
+        """Old project manifests need no item list; item keys stay exact and public."""
+        schema = "forgeproj.schema.json"
+        root = Path(".")
+        item = {"id": "810c03f7-62a8-4efb-8606-90e37084cb5a", "name": "Аптечка",
+                "quantity_key": "Inventory.Medkits", "icon": "Assets/Sprites/medkit.png",
+                "pickup_amount": 2, "capacity": 10, "use_mode": "heal", "cost": 1, "healing": 25}
+        self.assertEqual([], validate_semantics({}, schema, root))
+        self.assertEqual([], validate_semantics({"items": [item]}, schema, root))
+        bad = dict(item, quantity_key="ForgePickup.hidden", icon="Assets/Sprites/../medkit.png", capacity=1)
+        self.assertEqual({"SEM-PROJECT-ITEM-001", "SEM-PROJECT-ITEM-002", "SEM-PROJECT-ITEM-004", "SEM-PROJECT-ITEM-005"},
+                         {d["rule_id"] for d in validate_semantics({"items": [item, bad]}, schema, root)})
+ 
     def test_ipc_uint64_boundaries(self) -> None:
         """Accept zero and uint64 max; reject overflow, signs, whitespace and Unicode digits."""
         self.assertEqual([], validate_ipc_sequence("0"))

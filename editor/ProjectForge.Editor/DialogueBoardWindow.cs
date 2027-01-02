@@ -190,7 +190,9 @@ internal sealed class DialogueBoardWindow : Window
     private Control SharedKeyField(string current,bool optional,int width,Action<string> edit)
     {
         var values=new[]{""}.Concat(_sharedKeys).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>()).ToArray();
-        string[] labels=values.Select(v=>v.Length==0?(optional?L("Всегда","Always"):L("Выберите параметр","Choose a value")):_sharedKeys.Contains(v,StringComparer.Ordinal)?v:v+" · "+L("нет в проекте","missing in project")).ToArray();
+        var items=(_project is {} p?ProjectItems.List(p):[]).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
+        string[] labels=values.Select(v=>v.Length==0?(optional?L("Всегда","Always"):L("Выберите параметр","Choose a value")):_sharedKeys.Contains(v,StringComparer.Ordinal)?
+            (items.TryGetValue(v,out var name)?name+" · "+v:v):v+" · "+L("нет в проекте","missing in project")).ToArray();
         var select=new ComboBox{Width=width,ItemsSource=labels,SelectedIndex=Array.IndexOf(values,current)};
         select.SelectionChanged+=(_,_)=>{if(select.SelectedIndex>=0)edit(values[select.SelectedIndex]);};
         ToolTip.SetTip(select,L("Параметр проекта","Project value"));return select;

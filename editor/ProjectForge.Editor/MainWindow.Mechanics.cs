@@ -321,7 +321,7 @@ public partial class MainWindow
                         var report=await ProjectService.ReadProjectSharedKeysAsync(project,graphScene,source?.Document,catalog);
                         if(!Current())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
                         return report;
-                    })
+                    },projectItems:ProjectItems.List(project))
                     .ShowDialog<TriggerScriptSelection?>(this);
                 if (chosen is null || !Current()) return;
                 Guid? destinationTarget=chosen.CompositeGate?.Destination??chosen.LockedPortal?.Destination??(chosen.Quest is {Action:QuestTurnInAction.ChangeScene}?chosen.Quest.Destination:

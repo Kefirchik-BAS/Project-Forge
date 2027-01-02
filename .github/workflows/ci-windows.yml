@@ -156,6 +156,7 @@ jobs:
             out/editor-views/npc-patrol-route.png
             out/editor-views/inventory-item-slots.png
             out/editor-views/object-dialogue-authoring.png
+            out/editor-views/project-item-library.png
           if-no-files-found: warn
           retention-days: 7
 

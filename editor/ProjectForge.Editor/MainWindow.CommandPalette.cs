@@ -60,6 +60,7 @@ public partial class MainWindow
                 yield return Bound("MenuSave", "Ctrl+S", "сохранить сцена проект save scene project", OnSaveProjectClick);
             if (!_saving && !_switching && !_confirming)
                 yield return Tool("StudioProject","настройки проекта project settings",OnStudioProjectClick);
+            if(CanOpenSessionDefaults())yield return Tool("ProjectItemsTitle","предметы каталог библиотека инвентарь item library inventory loot",OnProjectItemsClick);
             if(CanOpenSessionDefaults())yield return Tool("SessionDefaultsTitle","стартовый инвентарь параметры валюта задания initial inventory currency quest shared defaults",OnSessionDefaultsClick);
             if (RunPreviewButton.IsEnabled) yield return Bound("PaletteRunScene", "F5", "проверить запустить игра предпросмотр run play preview test", OnRunClick);
             if (PauseRuntimeButton.IsEnabled)

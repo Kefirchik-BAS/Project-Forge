@@ -1,0 +1,69 @@
+using System.Text.Json.Serialization;
+using ProjectForge.GameUI;
+
+namespace ProjectForge.Editor;
+
+/// <summary>A project-wide named item; its immutable public quantity key is the link used by existing graphs, HUD and saves.</summary>
+public sealed record ForgeItemDefinition(
+    [property:JsonRequired] Guid Id,
+    [property:JsonRequired] string Name,
+    [property:JsonRequired] string QuantityKey,
+    [property:JsonRequired] string Icon,
+    [property:JsonRequired] int PickupAmount,
+    [property:JsonRequired] int? Capacity,
+    [property:JsonRequired] string UseMode,
+    [property:JsonRequired] int Cost,
+    [property:JsonRequired] int Healing)
+{
+    internal InventorySlotSpec Slot()=>new(Name,QuantityKey,Icon,UseMode switch
+    { "consume"=>InventorySlotAction.Consume,"heal"=>InventorySlotAction.Heal,_=>InventorySlotAction.None },Cost,Healing);
+    internal CollectibleScriptSettings Pickup()=>new(QuantityKey,PickupAmount,Name+" × ",Capacity);
+    internal bool Valid=>Id!=Guid.Empty&&Name is {Length:>0 and <=40}&&Name==Name.Trim()&&
+        !Name.Any(char.IsControl)&&CollectibleScriptSettings.IsCounterKey(QuantityKey)&&HudLayout.IsAssetPath(Icon)&&
+        !string.IsNullOrWhiteSpace(Icon)&&UseMode is "none" or "consume" or "heal"&&Slot().IsValid&&Pickup().IsValid;
+    public override string ToString()=>Name+" · "+QuantityKey;
+}
+
+internal static class ProjectItems
+{
+    internal const int Maximum=64;
+    internal static string NewKey(Guid id)=>"Item."+id.ToString("N");
+    internal static void Validate(ForgeItemDefinition[]? rows)
+    {
+        if(rows is null)return;
+        if(rows.Length>Maximum||rows.Any(r=>r is null||!r.Valid)||
+            rows.Select(r=>r.Id).Distinct().Count()!=rows.Length||
+            rows.Select(r=>r.QuantityKey).Distinct(StringComparer.Ordinal).Count()!=rows.Length)
+            throw new InvalidDataException(EditorLocalization.Get("ProjectItemsInvalid"));
+    }
+    internal static ForgeItemDefinition[] List(ForgeProjectManifest project)
+    {
+        Validate(project.Items);return project.Items??[];
+    }
+    internal static string L(string ru,string en)=>EditorLocalization.Get("ProjectItemsTitle")=="Item library"?en:ru;
+    internal sealed record Choice(ForgeItemDefinition? Item)
+    {
+        public override string ToString()=>Item is {} item?item.Name+" · "+Path.GetFileName(item.Icon)+" · "+item.Id.ToString("N")[..6]:L("Вручную / прежний ключ","Manual / legacy key");
+    }
+    internal static Choice[] Choices(IEnumerable<ForgeItemDefinition> items)=>new[]{new Choice(null)}
+        .Concat(items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(i=>new Choice(i))).ToArray();
+}
+
+public sealed partial class ProjectService
+{
+    /// <summary>Revision-checked catalogue save. Old graph keys, session defaults and checkpoint data are never renamed or deleted.</summary>
+    internal static async Task<ForgeProjectManifest> UpdateItemsAsync(ForgeProjectManifest project,ForgeItemDefinition[] rows)
+    {
+        var snapshot=rows.ToArray();ProjectItems.Validate(snapshot);
+        var original=ProjectItems.List(project);
+        if(snapshot.Any(row=>original.Any(old=>old.Id==row.Id&&old.QuantityKey!=row.QuantityKey)))
+            throw new InvalidDataException(EditorLocalization.Get("ProjectItemsInvalid"));
+        await VerifyProjectRevisionAsync(project).ConfigureAwait(false);
+        if(original.SequenceEqual(snapshot))return project;
+        string root=Path.GetDirectoryName(project.ProjectFilePath)!;
+        // Check the actual changed icon bytes, not just a filename from the asset browser.
+        foreach(var item in snapshot.Where(row=>!original.Contains(row)))
+            _=await SceneSpriteSwap.ReadTargetAsync(root,new(ProjectResourceKind.Sprite,Path.GetFileName(item.Icon),item.Icon)).ConfigureAwait(false);
+        return await SaveProjectRevisionAsync(project,project with{Items=snapshot.Length==0?null:snapshot}).ConfigureAwait(false);
+    }
+}
