@@ -293,23 +293,26 @@ internal sealed class TriggerScriptPickerWindow : Window
         var craftButton=new ComboBox{Name="TriggerCraftButton",ItemsSource=freeButtons,HorizontalAlignment=HorizontalAlignment.Stretch,SelectedIndex=freeKeys.Length==1&&freeButtons.Length>1?1:0};
         var craftPreview=new TextBlock{Name="TriggerCraftPreview",TextWrapping=TextWrapping.Wrap,Opacity=.8};
         var craftPanel=new StackPanel{Spacing=6,IsVisible=false};
-        void CraftResource(string label,TextBox field,TextBox amountField)
+        void CraftResource(string label,TextBox field,TextBox amountField,string pickerName)
         {
             craftPanel.Children.Add(Label(label));
+            var catalogItem=new ComboBox{Name=pickerName,ItemsSource=itemChoices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=itemChoices.Length>1};
+            craftPanel.Children.Add(catalogItem);
             var row=new Grid{ColumnDefinitions=new("*,82,Auto"),ColumnSpacing=6};
             row.Children.Add(field);Grid.SetColumn(amountField,1);row.Children.Add(amountField);
             var projectButton=ProjectKeyButton(field);Grid.SetColumn(projectButton,2);row.Children.Add(projectButton);craftPanel.Children.Add(row);
             var available=new ComboBox{ItemsSource=(counterKeys??[]).Where(CollectibleScriptSettings.IsCounterKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                 PlaceholderText=EditorLocalization.Get("ScriptCollectibleSuggestions"),HorizontalAlignment=HorizontalAlignment.Stretch};
             available.IsVisible=available.Items.Count>0;
-            available.SelectionChanged+=(_,_)=>{if(available.SelectedItem is string value)field.Text=value;};
+            available.SelectionChanged+=(_,_)=>{if(!field.IsReadOnly&&available.SelectedItem is string value)field.Text=value;};
             craftPanel.Children.Add(available);
+            catalogItem.SelectionChanged+=(_,_)=>{
+                var item=(catalogItem.SelectedItem as ProjectItems.Choice)?.Item;
+                field.IsReadOnly=item is not null;projectButton.IsEnabled=available.IsEnabled=item is null;
+                if(item is not null)field.Text=item.QuantityKey;
+                Validate();
+            };
         }
-        CraftResource("ScriptCraftFirst",craftFirst,craftFirstAmount);
-        CraftResource("ScriptCraftSecond",craftSecond,craftSecondAmount);
-        CraftResource("ScriptCraftOutput",craftOutput,craftOutputAmount);
-        foreach(var control in new Control[]{Label("ScriptCraftSuccessText"),craftSuccess,Label("GraphConsumableKey"),craftKey,
-            Label("GraphConsumableButton"),craftButton,craftPreview,Label("ScriptCraftHelp")})craftPanel.Children.Add(control);
         body.Children.Add(craftPanel);
         var storageDefaults=StorageTransferSettings.Default;
         var carryKey=CraftField("TriggerStorageCarry",storageDefaults.CarryKey,GraphSessionState.MaxKeyLength);
@@ -346,6 +349,12 @@ internal sealed class TriggerScriptPickerWindow : Window
         var cancel = new Button { Name = "TriggerScriptCancel", Content = EditorLocalization.Get("Cancel") };
         var apply = new Button { Name = "TriggerScriptApply", Content = EditorLocalization.Get("GraphEditor") };
         buttons.Children.Add(cancel); buttons.Children.Add(apply); Grid.SetRow(buttons, 1); grid.Children.Add(buttons);
+        // Connect catalogue selection only after every control captured by Validate has been initialized.
+        CraftResource("ScriptCraftFirst",craftFirst,craftFirstAmount,"TriggerCraftFirstItem");
+        CraftResource("ScriptCraftSecond",craftSecond,craftSecondAmount,"TriggerCraftSecondItem");
+        CraftResource("ScriptCraftOutput",craftOutput,craftOutputAmount,"TriggerCraftOutputItem");
+        foreach(var control in new Control[]{Label("ScriptCraftSuccessText"),craftSuccess,Label("GraphConsumableKey"),craftKey,
+            Label("GraphConsumableButton"),craftButton,craftPreview,Label("ScriptCraftHelp")})craftPanel.Children.Add(control);
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
@@ -371,8 +380,12 @@ internal sealed class TriggerScriptPickerWindow : Window
                 if(!canQuest||!int.TryParse(craftFirstAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int first)||
                     !int.TryParse(craftSecondAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int second)||
                     !int.TryParse(craftOutputAmount.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int output))return null;
+                ForgeItemDefinition? Item(string? key)=>(projectItems??[]).FirstOrDefault(i=>i.QuantityKey==key);
+                var input1=Item(craftFirst.Text);var input2=Item(craftSecond.Text);var resultItem=Item(craftOutput.Text);
+                if(input1?.Capacity is int cap1&&first>cap1||input2?.Capacity is int cap2&&second>cap2)return null;
                 var craft=new CraftingSettings(craftFirst.Text??"",first,craftSecond.Text??"",second,craftOutput.Text??"",output,craftSuccess.Text??"",
-                    (craftKey.SelectedItem as QuestKeyChoice)?.Key,(craftButton.SelectedItem as QuestButtonChoice)?.Id);
+                    (craftKey.SelectedItem as QuestKeyChoice)?.Key,(craftButton.SelectedItem as QuestButtonChoice)?.Id,
+                    resultItem is null?null:resultItem.Capacity??int.MaxValue);
                 return craft.IsValid?new(recipe,null,Crafting:craft):null;
             }
             if(recipe==15)
@@ -548,7 +561,8 @@ internal sealed class TriggerScriptPickerWindow : Window
                 routeFirst.SelectedItem?.ToString()??"",routeSecond.SelectedItem?.ToString()??"",route.BlockMessage):"";
             craftPreview.Text=result?.Crafting is {} craft?EditorLocalization.Format("ScriptCraftPreview",
                 BranchInput(craft.Key,craftButton),craft.FirstKey,craft.FirstAmount,craft.SecondKey,craft.SecondAmount,
-                craft.OutputKey,craft.OutputAmount,craft.SuccessText):"";
+                craft.OutputKey,craft.OutputAmount,craft.SuccessText)+(craft.OutputCapacity.HasValue?
+                    "\n"+ProjectItems.L("Вместимость результата: ","Output capacity: ")+(craft.Capacity==int.MaxValue?"∞":craft.Capacity.ToString(CultureInfo.InvariantCulture)):""):"";
             storagePreview.Text=result?.StorageTransfer is {} storage?EditorLocalization.Format("ScriptStoragePreview",storage.Amount,storage.CarryKey,storage.StoredKey,
                 storage.Input(true,true),storage.Input(false,true),storage.Limit(true)-storage.Amount,storage.Limit(false)-storage.Amount):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch

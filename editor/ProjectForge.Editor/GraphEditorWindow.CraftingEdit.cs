@@ -99,13 +99,13 @@ internal sealed class CraftingEditWindow:Window
             result.Text=!valid?L("ScriptCraftEditInvalid"):!va||!vb||!vo?L("RecipePreviewValueInvalid"):
                 near.IsChecked!=true?L("ScriptCraftOutside"):av<draft.FirstAmount?draft.Missing(draft.FirstKey,draft.FirstAmount)+av.ToString(CultureInfo.CurrentCulture):
                 bv<draft.SecondAmount?draft.Missing(draft.SecondKey,draft.SecondAmount)+bv.ToString(CultureInfo.CurrentCulture):
-                ov>int.MaxValue-draft.OutputAmount?L("ScriptQuestRewardFull"):
+                (draft.OutputCapacity.HasValue&&ov<0||ov>draft.Capacity-draft.OutputAmount)?L("ScriptQuestRewardFull"):
                 draft.SuccessText+"\n"+EditorLocalization.Format("RecipeQuestValue",draft.FirstKey,av,av-draft.FirstAmount)+"\n"+
                 EditorLocalization.Format("RecipeQuestValue",draft.SecondKey,bv,bv-draft.SecondAmount)+"\n"+
                 EditorLocalization.Format("RecipeQuestValue",draft.OutputKey,ov,ov+draft.OutputAmount);
             string binding=string.Join(" / ",new[]{draft.Key,draft.Button?.ToString("D")}.OfType<string>());
             preview.Text=valid?EditorLocalization.Format("ScriptCraftPreview",binding,draft.FirstKey,draft.FirstAmount,draft.SecondKey,draft.SecondAmount,draft.OutputKey,draft.OutputAmount,draft.SuccessText)
-                +"\n"+EditorLocalization.Format("ScriptCraftEditCapacity",int.MaxValue-draft.OutputAmount):L("ScriptCraftEditInvalid");
+                +"\n"+EditorLocalization.Format("ScriptCraftEditCapacity",draft.Capacity-draft.OutputAmount):L("ScriptCraftEditInvalid");
             var diff=new List<string>();
             void Change(string key,int before,int after){if(before!=after)diff.Add(key+": "+before+" → "+after);}
             Change(draft.FirstKey,original.FirstAmount,draft.FirstAmount);Change(draft.SecondKey,original.SecondAmount,draft.SecondAmount);

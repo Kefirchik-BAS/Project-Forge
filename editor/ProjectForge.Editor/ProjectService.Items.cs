@@ -13,14 +13,16 @@ public sealed record ForgeItemDefinition(
     [property:JsonRequired] int? Capacity,
     [property:JsonRequired] string UseMode,
     [property:JsonRequired] int Cost,
-    [property:JsonRequired] int Healing)
+    [property:JsonRequired] int Healing,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] string? EffectKey=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] int EffectAmount=0)
 {
     internal InventorySlotSpec Slot()=>new(Name,QuantityKey,Icon,UseMode switch
-    { "consume"=>InventorySlotAction.Consume,"heal"=>InventorySlotAction.Heal,_=>InventorySlotAction.None },Cost,Healing);
+    { "consume"=>InventorySlotAction.Consume,"heal"=>InventorySlotAction.Heal,"grant_shared"=>InventorySlotAction.GrantShared,_=>InventorySlotAction.None },Cost,Healing,EffectKey,EffectAmount);
     internal CollectibleScriptSettings Pickup()=>new(QuantityKey,PickupAmount,Name+" × ",Capacity);
     internal bool Valid=>Id!=Guid.Empty&&Name is {Length:>0 and <=40}&&Name==Name.Trim()&&
         !Name.Any(char.IsControl)&&CollectibleScriptSettings.IsCounterKey(QuantityKey)&&HudLayout.IsAssetPath(Icon)&&
-        !string.IsNullOrWhiteSpace(Icon)&&UseMode is "none" or "consume" or "heal"&&Slot().IsValid&&Pickup().IsValid;
+        !string.IsNullOrWhiteSpace(Icon)&&UseMode is "none" or "consume" or "heal" or "grant_shared"&&Slot().IsValid&&Pickup().IsValid;
     public override string ToString()=>Name+" · "+QuantityKey;
 }
 
@@ -34,7 +36,7 @@ internal static class ProjectItems
     {
         if(!source.Valid||draft.Count>=Maximum||!draft.Contains(source))
             throw new InvalidOperationException(EditorLocalization.Get("ProjectItemsInvalid"));
-        var reserved=reservedKeys.Concat(draft.Select(i=>i.QuantityKey)).ToHashSet(StringComparer.Ordinal);
+        var reserved=reservedKeys.Concat(draft.Select(i=>i.QuantityKey)).Concat(draft.Select(i=>i.EffectKey).OfType<string>()).ToHashSet(StringComparer.Ordinal);
         Guid id;string key;
         do{id=Guid.NewGuid();key=NewKey(id);}while(draft.Any(i=>i.Id==id)||reserved.Contains(key));
         string suffix=L(" (копия)"," (copy)"),label="";
@@ -56,7 +58,8 @@ internal static class ProjectItems
         if(rows is null)return;
         if(rows.Length>Maximum||rows.Any(r=>r is null||!r.Valid)||
             rows.Select(r=>r.Id).Distinct().Count()!=rows.Length||
-            rows.Select(r=>r.QuantityKey).Distinct(StringComparer.Ordinal).Count()!=rows.Length)
+            rows.Select(r=>r.QuantityKey).Distinct(StringComparer.Ordinal).Count()!=rows.Length||
+            rows.Any(row=>row.EffectKey is string target&&rows.Any(other=>other.QuantityKey==target)))
             throw new InvalidDataException(EditorLocalization.Get("ProjectItemsInvalid"));
     }
     internal static ForgeItemDefinition[] List(ForgeProjectManifest project)

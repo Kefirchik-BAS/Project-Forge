@@ -80,6 +80,66 @@ public partial class MainWindow
             throw new Exception("Inventory rehearsal reset or full health protection failed.");
         VerifyInventorySlotsEditCoreForSmoke();
         VerifyExpandedInventorySlots(scene,source);
+        VerifyInventorySharedEffect(scene,source);
+        VerifyCatalogueCraftCore(scene,source);
+
+    }
+
+    private static void VerifyCatalogueCraftCore(ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        const string first="Craft.CatalogWood",second="Craft.CatalogFiber",output="Craft.CatalogKit";
+        var bench=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Craft bench",Enabled=true},new ForgeTransform2D(240,0,0,1,1)),new SceneBox2D(24,30,IsTrigger:true));
+        scene=scene with{Entities=[..scene.Entities,bench]};
+        var draft=new SceneGraphDraft(source.Document,ProjectService.GraphTriggers(scene),sceneEntities:ProjectService.GraphEntities(scene),sceneButtons:ProjectService.GraphButtons(scene),hudElements:ProjectService.GraphHudElements(scene),hudTexts:ProjectService.GraphHudTexts(scene));
+        var settings=new CraftingSettings(first,3,second,2,output,2,"Kit made","E",null,OutputCapacity:4);
+        draft.AttachCrafting(scene,bench,settings);
+        var recognized=draft.CraftingEdits(scene).Single();
+        if(recognized.Initial!=settings)throw new Exception("Catalogue craft lost exact capacity.");
+        void Attempt(int before,bool grant)
+        {
+            var state=GraphSessionState.FromValues([new(first,7),new(second,5),new(output,before)]);
+            var live=draft.Compile().Instantiate(session:state);_=live.Start();_=live.Enter(bench.Id);_=live.KeyChanged("E",true,GraphCompiler.MaxExecutionSteps);
+            if(state.Read(first)!=(grant?4:7)||state.Read(second)!=(grant?3:5)||state.Read(output)!=(grant?before+2:before))throw new Exception("Catalogue craft did not enforce capacity atomically.");
+        }
+        Attempt(2,true);Attempt(3,false);Attempt(-1,false);
+        var old=draft.Document;
+        if(!draft.ApplyCraftingEdit(scene,recognized,settings with{OutputAmount=3})||draft.CraftingEdits(scene).Single().Initial.OutputCapacity!=4||!old.Nodes.Select(n=>n.Id).SequenceEqual(draft.Document.Nodes.Select(n=>n.Id)))throw new Exception("Craft edit lost linked capacity or IDs.");
+        draft.Undo(false);if(!ReferenceEquals(draft.Document,old))throw new Exception("Craft balance edit is not one Undo.");
+    }
+
+    /// <summary>A reusable effect is ordinary graph data, with exact cost, nonnegative target and checked addition.</summary>
+    private static void VerifyInventorySharedEffect(ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        const string stat="Stats.Reputation",token="Inventory.Token";
+        var consume=new InventorySlotSpec("Token",token,InventoryTestAsset,InventorySlotAction.GrantShared,2,0,stat,15);
+        var stash=new InventorySlotSpec("Coin",InventoryTestCoins,InventoryTestAsset,InventorySlotAction.None,0,0);
+        var settings=new InventorySlotsSettings("Reputation","I",[consume,stash]);
+        if(!settings.IsValid||(settings with{Slots=[consume with{EffectKey=token},stash]}).IsValid||
+            (settings with{Slots=[consume with{EffectKey=stash.Key},stash]}).IsValid||
+            (consume with{EffectAmount=0}).IsValid)throw new Exception("Invalid aliased item effect accepted.");
+        var plan=InventorySlotsPlan.Create(SceneHud.Read(scene),settings);
+        var proposed=SceneHud.Write(scene,plan.Hud);
+        var draft=InventorySlotsAuthoring.Prepare(proposed,[proposed],source,plan).Draft;
+        var compiled=draft.Compile();
+        void Run(int initial,int stock,bool grant,int added,CompiledGraph graph)
+        {
+            var state=GraphSessionState.FromValues([new(token,stock),new(stat,initial)]);
+            var live=graph.Instantiate(session:state);_=live.Start();_=live.KeyChanged("I",true,GraphCompiler.MaxExecutionSteps);
+            _=live.ClickUi(plan.Slots[0].Selector,GraphCompiler.MaxExecutionSteps);
+            _=live.ClickUi(plan.Use,GraphCompiler.MaxExecutionSteps);
+            if(state.Read(token)!=(grant?stock-2:stock)||state.Read(stat)!=(grant?initial+added:initial))
+                throw new Exception("Shared effect did not atomically update inventory and parameter.");
+        }
+        Run(10,2,true,15,compiled);Run(int.MaxValue-14,4,false,15,compiled);
+        Run(-1,4,false,15,compiled);Run(10,1,false,15,compiled);
+        var preview=InventorySlotsPreviewSession.Create(scene,plan,k=>k==stat?10:4,60);
+        preview.Toggle();preview.Click(plan.Slots[0].Selector);preview.Click(plan.Use);
+        if(preview.ReadQuantity(stat)!=25||preview.ReadQuantity(token)!=2)
+            throw new Exception("Detached effect rehearsal ignored actual parameter.");
+        var shape=draft.InventorySlotsEdits(proposed).Single();
+        if(shape.Slots[0].Initial!=consume||!draft.EditInventorySlots(proposed,shape,[new(2,0,25),new(0,0)]))
+            throw new Exception("Effect balance cannot be edited without replacing graph.");
+        Run(10,2,true,25,draft.Compile());Run(int.MaxValue-24,4,false,25,draft.Compile());
     }
 
     /// <summary>Maximum eight actual stacks: ordinary HUD arrangement, compile, preview, recognition and edit in place.</summary>
@@ -205,7 +265,7 @@ public partial class MainWindow
         await VerifyWeatherAsync(root);
         VerifyInventorySlotsCoreForSmoke();
         var project=await _projectService.CreateAsync(root.FullName,"Item slots inventory");
-        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(InventoryTestMedkits,2),new(InventoryTestCoins,1)]);
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(InventoryTestMedkits,2),new(InventoryTestCoins,1),new("Stats.Reputation",10)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
@@ -222,7 +282,7 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.OfType<ProjectItemsWindow>().Any(w=>w.IsVisible),"Item library missing.");
         var library=OwnedWindows.OfType<ProjectItemsWindow>().Single(w=>w.IsVisible);
         byte[] manifestBefore=File.ReadAllBytes(project.ProjectFilePath);
-        void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup)
+        void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup,string? effect=null,int effectAmount=0)
         {
             var key=Pick<ComboBox>(library,"ItemLibraryKeyChoice");
             if(quantity is not null)key.SelectedItem=key.Items.OfType<ProjectItemsWindow.KeyChoice>().Single(o=>o.Value==quantity);
@@ -233,6 +293,12 @@ public partial class MainWindow
             Pick<ComboBox>(library,"ItemLibraryUse").SelectedIndex=useMode;
             Pick<TextBox>(library,"ItemLibraryCost").Text=units.ToString();
             Pick<TextBox>(library,"ItemLibraryHealing").Text=heal.ToString();
+            if(effect is not null)
+            {
+                var targets=Pick<ComboBox>(library,"ItemLibraryEffectKey");
+                targets.SelectedItem=targets.Items.OfType<ProjectItemsWindow.KeyChoice>().Single(x=>x.Value==effect);
+                Pick<TextBox>(library,"ItemLibraryEffectAmount").Text=effectAmount.ToString();
+            }
             var set=Pick<Button>(library,"ItemLibrarySet");if(!set.IsEnabled)throw new Exception("Valid item was rejected.");
             Click(set);
         }
@@ -254,6 +320,8 @@ public partial class MainWindow
         Pick<TextBox>(library,"ItemLibrarySearch").Text=copy.Id.ToString("D");
         if(libraryList.Items.OfType<ForgeItemDefinition>().Single().Id!=copy.Id)throw new Exception("Exact UUID search failed.");
         Pick<TextBox>(library,"ItemLibrarySearch").Text="";
+        Click(Pick<Button>(library,"ItemLibraryNew"));
+        FillItem("Influence",null,3,1,0,1,"Stats.Reputation",15);
         if(!manifestBefore.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item form persisted before explicit save.");
         library.UpdateLayout();await Task.Delay(130);library.UpdateLayout();CaptureTestWindow(library,"project-item-library");
         Click(Pick<Button>(library,"ItemLibrarySave"));
@@ -262,17 +330,46 @@ public partial class MainWindow
         var reopenedItems=await _projectService.OpenAsync(project.ProjectFilePath);
         var definitions=ProjectItems.List(reopenedItems);
         var medkit=definitions.Single(i=>i.QuantityKey==InventoryTestMedkits);var coin=definitions.Single(i=>i.QuantityKey==InventoryTestCoins);
-        var gem=definitions.Single(i=>i.Name=="Gem");var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,source.Document,[scene]);
+        var gem=definitions.Single(i=>i.Name=="Gem");var influence=definitions.Single(i=>i.Name=="Influence");var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,source.Document,[scene]);
         if(medkit.Slot()!=InventoryFixtureSettings().Slots[0]||coin.Slot()!=InventoryFixtureSettings().Slots[1]||
             medkit.Pickup().Amount!=2||gem.QuantityKey!=ProjectItems.NewKey(gem.Id)||
             !report.Rows.Any(row=>row.Key==gem.QuantityKey&&row.ItemName=="Gem"&&row.InitialValue is null)||
             !definitions.Contains(copy)||!report.Rows.Any(row=>row.Key==copy.QuantityKey&&row.InitialValue is null)||
-            reopenedItems.SessionDefaults is not {Length:2}||!ReferenceEquals(scene,_currentScene))
+            influence.UseMode!="grant_shared"||influence.EffectKey!="Stats.Reputation"||influence.EffectAmount!=15||
+            reopenedItems.SessionDefaults is not {Length:3}||!ReferenceEquals(scene,_currentScene))
             throw new Exception("Item library lost the user-authored key, effect, generated key or scene.");
         bool immutable=false;byte[] publishedManifest=File.ReadAllBytes(project.ProjectFilePath);
         try{await ProjectService.UpdateItemsAsync(reopenedItems,definitions.Select(i=>i.Id==gem.Id?i with{QuantityKey="Item.Replaced"}:i).ToArray());}
         catch(InvalidDataException){immutable=true;}
         if(!immutable||!publishedManifest.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item key rewrite was not rejected.");
+        // Linked reusable action survives manifest reopening and the same ordinary HUD compilation.
+        var effectSettings=new InventorySlotsSettings("Effect","I",[influence.Slot(),medkit.Slot()]);
+        if(!effectSettings.SourcesAvailable(scene,source.Document,report,new HashSet<string>{InventoryTestAsset}))
+            throw new Exception("Linked shared effect no longer resolves its actual target.");
+        var effectPlan=InventorySlotsPlan.Create(SceneHud.Read(scene),effectSettings);
+        var effectPreview=InventorySlotsPreviewSession.Create(scene,effectPlan,k=>k=="Stats.Reputation"?10:2,40);
+        effectPreview.Toggle();effectPreview.Click(effectPlan.Slots[0].Selector);effectPreview.Click(effectPlan.Use);
+        if(effectPreview.ReadQuantity("Stats.Reputation")!=25||effectPreview.ReadQuantity(influence.QuantityKey)!=1)
+            throw new Exception("Saved reusable item did not apply exact effect.");
+        var craftPicker=new TriggerScriptPickerWindow(canQuest:true,questKeys:["E"],initialRecipe:16,lockRecipe:true,projectItems:definitions);
+        var craftTask=craftPicker.ShowDialog<TriggerScriptSelection?>(this);
+        await Until(()=>craftPicker.IsVisible,"Catalogue craft picker missing.");
+        void ChooseCraft(string suffix,ForgeItemDefinition item)
+        {
+            var combo=Pick<ComboBox>(craftPicker,"TriggerCraft"+suffix+"Item");
+            combo.SelectedItem=combo.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==item.Id);
+            var keyInput=Pick<TextBox>(craftPicker,"TriggerCraft"+suffix+"Key");
+            if(!keyInput.IsReadOnly||keyInput.Text!=item.QuantityKey)throw new Exception("Catalogue craft key was not exact.");
+        }
+        ChooseCraft("First",medkit);ChooseCraft("Second",coin);ChooseCraft("Output",gem);
+        var craftOutput=Pick<TextBox>(craftPicker,"TriggerCraftOutputAmount");var craftApply=Pick<Button>(craftPicker,"TriggerScriptApply");
+        craftOutput.Text=(gem.Capacity!.Value+1).ToString();await Until(()=>!craftApply.IsEnabled,"Catalogue craft accepted excess capacity.");
+        craftOutput.Text="2";await Until(()=>craftApply.IsEnabled,"Valid catalogue craft unavailable.");
+        var outputPicker=Pick<ComboBox>(craftPicker,"TriggerCraftOutputItem");outputPicker.SelectedItem=outputPicker.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item is null);
+        if(Pick<TextBox>(craftPicker,"TriggerCraftOutputKey").IsReadOnly)throw new Exception("Manual craft key remains locked.");
+        ChooseCraft("Output",gem);craftPicker.UpdateLayout();await Task.Delay(130);craftPicker.UpdateLayout();CaptureTestWindow(craftPicker,"crafting-item-library");
+        Click(craftApply);await Until(()=>craftTask.IsCompleted,"Craft picker did not finish.");
+        if((await craftTask)?.Crafting is not {} craftSettings||craftSettings.FirstKey!=medkit.QuantityKey||craftSettings.SecondKey!=coin.QuantityKey||craftSettings.OutputKey!=gem.QuantityKey||craftSettings.OutputCapacity!=gem.Capacity||craftSettings.OutputAmount!=2)throw new Exception("Craft picker lost exact linked settings.");
         // A selected library item feeds the existing pickup recipe and the exact same HUD/consumption graph.
         var picker=new TriggerScriptPickerWindow(canCollect:true,initialRecipe:4,projectItems:definitions);
         var openPicker=picker.ShowDialog<TriggerScriptSelection?>(this);
@@ -305,7 +402,23 @@ public partial class MainWindow
             await Until(()=>OwnedWindows.OfType<InventorySlotsWindow>().Any(w=>w.IsVisible),"Inventory modal missing.");
             return OwnedWindows.OfType<InventorySlotsWindow>().Single(w=>w.IsVisible);
         }
-        var modal=await Open();Click(Pick<Button>(modal,"InventorySlotsCancel"));
+        var modal=await Open();
+        Pick<ComboBox>(modal,"InventorySlotsToggle").SelectedItem="I";
+        for(int i=0;i<2;i++)
+        {
+            var linked=Pick<ComboBox>(modal,"InventorySlotItem"+i);
+            linked.SelectedItem=linked.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==(i==0?influence:coin).Id);
+        }
+        await Until(()=>Pick<Button>(modal,"InventorySlotsPreviewRun").IsEnabled,"Reusable effect wizard unavailable.");
+        Pick<ComboBox>(modal,"InventorySlotsPreviewStock").SelectedIndex=1;
+        Click(Pick<Button>(modal,"InventorySlotsPreviewRun"));
+        var effectCanvas=Pick<HudPreviewCanvas>(modal,"InventorySlotsPreviewCanvas");
+        await Until(()=>effectCanvas.Children.OfType<Button>().Any(b=>b.Content?.ToString()=="Influence"&&b.IsVisible),"Effect preview buttons unavailable.");
+        Click(effectCanvas.Children.OfType<Button>().Single(b=>b.Content?.ToString()=="Influence"));
+        Click(effectCanvas.Children.OfType<Button>().Single(b=>b.Content?.ToString()==EditorLocalization.Get("InventorySlotUse")));
+        await Until(()=>Pick<TextBlock>(modal,"InventorySlotsPreviewStatus").Text?.Contains("Stats.Reputation: 25",StringComparison.Ordinal)==true,"Actual preview omitted modified parameter.");
+        modal.UpdateLayout();await Task.Delay(130);modal.UpdateLayout();CaptureTestWindow(modal,"inventory-shared-effect");
+        Click(Pick<Button>(modal,"InventorySlotsCancel"));
         await Until(()=>!modal.IsVisible&&!_confirming,"Inventory cancellation did not finish.");
         if(!ReferenceEquals(scene,_currentScene)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
             (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=originalDigest||_history.CanUndo)

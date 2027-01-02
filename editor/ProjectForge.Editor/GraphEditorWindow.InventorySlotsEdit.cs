@@ -55,7 +55,7 @@ internal sealed class InventorySlotsEditWindow:Window
 {
     internal sealed record Result(InventorySlotsEdit Edit,InventorySlotBalance[] Values);
     private sealed record Choice(InventorySlotsEdit Edit){public override string ToString()=>Edit.Screen+" · "+Edit.Entry.ToString("N")[..8];}
-    private sealed record Row(InventorySlotEditRow Slot,TextBox Cost,TextBox Heal,TextBox Balance,TextBox Health,TextBlock Preview);
+    private sealed record Row(InventorySlotEditRow Slot,TextBox Cost,TextBox Heal,TextBox Balance,TextBox Health,TextBox Increase,TextBox EffectBalance,TextBlock Preview);
     internal InventorySlotsEditWindow(InventorySlotsEdit[] shapes,Guid? preferred,IReadOnlyDictionary<string,int> defaults)
     {
         string L(string key)=>EditorLocalization.Get(key);
@@ -72,13 +72,13 @@ internal sealed class InventorySlotsEditWindow:Window
         var status=Caption("");status.Name="InventorySlotsEditStatus";
         var apply=new Button{Name="InventorySlotsEditApply",Content=L("InventorySlotsEditApply")};apply.Classes.Add("primary");
         var cancel=new Button{Name="InventorySlotsEditCancel",Content=L("Cancel")};
-        var body=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsEditHelp")),Field(L("InventorySlotsScreen"),picker),cards}};
+        var body=new StackPanel{Spacing=8,Children={Caption(L("InventorySlotsEditHelp")+(shapes.Any(shape=>shape.Slots.Any(slot=>slot.Initial.Action==InventorySlotAction.GrantShared))?" "+InventorySlotEffectText.EditHelp:"")),Field(L("InventorySlotsScreen"),picker),cards}};
         var dock=new DockPanel{Margin=new Thickness(14),LastChildFill=true};
         var footer=new StackPanel{Spacing=6,Children={status,new StackPanel{Orientation=Orientation.Horizontal,Spacing=8,HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,apply}}}};
         DockPanel.SetDock(footer,Dock.Bottom);dock.Children.Add(footer);dock.Children.Add(new ScrollViewer{Content=body});Content=dock;
 
         InventorySlotBalance[] Values()=>rows.Select(r=>new InventorySlotBalance(
-            Number(r.Cost,out int cost)?cost:-1,Number(r.Heal,out int heal)?heal:-1)).ToArray();
+            Number(r.Cost,out int cost)?cost:-1,Number(r.Heal,out int heal)?heal:-1,Number(r.Increase,out int increase)?increase:-1)).ToArray();
         void Refresh()
         {
             var edit=(picker.SelectedItem as Choice)?.Edit;var values=Values();
@@ -86,9 +86,17 @@ internal sealed class InventorySlotsEditWindow:Window
             status.Text=valid?L("InventorySlotsEditReady"):edit is null?L("InventorySlotsEditChoose"):L("InventorySlotsUnavailable");
             for(int i=0;i<rows.Count;i++)
             {
-                var row=rows[i];var spec=row.Slot.Initial with{Cost=values[i].Cost,Healing=values[i].Healing};
+                var row=rows[i];var spec=row.Slot.Initial with{Cost=values[i].Cost,Healing=values[i].Healing,EffectAmount=values[i].EffectAmount};
                 if(!spec.IsValid||!Number(row.Balance,out int amount)||amount<0||!Number(row.Health,out int health)||health is <0 or >100)
                 {row.Preview.Text=L("InventorySlotsEditInvalidPreview");continue;}
+                if(spec.Action==InventorySlotAction.GrantShared)
+                {
+                    if(!Number(row.EffectBalance,out int effectValue)){row.Preview.Text=L("InventorySlotsEditInvalidPreview");continue;}
+                    row.Preview.Text=spec.Description+"\n"+(amount<spec.Cost?F("InventorySlotInsufficient",spec.Name,spec.Cost):
+                        effectValue<0||effectValue>int.MaxValue-spec.EffectAmount?InventorySlotEffectText.Blocked(spec.EffectKey!):
+                        InventorySlotEffectText.Preview(amount,amount-spec.Cost,spec.EffectKey!,effectValue,effectValue+spec.EffectAmount));
+                    continue;
+                }
                 row.Preview.Text=spec.Description+"\n"+(spec.Action==InventorySlotAction.None?F("InventorySlotsEditPreview",amount,amount,health,health):
                     spec.Action==InventorySlotAction.Heal&&health==0?L("GraphConsumableNotLiving"):
                     spec.Action==InventorySlotAction.Heal&&health==100?L("GraphConsumableFullHealth"):
@@ -108,8 +116,10 @@ internal sealed class InventorySlotsEditWindow:Window
                     var heal=Entry("InventorySlotsEditHeal"+suffix,spec.Healing,3);heal.IsReadOnly=spec.Action!=InventorySlotAction.Heal;
                     var balance=Entry("InventorySlotsEditBalance"+suffix,Math.Max(0,defaults.GetValueOrDefault(spec.Key)),11);
                     var health=Entry("InventorySlotsEditHealth"+suffix,40,3);
+                    var increase=Entry("InventorySlotsEditIncrease"+suffix,spec.EffectAmount,7);increase.IsReadOnly=spec.Action!=InventorySlotAction.GrantShared;
+                    var effectBalance=Entry("InventorySlotsEditEffectBalance"+suffix,spec.EffectKey is string target?defaults.GetValueOrDefault(target):0,11);
                     var preview=Caption("");preview.Name="InventorySlotsEditPreview"+suffix;
-                    rows.Add(new(r,cost,heal,balance,health,preview));
+                    rows.Add(new(r,cost,heal,balance,health,increase,effectBalance,preview));
                     var identity=Caption(spec.Key+" · "+Path.GetFileName(spec.Icon));
                     ToolTip.SetTip(identity,spec.Key+"\n"+spec.Icon+"\n"+r.Selector.ToString("D"));
                     var amounts=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto"),ColumnSpacing=10,RowSpacing=6};
@@ -119,8 +129,11 @@ internal sealed class InventorySlotsEditWindow:Window
                     Place(L("InventorySlotsEditSampleBalance"),balance,0,1);Place(L("InventorySlotsEditSampleHealth"),health,1,1);
                     var fields=new StackPanel{Spacing=5,Children={new TextBlock{Text=F("InventorySlotNumber",i+1)+" · "+spec.Name,FontWeight=FontWeight.Bold},
                         identity,amounts,preview}};
+                    if(spec.Action==InventorySlotAction.GrantShared)
+                    {fields.Children.Insert(2,Field(InventorySlotEffectText.Amount+" · "+spec.EffectKey,increase));
+                        fields.Children.Insert(3,Field(InventorySlotEffectText.Sample,effectBalance));}
                     cards.Children.Add(StudioAssetCatalog.Surface(fields));
-                    foreach(var box in new[]{cost,heal,balance,health})box.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
+                    foreach(var box in new[]{cost,heal,balance,health,increase,effectBalance})box.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
                 }
             }
             Refresh();

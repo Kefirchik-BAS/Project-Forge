@@ -65,10 +65,21 @@ internal sealed partial class SceneGraphDraft
                 next.Connect(injured,"false",Notice(EditorLocalization.Get("GraphConsumableFullHealth"),1720,row+300));
             }
             else next.Connect(match,"true",enough);
-            Guid spend=Shared(GraphNodeTypes.CommandSessionInt,spec.Key,"subtract",spec.Cost,1720,row);
-            next.Connect(enough,"true",spend);
-            Guid success=Notice(EditorLocalization.Format("InventorySlotUsed",spec.Name,spec.Cost),2300,row);
+            Guid spend=Shared(GraphNodeTypes.CommandSessionInt,spec.Key,"subtract",spec.Cost,spec.Action==InventorySlotAction.GrantShared?2000:1720,row);
+            if(spec.Action==InventorySlotAction.GrantShared)
+            {
+                string key=spec.EffectKey!;
+                Guid nonnegative=Shared(GraphNodeTypes.BranchSessionInt,key,"ge",0,1440,row);
+                Guid room=Shared(GraphNodeTypes.BranchSessionInt,key,"le",int.MaxValue-spec.EffectAmount,1720,row+130);
+                Guid blocked=Notice(InventorySlotEffectText.Blocked(key),2000,row+300);
+                next.Connect(enough,"true",nonnegative);next.Connect(nonnegative,"true",room);
+                next.Connect(nonnegative,"false",blocked);next.Connect(room,"false",blocked);next.Connect(room,"true",spend);
+            }
+            else next.Connect(enough,"true",spend);
+            Guid success=Notice(EditorLocalization.Format("InventorySlotUsed",spec.Name,spec.Cost),spec.Action==InventorySlotAction.GrantShared?2560:2300,row);
             if(spec.Action==InventorySlotAction.Heal)Chain(spend,Node(GraphNodeTypes.ChangeHealth,2000,row,"",null,spec.Healing),success);
+            else if(spec.Action==InventorySlotAction.GrantShared)
+                Chain(spend,Shared(GraphNodeTypes.CommandSessionInt,spec.EffectKey!,"add",spec.EffectAmount,2280,row),success);
             else Chain(spend,success);
         }
         next.Connect(prior,port,Notice(EditorLocalization.Get("InventorySlotChoose"),600,useY+plan.Slots.Length*420));

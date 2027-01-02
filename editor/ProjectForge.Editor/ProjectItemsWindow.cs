@@ -27,12 +27,12 @@ internal sealed class ProjectItemsWindow:Window
             .Select(i=>new IconChoice(i)).ToArray();
         var search=Entry("ItemLibrarySearch",120);search.PlaceholderText=L("Название, ключ, UUID или иконка","Name, key, UUID or icon");
         var list=new ListBox{Name="ItemLibraryList"};
-        var useFilter=new ComboBox{Name="ItemLibraryUseFilter",ItemsSource=new[]{L("Все действия","All actions"),L("Только хранить","Keep only"),L("Расходовать","Consume"),L("Лечение","Healing")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var useFilter=new ComboBox{Name="ItemLibraryUseFilter",ItemsSource=new[]{L("Все действия","All actions"),L("Только хранить","Keep only"),L("Расходовать","Consume"),L("Лечение","Healing"),L("Увеличение параметра","Parameter increase")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var capacityFilter=new ComboBox{Name="ItemLibraryCapacityFilter",ItemsSource=new[]{L("Любая вместимость","Any capacity"),L("С лимитом","Limited"),L("Без лимита","Unlimited")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var usageFilter=new ComboBox{Name="ItemLibraryBindingFilter",ItemsSource=new[]{L("Все ключи","All keys"),L("Есть привязки","Has references"),L("Нет найденных привязок","No detected references")},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var shown=Text("");shown.Name="ItemLibraryFilterCount";shown.Opacity=.8;
         var usageByKey=report.Rows.ToDictionary(r=>r.Key,StringComparer.Ordinal);
-        string ModeLabel(string value)=>value switch{"consume"=>L("Расход","Consume"),"heal"=>L("Лечение","Healing"),_=>L("Хранение","Keep")};
+        string ModeLabel(string value)=>value switch{"consume"=>L("Расход","Consume"),"heal"=>L("Лечение","Healing"),"grant_shared"=>L("Параметр","Parameter"),_=>L("Хранение","Keep")};
         list.ItemTemplate=new FuncDataTemplate<ForgeItemDefinition>((item,_)=>item is null?null:new StackPanel{Spacing=3,Margin=new Thickness(3),Children={
             new TextBlock{Text=item.Name,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
             new TextBlock{Text=ModeLabel(item.UseMode)+" · "+L("Вместимость: ","Capacity: ")+(item.Capacity?.ToString()??"∞"),FontSize=12,Opacity=.8},
@@ -63,8 +63,12 @@ internal sealed class ProjectItemsWindow:Window
         }
         Closed+=(_,_)=>{closed=true;revision++;iconView.Source=null;decoded?.Dispose();decoded=null;};
         var add=Entry("ItemLibraryPickup",3);var capacity=Entry("ItemLibraryCapacity",7);
-        var mode=new ComboBox{Name="ItemLibraryUse",ItemsSource=new[]{L("Только хранить","Keep only"),L("Расходовать","Consume"),L("Восстановить здоровье","Restore health")},HorizontalAlignment=HorizontalAlignment.Stretch};
+        var mode=new ComboBox{Name="ItemLibraryUse",ItemsSource=new[]{L("Только хранить","Keep only"),L("Расходовать","Consume"),L("Восстановить здоровье","Restore health"),InventorySlotEffectText.Mode},HorizontalAlignment=HorizontalAlignment.Stretch};
         var cost=Entry("ItemLibraryCost",7);var heal=Entry("ItemLibraryHealing",3);
+        var target=new ComboBox{Name="ItemLibraryEffectKey",HorizontalAlignment=HorizontalAlignment.Stretch};
+        var increase=Entry("ItemLibraryEffectAmount",7);
+        var sharedFields=new StackPanel{Spacing=5,Children={Field(InventorySlotEffectText.Key,target),
+            Field(InventorySlotEffectText.Amount,increase)},IsVisible=false};
         var set=new Button{Name="ItemLibrarySet",Content=L("Применить карточку","Apply definition")};set.Classes.Add("primary");
         var save=new Button{Name="ItemLibrarySave",Content=EditorLocalization.Get("ButtonSave")};save.Classes.Add("primary");
         var cancel=new Button{Name="ItemLibraryCancel",Content=EditorLocalization.Get("Cancel"),IsCancel=true};
@@ -80,7 +84,7 @@ internal sealed class ProjectItemsWindow:Window
             Pair(Field(L("Иконка из ресурсов","Icon from assets"),icon),iconSurface,"*,92"),
             Pair(Field(L("Количество при подборе","Pickup amount"),add),Field(L("Вместимость (0 — без ограничения)","Capacity (0 — unlimited)"),capacity)),
             Field(L("При использовании","On use"),mode),
-            Pair(Field(L("Расход за действие","Cost per use"),cost),Field(L("Лечение","Healing"),heal))}};
+            Pair(Field(L("Расход за действие","Cost per use"),cost),Field(L("Лечение","Healing"),heal)),sharedFields}};
         var nav=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=6};
         nav.Children.Add(new StackPanel{Spacing=5,Children={search,useFilter,capacityFilter,usageFilter,shown}});Grid.SetRow(list,1);nav.Children.Add(list);
         var navButtons=new WrapPanel{Children={create,duplicate,remove}};Grid.SetRow(navButtons,2);nav.Children.Add(navButtons);
@@ -98,18 +102,19 @@ internal sealed class ProjectItemsWindow:Window
         bool loading=false,pending=false;Guid editingId=Guid.NewGuid();ForgeItemDefinition? editing=null;
         ForgeItemDefinition? Read()
         {
-            string? modeValue=mode.SelectedIndex switch{0=>"none",1=>"consume",2=>"heal",_=>null};
+            string? modeValue=mode.SelectedIndex switch{0=>"none",1=>"consume",2=>"heal",3=>"grant_shared",_=>null};
             if(modeValue is null||icon.SelectedItem is not IconChoice selected||Int(capacity)<0)return null;
             var row=new ForgeItemDefinition(editingId,name.Text?.Trim()??"",key.Text??"",selected.Path,Int(add),
-                Int(capacity)==0?null:Int(capacity),modeValue,modeValue=="none"?0:Int(cost),modeValue=="heal"?Int(heal):0);
-            return row.Valid&&!draft.Any(item=>item.Id!=editingId&&item.QuantityKey==row.QuantityKey)&&
+                Int(capacity)==0?null:Int(capacity),modeValue,modeValue=="none"?0:Int(cost),modeValue=="heal"?Int(heal):0,modeValue=="grant_shared"?(target.SelectedItem as KeyChoice)?.Value:null,
+                modeValue=="grant_shared"?Int(increase):0);
+            return row.Valid&&!draft.Any(item=>item.Id!=editingId&&(item.QuantityKey==row.QuantityKey||item.EffectKey==row.QuantityKey||item.QuantityKey==row.EffectKey))&&
                 (editing is not null||draft.Count<ProjectItems.Maximum)?row:null;
         }
         void Review(bool edit=true)
         {
             if(loading)return;
             var value=Read();if(edit)pending=editing is null?!string.IsNullOrWhiteSpace(name.Text):value!=editing;
-            cost.IsEnabled=mode.SelectedIndex>0;heal.IsEnabled=mode.SelectedIndex==2;
+            cost.IsEnabled=mode.SelectedIndex>0;heal.IsEnabled=mode.SelectedIndex==2;sharedFields.IsVisible=mode.SelectedIndex==3;
             set.IsEnabled=value is not null&&(editing is null||value!=editing);revert.IsEnabled=pending;
             save.IsEnabled=!pending;create.IsEnabled=!pending&&draft.Count<ProjectItems.Maximum;
             remove.IsEnabled=editing is not null&&!pending;duplicate.IsEnabled=remove.IsEnabled&&draft.Count<ProjectItems.Maximum;
@@ -126,13 +131,18 @@ internal sealed class ProjectItemsWindow:Window
             name.Text=item?.Name??"";
             var choices=new[]{new KeyChoice(ProjectItems.NewKey(editingId),L("Новый постоянный ключ","New stable key"))}
                 .Concat(report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)&&
-                    !draft.Any(d=>d.Id!=editingId&&d.QuantityKey==r.Key)).Select(r=>new KeyChoice(r.Key,r.Caption))).ToList();
+                    !draft.Any(d=>d.Id!=editingId&&(d.QuantityKey==r.Key||d.EffectKey==r.Key))).Select(r=>new KeyChoice(r.Key,r.Caption))).ToList();
             if(item is not null&&!choices.Any(c=>c.Value==item.QuantityKey))choices.Add(new(item.QuantityKey,item.QuantityKey));
             keyChoices.ItemsSource=choices.ToArray();keyChoices.SelectedItem=choices.First(c=>c.Value==(item?.QuantityKey??ProjectItems.NewKey(editingId)));
             keyChoices.IsEnabled=item is null;keyChoiceField.IsVisible=item is null;key.Text=item?.QuantityKey??ProjectItems.NewKey(editingId);
             icon.SelectedItem=item is null?assetChoices.FirstOrDefault():assetChoices.FirstOrDefault(i=>i.Path==item.Icon);
             add.Text=(item?.PickupAmount??1).ToString(CultureInfo.InvariantCulture);capacity.Text=(item?.Capacity??0).ToString(CultureInfo.InvariantCulture);
-            mode.SelectedIndex=item?.UseMode switch{"consume"=>1,"heal"=>2,_=>0};cost.Text=(item?.Cost??1).ToString(CultureInfo.InvariantCulture);
+            var targets=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)&&r.ItemName is null&&
+                !draft.Any(d=>d.QuantityKey==r.Key)).Select(r=>new KeyChoice(r.Key,r.Caption)).ToList();
+            if(item?.EffectKey is string saved&&!targets.Any(c=>c.Value==saved))targets.Add(new(saved,saved+" · "+L("прежний ключ","previous key")));
+            target.ItemsSource=targets.ToArray();target.SelectedItem=item?.EffectKey is string existing?targets.FirstOrDefault(c=>c.Value==existing):targets.FirstOrDefault();
+            increase.Text=(item?.EffectAmount??1).ToString(CultureInfo.InvariantCulture);
+            mode.SelectedIndex=item?.UseMode switch{"consume"=>1,"heal"=>2,"grant_shared"=>3,_=>0};cost.Text=(item?.Cost??1).ToString(CultureInfo.InvariantCulture);
             heal.Text=(item?.Healing??25).ToString(CultureInfo.InvariantCulture);
             loading=false;pending=false;Review(false);
         }
@@ -142,7 +152,7 @@ internal sealed class ProjectItemsWindow:Window
             bool Match(ForgeItemDefinition item)
             {
                 bool used=usageByKey.TryGetValue(item.QuantityKey,out var usage)&&usage.References.Length>0;
-                bool action=useFilter.SelectedIndex switch{1=>item.UseMode=="none",2=>item.UseMode=="consume",3=>item.UseMode=="heal",_=>true};
+                bool action=useFilter.SelectedIndex switch{1=>item.UseMode=="none",2=>item.UseMode=="consume",3=>item.UseMode=="heal",4=>item.UseMode=="grant_shared",_=>true};
                 bool cap=capacityFilter.SelectedIndex switch{1=>item.Capacity.HasValue,2=>!item.Capacity.HasValue,_=>true};
                 bool bindings=usageFilter.SelectedIndex switch{1=>used,2=>!used,_=>true};
                 return action&&cap&&bindings&&(q.Length==0||item.Name.Contains(q,StringComparison.CurrentCultureIgnoreCase)||
@@ -171,8 +181,8 @@ internal sealed class ProjectItemsWindow:Window
         };
         create.Click+=(_,_)=>{if(!create.IsEnabled)return;loading=true;list.SelectedItem=null;loading=false;Load(null);name.Focus();};
         keyChoices.SelectionChanged+=(_,_)=>{if(!loading&&editing is null&&keyChoices.SelectedItem is KeyChoice choice){key.Text=choice.Value;Review();}};
-        foreach(var f in new[]{name,add,capacity,cost,heal})f.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Review();};
-        icon.SelectionChanged+=(_,_)=>{Review();RefreshIcon();};mode.SelectionChanged+=(_,_)=>Review();
+        foreach(var f in new[]{name,add,capacity,cost,heal,increase})f.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Review();};
+        icon.SelectionChanged+=(_,_)=>{Review();RefreshIcon();};mode.SelectionChanged+=(_,_)=>Review();target.SelectionChanged+=(_,_)=>Review();
         set.Click+=(_,_)=>{if(Read() is not {} row)return;int ix=draft.FindIndex(i=>i.Id==row.Id);if(ix<0)draft.Add(row);else draft[ix]=row;
             pending=false;Reveal(row.Id);};
         remove.Click+=(_,_)=>{if(editing is not {} item||pending)return;draft.Remove(item);Refresh(null);

@@ -27,7 +27,7 @@ internal sealed record InventorySlotIconReview(Bitmap Preview,string Digest):IDi
 internal sealed class InventorySlotsWindow:Window
 {
     private sealed record Choice(string Value,string Label){public override string ToString()=>Label;}
-    private sealed record Row(Control Card,ComboBox Item,Control Manual,TextBlock Linked,TextBox Name,ComboBox Key,ComboBox Icon,ComboBox Effect,TextBox Cost,TextBox Healing);
+    private sealed record Row(Control Card,ComboBox Item,Control Manual,TextBlock Linked,TextBox Name,ComboBox Key,ComboBox Icon,ComboBox Effect,TextBox Cost,TextBox Healing,Control SharedFields,ComboBox EffectKey,TextBox EffectAmount);
 
     internal InventorySlotsWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,
         string[] icons,Func<string,Task<InventorySlotIconReview?>> readIcon,ForgeItemDefinition[]? projectItems=null)
@@ -43,6 +43,8 @@ internal sealed class InventorySlotsWindow:Window
         var hud=SceneHud.Read(scene);
         var known=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>new Choice(r.Key,
             r.Caption+(r.InitialValue is int value?" · "+F("InventorySlotInitial",value):""))).OrderBy(r=>r.Value,StringComparer.Ordinal).ToArray();
+        var effectKeys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)&&r.ItemName is null)
+            .Select(r=>new Choice(r.Key,r.Caption)).OrderBy(r=>r.Value,StringComparer.Ordinal).ToArray();
         var assets=icons.Where(ProjectForge.GameUI.HudLayout.IsAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(path=>new Choice(path,Path.GetFileName(path)+" · "+path)).ToArray();
         var assetSet=assets.Select(a=>a.Value).ToHashSet(StringComparer.Ordinal);
@@ -65,14 +67,17 @@ internal sealed class InventorySlotsWindow:Window
             var name=Entry("InventorySlotName"+suffix,F("InventorySlotDefaultName",i+1),40);
             var quantity=Pick("InventorySlotKey"+suffix,known,known.Length>i?i:-1);
             var icon=Pick("InventorySlotIcon"+suffix,assets);
-            var effect=Pick("InventorySlotEffect"+suffix,[L("InventorySlotNone"),L("InventorySlotConsume"),L("InventorySlotHeal")],0);
+            var effect=Pick("InventorySlotEffect"+suffix,[L("InventorySlotNone"),L("InventorySlotConsume"),L("InventorySlotHeal"),InventorySlotEffectText.Mode],0);
             var cost=Entry("InventorySlotCost"+suffix,"1",7);var healing=Entry("InventorySlotHealing"+suffix,"25",3);
+            var target=Pick("InventorySlotEffectKey"+suffix,effectKeys,effectKeys.Length>0?0:-1);
+            var increase=Entry("InventorySlotEffectAmount"+suffix,"1",7);
+            var sharedFields=new StackPanel{Spacing=5,Children={Field(InventorySlotEffectText.Key,target),Field(InventorySlotEffectText.Amount,increase)},IsVisible=false};
             var manual=new StackPanel{Spacing=5,Children={Field(L("InventorySlotName"),name),Field(L("InventorySlotKey"),quantity),Field(L("InventorySlotIcon"),icon),
-                Field(L("InventorySlotEffect"),effect),Field(L("InventorySlotCost"),cost),Field(L("InventorySlotHealing"),healing)}};
+                Field(L("InventorySlotEffect"),effect),Field(L("InventorySlotCost"),cost),Field(L("InventorySlotHealing"),healing),sharedFields}};
             var linked=new TextBlock{TextWrapping=TextWrapping.Wrap,IsVisible=false};
             var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={new TextBlock{Text=F("InventorySlotNumber",i+1),FontWeight=FontWeight.Bold},
                 item,linked,manual}});
-            rows.Add(new(card,item,manual,linked,name,quantity,icon,effect,cost,healing));cards.Children.Add(card);
+            rows.Add(new(card,item,manual,linked,name,quantity,icon,effect,cost,healing,sharedFields,target,increase));cards.Children.Add(card);
         }
         // Thumbnails are owned only by this window, capped and decoded serially even during rapid selection.
         var iconReviews=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
@@ -153,7 +158,9 @@ internal sealed class InventorySlotsWindow:Window
                 var action=(InventorySlotAction)r.Effect.SelectedIndex;
                 return new InventorySlotSpec(r.Name.Text?.Trim()??"",(r.Key.SelectedItem as Choice)?.Value??"",
                     (r.Icon.SelectedItem as Choice)?.Value??"",action,action==InventorySlotAction.None?0:Number(r.Cost),
-                    action==InventorySlotAction.Heal?Number(r.Healing):0);
+                    action==InventorySlotAction.Heal?Number(r.Healing):0,
+                    action==InventorySlotAction.GrantShared?(r.EffectKey.SelectedItem as Choice)?.Value:null,
+                    action==InventorySlotAction.GrantShared?Number(r.EffectAmount):0);
             }).ToArray());
         // The rehearsal is recreated only on explicit request; form edits always discard it.
         void ShowRehearsal()
@@ -163,6 +170,11 @@ internal sealed class InventorySlotsWindow:Window
             preview.SetDocument(run.VisualDocument);
             preview.RefreshValues();preview.RefreshVisibility();
             previewStatus.Text=F(run.IsOpen?"InventorySlotsPreviewOpen":"InventorySlotsPreviewClosed",run.Health);
+            if(candidate is {} plan)
+            {
+                var effects=plan.Slots.Select(s=>s.Spec.EffectKey).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+                if(effects.Length>0)previewStatus.Text+="\n"+string.Join(" · ",effects.Select(k=>k+": "+run.ReadQuantity(k)));
+            }
         }
         void StopRehearsal()
         {
@@ -182,7 +194,7 @@ internal sealed class InventorySlotsWindow:Window
             try
             {
                 int health=previewHealth.SelectedIndex switch{1=>100,2=>0,_=>40};
-                int Stock(string quantityKey)=>previewStock.SelectedIndex switch
+                int Stock(string quantityKey)=>!valid.Slots.Any(s=>s.Spec.Key==quantityKey)?Initial(quantityKey):previewStock.SelectedIndex switch
                 {
                     1=>Math.Max(1,2*valid.Slots.Single(s=>s.Spec.Key==quantityKey).Spec.Cost),
                     2=>0,_=>Initial(quantityKey)
@@ -216,6 +228,7 @@ internal sealed class InventorySlotsWindow:Window
                 row.Linked.Text=row.Item.SelectedItem is ProjectItems.Choice{Item:{ } linked}?linked.Slot().Description+" · "+Path.GetFileName(linked.Icon):"";
                 row.Name.IsEnabled=manual;row.Key.IsEnabled=manual;row.Icon.IsEnabled=manual;row.Effect.IsEnabled=manual;
                 row.Cost.IsEnabled=manual&&row.Effect.SelectedIndex>0;row.Healing.IsEnabled=manual&&row.Effect.SelectedIndex==2;
+                row.SharedFields.IsVisible=manual&&row.Effect.SelectedIndex==(int)InventorySlotAction.GrantShared;
             }
             var values=Values();candidate=null;apply.IsEnabled=false;previewRun.IsEnabled=false;
             StopRehearsal();preview.ClearDocument();detail.Text="";
@@ -266,12 +279,14 @@ internal sealed class InventorySlotsWindow:Window
                 var spec=item.Slot();row.Name.Text=spec.Name;row.Key.SelectedItem=known.FirstOrDefault(k=>k.Value==spec.Key);
                 row.Icon.SelectedItem=assets.FirstOrDefault(a=>a.Value==spec.Icon);row.Effect.SelectedIndex=(int)spec.Action;
                 row.Cost.Text=spec.Cost.ToString(System.Globalization.CultureInfo.InvariantCulture);row.Healing.Text=spec.Healing.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.EffectKey.SelectedItem=effectKeys.FirstOrDefault(e=>e.Value==spec.EffectKey);
+                row.EffectAmount.Text=spec.EffectAmount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
             Refresh();
         };
-        foreach(var field in rows.SelectMany(r=>new[]{r.Name,r.Cost,r.Healing}).Append(screen))
+        foreach(var field in rows.SelectMany(r=>new[]{r.Name,r.Cost,r.Healing,r.EffectAmount}).Append(screen))
             field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
-        foreach(var picker in rows.SelectMany(r=>new[]{r.Key,r.Icon,r.Effect}).Concat(new[]{key,count}))
+        foreach(var picker in rows.SelectMany(r=>new[]{r.Key,r.Icon,r.Effect,r.EffectKey}).Concat(new[]{key,count}))
             picker.SelectionChanged+=(_,_)=>Refresh();
         apply.Click+=(_,_)=>{if(candidate is not null&&candidate.Settings.SourcesAvailable(scene,source,report,assetSet))Close(candidate);else Refresh();};
         cancel.Click+=(_,_)=>Close(null);Refresh();

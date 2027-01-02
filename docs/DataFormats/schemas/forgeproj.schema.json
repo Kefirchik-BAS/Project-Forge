@@ -129,14 +129,17 @@
           "icon": { "type": "string", "minLength": 1, "maxLength": 240, "pattern": "^Assets/Sprites/" },
           "pickup_amount": { "type": "integer", "minimum": 1, "maximum": 100 },
           "capacity": { "type": ["integer", "null"], "minimum": 1, "maximum": 1000000 },
-          "use_mode": { "enum": ["none", "consume", "heal"] },
+          "use_mode": { "enum": ["none", "consume", "heal", "grant_shared"] },
           "cost": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-          "healing": { "type": "integer", "minimum": 0, "maximum": 100 }
+          "healing": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "effect_key": { "type": ["string", "null"], "minLength": 1, "maxLength": 48 },
+          "effect_amount": { "type": "integer", "minimum": 0, "maximum": 1000000 }
         },
         "allOf": [
           { "if": { "properties": { "use_mode": { "const": "none" } } }, "then": { "properties": { "cost": { "const": 0 }, "healing": { "const": 0 } } } },
           { "if": { "properties": { "use_mode": { "const": "consume" } } }, "then": { "properties": { "cost": { "minimum": 1 }, "healing": { "const": 0 } } } },
-          { "if": { "properties": { "use_mode": { "const": "heal" } } }, "then": { "properties": { "cost": { "minimum": 1, "maximum": 100 }, "healing": { "minimum": 1 } } } }
+          { "if": { "properties": { "use_mode": { "const": "heal" } } }, "then": { "properties": { "cost": { "minimum": 1, "maximum": 100 }, "healing": { "minimum": 1 } } } },
+          { "if": { "properties": { "use_mode": { "const": "grant_shared" } } }, "then": { "required": ["effect_key", "effect_amount"], "properties": { "cost": { "minimum": 1 }, "healing": { "const": 0 }, "effect_key": { "type": "string" }, "effect_amount": { "minimum": 1 } } }, "else": { "properties": { "effect_key": { "const": null }, "effect_amount": { "const": 0 } } } }
         ]
       }
     },
