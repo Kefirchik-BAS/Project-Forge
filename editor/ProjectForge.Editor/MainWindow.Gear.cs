@@ -24,8 +24,15 @@ public partial class MainWindow
             if(!Current())return;
             if(items.Length==0)throw new InvalidOperationException(ProjectItems.L("Сначала создайте предметы экипировки в библиотеке предметов проекта.","First create equipment items in the project item library."));
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
-            if(!ConsumableRecipeSettings.HasPlayer(acquired)||source?.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.PlayerSpeed)==true||
-                SceneHud.Elements(acquired).Any(e=>e.Screen==GearAuthoring.Screen))throw GearAuthoring.Unavailable();
+            if(SceneHud.Elements(acquired).Any(e=>e.Screen==GearAuthoring.Screen))
+            {
+                if(source is null||GearEdit.Recognize(acquired,source.Document,items) is not {} existing||!GearEdit.SourcesAvailable(existing,report,items))
+                    throw GearEdit.Unavailable();
+                await EditPlayerGearAsync(project,scene,acquired,entity,source,catalog,report,items,existing,Current);
+                return;
+            }
+            if(!ConsumableRecipeSettings.HasPlayer(acquired)||source?.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.PlayerSpeed)==true)
+                throw GearAuthoring.Unavailable();
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
             GearPlan? plan=null;GearAuthoring.Prepared? prepared=null;
             var creator=new GearWindow(acquired,source?.Document,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
@@ -79,5 +86,61 @@ public partial class MainWindow
         }
         catch(Exception error){ReportError(ProjectItems.L("Настроить экипировку","Set up equipment"),error);}
         finally{_confirming=false;}
+    }
+
+    /// <summary>Edit existing exact speed literals and HUD captions, preserving the original saved slot and graph identities.</summary>
+    private async Task EditPlayerGearAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,ForgeSceneEntity entity,
+        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ForgeItemDefinition[] items,
+        GearEditShape shape,Func<bool> current)
+    {
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        GearEditResult? edited=null;
+        var creator=new GearWindow(acquired,source.Document,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
+            if(!current()||!GearEdit.SourcesAvailable(shape,report,items))throw GearEdit.Unavailable();
+            edited=GearEdit.Apply(shape,settings,catalog,items);
+        },existing:shape.Settings);
+        var result=await creator.ShowDialog<GearWindow.Result?>(this);
+        if(result is null||edited is null||!current())return;
+        if(result.Settings.AllOptions.SequenceEqual(shape.Settings.AllOptions)){SetStatus(ProjectItems.L("Скорость не изменена.","Speed unchanged."));return;}
+        var chosen=edited;
+        async Task<bool> ExactAsync()
+        {
+            if(!current())return false;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            if(!current()||latest is null||latest.Digest!=source.Digest)return false;
+            catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest.Document,catalog);
+            var currentItems=ProjectItems.List(project);
+            if(!current()||!GearEdit.SourcesAvailable(shape,currentReport,currentItems)||
+                !shape.Settings.AllOptions.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
+            foreach(var (path,digest) in result.IconDigests)
+            {
+                var reviewed=await SceneSpriteSwap.ReadTargetAsync(directory,new(ProjectResourceKind.Sprite,Path.GetFileName(path),path));
+                if(!current()||reviewed.Digest!=digest)return false;
+            }
+            return true;
+        }
+        if(!await ExactAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        var prospective=chosen.Scene;var proposed=prospective with{SourceRevision=scene.SourceRevision};bool staged=false;
+        var pending=new GraphEditorWindow.PendingSceneSave(prospective,async()=>{
+            if(!await ExactAsync())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+            SceneHud.ValidateImageReferences(directory,prospective);
+            var savedBefore=_savedScene;var selection=SelectedIds();CancelSpritePlacement();_currentScene=proposed;
+            if(!await SaveCurrentAsync()||!ReferenceEquals(proposed,_currentScene)||!ReferenceEquals(project,_currentProject))
+            {
+                if(ReferenceEquals(project,_currentProject)&&ReferenceEquals(proposed,_currentScene)&&ReferenceEquals(savedBefore,_savedScene))
+                {_currentScene=scene;UpdateWindowTitle();RefreshFirstProjectGuideContext();}
+                throw new InvalidOperationException(EditorLocalization.Get("GraphSceneWriteFailed"));
+            }
+            _history.Record((scene,selection));UpdateHistoryMenu();staged=true;RefreshHierarchy(entity.Id);
+            return prospective with{SourceRevision=_savedSceneRevision};
+        }) {ValidateBeforeSave=document=>GearEdit.RequireActions(document,chosen,ProjectItems.List(project))};
+        var session=new GraphEditorWindow.GraphSession{Pending=pending};
+        session.Tabs[prospective.SceneId]=new GraphEditorWindow.GraphTab(prospective,source,chosen.Draft,chosen.Baseline,chosen.Entry);
+        var graph=new GraphEditorWindow(project,prospective,source,catalog,allowSceneSwitch:false,session:session);
+        if(await graph.ShowDialog<bool>(this))SetStatus(ProjectItems.L("Скорость экипировки изменена.","Equipment speed updated."));
+        else if(staged)SetStatus(EditorLocalization.Get("PresetGuidedGraphPending"));
+        RefreshOwnedParameters();
     }
 }
