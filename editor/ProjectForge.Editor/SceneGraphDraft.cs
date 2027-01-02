@@ -755,6 +755,16 @@ internal sealed partial class SceneGraphDraft
     {
         if(!Document.Variables.Any(v=>v.Id==variable)||!(IsInteger(type)||type==GraphNodeTypes.MessageInt))
             throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+        var step=PrepareStep(type,position,output,new StepValues("",variable,value,operand));
+        return ApplyStep(step);
+    }
+
+    internal sealed record StepValues(string Text, Guid? Reference, int Value, Guid? Operand=null, bool Repeat=true, bool Visible=true);
+    internal sealed record PreparedStep(GraphDocument Original,GraphDocument Result,Guid Id);
+
+    // Keep creation, automatic counter creation, wiring and property validation outside live history.
+    internal PreparedStep PrepareStep(string type,GraphPosition position,(Guid Id,string Port)? output,StepValues values)
+    {
         var next=CreateIsolatedDraft();
         Guid id;
         if(output is { } source)
@@ -764,10 +774,26 @@ internal sealed partial class SceneGraphDraft
                 next.AppendOnOutput(source.Id,source.Port,type,position.X,position.Y);
         }
         else id=next.AddNode(type,position.X,position.Y);
-        next.SetProperties(id,"",variable,value,operandVariable:operand);
-        Change(next.Document);
-        return id;
+        var reference=values.Reference;
+        if(reference is null&&(IsInteger(type)||type==GraphNodeTypes.MessageInt))
+            reference=ReadId(next.Find(id)!,"variable_id");
+        next.SetProperties(id,values.Text,reference,values.Value,repeat:values.Repeat,
+            operandVariable:values.Operand,visible:values.Visible);
+        return new PreparedStep(Document,next.Document,id);
     }
+
+    // Reject a preview if anything changed while its picker was closing.
+    internal Guid ApplyStep(PreparedStep step)
+    {
+        if(!ReferenceEquals(Document,step.Original))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphQuickAddStale"));
+        Change(step.Result);
+        return step.Id;
+    }
+
+    internal string[] QuickKeys(string type)=>FreeInputKeys(null,type).ToArray();
+    internal bool IsQuickTarget(Guid id)=>_sceneEntities.Contains(id);
+
 
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
     internal bool CanAppendOnOutput(Guid source,string port,string type)
