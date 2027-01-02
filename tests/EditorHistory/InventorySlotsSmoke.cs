@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
@@ -130,7 +131,22 @@ public partial class MainWindow
         if(Pick<TextBlock>(modal,"InventorySlotsPreviewStatus").Text?.Contains("65/100",StringComparison.Ordinal)!=true||
             !rehearsalCanvas.GetVisualDescendants().OfType<TextBlock>().Any(label=>label.Text=="Medkit × 2"))
             throw new Exception("Inventory interactive preview did not update health or count.");
-        await Task.Delay(100);CaptureTestWindow(modal,"inventory-item-slots");
+        await Task.Delay(100);
+        var previewFrame=Pick<Canvas>(modal,"InventorySlotsPreviewFrame");
+        void VerifyVisibleButtons()
+        {
+            foreach(var button in rehearsalCanvas.Children.OfType<Button>().Where(b=>b.IsVisible))
+            {
+                var origin=button.TranslatePoint(default,previewFrame);
+                if(origin is null||origin.Value.X<0||origin.Value.Y<0||origin.Value.X+button.Bounds.Width>previewFrame.Bounds.Width+.5||
+                    origin.Value.Y+button.Bounds.Height>previewFrame.Bounds.Height+.5)
+                    throw new Exception("Inventory rehearsal clipped a usable button.");
+            }
+        }
+        VerifyVisibleButtons();CaptureTestWindow(modal,"inventory-item-slots");
+        double originalWidth=modal.Width;modal.Width=modal.MinWidth;
+        await Task.Delay(150);VerifyVisibleButtons();modal.Width=originalWidth;
+        await Task.Delay(150);VerifyVisibleButtons();
         Click(Pick<Button>(modal,"InventorySlotsPreviewToggle"));
         if(rehearsalCanvas.Children.OfType<Button>().Any(b=>b.IsVisible))throw new Exception("Inventory rehearsal failed to close.");
         Click(Pick<Button>(modal,"InventorySlotsPreviewToggle"));

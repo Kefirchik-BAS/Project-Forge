@@ -39,7 +39,7 @@ internal sealed class InventorySlotsWindow:Window
         static ComboBox Pick(string name,object[] options,int selected=-1)=>new(){Name=name,ItemsSource=options,SelectedIndex=selected,HorizontalAlignment=HorizontalAlignment.Stretch};
         static TextBox Entry(string name,string text,int max)=>new(){Name=name,Text=text,MaxLength=max,MinHeight=32};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int value)?value:-1;
-        Name="InventorySlotsWindow";Title=L("InventorySlotsTitle");Width=1060;Height=740;MinWidth=740;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Name="InventorySlotsWindow";Title=L("InventorySlotsTitle");Width=1180;Height=740;MinWidth=740;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var hud=SceneHud.Read(scene);
         var known=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>new Choice(r.Key,
             r.Key+(r.InitialValue is int value?" · "+F("InventorySlotInitial",value):""))).OrderBy(r=>r.Value,StringComparer.Ordinal).ToArray();
@@ -91,16 +91,30 @@ internal sealed class InventorySlotsWindow:Window
         int Initial(string quantityKey)=>report.Rows.FirstOrDefault(r=>r.Key==quantityKey)?.InitialValue??0;
         var preview=new HudPreviewCanvas{Name="InventorySlotsPreviewCanvas",ReadImage=path=>iconReviews.TryGetValue(path,out var task)&&task.IsCompletedSuccessfully?task.Result?.Preview:null,ReadValue=b=>b.Source==ProjectForge.GameUI.HudValueSource.SessionInt&&b.SessionKey is string quantityKey?
             rehearsal?.ReadQuantity(quantityKey)??Initial(quantityKey):null};
-        // The fixed inventory occupies the central part of the authored 16:9 screen.
-        // Crop around that area at a larger scale so the real buttons remain usable in a narrow wizard.
-        var crop=new Canvas{ClipToBounds=true,Children={preview}};
-        crop.SizeChanged+=(_,_)=>
+        InventorySlotsPlan? candidate=null;
+        // Fit the actual authored inventory footprint, not an arbitrary zoom. All buttons, labels and
+        // icons must remain inside the rehearsal frame, including at the narrowest supported width.
+        var crop=new Canvas{Name="InventorySlotsPreviewFrame",ClipToBounds=true,Children={preview}};
+        void FitPreview()
         {
-            double width=Math.Max(1,Math.Min(crop.Bounds.Width*2.15,crop.Bounds.Height*3.1));
-            preview.Width=width;preview.Height=width*9/16;
-            Canvas.SetLeft(preview,(crop.Bounds.Width-preview.Width)/2);
-            Canvas.SetTop(preview,(crop.Bounds.Height-preview.Height)/2);
-        };
+            const double rw=ProjectForge.GameUI.HudLayout.ReferenceWidth,rh=ProjectForge.GameUI.HudLayout.ReferenceHeight;
+            double left=0,top=0,right=rw,bottom=rh;
+            if(candidate is {} plan)
+            {
+                var ids=plan.Elements.ToHashSet();
+                var placements=ProjectForge.GameUI.HudLayout.Arrange(plan.Hud,rw,rh).Where(p=>ids.Contains(p.Element.Id)).ToArray();
+                if(placements.Length>0)
+                {
+                    left=placements.Min(p=>p.X);top=placements.Min(p=>p.Y);
+                    right=placements.Max(p=>p.X+p.Width);bottom=placements.Max(p=>p.Y+p.Height);
+                }
+            }
+            double scale=Math.Max(1/rh,Math.Min(Math.Max(1,crop.Bounds.Width-20)/(right-left),Math.Max(1,crop.Bounds.Height-20)/(bottom-top)));
+            preview.Width=rw*scale;preview.Height=rh*scale;
+            Canvas.SetLeft(preview,(crop.Bounds.Width-(right-left)*scale)/2-left*scale);
+            Canvas.SetTop(preview,(crop.Bounds.Height-(bottom-top)*scale)/2-top*scale);
+        }
+        crop.SizeChanged+=(_,_)=>FitPreview();
         var frame=new Border{Background=Brush.Parse("#161F30"),ClipToBounds=true,Height=335,Child=crop};
         var detail=Caption("");detail.Name="InventorySlotsPreviewDetails";
         var status=Caption("");status.Name="InventorySlotsStatus";
@@ -131,7 +145,6 @@ internal sealed class InventorySlotsWindow:Window
                     (r.Icon.SelectedItem as Choice)?.Value??"",action,action==InventorySlotAction.None?0:Number(r.Cost),
                     action==InventorySlotAction.Heal?Number(r.Healing):0);
             }).ToArray());
-        InventorySlotsPlan? candidate=null;
         // The rehearsal is recreated only on explicit request; form edits always discard it.
         void ShowRehearsal()
         {
@@ -220,7 +233,7 @@ internal sealed class InventorySlotsWindow:Window
                 known.Length<2?L("InventorySlotsNeedsKeys"):assets.Length==0?L("InventorySlotsNeedsIcons"):L("InventorySlotsUnavailable");
             var selected=candidate?.Elements.ToHashSet()??[];
             preview.IsElementVisible=id=>selected.Contains(id);
-            preview.SetDocument(candidate?.Hud??hud);preview.RefreshVisibility();
+            preview.SetDocument(candidate?.Hud??hud);FitPreview();preview.RefreshVisibility();
             detail.Text=candidate is null?"":string.Join("\n",values.Slots.Select(s=>s.Description));
         }
         Closed+=(_,_)=>
