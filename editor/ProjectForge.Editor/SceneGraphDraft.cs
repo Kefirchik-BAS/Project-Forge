@@ -828,7 +828,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Checks and replaces the editable properties of one supported node.</summary>
-    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null, Guid? animationMarkerId = null, string? sessionOperation = null,Guid? watchVariable=null,int watchDirection=0,int? watchThreshold=null)
+    internal void SetProperties(Guid id, string text, Guid? reference, int value, bool repeat = true, Guid? operandVariable = null, bool visible = true, bool loopAudio = false, Guid? animationClipId = null, int secondaryValue = 0, Guid? otherEntity = null, int areaHalfWidth = 0, int areaHalfHeight = 0, int jointHertzTenths = 40, int jointDampingPercent = 70, bool jointCollideConnected = false, Guid? secondaryOperandVariable = null, int tertiaryValue = 0, Guid? tertiaryOperandVariable = null, Guid? animationMarkerId = null, string? sessionOperation = null,Guid? watchVariable=null,int watchDirection=0,int? watchThreshold=null,bool rayCoincidentClear=false)
     {
         var node = Find(id) ?? throw new InvalidOperationException();
         if(node.NodeTypeId==GraphNodeTypes.UserEvent){RenameUserEvent(id,text);return;}
@@ -994,6 +994,8 @@ internal sealed partial class SceneGraphDraft
             properties["layer"] = JsonSerializer.SerializeToElement(value);
             properties["mask"] = JsonSerializer.SerializeToElement(secondaryValue);
             properties["include_sensors"] = JsonSerializer.SerializeToElement(visible);
+            if(rayCoincidentClear||node.Properties.ContainsKey("coincident_clear"))
+                properties["coincident_clear"]=JsonSerializer.SerializeToElement(true);
         }
         else if (node.NodeTypeId == GraphNodeTypes.BranchRay3D)
         {

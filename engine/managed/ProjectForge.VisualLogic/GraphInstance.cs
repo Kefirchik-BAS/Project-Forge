@@ -64,7 +64,11 @@ public interface IGraphTileRouteReader
 }
 
 /// <summary>Finite segment between the current world positions of two authored entities.</summary>
-public readonly record struct GraphRayQuery(Guid From, Guid To, int Layer, int Mask, bool IncludeSensors);
+public readonly record struct GraphRayQuery(Guid From, Guid To, int Layer, int Mask, bool IncludeSensors)
+{
+    /// <summary>For generated game NPC proximity checks, equal centers have no intervening segment.</summary>
+    public bool CoincidentClear { get; init; }
+}
 
 /// <summary>Optional host-only reader of actual native physics; no mutable engine access.</summary>
 public interface IGraphRayReader
@@ -923,7 +927,8 @@ public sealed class GraphInstance
                     case Op.BranchRay:
                     {
                         var query = new GraphRayQuery(instruction.Target, instruction.SecondaryTarget,
-                            instruction.Value, instruction.SecondaryValue, instruction.IncludeRaySensors);
+                            instruction.Value, instruction.SecondaryValue, instruction.IncludeRaySensors)
+                            { CoincidentClear=instruction.CoincidentClear };
                         if (game?.RayReader is not { } reader || !reader.TryReadRay(in query, out bool intersected))
                             throw new GraphDiagnosticException("GRAPH_PHYSICS", _graph.GraphId, instruction.Node, "2D segment query unavailable.");
                         index = intersected ? instruction.Next : instruction.FalseNext;

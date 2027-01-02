@@ -24,7 +24,11 @@ public partial class MainWindow
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
         var player=SceneBox2D.Write(Entity("Player",0),new SceneBox2D(20,20));
         var pickup=SceneBox2D.Write(ForgeSceneSprite2D.Write(Entity("Loot",100),InventoryTestAsset),new SceneBox2D(32,32,IsTrigger:true));
-        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,pickup]});
+        var npc=SceneNpcHealth2D.Write(new SceneDecorBehaviour("encounter",60,64,ApproachSpeed:90,
+            DetectionRadius:150,StopDistance:16).Write(ForgeSceneSprite2D.Write(Entity("Loot NPC",-800),InventoryTestAsset)),new SceneNpcHealth2D(10));
+        var crate=SceneBreakable2D.Write(SceneBox2D.Write(ForgeSceneSprite2D.Write(Entity("Loot crate",-1000),InventoryTestAsset),
+            new SceneBox2D(32,32)),new SceneBreakable2D(10));
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,pickup,npc,crate]});
         await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
         var before=MessageGraph("Loot prior");var saved=await ProjectService.SaveSceneGraphAsync(project,scene,before,null);
         var source=new SceneGraphSource(saved.Document,saved.Bytes);
@@ -101,6 +105,63 @@ public partial class MainWindow
             var snapshot=state.Inspect();_=live.Exit(pickup.Id);_=live.Enter(pickup.Id);
             if(!snapshot.SequenceEqual(state.Inspect()))throw new Exception("Expanded loot rerolled.");
         }
+        // A defeated NPC and a destroyed crate award from the same existing item store; no physical pickup is added.
+        var normalSource=new SceneGraphSource(authored,GraphJson.Serialize(authored));
+        var npcPlan=LootAuthoring.Create(scene,npc.Id,new LootSettings([new(one,2,1)]));
+        var npcDraft=LootAuthoring.Prepare(npcPlan,[scene],normalSource);
+        var npcSource=new SceneGraphSource(npcDraft.Draft.Document,GraphJson.Serialize(npcDraft.Draft.Document));
+        var cratePlan=LootAuthoring.Create(scene,crate.Id,new LootSettings([new(two,3,1)]));
+        var crateDraft=LootAuthoring.Prepare(cratePlan,[scene],npcSource);
+        var defeatGraph=crateDraft.Draft.Document;
+        LootAuthoring.RequireActions(defeatGraph,npcPlan);LootAuthoring.RequireActions(defeatGraph,cratePlan);
+        if(!npcPlan.AfterDefeat||!cratePlan.AfterDefeat||SceneBox2D.Read(npc) is not null||SceneBox2D.Read(crate) is not {IsTrigger:false})
+            throw new Exception("Defeat loot replaced scene physical properties.");
+        var npcShape=LootEdit.Recognize(scene,defeatGraph,npc.Id,[one,two])??throw new Exception("Defeat loot table not editable.");
+        var npcEdited=LootEdit.Apply(npcShape,new LootSettings([new(one,1,1)]),[scene],[one,two]);
+        if(!npcEdited.Expected.Nodes.Select(n=>n.Id).SequenceEqual(defeatGraph.Nodes.Select(n=>n.Id))||
+           !npcEdited.Expected.Connections.SequenceEqual(defeatGraph.Connections))
+            throw new Exception("Defeat loot edit changed identities.");
+        var compiledDefeats=npcEdited.Draft.Compile();
+        string npcFlag=CollectibleScriptSettings.FlagKey(npc.Id),crateFlag=CollectibleScriptSettings.FlagKey(crate.Id);
+        GraphSessionState pending;
+        void RequireNative(bool valid,string reason){if(!valid)throw new Exception(reason);}
+        using(var defeats=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:GraphSessionState.FromValues([new(a,6),new(b,0)]),sceneId:scene.SceneId))
+        {
+            defeats.SetPaused(true);
+            for(int i=0;i<62;i++)defeats.Step();
+            RequireNative(defeats.SessionState.Read(npcFlag)==0&&defeats.SessionState.Read(crateFlag)==0&&
+                defeats.SessionState.Read(a)==6&&defeats.SessionState.Read(b)==0,"Live objects produced a defeat reward.");
+            defeats.SessionState.TryWrite(SceneNpcHealth2D.DamageKey(npc.Id),10);
+            for(int i=0;i<62;i++)defeats.Step();
+            RequireNative(defeats.SessionState.Read(SceneNpcHealth2D.LatchKey(npc.Id))==1&&
+                !defeats.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible&&defeats.SessionState.Read(npcFlag)==0&&
+                defeats.SessionState.Read(a)==6,"Full inventory lost pending defeat reward.");
+            pending=defeats.SessionState.Clone();
+        }
+        GraphSessionState collected;
+        using(var defeats=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:pending,sceneId:scene.SceneId))
+        {
+            defeats.SetPaused(true);for(int i=0;i<62;i++)defeats.Step();
+            RequireNative(defeats.SessionState.Read(npcFlag)==0&&defeats.SessionState.Read(a)==6,"A loaded pending reward overfilled inventory.");
+            defeats.SessionState.TryWrite(a,0);
+            for(int i=0;i<122;i++)defeats.Step();
+            RequireNative(defeats.SessionState.Read(npcFlag)==1&&defeats.SessionState.Read(a)==1&&
+                !defeats.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible,"Pending NPC loot did not grant exactly once after space freed.");
+            defeats.SessionState.TryWrite(SceneBreakable2D.DamageKey(crate.Id),10);
+            for(int i=0;i<122;i++)defeats.Step();
+            RequireNative(defeats.SessionState.Read(crateFlag)==1&&defeats.SessionState.Read(b)==3&&
+                defeats.SessionState.Read(SceneBreakable2D.LatchKey(crate.Id))==1,"Actual destroyed crate failed one-time award.");
+            collected=defeats.SessionState.Clone();
+        }
+        using(var restored=EngineRuntimeService.StartScene(directory,scene.Entities,player,80,"WASD",graph:compiledDefeats,
+            session:collected,sceneId:scene.SceneId))
+        {
+            restored.SetPaused(true);for(int i=0;i<122;i++)restored.Step();
+            RequireNative(restored.SessionState.Read(a)==1&&restored.SessionState.Read(b)==3&&
+                restored.SessionState.Read(npcFlag)==1&&restored.SessionState.Read(crateFlag)==1,"Reload duplicated defeat rewards.");
+        }
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
         await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(pickup.Id);
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
@@ -162,10 +223,30 @@ public partial class MainWindow
         var currentShape=LootEdit.Recognize(reopened,afterEdit.Document,pickup.Id,[one,two,..extras])??throw new Exception("Saved loot edit did not reopen.");
         if(!currentShape.Settings.Offers.SequenceEqual(expanded.Offers)||currentShape.Settings.EmptyWeight!=60)
             throw new Exception("Saved loot edit did not preserve actual weights.");
-        using var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
-            graph:published.Compiled,session:ForgeSessionDefaults.CreateSession(project));
-        world.SetPreviewFocus(true);world.SetPaused(true);world.SetMovementKey(3,true);for(int i=0;i<180&&world.SessionState.Read(flag)==0;i++)world.Step();world.SetMovementKey(3,false);
-        if(world.SessionState.Read(flag)!=1||!OneOrEmpty(world.SessionState))
-            throw new Exception("Native pickup did not grant one selected outcome.");
+        using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
+            graph:published.Compiled,session:ForgeSessionDefaults.CreateSession(project)))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);world.SetMovementKey(3,true);for(int i=0;i<180&&world.SessionState.Read(flag)==0;i++)world.Step();world.SetMovementKey(3,false);
+            if(world.SessionState.Read(flag)!=1||!OneOrEmpty(world.SessionState))
+                throw new Exception("Native pickup did not grant one selected outcome.");
+        }
+        // Open the same production wizard from the actual health-enabled object and confirm graph-only changes.
+        await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(npc.Id);
+        InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==npc.Id)).Single(m=>m.Name=="InspectorLogicLoot")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<LootWindow>().Any(w=>w.IsVisible),"Defeat loot authoring did not open.");
+        window=OwnedWindows.OfType<LootWindow>().Single(w=>w.IsVisible);
+        Pick<ComboBox>(window,"LootCount").SelectedItem=1;Select("LootItem0","Gem");
+        var defeatApply=Pick<Button>(window,"LootCreate");await Until(()=>defeatApply.IsEnabled,"Defeat table unavailable.");
+        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"loot-authoring");
+        Press(defeatApply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Defeat loot graph draft missing.");
+        graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Defeat loot save failed.");
+        reopened=await _projectService.LoadMainSceneAsync(project);
+        var actualDefeat=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Defeat loot graph missing.");
+        if(LootEdit.Recognize(reopened,actualDefeat.Document,npc.Id,[one,two,..extras])?.Plan.AfterDefeat!=true||
+            SceneNpcHealth2D.Read(reopened.Entities.Single(e=>e.Id==npc.Id))!=new SceneNpcHealth2D(10)||
+            SceneBox2D.Read(reopened.Entities.Single(e=>e.Id==npc.Id)) is not null)
+            throw new Exception("Defeat loot authoring lost health component or added collider.");
     }
 }

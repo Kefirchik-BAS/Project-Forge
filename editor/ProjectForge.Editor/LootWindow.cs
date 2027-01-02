@@ -12,14 +12,14 @@ internal sealed class LootWindow:Window
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
     private sealed record Row(Border Card,ComboBox Item,TextBox Amount,TextBox Weight,Image Icon,TextBlock Summary);
     internal LootWindow(string name,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
-        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<LootSettings> validate,LootSettings? existing=null)
+        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<LootSettings> validate,LootSettings? existing=null,bool afterDefeat=false)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
         static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture,out int value)?value:0;
-        Title=(existing is null?L("Случайная добыча","Random loot"):L("Изменить таблицу добычи","Edit loot table"))+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
+        Title=(existing is null?(afterDefeat?L("Награда за поражение / разрушение","Defeat / destruction reward"):L("Случайная добыча","Random loot")):L("Изменить таблицу добычи","Edit loot table"))+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
         var count=new ComboBox{Name="LootCount",ItemsSource=Enumerable.Range(1,Math.Min(LootSettings.MaximumOffers,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -143,11 +143,14 @@ internal sealed class LootWindow:Window
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
         var body=new StackPanel{Spacing=10,Children={
-            Text(existing is null?L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%."):
+            Text(existing is null?(afterDefeat?L("После поражения NPC или разрушения объекта один случайный вариант будет выдан прямо в инвентарь. Веса 70 и 30 дают 70% и 30%.","After NPC defeat or object destruction one random outcome goes directly into inventory. Weights 70 and 30 give 70% and 30%."):
+                L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%.")):
                 L("Измените вес и количество существующих вариантов. Уже полученная добыча повторно не разыгрывается.",
                     "Edit the weight and amount of existing outcomes. Previously collected loot will not be drawn again.")),
             Field(L("Число вариантов предметов","Number of item outcomes"),count),empty,Field(L("Вес пустого результата","Empty result weight"),emptyWeight),emptySummary,cards,
-            Text(L("Для честного розыгрыша необходимо свободное место для каждого возможного результата. Если места нет, объект останется и награда не будет потрачена. После успешного подбора объект скрывается, факт подбора сохраняется контрольной точкой.","Every possible outcome must fit before the draw. If there is no space, the pickup remains and no reward is consumed. After success the pickup is hidden and the checkpoint preserves its collected flag."))
+            Text(afterDefeat?L("Место проверяется для всех возможных результатов. При полной сумке награда ожидает освобождения места в этой сцене, в том числе после загрузки. Ничего не разыгрывается заранее; после выдачи второй награды не будет. Состояние поражения и коллизия объекта не меняются этим мастером.",
+                "Every possible outcome must fit before the draw. If full, the reward waits for space in this scene, including after loading. No premature draw or repeat reward. This wizard does not change defeat state or object collision."):
+                L("Для честного розыгрыша необходимо свободное место для каждого возможного результата. Если места нет, объект останется и награда не будет потрачена. После успешного подбора объект скрывается, факт подбора сохраняется контрольной точкой.","Every possible outcome must fit before the draw. If there is no space, the pickup remains and no reward is consumed. After success the pickup is hidden and the checkpoint preserves its collected flag."))
         }};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
         var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8};

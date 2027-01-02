@@ -426,7 +426,10 @@ public static class GraphNodeTypes
 }
 
 internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, CommandSessionInt, BranchSessionInt, SendBehaviourInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText, SetHudButtonText, SetHudButtonEnabled, RandomInt, BranchDistance2D, EmitUserEvent }
-internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
+internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null)
+{
+    internal bool CoincidentClear { get; init; }
+}
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction, int Threshold, string? WatchKey = null);
 
 /// <summary>Pair identity: unordered solid or 3D sensor, directed 2D sensor/visitor.</summary>
@@ -775,7 +778,7 @@ public static class GraphCompiler
             int slot = -1, value = 0, operandSlot = -1, secondaryValue = 0, areaHalfWidth = 0, areaHalfHeight = 0, secondaryOperandSlot = -1, tertiaryValue = 0, tertiaryOperandSlot = -1;
             string? message = null;
             Guid target = Guid.Empty, secondaryTarget = Guid.Empty;
-            bool loopAudio = false, raySensors = false;
+            bool loopAudio = false, raySensors = false, coincidentClear=false;
             GraphJointCreation? jointCreation = null;
             FunctionCallBindings? functionBindings=null;
             if (op == Op.CallFunction)
@@ -849,7 +852,9 @@ public static class GraphCompiler
             }
             else if (op == Op.BranchRay)
             {
-                Exact(node, "entity_id", "other_entity_id", "layer", "mask", "include_sensors");
+                coincidentClear=node.Properties.ContainsKey("coincident_clear");
+                if(coincidentClear)Exact(node,"entity_id","other_entity_id","layer","mask","include_sensors","coincident_clear");
+                else Exact(node,"entity_id","other_entity_id","layer","mask","include_sensors");
                 target = Identity(node, "entity_id");
                 secondaryTarget = Identity(node, "other_entity_id");
                 if (target == secondaryTarget || (sceneEntities is not null &&
@@ -862,6 +867,9 @@ public static class GraphCompiler
                     sensors.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid 2D ray filter.");
                 raySensors = sensors.GetBoolean();
+                if(coincidentClear&&(node.Properties["coincident_clear"].ValueKind!=JsonValueKind.True||raySensors||secondaryValue==0||
+                    dynamicBodies is not null&&!dynamicBodies.Contains(target)||solidBodies is not null&&solidBodies.Contains(secondaryTarget)))
+                    throw Error("GRAPH_REFERENCE",node.Id,"NPC contact obstruction checks require a dynamic origin, non-solid destination, nonzero mask and no sensors.");
             }
             else if (op == Op.BranchRay3D)
             {
@@ -1529,7 +1537,7 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Event trigger is missing from this scene.");
             }
             else Exact(node);
-            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue, tertiaryOperandSlot, functionBindings);
+            instructions[i] = new(node.Id, op, next, other, slot, value, message, target, operandSlot, loopAudio, secondaryTarget, secondaryValue, raySensors, areaHalfWidth, areaHalfHeight, jointCreation, secondaryOperandSlot, tertiaryValue, tertiaryOperandSlot, functionBindings){CoincidentClear=coincidentClear};
         }
 
         var audio = instructions.Where(i => i.Code is Op.PlayAudio or Op.StopAudio or Op.SetAudioVolume)

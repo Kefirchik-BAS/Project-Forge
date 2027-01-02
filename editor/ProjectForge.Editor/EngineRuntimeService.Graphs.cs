@@ -137,6 +137,20 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         var b = a;
         if (ForgeNative.GetEntityTransform2D(_engine, _world, from, ref a) != 0 ||
             ForgeNative.GetEntityTransform2D(_engine, _world, to, ref b) != 0) return false;
+        if(query.CoincidentClear)
+        {
+            if(!double.IsFinite(a.PositionX)||!double.IsFinite(a.PositionY)||!double.IsFinite(b.PositionX)||!double.IsFinite(b.PositionY))return false;
+            if(a.PositionX==b.PositionX&&a.PositionY==b.PositionY)return true;
+            // The dynamic player's live native pose has already passed through solver floats;
+            // two authored coincident centres can differ in double precision after that round trip.
+            float ax=(float)(a.PositionX/UnitsPerMetre),ay=(float)(a.PositionY/UnitsPerMetre);
+            float bx=(float)(b.PositionX/UnitsPerMetre),by=(float)(b.PositionY/UnitsPerMetre);
+            if(!float.IsFinite(ax)||!float.IsFinite(ay)||!float.IsFinite(bx)||!float.IsFinite(by))return false;
+            if(ax==bx&&ay==by)return true; // same representable solver position has no segment
+            // A distinct but unresolvable segment is conservatively obstructed.
+            float dx=bx-ax,dy=by-ay;
+            if(MathF.Sqrt(dx*dx+dy*dy)<.000101f){hit=true;return true;}
+        }
         var ray = new ProjectForge.GameSdk.Raycast2DQuery(a.PositionX, a.PositionY,
             b.PositionX, b.PositionY, query.Layer, query.Mask, query.IncludeSensors);
         if (!TryReadPhysicsRay(in ray, from, out var result)) return false;

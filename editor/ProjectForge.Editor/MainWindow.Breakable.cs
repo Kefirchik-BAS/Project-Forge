@@ -36,8 +36,7 @@ public partial class MainWindow
                 reason=L("Сначала удалите действие создания физического соединения с этим объектом.",
                     "Remove the graph action creating a physical joint to this object first.");
             bool HasReaction(ProjectForge.VisualLogic.GraphDocument? graph)=>graph?.Nodes.Any(n=>
-                n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.SessionIntChanged&&
-                SceneGraphDraft.ReadValue(n,"key")==SceneBreakable2D.LatchKey(entity.Id))==true;
+                n.Properties.ContainsKey("key")&&SceneGraphDraft.ReadValue(n,"key")==SceneBreakable2D.LatchKey(entity.Id))==true;
             var edit=await new BreakableWindow(entity,reason,HasReaction(source?.Document)).ShowDialog<BreakableEdit?>(this);
             if(edit is null||!Current())return;
             showDestroyedEvent=edit.OpenDestroyedEvent;
@@ -46,7 +45,7 @@ public partial class MainWindow
             await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
             var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
             if(!Current()||latest?.Digest!=source?.Digest)throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
-            if(!edit.Settings.HasValue&&HasReaction(latest?.Document))throw new InvalidOperationException(L("Сначала удалите событие разрушения в графе.","Remove the destruction event from the graph first."));
+            if(!edit.Settings.HasValue&&HasReaction(latest?.Document))throw new InvalidOperationException(L("Сначала удалите зависимую логику разрушения в графе.","Remove dependent destruction logic from the graph first."));
             if(edit.Settings.HasValue&&(!SceneBreakable2D.CanAttach(scene,entity)||SceneBreakable2D.HasGraphJointReference(latest?.Document,entity.Id)))
                 throw new InvalidOperationException(L("Объект больше не подходит для разрушения.","Object is no longer eligible for breakage."));
             var replacement=SceneBreakable2D.Write(entity,edit.Settings);

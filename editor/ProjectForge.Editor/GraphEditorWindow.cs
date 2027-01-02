@@ -2561,6 +2561,18 @@ internal sealed partial class GraphEditorWindow : Window
                 _inspector.Children.Add(Label(T("GraphRayLayer"))); _inspector.Children.Add(number);
                 _inspector.Children.Add(Label(T("GraphRayMask"))); _inspector.Children.Add(secondaryNumber);
                 _inspector.Children.Add(CreateLayerMaskPicker(secondaryNumber));
+                if(node.Properties.ContainsKey("coincident_clear"))
+                {
+                    reference.IsEnabled=false; other.IsEnabled=false;visualFlag.IsEnabled=false;
+                    _inspector.Children.Add(Label(ProjectItems.L("Проверка преград контакта: слой и маска должны совпадать с параметрами игрока; зоны не учитываются.","Contact obstacle check: layer and mask must match the player's collision filter; no sensors.")));
+                    if(ScenePlayer.Read(_scene).Id is Guid actor&&EncounterContactSettings.ObstacleFilter(_scene,actor) is {} filter)
+                    {
+                        var layerField=number;var maskField=secondaryNumber;
+                        var sync=new Button{Name="NpcContactRayUsePlayerFilter",Content=ProjectItems.L("Взять слой и маску игрока","Use player layer and mask")};
+                        sync.Click+=(_,_)=>{layerField.Text=filter.Layer.ToString(System.Globalization.CultureInfo.InvariantCulture);maskField.Text=filter.CollidesWith.ToString(System.Globalization.CultureInfo.InvariantCulture);};
+                        _inspector.Children.Add(sync);
+                    }
+                }
                 _inspector.Children.Add(visualFlag);
                 _inspector.Children.Add(Label(T("GraphRayHelp")));
                 var preview = new Canvas { Name = "RayGeometryPreview", Width = 225, Height = 150,
@@ -3249,6 +3261,7 @@ internal sealed partial class GraphEditorWindow : Window
     {
         TryEdit(() =>
         {
+            EncounterContactSettings.ValidateObstacleGuards(_scene,_draft.Document);
             var compiled = _draft.Compile();
             ProjectAudioAssets.ValidateGraphClips(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(_project.ProjectFilePath))!, compiled,
                 SceneMaterials.AudioVoices(_scene.Entities, _project.Materials, compiled).Values.Select(v => v.AssetPath));

@@ -20,11 +20,14 @@ internal sealed class EncounterContactWindow:Window
         var movement=SceneDecorBehaviour.Read(npc)??throw EncounterContactSettings.Unavailable();
         var player=scene.Entities.Single(e=>e.Id==ScenePlayer.Read(scene).Id);
         int minimum=Math.Max(1,(int)Math.Ceiling(movement.StopDistance)),maximum=(int)Math.Floor(movement.DetectionRadius);
-        Title=L("Игровой контакт NPC","NPC gameplay contact");Name="EncounterContactWindow";Width=600;Height=520;MinWidth=480;MinHeight=420;
+        Title=L("Игровой контакт NPC","NPC gameplay contact");Name="EncounterContactWindow";Width=600;Height=630;MinWidth=480;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var radius=Entry("EncounterContactRadius",Math.Min(maximum,minimum+6).ToString(CultureInfo.InvariantCulture));
         var interval=Entry("EncounterContactInterval","1");
         var damage=Entry("EncounterContactDamage","10");
+        var filter=EncounterContactSettings.ObstacleFilter(scene,player.Id);
+        var obstacles=new CheckBox{Name="EncounterContactObstacles",Content=L("Не применять контакт через физические преграды","Block contact through physical obstacles"),IsChecked=false,IsEnabled=filter.HasValue};
+        var obstacleHint=Text(filter is {} f?L("Луч: от центра игрока к NPC, без зон; только тела, с которыми сталкивается игрок. Слой ","Segment: player centre to NPC, no sensors; bodies matching player collision filter. Layer ")+f.Layer+L(", маска ",", mask ")+f.CollidesWith:L("Для проверки преград нужен динамический сплошной коллайдер игрока с ненулевой маской столкновений. Старый режим расстояния доступен всегда.","Obstacle checks require a dynamic solid player collider with a nonzero collision mask. Distance-only mode is still available."));
         var preview=Text("");preview.Name="EncounterContactPreview";
         var status=Text("");status.Name="EncounterContactStatus";
         var apply=new Button{Name="EncounterContactCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -35,27 +38,27 @@ internal sealed class EncounterContactWindow:Window
             if(!double.TryParse(raw,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out double seconds)&&
                 !double.TryParse(raw,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out seconds))return null;
             if(!double.IsFinite(seconds)||seconds<.2||seconds>10)return null;
-            var s=new EncounterContactSettings(npc.Id,player.Id,Int(radius),(int)Math.Round(seconds*60),Int(damage),movement.ActivationKey,movement.StateKey);
+            var s=new EncounterContactSettings(npc.Id,player.Id,Int(radius),(int)Math.Round(seconds*60),Int(damage),movement.ActivationKey,movement.StateKey,obstacles.IsChecked==true);
             return s.SourcesAvailable(scene,source)?s:null;
         }
         void Refresh()
         {
             var s=Settings();apply.IsEnabled=s is not null;
             status.Text=s is null?L("Проверьте радиус, интервал, урон и состояние NPC.","Check radius, interval, damage and NPC state."):
-                L("Готово. Урон только при фактической близости.","Ready. Damage only within actual distance.");
+                s.CheckObstacles?L("Готово. Учитываются близость и физические преграды.","Ready. Distance and physical obstacles are checked."):L("Готово. Урон только при фактической близости.","Ready. Damage only within actual distance.");
             preview.Text=s is null?"":L("Радиус: ","Radius: ")+s.Radius+" · "+L("Интервал: ","Interval: ")+(s.IntervalTicks/60d).ToString("0.##",CultureInfo.CurrentCulture)+
-                L(" с · Здоровье игрока −"," s · Player health −")+s.Damage;
+                L(" с · Здоровье игрока −"," s · Player health −")+s.Damage+(s.CheckObstacles?L(" · Преграды учитываются"," · Obstacles checked"):L(" · Только расстояние"," · Distance only"));
         }
         foreach(var box in new[]{radius,interval,damage})box.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
+        obstacles.PropertyChanged+=(_,e)=>{if(e.Property==CheckBox.IsCheckedProperty)Refresh();};
         apply.Click+=(_,_)=>{try{if(Settings() is {} s){validate(s);Close(s);}}catch(Exception error){status.Text=error.Message;}};
         var content=new StackPanel{Spacing=9,Children={new TextBlock{Text=npc.Name+" → "+player.Name,FontWeight=FontWeight.Bold},
             Text(L("Настраиваемая игровая реакция на приближение: при проверке расстояния от центра NPC до центра игрока уменьшается здоровье. Игровая пауза останавливает таймер.",
                 "Configurable game response to proximity: on each distance check from the NPC centre to the player centre, health decreases. Pausing stops the timer.")),
             Field(L("Радиус, от ","Radius, from ")+minimum+L(" до "," to ")+maximum,radius),
             Field(L("Интервал проверки, 0,2–10 секунд","Check interval, 0.2–10 seconds"),interval),
-            Field(L("Здоровье за контакт, 1–100","Health per contact, 1–100"),damage),StudioAssetCatalog.Surface(preview),
-            Text(L("Это проверка расстояния, а не физическое столкновение. Стены и обзор не учитываются. При новом запуске интервал отсчитывается заново.",
-                "This checks distance, not physical collision. Walls and visibility are not checked. On a new game load, the interval starts again.")),
+            Field(L("Здоровье за контакт, 1–100","Health per contact, 1–100"),damage),obstacles,obstacleHint,StudioAssetCatalog.Surface(preview),
+            Text(L("Без опции преград учитывается только расстояние. Проверка преград не меняет движение NPC. После загрузки интервал начинается заново.","Without obstacle checking only distance matters. Checking obstacles does not change NPC movement. The interval restarts on load.")),
             Text(movement.ActivationKey.Length>0?L("Активность: ","Activation: ")+movement.ActivationKey:L("Активность: всегда включено","Activation: always enabled")),
             Text(movement.StateKey.Length>0?L("Дополнительное условие: NPC приближается (","Extra condition: NPC is approaching (")+movement.StateKey+" = 1)":L("Условие: фактическая близость","Condition: actual proximity"))}};
         var grid=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8,Children={new ScrollViewer{Content=content}}};

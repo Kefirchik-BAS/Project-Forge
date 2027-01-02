@@ -19,21 +19,34 @@ internal sealed record LootSettings(LootOffer[] Offers,int EmptyWeight=0)
     internal bool SourcesAvailable(ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)=>
         IsValid&&!report.Incomplete&&Offers.All(o=>items.Contains(o.Item)&&report.Rows.Any(row=>row.Key==o.Item.QuantityKey));
 }
-internal sealed record LootPlan(ForgeSceneManifest Scene,Guid Owner,LootSettings Settings);
+/// <summary>Ordinary pickup or an automatic one-time reward following a persisted defeat/destruction.</summary>
+internal sealed record LootPlan(ForgeSceneManifest Scene,Guid Owner,LootSettings Settings,bool AfterDefeat=false);
 
 internal static class LootAuthoring
 {
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
     internal static string L(string ru,string en)=>ProjectItems.L(ru,en);
-    internal static InvalidOperationException Unavailable()=>new(L("Случайная награда недоступна: нужен обычный предмет-триггер без другого события сбора и корректные варианты.",
-        "Random loot unavailable: use an ordinary collectible trigger without an existing collection event and valid offers."));
+    internal static InvalidOperationException Unavailable()=>new(L("Случайная награда недоступна: нужен свободный предмет-триггер или объект с настроенным здоровьем/прочностью и корректные варианты.",
+        "Random loot unavailable: use an unused pickup trigger or an object with configured health/durability and valid offers."));
+    internal static bool IsDefeatSource(ForgeSceneEntity entity)=>entity.Enabled&&
+        (SceneNpcHealth2D.Read(entity).HasValue||SceneBreakable2D.Read(entity).HasValue);
+    internal static bool HasFlagReference(GraphDocument? graph,Guid owner)=>graph?.Nodes.Any(n=>
+        n.Properties.ContainsKey("key")&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(owner))==true;
+    // Spread multiple object rewards across ticks. Retrying is bounded to roughly once per second.
+    internal static int DefeatInterval(Guid owner)=>31+owner.ToByteArray()[0]%30;
     internal static string CapacityMessage=>L("Освободите место для любого возможного предмета.","Make room for every possible item first.");
     internal static LootPlan Create(ForgeSceneManifest scene,Guid owner,LootSettings settings)
     {
         if(!settings.IsValid||ScenePlayer.Read(scene).Id is not Guid player||player==owner||
-            scene.Entities.SingleOrDefault(e=>e.Id==owner&&e.Enabled) is not {} entity||
-            !CollectibleScriptSettings.SupportsEntity(entity)||entity.PrefabInstance is not null||
-            !ProjectService.GraphColliderTargets(scene).Triggers.Contains(owner))throw Unavailable();
+            scene.Entities.SingleOrDefault(e=>e.Id==owner&&e.Enabled) is not {} entity||entity.PrefabInstance is not null)
+            throw Unavailable();
+        if(IsDefeatSource(entity))
+        {
+            if(!ProjectService.GraphDestructionTargets(scene).Contains(owner))throw Unavailable();
+            return new(scene,owner,settings,true);
+        }
+        if(!CollectibleScriptSettings.SupportsEntity(entity)||!ProjectService.GraphColliderTargets(scene).Triggers.Contains(owner))
+            throw Unavailable();
         return new(scene,owner,settings);
     }
     internal static Prepared Prepare(LootPlan plan,ForgeSceneManifest[] catalog,SceneGraphSource? source)
@@ -51,6 +64,7 @@ internal static class LootAuthoring
             new SceneGraphDraft(source.Document,colliders.Triggers,targets,entities,buttons,hud,animation.Animations,
                 animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
                 animation.Markers,texts,behaviours,nativeSensors:colliders.NativeSensors);
+        draft.SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         var baseline=draft.Document;Guid entry=draft.InsertLoot(plan);
         _=draft.Compile();return new(draft,baseline,entry);
     }
@@ -58,6 +72,14 @@ internal static class LootAuthoring
     /// <summary>Guard Save Together against undoing the loot route while retaining its newly authored object.</summary>
     internal static void RequireActions(GraphDocument document,LootPlan plan)
     {
+        // The defeat version must retain its exact private latch, periodic retry and one-draw structure.
+        if(plan.AfterDefeat)
+        {
+            var recognized=LootEdit.Recognize(plan.Scene,document,plan.Owner,plan.Settings.Offers.Select(o=>o.Item).ToArray());
+            if(recognized is null||!recognized.Plan.AfterDefeat||recognized.Settings.EmptyWeight!=plan.Settings.EmptyWeight||
+                !recognized.Settings.Offers.SequenceEqual(plan.Settings.Offers))throw Unavailable();
+            return;
+        }
         string flag=CollectibleScriptSettings.FlagKey(plan.Owner);
         var enter=document.Nodes.SingleOrDefault(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==plan.Owner);
         var start=document.Nodes.SingleOrDefault(n=>n.NodeTypeId==GraphNodeTypes.Start);

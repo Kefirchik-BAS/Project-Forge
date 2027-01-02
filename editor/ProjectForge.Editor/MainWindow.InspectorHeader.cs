@@ -164,9 +164,11 @@ public partial class MainWindow
                 await OpenObjectShopAsync(scene,entity);
             };
             items.Add(shop);
-            if(CollectibleScriptSettings.SupportsEntity(entity,true)&&!SceneTriggerZone2D.Read(entity).HasValue)
+            bool defeatLoot=LootAuthoring.IsDefeatSource(entity);
+            if(defeatLoot||CollectibleScriptSettings.SupportsEntity(entity,true)&&!SceneTriggerZone2D.Read(entity).HasValue)
             {
-                var loot=new MenuItem{Name="InspectorLogicLoot",Header=ProjectItems.L("Настроить случайную добычу…","Set up random loot…")};
+                var loot=new MenuItem{Name="InspectorLogicLoot",Header=defeatLoot?ProjectItems.L("Награда за поражение / разрушение…","Defeat / destruction reward…"):
+                    ProjectItems.L("Настроить случайную добычу…","Set up random loot…")};
                 loot.Click+=async(_,_)=>
                 {
                     if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
