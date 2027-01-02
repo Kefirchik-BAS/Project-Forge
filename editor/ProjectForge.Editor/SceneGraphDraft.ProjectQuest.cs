@@ -83,7 +83,7 @@ internal sealed partial class SceneGraphDraft
         }
         // Award only from exact pending state. Capacity failure leaves pending intact for explicit retry.
         Guid ready=Branch(settings.StateKey,"eq",settings.Pending,1);
-        Guid display=Call(render.Function,7);Chain(display,evaluate.Return);
+        Guid display=Call(render.Function,Math.Max(7,3+2*(settings.ItemRewards.Length+(settings.ExperienceKey is null?0:1)+(settings.ParameterRewardKey is null?0:1))));Chain(display,evaluate.Return);
         Link(ready,"false",display);
         // All selected reward bounds are checked before any write, even if only experience is granted.
         Guid checkTail=ready;string checkPort="true";
@@ -96,11 +96,15 @@ internal sealed partial class SceneGraphDraft
             checkTail=room;checkPort="true";
             rewards.Add((key,amount));
         }
-        if(settings.Reward is {} item)Reward(item.QuantityKey,settings.Capacity,settings.RewardAmount,2);
-        if(settings.ExperienceKey is string xp)Reward(xp,int.MaxValue,settings.ExperienceAmount,4);
+        foreach(var award in settings.ItemRewards)
+        {
+            Reward(award.Item.QuantityKey,award.Capacity,award.Amount,2+rewards.Count*2);
+        }
+        if(settings.ExperienceKey is string xp)Reward(xp,int.MaxValue,settings.ExperienceAmount,2+rewards.Count*2);
+        if(settings.ParameterRewardKey is string parameter)Reward(parameter,int.MaxValue,settings.ParameterRewardAmount,2+rewards.Count*2);
         row+=260;
         var grants=rewards.Select((reward,index)=>Shared(GraphNodeTypes.CommandSessionInt,reward.Key,"add",reward.Amount,2+index)).ToArray();
-        Guid finish=State(settings.Done,5);
+        Guid finish=State(settings.Done,2+grants.Length);
         var completion=grants.Append(finish).Append(display).ToArray();
         Link(checkTail,checkPort,completion[0]);Chain(completion);
         Chain(evaluate.Entry,route.Count>0?route[0].Match:ready);

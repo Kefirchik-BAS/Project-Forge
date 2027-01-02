@@ -12,21 +12,34 @@ internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItem
             GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
                 Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
 }
-internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition? Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0)
+/// <summary>One independently bounded item award; all quest awards are checked before any write.</summary>
+internal sealed record QuestItemReward(ForgeItemDefinition Item,int Amount)
+{
+    internal int Capacity=>Item.Capacity??int.MaxValue;
+    internal bool IsValid=>Item is {Valid:true}&&Amount is >=1 and <=1_000_000&&Amount<=Capacity;
+}
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition? Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0,QuestItemReward[]? AdditionalRewards=null,string? ParameterRewardKey=null,int ParameterRewardAmount=0)
 {
     internal const int MaximumGoals=8;
+    internal const int MaximumItemRewards=4;
     internal const int PositionCount=6;
     internal int Pending=>Goals.Length;
     internal int Done=>Goals.Length+1;
     internal int Capacity=>Reward?.Capacity??int.MaxValue;
+    internal QuestItemReward[] ItemRewards=>Reward is {} item ? [new QuestItemReward(item,RewardAmount), .. (AdditionalRewards??[])] : AdditionalRewards??[];
     internal string[] GoalKeys=>Goals.Select(g=>g.Key).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
     internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=1 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
         (Title is null||Title is {Length:>0 and <=40}&&Title==Title.Trim()&&!Title.Any(char.IsControl))&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
-        (Reward is null?RewardAmount==0:Reward.Valid&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey)&&
-        Goals.All(g=>g.Key!=StateKey&&(Reward is null||g.Key!=Reward.QuantityKey))&&
+        (Reward is not null||RewardAmount==0)&&ItemRewards.Length<=MaximumItemRewards&&
+        ItemRewards.All(r=>r is {IsValid:true}&&r.Item.QuantityKey!=StateKey&&!GoalKeys.Contains(r.Item.QuantityKey))&&
+        ItemRewards.Select(r=>r.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==ItemRewards.Length&&
+        Goals.All(g=>g.Key!=StateKey)&&
         (ExperienceKey is null?ExperienceAmount==0:CollectibleScriptSettings.IsCounterKey(ExperienceKey)&&
-            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ExperienceKey!=Reward?.QuantityKey&&!GoalKeys.Contains(ExperienceKey));
+            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ItemRewards.All(r=>r.Item.QuantityKey!=ExperienceKey)&&!GoalKeys.Contains(ExperienceKey))&&
+        (ParameterRewardKey is null?ParameterRewardAmount==0:CollectibleScriptSettings.IsCounterKey(ParameterRewardKey)&&
+            ParameterRewardAmount is >=1 and <=1_000_000&&ParameterRewardKey!=StateKey&&ParameterRewardKey!=ExperienceKey&&
+            ItemRewards.All(r=>r.Item.QuantityKey!=ParameterRewardKey)&&!GoalKeys.Contains(ParameterRewardKey));
     internal static bool ConflictingGraph(GraphDocument? source,string state)=>source?.Nodes.Any(n=>
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==state)==true;
     internal bool TriggersAvailable(ForgeSceneManifest scene,GraphDocument? source)=>Goals.Where(g=>g.TriggerId.HasValue).All(g=>
@@ -37,12 +50,14 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ConflictingGraph(source,StateKey)||
-            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||Reward is {} reward&&!items.Contains(reward)||
+            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||ItemRewards.Any(r=>!items.Contains(r.Item))||
             Goals.Any(g=>g.Item is {} item&&!items.Contains(item))||
             !GoalKeys.All(key=>report.Rows.Any(row=>row.Key==key))||
-            Reward is {} rewardItem&&!report.Rows.Any(row=>row.Key==rewardItem.QuantityKey)||
+            ItemRewards.Any(r=>!report.Rows.Any(row=>row.Key==r.Item.QuantityKey))||
             ExperienceKey is not null&&(ProgressionAuthoring.ExperienceKey(scene,source)!=ExperienceKey||items.Any(i=>i.QuantityKey==ExperienceKey)||
-                !report.Rows.Any(r=>r.Key==ExperienceKey)))return false;
+                !report.Rows.Any(r=>r.Key==ExperienceKey))||
+            ParameterRewardKey is not null&&(items.Any(i=>i.QuantityKey==ParameterRewardKey)||
+                !report.Rows.Any(r=>r.Key==ParameterRewardKey&&r.ItemName is null)))return false;
         var state=report.Rows.SingleOrDefault(r=>r.Key==StateKey);
         return state is null||state.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
             state.InitialValue is null or 0;
@@ -58,10 +73,10 @@ internal static class ProjectQuestAuthoring
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
     internal static string L(string ru,string en)=>ProjectItems.L(ru,en);
     internal static string Screen(string state)=>"Quest "+state;
-    internal static string Waiting(ProjectQuestSettings settings)=>settings.Reward is not null?
+    internal static string Waiting(ProjectQuestSettings settings)=>settings.ItemRewards.Length>0?
         L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward."):
-        L("Цели выполнены. Проверьте доступность награды опыта.","Objectives complete. Check that XP can be awarded.");
-    internal static string Completed(ProjectQuestSettings settings)=>settings.Reward is not null||settings.ExperienceKey is not null?
+        L("Цели выполнены. Проверьте доступность награды.","Objectives complete. Check that the reward can be granted.");
+    internal static string Completed(ProjectQuestSettings settings)=>settings.ItemRewards.Length>0||settings.ExperienceKey is not null||settings.ParameterRewardKey is not null?
         L("Задание завершено. Награда получена.","Quest complete. Reward received."):L("Задание завершено.","Quest complete.");
     internal static string Unknown=>L("Неизвестный этап задания. Награда заблокирована.","Unknown quest state. Reward blocked.");
     internal static string Progress(int done,int total,string? title=null)=>
@@ -141,8 +156,9 @@ internal static class ProjectQuestAuthoring
                 SceneGraphDraft.ReadId(n,"entity_id")==id&&Executable(n)))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==plan.Claim&&Executable(n))||
             !new[]{plan.Caption,plan.Progress}.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==id))||
-            !Visible(true)||!Visible(false)||settings.Reward is {} reward&&!Command(reward.QuantityKey,"add",settings.RewardAmount)||
+            !Visible(true)||!Visible(false)||settings.ItemRewards.Any(r=>!Command(r.Item.QuantityKey,"add",r.Amount))||
             !Enumerable.Range(1,settings.Done).All(stage=>Command(settings.StateKey,"set",stage))||
-            settings.ExperienceKey is string xp&&!Command(xp,"add",settings.ExperienceAmount))throw Unavailable();
+            settings.ExperienceKey is string xp&&!Command(xp,"add",settings.ExperienceAmount)||
+            settings.ParameterRewardKey is string parameter&&!Command(parameter,"add",settings.ParameterRewardAmount))throw Unavailable();
     }
 }

@@ -10,15 +10,16 @@ public partial class MainWindow
     /// <summary>Existing dialogue result, owned item and real zone enter drive one persistent quest with capacity-safe reward.</summary>
     private async Task VerifyProjectQuestAsync(DirectoryInfo root)
     {
-        const string resultKey="Quest.Talked",itemKey="Quest.Gem",rewardKey="Quest.Reward",stateKey="Quest.Progress";
+        const string resultKey="Quest.Talked",itemKey="Quest.Gem",rewardKey="Quest.Reward",stateKey="Quest.Progress",bonusKey="Quest.Bonus",currencyKey="Quest.Cash";
         var project=await _projectService.CreateAsync(root.FullName,"Quest chain authoring");
-        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(resultKey,0),new(itemKey,2),new(rewardKey,2)]);
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(resultKey,0),new(itemKey,2),new(rewardKey,2),new(bonusKey,3),new(currencyKey,int.MaxValue)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
         var item=new ForgeItemDefinition(Guid.NewGuid(),"Gem",itemKey,InventoryTestAsset,1,6,"none",0,0);
         var reward=new ForgeItemDefinition(Guid.NewGuid(),"Reward",rewardKey,InventoryTestAsset,1,2,"none",0,0);
-        project=await ProjectService.UpdateItemsAsync(project,[item,reward]);
+        var bonus=new ForgeItemDefinition(Guid.NewGuid(),"Bonus",bonusKey,InventoryTestAsset,1,3,"none",0,0);
+        project=await ProjectService.UpdateItemsAsync(project,[item,reward,bonus]);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
         var player=Entity("Player",0);
@@ -33,6 +34,12 @@ public partial class MainWindow
         if(!settings.SourcesAvailable(scene,prior,report,[item,reward])||
             (settings with{StateKey=itemKey}).IsValid||
             (settings with{Reward=item}).IsValid||
+            (settings with{AdditionalRewards=[new(reward,1)]}).IsValid||
+            (settings with{AdditionalRewards=[new(bonus,4)]}).IsValid||
+            (settings with{ParameterRewardKey=resultKey,ParameterRewardAmount=5}).IsValid||
+            (settings with{ParameterRewardKey=rewardKey,ParameterRewardAmount=5}).IsValid||
+            !(settings with{ParameterRewardKey=currencyKey,ParameterRewardAmount=5}).SourcesAvailable(scene,prior,report,[item,reward,bonus])||
+            !(settings with{AdditionalRewards=[new(bonus,2)]}).SourcesAvailable(scene,prior,report,[item,reward,bonus])||
             (settings with{Goals=[new("Reach",null,0,TriggerId:zone.Id),new("Again",null,0,TriggerId:zone.Id)]}).IsValid)
             throw new Exception("Quest accepted aliased state/reward or duplicate trigger.");
         // A single objective with no reward needs neither an item definition nor a free stack.
@@ -94,6 +101,15 @@ public partial class MainWindow
             Pick<TextBox>(window,"QuestGoalAmount"+i).Text=(i-1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         Select("QuestReward","Reward");
+        Pick<Expander>(window,"QuestExtraRewards").IsExpanded=true;
+        window.UpdateLayout();
+        await Until(()=>window.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestExtraReward1"),"More quest rewards not displayed.");
+        Select("QuestExtraReward1","Reward");
+        await Until(()=>!Pick<Button>(window,"QuestCreate").IsEnabled,"Duplicate reward accepted.");
+        Select("QuestExtraReward1","Bonus");
+        Pick<TextBox>(window,"QuestExtraRewardAmount1").Text="2";
+        Select("QuestParameterReward",currencyKey);
+        Pick<TextBox>(window,"QuestParameterRewardAmount").Text="5";
         var apply=Pick<Button>(window,"QuestCreate");await Until(()=>apply.IsEnabled,"Quest authoring invalid.");
         window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-chain-authoring");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Quest draft missing.");
@@ -133,10 +149,20 @@ public partial class MainWindow
             if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2||Caption()!=ProjectQuestAuthoring.Waiting(settings)||!world.IsHudVisible(claim))
                 throw new Exception("Quest did not preserve pending reward when full.");
             if(!world.QueueHudClick(claim))throw new Exception("Pending reward button inaccessible.");world.Step();
-            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2)throw new Exception("Full reward incorrectly granted.");
+            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2||world.SessionState.Read(bonusKey)!=3)
+                throw new Exception("Full reward incorrectly granted.");
             world.SessionState.TryWrite(rewardKey,0);world.Step();
             if(!world.QueueHudClick(claim))throw new Exception("Pending reward button disappeared.");world.Step();
-            if(world.SessionState.Read(stateKey)!=9||world.SessionState.Read(rewardKey)!=1||Caption()!=ProjectQuestAuthoring.Completed(settings)||world.IsHudVisible(claim)||world.QueueHudClick(claim))
+            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=0||world.SessionState.Read(bonusKey)!=3)
+                throw new Exception("A full second reward allowed a partial grant.");
+            world.SessionState.TryWrite(bonusKey,0);world.Step();
+            if(!world.QueueHudClick(claim))throw new Exception("Pending reward button disappeared.");world.Step();
+            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=0||world.SessionState.Read(bonusKey)!=0||
+                world.SessionState.Read(currencyKey)!=int.MaxValue)throw new Exception("Overflowing money allowed a partial grant.");
+            world.SessionState.TryWrite(currencyKey,10);world.Step();
+            if(!world.QueueHudClick(claim))throw new Exception("Pending reward button disappeared.");world.Step();
+            if(world.SessionState.Read(stateKey)!=9||world.SessionState.Read(rewardKey)!=1||world.SessionState.Read(bonusKey)!=2||
+                world.SessionState.Read(currencyKey)!=15||Caption()!=ProjectQuestAuthoring.Completed(settings)||world.IsHudVisible(claim)||world.QueueHudClick(claim))
                 throw new Exception("Reward was not granted exactly once.");
             world.SetMovementKey(3,true);for(int i=0;i<240&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(3,false);
             var reached=world.CaptureCheckpoint()??throw new Exception("Quest checkpoint unreachable.");
@@ -149,7 +175,7 @@ public partial class MainWindow
         using var loaded=EngineRuntimeService.StartScene(directory,restored.Scene.Entities,restored.Scene.Entities.Single(e=>e.Id==player.Id),80,"WASD",restored.Checkpoint,
             graph:asset.Compiled,hud:SceneHud.Read(restored.Scene),session:ForgeSessionDefaults.CreateSession(fresh));
         loaded.SetPreviewFocus(true);loaded.SetPaused(true);
-        if(loaded.SessionState.Read(stateKey)!=9||loaded.SessionState.Read(rewardKey)!=1||loaded.SessionState.Read(itemKey)!=2||loaded.IsHudVisible(claim)||
+        if(loaded.SessionState.Read(stateKey)!=9||loaded.SessionState.Read(rewardKey)!=1||loaded.SessionState.Read(bonusKey)!=2||loaded.SessionState.Read(currencyKey)!=15||loaded.SessionState.Read(itemKey)!=2||loaded.IsHudVisible(claim)||
             loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=ProjectQuestAuthoring.Completed(settings))
             throw new Exception("Restored quest incorrectly repeated reward or lost progress.");
     }

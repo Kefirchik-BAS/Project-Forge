@@ -12,12 +12,13 @@ internal sealed record ProgressionAttribute(string Name,string Key,int Cost,int 
 internal sealed record ProgressionSettings(string ExperienceKey,string LevelKey,string PointsKey,int XpPerLevel,int MaxLevel,int PointsPerLevel,
     string ToggleKey,ProgressionAttribute[] Attributes)
 {
+    internal const int MaximumAttributes=6;
     internal string[] Outputs=>Attributes.Select(a=>a.Key).Prepend(PointsKey).Prepend(LevelKey).ToArray();
     internal bool IsValid=>CollectibleScriptSettings.IsCounterKey(ExperienceKey)&&CollectibleScriptSettings.IsCounterKey(LevelKey)&&
         CollectibleScriptSettings.IsCounterKey(PointsKey)&&XpPerLevel is >=1 and <=1_000_000&&MaxLevel is >=2 and <=100&&PointsPerLevel is >=1 and <=10&&
-        GraphInputKeys.IsSupported(ToggleKey)&&Attributes is {Length:2}&&Attributes.All(a=>a is {Valid:true})&&
+        GraphInputKeys.IsSupported(ToggleKey)&&Attributes is {Length:>=1 and <=MaximumAttributes}&&Attributes.All(a=>a is {Valid:true})&&
         Attributes.Select(a=>a.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==Attributes.Length&&
-        Outputs.Append(ExperienceKey).Distinct(StringComparer.Ordinal).Count()==5;
+        Outputs.Append(ExperienceKey).Distinct(StringComparer.Ordinal).Count()==Attributes.Length+3;
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? graph,ProjectSharedKeyReport report)
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ScenePrimitives3D.Read(scene).Length!=0||
@@ -25,7 +26,10 @@ internal sealed record ProgressionSettings(string ExperienceKey,string LevelKey,
             SceneHud.Elements(scene).Any(h=>h.Screen==ProgressionAuthoring.Screen)||
             report.Rows.Select(r=>r.Key).Union(Outputs.Append(ExperienceKey),StringComparer.Ordinal).Count()>GraphSessionState.MaxKeys)return false;
         var xp=report.Rows.SingleOrDefault(r=>r.Key==ExperienceKey);
-        if(xp?.InitialValue is <0)return false;
+        if(xp?.InitialValue is <0||xp?.ItemName is not null)return false;
+        var hud=SceneHud.Read(scene);
+        if(hud.Texts.Length+4+Attributes.Length>HudLayout.MaxTexts||hud.Buttons.Length+1+Attributes.Length>HudLayout.MaxButtons||
+            5+2*Attributes.Length>HudPanelSettings.MaximumElements)return false;
         return Outputs.All(key=>{
             var row=report.Rows.SingleOrDefault(r=>r.Key==key);
             return row is null||row.ItemName is null&&row.InitialValue is null or 0&&
@@ -56,7 +60,9 @@ internal static class ProgressionAuthoring
         if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||ScenePrimitives3D.Read(scene).Length!=0||SceneHud.Elements(scene).Any(h=>h.Screen==Screen))
             throw Unavailable();
         var hud=SceneHud.Read(scene);
-        if(hud.Texts.Length+6>HudLayout.MaxTexts||hud.Buttons.Length+3>HudLayout.MaxButtons)throw Unavailable();
+        int count=settings.Attributes.Length;
+        if(hud.Texts.Length+4+count>HudLayout.MaxTexts||hud.Buttons.Length+1+count>HudLayout.MaxButtons||
+            5+2*count>HudPanelSettings.MaximumElements)throw Unavailable();
         HudText Text(string text,string? key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Binding=key is null?null:new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key},
             Anchor=HudAnchor.Center,OffsetX=0,OffsetY=y,Width=420,Height=34,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
         HudButton Button(string text,double x,double y,double width)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
@@ -64,9 +70,20 @@ internal static class ProgressionAuthoring
         var status=Text(L("Развитие персонажа","Character progression"),null,-168);
         var xp=Text(L("Опыт: ","XP: "),settings.ExperienceKey,-124);var level=Text(L("Уровень: ","Level: "),settings.LevelKey,-88);
         var points=Text(L("Очки навыков: ","Skill points: "),settings.PointsKey,-52);
-        var ranks=settings.Attributes.Select((a,i)=>Text(a.Name+": ",a.Key,16+i*70) with{OffsetX=-130,Width=240}).ToArray();
-        var upgrades=settings.Attributes.Select((a,i)=>Button(L("Улучшить · ","Upgrade · ")+a.Cost,130,16+i*70,220)).ToArray();
-        var close=Button(L("Закрыть","Close"),0,130,220);
+        // Preserve the original two-rank panel. Larger sets use two columns of rank/upgrade
+        // pairs, up to three rows, with centered final odd row on the 960×540 canvas.
+        bool grid=count>2;
+        (double X,double Y) Place(int i)
+        {
+            if(!grid)return(0,16+i*70);
+            int row=i/2,column=i%2,rowCount=Math.Min(2,count-row*2);
+            return((column-(rowCount-1)/2d)*436,8+row*64);
+        }
+        var ranks=settings.Attributes.Select((a,i)=>Text(a.Name+": ",a.Key,Place(i).Y) with
+            {OffsetX=Place(i).X-(grid?102:130),Width=grid?232:240,FontSize=grid?16:18}).ToArray();
+        var upgrades=settings.Attributes.Select((a,i)=>Button(L("Улучшить · ","Upgrade · ")+a.Cost,
+            Place(i).X+(grid?114:130),Place(i).Y,grid?180:220)).ToArray();
+        var close=Button(L("Закрыть","Close"),0,grid?205:130,220);
         var next=hud with{Texts=hud.Texts.Concat([status,xp,level,points,..ranks]).ToArray(),Buttons=hud.Buttons.Concat([..upgrades,close]).ToArray()};
         HudLayout.Validate(next);
         return new(SceneHud.Write(scene,next),settings,status.Id,xp.Id,level.Id,points.Id,ranks.Select(r=>r.Id).ToArray(),upgrades.Select(b=>b.Id).ToArray(),close.Id);
