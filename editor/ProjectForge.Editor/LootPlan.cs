@@ -8,13 +8,14 @@ internal sealed record LootOffer(ForgeItemDefinition Item,int Amount,int Weight)
     internal int Capacity=>Item.Capacity??int.MaxValue;
     internal bool IsValid=>Item is {Valid:true}&&Amount is >=1 and <=1_000_000&&Amount<=Capacity&&Weight is >=1 and <=1_000_000;
 }
-internal sealed record LootSettings(LootOffer[] Offers)
+internal sealed record LootSettings(LootOffer[] Offers,int EmptyWeight=0)
 {
-    internal bool IsValid=>Offers is {Length:>=1 and <=3}&&Offers.All(o=>o is {IsValid:true})&&
+    internal const int MaximumOffers=8;
+    internal bool IsValid=>EmptyWeight is >=0 and <=1_000_000&&Offers is {Length:>=1 and <=MaximumOffers}&&Offers.All(o=>o is {IsValid:true})&&
         Offers.Select(o=>o.Item.Id).Distinct().Count()==Offers.Length&&
         Offers.Select(o=>o.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==Offers.Length&&
-        Offers.Sum(o=>(long)o.Weight)<=1_000_000;
-    internal int TotalWeight=>IsValid?Offers.Sum(o=>o.Weight):0;
+        Offers.Sum(o=>(long)o.Weight)+EmptyWeight<=1_000_000;
+    internal int TotalWeight=>IsValid?Offers.Sum(o=>o.Weight)+EmptyWeight:0;
     internal bool SourcesAvailable(ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)=>
         IsValid&&!report.Incomplete&&Offers.All(o=>items.Contains(o.Item)&&report.Rows.Any(row=>row.Key==o.Item.QuantityKey));
 }
@@ -81,6 +82,8 @@ internal static class LootAuthoring
             !route.Any(n=>Shared(n,GraphNodeTypes.BranchSessionInt,flag,"eq",0))||!route.Any(Hide)||
             route.Count(n=>n.NodeTypeId==GraphNodeTypes.RandomInt&&Literal(n,plan.Settings.TotalWeight))!=1||
             !route.Any(n=>Shared(n,GraphNodeTypes.CommandSessionInt,flag,"set",1))||
+            plan.Settings.EmptyWeight>0&&(!route.Any(n=>n.NodeTypeId==GraphNodeTypes.BranchIntLt&&Literal(n,plan.Settings.TotalWeight-plan.Settings.EmptyWeight))||
+                !route.Any(n=>n.NodeTypeId==GraphNodeTypes.Message&&SceneGraphDraft.ReadValue(n,"text")==L("Ничего не найдено.","Nothing found.")))||
             !plan.Settings.Offers.All(o=>route.Any(n=>Shared(n,GraphNodeTypes.BranchSessionInt,o.Item.QuantityKey,"ge",0))&&
                 route.Any(n=>Shared(n,GraphNodeTypes.BranchSessionInt,o.Item.QuantityKey,"le",o.Capacity-o.Amount))&&
                 route.Any(n=>Shared(n,GraphNodeTypes.CommandSessionInt,o.Item.QuantityKey,"add",o.Amount))))throw Unavailable();

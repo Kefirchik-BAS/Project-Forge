@@ -9,6 +9,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid InsertShop(ShopPlan plan)
     {
         if(!plan.Settings.IsValid||!plan.Offers.Select(o=>o.Offer).SequenceEqual(plan.Settings.Offers)||
+            plan.Offers.Any(o=>o.Offer.SellPrice.HasValue!=o.Sell.HasValue)||
             !_triggers.Contains(plan.Owner)||!_sceneEntities.Contains(plan.Owner)||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
             !plan.Buttons.All(_sceneButtons.Contains)||!_hudTexts.Contains(plan.Status)||
@@ -115,6 +116,36 @@ internal sealed partial class SceneGraphDraft
             }
             Chain(tail,Notice(L("Куплено: ","Purchased: ")+name+" × "+offer.Amount,10));
             row+=260;
+        }
+        // Selling uses the same reviewed stack size and access requirement. Check every arithmetic
+        // bound before writing. Finite merchant stock is replenished, unlimited stock has no key.
+        foreach(var identity in plan.Offers.Where(o=>o.Sell.HasValue))
+        {
+            var offer=identity.Offer;int price=offer.SellPrice!.Value;
+            Guid sell=Event(GraphNodeTypes.UiClick,identity.Sell!.Value),nearCheck=Is(near,1,1),openCheck=Is(opened,1,2);
+            Chain(sell,nearCheck);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
+            Guid prior=openCheck;string port="true";
+            void Guard(string key,string op,int amount,string text,int col)
+            {
+                Guid check=Shared(GraphNodeTypes.BranchSessionInt,key,op,amount,col);
+                Link(prior,port,check);Link(check,"false",Notice(text,col+1));prior=check;port="true";row+=260;
+            }
+            if(offer.Requirement is {} requirement)Guard(requirement.Key,"ge",requirement.Minimum,requirement.Denied,3);
+            Guard(offer.Item.QuantityKey,"ge",offer.Amount,L("Недостаточно предметов для продажи.","Not enough items to sell."),4);
+            Guard(plan.Settings.CurrencyKey,"ge",0,L("Некорректный кошелёк.","Invalid wallet balance."),5);
+            Guard(plan.Settings.CurrencyKey,"le",int.MaxValue-price,L("Кошелёк переполнен.","Wallet is full."),6);
+            if(offer.StockKey is string stock)
+            {
+                Guard(stock,"ge",0,L("Некорректный запас торговца.","Invalid merchant stock."),7);
+                Guard(stock,"le",int.MaxValue-offer.Amount,L("Запас торговца переполнен.","Merchant stock is full."),8);
+            }
+            Guid take=Shared(GraphNodeTypes.CommandSessionInt,offer.Item.QuantityKey,"subtract",offer.Amount,9);
+            Link(prior,port,take);
+            Guid pay=Shared(GraphNodeTypes.CommandSessionInt,plan.Settings.CurrencyKey,"add",price,10);
+            Chain(take,pay);
+            Guid last=pay;
+            if(offer.StockKey is string finite){Guid replenish=Shared(GraphNodeTypes.CommandSessionInt,finite,"add",offer.Amount,11);Chain(last,replenish);last=replenish;}
+            Chain(last,Notice(L("Продано: ","Sold: ")+offer.Item.Name+" × "+offer.Amount,12));row+=260;
         }
         var owned=WithObjectRuleOwners(next.Document,events.Select(id=>new KeyValuePair<Guid,Guid>(id,plan.Owner)));
         var final=CreateIsolatedDraft(owned);_=final.Compile();

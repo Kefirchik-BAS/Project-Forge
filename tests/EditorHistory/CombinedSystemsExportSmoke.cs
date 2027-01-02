@@ -202,6 +202,32 @@ public partial class MainWindow
             var detached=await ProjectDialogueLibrary.ReadSelectedAsync(project,listing.Entries.Single(e=>e.Name=="Detached scenario"));
             if(detached.Plan.Pages[0].Line!="Detached project dialogue"||!ReferenceEquals(_currentScene,dirtyScene))
                 throw new Exception("Library saved wrong dialogue or changed dirty scene.");
+            var initialEntry=listing.Entries.Single(e=>e.Name=="Detached scenario");
+            await Until(()=>libraryBoard.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains(initialEntry.Id.ToString("N")[..8],StringComparison.Ordinal)==true),"Initial library save did not return to the editor.");
+            Find<TextBox>(libraryBoard,"DialogueLine0").Text="Updated project dialogue";
+            Find<Button>(libraryBoard,"DialogueLibrarySave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>libraryBoard.OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog),"Dialogue update dialog missing.");
+            var updateDialog=libraryBoard.OwnedWindows.Single(w=>w.IsVisible&&w.IsDialog);
+            Find<TextBox>(updateDialog,"DialogueLibraryName").Text="Renamed scenario";
+            updateDialog.UpdateLayout();await Task.Delay(130);CaptureTestWindow(updateDialog,"combined-dialogue-library-update");
+            Find<Button>(updateDialog,"DialogueLibraryUpdateApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ProjectDialogueLibrary.Entry? updatedEntry=null;
+            for(int wait=0;;wait++)
+            {
+                listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);
+                updatedEntry=listing.Entries.SingleOrDefault(e=>e.Id==initialEntry.Id&&e.Name=="Renamed scenario");
+                if(updatedEntry is not null)break;
+                if(wait>=100)throw new Exception("Dialogue update did not preserve source identity.");
+                await Task.Delay(30);
+            }
+            if(updatedEntry.Digest==initialEntry.Digest||listing.Entries.Any(e=>e.Name=="Detached scenario")||
+                (await ProjectDialogueLibrary.ReadSelectedAsync(project,updatedEntry)).Plan.Pages[0].Line!="Updated project dialogue")
+                throw new Exception("Dialogue update did not publish the exact selected revision.");
+            bool staleRejected=false;
+            try{_=await ProjectDialogueLibrary.UpdateAsync(project,initialEntry,"Stale edit",detached.Plan);}
+            catch(InvalidDataException){staleRejected=true;}
+            if(!staleRejected||(await ProjectDialogueLibrary.ReadSelectedAsync(project,updatedEntry)).Plan.Pages[0].Line!="Updated project dialogue")
+                throw new Exception("Stale dialogue edit replaced a newer revision.");
             libraryBoard.Close();
             await Until(()=>!_confirming&&!libraryBoard.IsVisible,"Detached dialogue close failed.");
             if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||

@@ -10,6 +10,7 @@ internal static class ProjectDialogueLibrary
     internal const string RelativeFolder="Scripts/Dialogues",Extension=".forge-dialogue.json";
     private const int MaxBytes=1024*1024,MaxAssets=128,MaxEntries=512;
     private const long MaxCatalogBytes=16L*MaxBytes;
+    private static readonly SemaphoreSlim UpdateGate=new(1,1);
     private static readonly JsonSerializerOptions Json=new(){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,MaxDepth=32};
     internal sealed record Asset(int Version,Guid Id,string Name,DialoguePlan Plan);
     internal sealed record Entry(Guid Id,string Name,string Digest,int PageCount)
@@ -97,6 +98,40 @@ internal static class ProjectDialogueLibrary
         string folder=Folder(project,false)??throw Stale();
         try{var read=await ReadAsync(PathFor(folder,entry.Id),entry.Id,MaxBytes).ConfigureAwait(false);if(read.Digest!=entry.Digest)throw Stale();return read.Asset;}
         catch(Exception e)when(e is IOException or UnauthorizedAccessException or ArgumentException or JsonException or InvalidOperationException or InvalidDataException){throw Stale();}
+    }
+    /// <summary>Replace only the explicitly selected revision; existing compiled graph snapshots are unaffected.</summary>
+    internal static async Task<Entry> UpdateAsync(ForgeProjectManifest project,Entry expected,string name,DialoguePlan plan)
+    {
+        name=name.Trim();if(!ValidName(name))throw Invalid();ValidatePlan(plan);
+        byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(new Asset(1,expected.Id,name,plan),Json);
+        int pageCount=Parse(bytes,expected.Id).Plan.Pages.Count;
+        await UpdateGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _=await ReadSelectedAsync(project,expected).ConfigureAwait(false);
+            string folder=Folder(project,false)??throw Stale();string path=PathFor(folder,expected.Id);
+            string temporary=Path.Combine(folder,"."+Guid.NewGuid().ToString("N")+".tmp");
+            bool created=false;
+            try
+            {
+                await using(var stream=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None,4096,true))
+                {created=true;await stream.WriteAsync(bytes).ConfigureAwait(false);await stream.FlushAsync().ConfigureAwait(false);}
+                _=await ReadSelectedAsync(project,expected).ConfigureAwait(false);
+                if(Folder(project,false)!=folder||(File.GetAttributes(temporary)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)throw Unsafe();
+                // Publish a complete file after exact revision recheck, not a cross-process compare-and-swap.
+                File.Move(temporary,path,true);
+                return new(expected.Id,name,Convert.ToHexString(SHA256.HashData(bytes)),pageCount);
+            }
+            finally
+            {
+                if(created&&File.Exists(temporary))
+                {
+                    try{if(Folder(project,false)==folder&&(File.GetAttributes(temporary)&(FileAttributes.ReparsePoint|FileAttributes.Directory))==0)File.Delete(temporary);}
+                    catch(Exception e)when(e is IOException or UnauthorizedAccessException or InvalidDataException){}
+                }
+            }
+        }
+        finally{UpdateGate.Release();}
     }
     /// <summary>Save a new explicitly named snapshot, never truncate or overwrite previous revisions.</summary>
     internal static async Task<Entry> SaveNewAsync(ForgeProjectManifest project,string name,DialoguePlan plan)
