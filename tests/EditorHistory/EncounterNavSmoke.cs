@@ -1,3 +1,6 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
 using ProjectForge.Gameplay;
 
@@ -100,6 +103,7 @@ public partial class MainWindow
         var contactWindow=new EncounterContactWindow(contactScene,near,null,_=>{});
         var dialog=contactWindow.ShowDialog<EncounterContactSettings?>(this);
         await Task.Delay(150);contactWindow.UpdateLayout();CaptureTestWindow(contactWindow,"npc-contact-authoring");
+        if(contactWindow.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="EncounterContactObstacles").IsEnabled)throw new Exception("LOS option allowed a non-dynamic player.");
         contactWindow.Close(null);await dialog;
         using(var world=EngineRuntimeService.StartScene(directory,contactScene.Entities,player,180,"WASD",
             graph:prepared.Draft.Compile(),session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty))
@@ -119,6 +123,39 @@ public partial class MainWindow
             world.SetPaused(true);for(int i=0;i<36;i++)world.Step();
             if(world.PlayerHealth!=100)throw new Exception("Far NPC applied contact.");
         }
+        // A solid obstruction blocks only the explicitly enabled contact rule; sensors do not.
+        var losPlayer=SceneBox2D.Write(player,new SceneBox2D(4,4,Dynamic:true,Gravity:0,FixedRotation:true));
+        var losScene=contactScene with{Entities=[losPlayer,near]};
+        EncounterContactAuthoring.Prepared? losPrepared=null;
+        var losWindow=new EncounterContactWindow(losScene,near,null,s=>losPrepared=EncounterContactAuthoring.Prepare(losScene,[losScene],null,s));
+        var losDialog=losWindow.ShowDialog<EncounterContactSettings?>(this);
+        await Task.Delay(150);losWindow.UpdateLayout();
+        var losCheck=losWindow.GetVisualDescendants().OfType<CheckBox>().Single(c=>c.Name=="EncounterContactObstacles");
+        if(!losCheck.IsEnabled||losCheck.IsChecked==true)throw new Exception("LOS option eligibility/default wrong.");
+        losCheck.IsChecked=true;
+        losWindow.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="EncounterContactInterval").Text="0.2";
+        CaptureTestWindow(losWindow,"npc-contact-obstacles");
+        losWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EncounterContactCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(await Task.WhenAny(losDialog,Task.Delay(3000))!=losDialog){losWindow.Close(null);throw new Exception("LOS wizard did not close.");}
+        var losAccepted=await losDialog;
+        if(losAccepted is not {CheckObstacles:true}||losPrepared is null)throw new Exception("LOS wizard failed.");
+        var losGraph=losPrepared.Draft.Document;
+        var losGuard=losGraph.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.BranchRay2D);
+        if(!EncounterContactSettings.IsObstacleGuard(losGuard,losPlayer.Id,near.Id)||EncounterContactSettings.Existing(losGraph).Single().Entry!=losPrepared.Entry||
+            !NpcRelationshipSettings.TryContact(losGraph,losPrepared.Entry,near.Id,losPlayer.Id,"Npc.State",out _,out _,"Npc.ContactOn"))throw new Exception("LOS graph identity/recognition.");
+        var losWall=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Enabled=true,Name="Obstruction"},new ForgeTransform2D(56,0,0,1,1)),new SceneBox2D(4,60));
+        var losSensor=SceneBox2D.Write(losWall,new SceneBox2D(4,60,IsTrigger:true));
+        var losCoincident=ForgeSceneTransform2D.Write(near,ForgeSceneTransform2D.Read(losPlayer));
+        var losTiny=ForgeSceneTransform2D.Write(near,ForgeSceneTransform2D.Read(losPlayer) with{PositionX=ForgeSceneTransform2D.Read(losPlayer).PositionX+.001});
+        var compiledLos=losPrepared.Draft.Compile();
+        foreach(var (entities,expectedHealth) in new (ForgeSceneEntity[],int)[]{([losPlayer,near],90),([losPlayer,near,losWall],100),([losPlayer,near,losSensor],90),([losPlayer,losCoincident],90),([losPlayer,losTiny],100)})
+        {
+            using var losWorld=EngineRuntimeService.StartScene(directory,entities,losPlayer,180,"WASD",graph:compiledLos,session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty);
+            losWorld.SetPaused(true);for(int i=0;i<13;i++)losWorld.Step();
+            if(losWorld.PlayerHealth!=expectedHealth)throw new Exception("Native LOS clear/blocked/coincident result wrong: "+losWorld.PlayerHealth);
+        }
+        bool staleLos=false;try{EncounterContactSettings.ValidateObstacleGuards(contactScene,losGraph);}catch(InvalidDataException){staleLos=true;}
+        if(!staleLos)throw new Exception("LOS accepted a changed nonphysical player.");
         // A shared reputation threshold controls existing NPC movement and its previously authored contact.
         var relationNpc=(contactMovement with{ActivationKey=""}).Write(near);
         var relationScene=contactScene with{Entities=[player,relationNpc]};

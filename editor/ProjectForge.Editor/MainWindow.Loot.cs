@@ -25,27 +25,33 @@ public partial class MainWindow
             if(!Current())return;
             if(items.Length==0)throw new InvalidOperationException(L("Сначала создайте предметы в библиотеке предметов проекта.","First create items in the project item library."));
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
-            if(source is not null&&source.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==entity.Id))
+            bool afterDefeat=LootAuthoring.IsDefeatSource(entity);
+            if(source is not null&&(LootAuthoring.HasFlagReference(source.Document,entity.Id)||
+                !afterDefeat&&source.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==entity.Id)))
             {
                 if(LootEdit.Recognize(acquired,source.Document,entity.Id,items) is not {} existing||!LootEdit.SourcesAvailable(existing,report,items))
                     throw LootEdit.Unavailable();
                 await EditObjectLootAsync(project,scene,acquired,entity,source,catalog,report,items,existing,Current);
                 return;
             }
-            if(!CollectibleScriptSettings.SupportsEntity(entity,true)||SceneTriggerZone2D.Read(entity).HasValue||entity.PrefabInstance is not null||
-                ScenePlayer.Read(acquired).Id is not Guid player||player==entity.Id||
+            if(entity.PrefabInstance is not null||ScenePlayer.Read(acquired).Id is not Guid player||player==entity.Id||
                 acquired.Entities.SingleOrDefault(e=>e.Id==player&&e.Enabled) is not {} actor||SceneBox2D.Read(actor) is not {IsTrigger:false} body)
-                throw new InvalidOperationException(L("Нужен отдельный объект со спрайтом, игрок и свободный коллайдер-триггер подбора.","A separate sprite object, a player and an unused pickup trigger collider are required."));
+                throw new InvalidOperationException(L("Нужен отдельный объект и игрок с обычным коллайдером.","A separate object and player with an ordinary collider are required."));
             var target=entity;
-            if(SceneBox2D.Read(entity) is null)
+            if(!afterDefeat)
             {
-                int layer=Enumerable.Range(1,8).FirstOrDefault(n=>(body.CollidesWith&(1<<(n-1)))!=0);
-                if(layer==0||!TryComponentSpriteBounds(entity,out var bounds))throw new InvalidOperationException(L("Не удалось определить границы спрайта или совместимый слой игрока.","Cannot resolve sprite bounds or a compatible player layer."));
-                target=SceneBox2D.Write(entity,new SceneBox2D(Math.Clamp(bounds.Width,1,20000),Math.Clamp(bounds.Height,1,20000),
-                    IsTrigger:true,Layer:layer,CollidesWith:1<<(body.Layer-1)));
+                if(!CollectibleScriptSettings.SupportsEntity(entity,true)||SceneTriggerZone2D.Read(entity).HasValue)
+                    throw LootAuthoring.Unavailable();
+                if(SceneBox2D.Read(entity) is null)
+                {
+                    int layer=Enumerable.Range(1,8).FirstOrDefault(n=>(body.CollidesWith&(1<<(n-1)))!=0);
+                    if(layer==0||!TryComponentSpriteBounds(entity,out var bounds))throw new InvalidOperationException(L("Не удалось определить границы спрайта или совместимый слой игрока.","Cannot resolve sprite bounds or a compatible player layer."));
+                    target=SceneBox2D.Write(entity,new SceneBox2D(Math.Clamp(bounds.Width,1,20000),Math.Clamp(bounds.Height,1,20000),
+                        IsTrigger:true,Layer:layer,CollidesWith:1<<(body.Layer-1)));
+                }
+                if(SceneBox2D.Read(target) is not {} trigger||!body.CanCollide(trigger))
+                    throw new InvalidOperationException(L("Коллайдер подбора должен взаимодействовать со слоем игрока.","The pickup collider must interact with the player layer."));
             }
-            if(SceneBox2D.Read(target) is not {} trigger||!body.CanCollide(trigger))
-                throw new InvalidOperationException(L("Коллайдер подбора должен взаимодействовать со слоем игрока.","The pickup collider must interact with the player layer."));
             var prospective=ReferenceEquals(target,entity)?acquired:acquired with{Entities=acquired.Entities.Select(e=>e.Id==entity.Id?target:e).ToArray()};
             SceneTriggerZone2D.ValidateScene(prospective.Entities);ProjectService.ValidateLinkedPrefabScene(prospective.Entities);
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -55,7 +61,7 @@ public partial class MainWindow
                 var candidate=LootAuthoring.Create(prospective,entity.Id,settings);
                 var draft=LootAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=draft;
-            });
+            },afterDefeat:afterDefeat);
             var result=await creator.ShowDialog<LootSettings?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -105,7 +111,7 @@ public partial class MainWindow
         var creator=new LootWindow(entity.Name,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
             if(!current()||!LootEdit.SourcesAvailable(shape,report,items))throw LootEdit.Unavailable();
             edited=LootEdit.Apply(shape,settings,catalog,items);
-        },existing:shape.Settings);
+        },existing:shape.Settings,afterDefeat:shape.Plan.AfterDefeat);
         var result=await creator.ShowDialog<LootSettings?>(this);
         if(result is null||edited is null||!current())return;
         if(result.EmptyWeight==shape.Settings.EmptyWeight&&result.Offers.SequenceEqual(shape.Settings.Offers))

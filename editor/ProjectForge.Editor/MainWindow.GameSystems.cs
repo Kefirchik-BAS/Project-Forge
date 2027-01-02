@@ -88,13 +88,21 @@ public partial class MainWindow
                     return Make(e.Id,Label(e),hint,available);
                 }
                 if(LootEdit.Recognize(scene,graph,e.Id,items) is {} existingLoot)
-                    return Make(e.Id,Label(e),L("Редактировать количество и шансы существующей добычи.","Edit existing loot amounts and chances."),LootEdit.SourcesAvailable(existingLoot,report,items),edit:true);
+                    return Make(e.Id,Label(e),existingLoot.Plan.AfterDefeat?L("Изменить награду за поражение или разрушение.","Edit defeat or destruction reward."):
+                        L("Редактировать количество и шансы существующей добычи.","Edit existing loot amounts and chances."),LootEdit.SourcesAvailable(existingLoot,report,items),edit:true);
                 var enter=graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==e.Id);
-                if(enter is not null&&graph!.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(e.Id)))
-                    return Make(e.Id,Label(e),L("Найдена логика однократного подбора. Откройте точное событие.","One-time pickup logic found. Open its exact event."),true,enter.Id);
+                if(graph is not null&&LootAuthoring.HasFlagReference(graph,e.Id))
+                {
+                    var existingEntry=enter??graph.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.Timer&&
+                        graph.Connections.Any(link=>link.FromNodeId==n.Id&&graph.Nodes.Any(guard=>guard.Id==link.ToNodeId&&
+                        SceneGraphDraft.ReadValue(guard,"key")==CollectibleScriptSettings.FlagKey(e.Id))));
+                    return Make(e.Id,Label(e),L("Найдена собственная логика однократной награды. Откройте её граф.","Custom one-time reward logic found. Open its graph."),existingEntry is not null,existingEntry?.Id);
+                }
                 if(!hasPlayer)return Make(e.Id,Label(e),MissingPlayer,false);
                 if(report.Incomplete)return Make(e.Id,Label(e),MissingData,false);
                 if(items.Length==0)return Make(e.Id,Label(e),MissingItems,false);
+                if(LootAuthoring.IsDefeatSource(e))
+                    return Make(e.Id,Label(e),L("Настроить выдачу предмета после поражения или разрушения, без изменения коллайдера.","Configure item award after defeat or destruction, without changing collision."),true);
                 bool ok=CollectibleScriptSettings.SupportsEntity(e,true)&&!SceneTriggerZone2D.Read(e).HasValue&&e.PrefabInstance is null&&enter is null&&
                     (SceneBox2D.Read(e) is not {} trigger||SceneBox2D.Read(actor!)!.Value.CanCollide(trigger));
                 return Make(e.Id,Label(e),ok?Ready:L("Нужен спрайт и свободный совместимый коллайдер подбора.","A sprite and unused compatible pickup collider are required."),ok);
@@ -171,7 +179,7 @@ public partial class MainWindow
             One(L("Не требуется выбирать персонажа, создавать игрока или сохранять сцену.","No character selection, player, or scene save required.")));
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
-        Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес вероятности, количество, вместимость, однократный подбор.","Weighted chance, quantity, capacity and one-time pickup."),ObjectRows(false,true));
+        Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес, количество, вместимость, однократный подбор или награда за поражение.","Weighted chance, quantity, capacity, pickup or defeat reward."),ObjectRows(false,true));
         var breakableTargets=targets.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneBox2D.Read(e) is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false}).Select(e=>{
             string? reason=SceneBreakable2D.UnavailableReason(scene,e);
             if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");

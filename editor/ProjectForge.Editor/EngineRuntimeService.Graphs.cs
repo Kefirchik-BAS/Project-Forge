@@ -137,6 +137,16 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         var b = a;
         if (ForgeNative.GetEntityTransform2D(_engine, _world, from, ref a) != 0 ||
             ForgeNative.GetEntityTransform2D(_engine, _world, to, ref b) != 0) return false;
+        if(query.CoincidentClear)
+        {
+            if(!double.IsFinite(a.PositionX)||!double.IsFinite(a.PositionY)||!double.IsFinite(b.PositionX)||!double.IsFinite(b.PositionY))return false;
+            if(a.PositionX==b.PositionX&&a.PositionY==b.PositionY)return true;
+            // An unresolvable nonzero segment is conservatively obstructed rather than silently
+            // bypassing collision or faulting the whole game graph. Ordinary ray nodes are unchanged.
+            float dx=(float)(b.PositionX/UnitsPerMetre)-(float)(a.PositionX/UnitsPerMetre);
+            float dy=(float)(b.PositionY/UnitsPerMetre)-(float)(a.PositionY/UnitsPerMetre);
+            if(MathF.Sqrt(dx*dx+dy*dy)<.000101f){hit=true;return true;}
+        }
         var ray = new ProjectForge.GameSdk.Raycast2DQuery(a.PositionX, a.PositionY,
             b.PositionX, b.PositionY, query.Layer, query.Mask, query.IncludeSensors);
         if (!TryReadPhysicsRay(in ray, from, out var result)) return false;

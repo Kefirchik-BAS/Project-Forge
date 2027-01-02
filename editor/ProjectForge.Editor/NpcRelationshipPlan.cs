@@ -50,10 +50,18 @@ internal sealed record NpcRelationshipSettings(Guid Npc,string Reputation,string
             gates.Add(node);node=then;
         }
         if(expected.Count!=0||node.NodeTypeId!=GraphNodeTypes.BranchDistance2D||node.Properties.Count!=3||SceneGraphDraft.ReadId(node,"entity_id")!=npc||SceneGraphDraft.ReadId(node,"other_entity_id")!=player||
-            Next(node,"true") is not {NodeTypeId:GraphNodeTypes.ChangeHealth} effect||effect.Properties.Count!=1||!int.TryParse(SceneGraphDraft.ReadValue(effect,"value"),out int amount)||amount is <-100 or >-1||
-            Next(node,"false") is not {NodeTypeId:GraphNodeTypes.End} end||end.Properties.Count!=0||Next(effect,"out")?.Id!=end.Id||gates.Any(g=>Next(g,"false")?.Id!=end.Id))return false;
-        if(!route.Add(node.Id)||!route.Add(effect.Id)||!route.Add(end.Id)||graph.Connections.Any(e=>route.Contains(e.ToNodeId)!=route.Contains(e.FromNodeId)))return false;
-        if(graph.Connections.Count(e=>route.Contains(e.FromNodeId))!=4+2*gates.Count)return false;
+            Next(node,"false") is not {NodeTypeId:GraphNodeTypes.End} end||end.Properties.Count!=0||Next(node,"true") is not {} action)return false;
+        int rayEdges=0;
+        if(action.NodeTypeId==GraphNodeTypes.BranchRay2D)
+        {
+            if(!EncounterContactSettings.IsObstacleGuard(action,player,npc)||Next(action,"true")?.Id!=end.Id||
+                Next(action,"false") is not {} effectAfterRay||!route.Add(action.Id))return false;
+            rayEdges=2;action=effectAfterRay;
+        }
+        if(action.NodeTypeId!=GraphNodeTypes.ChangeHealth||action.Properties.Count!=1||!int.TryParse(SceneGraphDraft.ReadValue(action,"value"),out int amount)||amount is <-100 or >-1||
+            Next(action,"out")?.Id!=end.Id||gates.Any(g=>Next(g,"false")?.Id!=end.Id))return false;
+        if(!route.Add(node.Id)||!route.Add(action.Id)||!route.Add(end.Id)||graph.Connections.Any(e=>route.Contains(e.ToNodeId)!=route.Contains(e.FromNodeId)))return false;
+        if(graph.Connections.Count(e=>route.Contains(e.FromNodeId))!=4+2*gates.Count+rayEdges)return false;
         terminal=end.Id;return true;
     }
     internal static string? Reason(ForgeSceneManifest scene,ForgeSceneEntity npc,GraphDocument? graph,ProjectSharedKeyReport report)

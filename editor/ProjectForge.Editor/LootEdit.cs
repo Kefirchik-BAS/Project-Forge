@@ -36,6 +36,8 @@ internal static class LootEdit
         try
         {
             string flag=CollectibleScriptSettings.FlagKey(owner);
+            var entity=scene.Entities.Single(e=>e.Id==owner);
+            bool afterDefeat=LootAuthoring.IsDefeatSource(entity);
             var nodes=graph.Nodes.ToDictionary(n=>n.Id);var outgoing=graph.Connections.ToLookup(e=>e.FromNodeId);
             var incoming=graph.Connections.ToLookup(e=>e.ToNodeId);
             var recognized=new HashSet<Guid>();var edges=new HashSet<Guid>();var owners=SceneGraphDraft.ObjectRuleOwners(graph);
@@ -60,12 +62,25 @@ internal static class LootEdit
             {Shape(n,GraphNodeTypes.End);Require(!outgoing[n.Id].Any());if(end.HasValue)Require(end.Value==n.Id);else end=n.Id;}
             void Message(GraphNode n,string ru,string en)
             {Shape(n,GraphNodeTypes.Message,"text");Require(Text(Word(n,"text"),ru,en));End(Next(n));}
-            var entry=Shape(One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==owner)),
+            GraphNode entry;
+            if(afterDefeat)
+            {
+                entry=Shape(One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Timer&&owners.GetValueOrDefault(n.Id)==owner&&
+                    outgoing[n.Id].Any(e=>e.FromPortId=="out"&&nodes.TryGetValue(e.ToNodeId,out var guard)&&
+                        SceneGraphDraft.ReadValue(guard,"key")==flag))),GraphNodeTypes.Timer,"interval_ticks","repeat");
+                Require(Num(entry,"interval_ticks") is >=31 and <=60&&entry.Properties["repeat"].ValueKind==JsonValueKind.True);
+            }
+            else entry=Shape(One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==owner)),
                 GraphNodeTypes.TriggerEnter,"entity_id");
             Require(owners.GetValueOrDefault(entry.Id)==owner&&graph.Events.Count(e=>e.EntryNodeId==entry.Id&&e.EventTypeId==entry.NodeTypeId)==1);
             var unused=Check(Next(entry),flag,"eq",0);End(No(unused));
+            var current=Yes(unused);
+            if(afterDefeat)
+            {
+                var defeated=Check(current,SceneBreakable2D.LatchKey(owner),"eq",1);End(No(defeated));current=Yes(defeated);
+            }
             // Every candidate is checked, in authored order, before ANY draw/flag mutation.
-            var guards=new List<(ForgeItemDefinition Item,int Amount,Guid Room)>();var current=Yes(unused);Guid? full=null;
+            var guards=new List<(ForgeItemDefinition Item,int Amount,Guid Room)>();Guid? full=null;
             while(current.NodeTypeId==GraphNodeTypes.BranchSessionInt)
             {
                 Require(guards.Count<LootSettings.MaximumOffers);
@@ -73,7 +88,8 @@ internal static class LootEdit
                 Check(current,key,"ge",0);
                 var nonnegativeFail=No(current);
                 if(full.HasValue)Require(full.Value==nonnegativeFail.Id);else full=nonnegativeFail.Id;
-                Message(nonnegativeFail,"Освободите место для любого возможного предмета.","Make room for every possible item first.");
+                if(afterDefeat)End(nonnegativeFail);
+                else Message(nonnegativeFail,"Освободите место для любого возможного предмета.","Make room for every possible item first.");
                 var room=Yes(current);long amount=(long)(item.Capacity??int.MaxValue)-Num(room,"value");
                 Require(amount is >=1 and <=1_000_000&&amount<=(item.Capacity??int.MaxValue));
                 Check(room,key,"le",(item.Capacity??int.MaxValue)-(int)amount);Require(No(room).Id==nonnegativeFail.Id);
@@ -97,61 +113,64 @@ internal static class LootEdit
                 var offer=new LootOffer(guard.Item,guard.Amount,ceiling-floor);Require(offer.IsValid);
                 var mark=Mark(cutoff is null?current:Yes(cutoff));
                 var give=Shared(Next(mark),GraphNodeTypes.CommandSessionInt,offer.Item.QuantityKey,"add",offer.Amount);
-                var hide=Hide(Next(give));var notice=Next(hide);Message(notice,Notice(offer,false),Notice(offer,true));
+                var notice=afterDefeat?Next(give):Next(Hide(Next(give)));Message(notice,Notice(offer,false),Notice(offer,true));
                 rows.Add(new(offer,guard.Room,cutoff?.Id,give.Id,notice.Id));floor=ceiling;
                 if(cutoff is not null)current=No(cutoff);
             }
             int empty=total-floor;
             if(rows[^1].Cutoff.HasValue)
             {
-                Require(empty>0);var mark=Mark(current);Message(Next(Hide(Next(mark))),"Ничего не найдено.","Nothing found.");
+                Require(empty>0);var mark=Mark(current);Message(afterDefeat?Next(mark):Next(Hide(Next(mark))),"Ничего не найдено.","Nothing found.");
             }
             else Require(empty==0);
             var settings=new LootSettings(rows.Select(r=>r.Offer).ToArray(),empty);Require(settings.IsValid&&settings.TotalWeight==total);
-            var plan=LootAuthoring.Create(scene,owner,settings);
+            var plan=LootAuthoring.Create(scene,owner,settings);Require(plan.AfterDefeat==afterDefeat);
             var literals=rows.SelectMany(r=>new Guid?[]{r.Room,r.Cutoff,r.Give,r.Notice}).OfType<Guid>().Append(draw.Id).ToArray();
             Require(literals.Distinct().Count()==literals.Length);
 
-            // Restore must really be executed from Start, not just exist somewhere in the graph.
-            var restore=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==flag&&
-                SceneGraphDraft.ReadValue(n,"operation")=="eq"&&SceneGraphDraft.ReadValue(n,"value")=="1"));
-            Check(restore,flag,"eq",1);var restoreHide=Hide(Yes(restore));var continuation=No(restore);
-            Require(Next(restoreHide).Id==continuation.Id&&!recognized.Contains(continuation.Id));
-            var start=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Start));
-            Require(start.Properties.Count==0&&graph.Events.Count(e=>e.EntryNodeId==start.Id&&e.EventTypeId==GraphNodeTypes.Start)==1&&!owners.ContainsKey(start.Id));
-            var seen=new HashSet<Guid>();GraphNode position=start;var allowedIncoming=new HashSet<Guid>();
-            // Before the exact restore, allow linear Start additions and the known preceding pickup restore diamonds.
-            // Every path through those diamonds reconverges; unknown divergent paths fail closed.
-            GraphConnection StartupEdge(GraphNode n,string port)
+            if(!afterDefeat)
             {
-                var links=outgoing[n.Id].Where(e=>e.FromPortId==port).Take(2).ToArray();
-                Require(links.Length==1&&links[0].ToPortId=="in"&&nodes.ContainsKey(links[0].ToNodeId));return links[0];
-            }
-            while(position.Id!=restore.Id)
-            {
-                Require(seen.Add(position.Id)&&!recognized.Contains(position.Id)&&incoming[position.Id].Select(e=>e.Id).ToHashSet().SetEquals(allowedIncoming));
-                if(position.NodeTypeId==GraphNodeTypes.BranchSessionInt&&position.Properties.Count==3&&
-                    SceneGraphDraft.ReadValue(position,"operation")=="eq"&&SceneGraphDraft.ReadValue(position,"value")=="1")
+                // Restore must really be executed from Start, not just exist somewhere in the graph.
+                var restore=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==flag&&
+                    SceneGraphDraft.ReadValue(n,"operation")=="eq"&&SceneGraphDraft.ReadValue(n,"value")=="1"));
+                Check(restore,flag,"eq",1);var restoreHide=Hide(Yes(restore));var continuation=No(restore);
+                Require(Next(restoreHide).Id==continuation.Id&&!recognized.Contains(continuation.Id));
+                var start=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Start));
+                Require(start.Properties.Count==0&&graph.Events.Count(e=>e.EntryNodeId==start.Id&&e.EventTypeId==GraphNodeTypes.Start)==1&&!owners.ContainsKey(start.Id));
+                var seen=new HashSet<Guid>();GraphNode position=start;var allowedIncoming=new HashSet<Guid>();
+                // Before the exact restore, allow linear Start additions and the known preceding pickup restore diamonds.
+                // Every path through those diamonds reconverges; unknown divergent paths fail closed.
+                GraphConnection StartupEdge(GraphNode n,string port)
                 {
-                    var yes=StartupEdge(position,"true");var no=StartupEdge(position,"false");var priorHide=nodes[yes.ToNodeId];
-                    Require(outgoing[position.Id].Count()==2&&priorHide.NodeTypeId==GraphNodeTypes.SetVisible&&priorHide.Properties.Count==2&&
-                        priorHide.Properties.TryGetValue("visible",out var visible)&&visible.ValueKind==JsonValueKind.False&&
-                        SceneGraphDraft.ReadId(priorHide,"entity_id") is Guid other&&SceneGraphDraft.ReadValue(position,"key")==CollectibleScriptSettings.FlagKey(other)&&
-                        incoming[priorHide.Id].Select(e=>e.Id).ToHashSet().SetEquals(new[]{yes.Id})&&seen.Add(priorHide.Id)&&!recognized.Contains(priorHide.Id));
-                    var merged=StartupEdge(priorHide,"out");Require(outgoing[priorHide.Id].Count()==1&&merged.ToNodeId==no.ToNodeId);
-                    allowedIncoming=[no.Id,merged.Id];position=nodes[no.ToNodeId];
+                    var links=outgoing[n.Id].Where(e=>e.FromPortId==port).Take(2).ToArray();
+                    Require(links.Length==1&&links[0].ToPortId=="in"&&nodes.ContainsKey(links[0].ToNodeId));return links[0];
                 }
-                else
+                while(position.Id!=restore.Id)
                 {
-                    Require(position.Id==start.Id||!SceneGraphDraft.IsEvent(position.NodeTypeId)&&
-                        position.NodeTypeId is not (GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)&&
-                        GraphNodeTypes.Ports(position.NodeTypeId).Count(p=>p.Direction=="output")==1);
-                    var next=StartupEdge(position,"out");Require(outgoing[position.Id].Count()==1);
-                    allowedIncoming=[next.Id];position=nodes[next.ToNodeId];
+                    Require(seen.Add(position.Id)&&!recognized.Contains(position.Id)&&incoming[position.Id].Select(e=>e.Id).ToHashSet().SetEquals(allowedIncoming));
+                    if(position.NodeTypeId==GraphNodeTypes.BranchSessionInt&&position.Properties.Count==3&&
+                        SceneGraphDraft.ReadValue(position,"operation")=="eq"&&SceneGraphDraft.ReadValue(position,"value")=="1")
+                    {
+                        var yes=StartupEdge(position,"true");var no=StartupEdge(position,"false");var priorHide=nodes[yes.ToNodeId];
+                        Require(outgoing[position.Id].Count()==2&&priorHide.NodeTypeId==GraphNodeTypes.SetVisible&&priorHide.Properties.Count==2&&
+                            priorHide.Properties.TryGetValue("visible",out var visible)&&visible.ValueKind==JsonValueKind.False&&
+                            SceneGraphDraft.ReadId(priorHide,"entity_id") is Guid other&&SceneGraphDraft.ReadValue(position,"key")==CollectibleScriptSettings.FlagKey(other)&&
+                            incoming[priorHide.Id].Select(e=>e.Id).ToHashSet().SetEquals(new[]{yes.Id})&&seen.Add(priorHide.Id)&&!recognized.Contains(priorHide.Id));
+                        var merged=StartupEdge(priorHide,"out");Require(outgoing[priorHide.Id].Count()==1&&merged.ToNodeId==no.ToNodeId);
+                        allowedIncoming=[no.Id,merged.Id];position=nodes[no.ToNodeId];
+                    }
+                    else
+                    {
+                        Require(position.Id==start.Id||!SceneGraphDraft.IsEvent(position.NodeTypeId)&&
+                            position.NodeTypeId is not (GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.Win or GraphNodeTypes.Lose or GraphNodeTypes.ChangeScene)&&
+                            GraphNodeTypes.Ports(position.NodeTypeId).Count(p=>p.Direction=="output")==1);
+                        var next=StartupEdge(position,"out");Require(outgoing[position.Id].Count()==1);
+                        allowedIncoming=[next.Id];position=nodes[next.ToNodeId];
+                    }
                 }
+                Require(incoming[restore.Id].Select(e=>e.Id).ToHashSet().SetEquals(allowedIncoming));
+                edges.UnionWith(allowedIncoming);
             }
-            Require(incoming[restore.Id].Select(e=>e.Id).ToHashSet().SetEquals(allowedIncoming));
-            edges.UnionWith(allowedIncoming);
             Require(graph.Connections.Where(e=>recognized.Contains(e.FromNodeId)||recognized.Contains(e.ToNodeId)).All(e=>edges.Contains(e.Id))&&
                 graph.Events.Where(e=>recognized.Contains(e.EntryNodeId)).Select(e=>e.EntryNodeId).SequenceEqual(new[]{entry.Id})&&
                 owners.Keys.Where(recognized.Contains).SequenceEqual(new[]{entry.Id})&&
@@ -163,7 +182,7 @@ internal static class LootEdit
                 JsonValueKind.Object=>value.EnumerateObject().Any(p=>RollOrFlag(p.Value)),_=>false
             };
             Require(graph.Nodes.Where(n=>!recognized.Contains(n.Id)).All(n=>
-                !((n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.SetVisible)&&
+                !(!afterDefeat&&(n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.SetVisible)&&
                     SceneGraphDraft.ReadId(n,"entity_id")==owner)&&!n.Properties.Any(p=>RollOrFlag(p.Value)))&&
                 !SceneHud.Elements(scene).Any(h=>h.Binding is {Source:HudValueSource.GraphInt,VariableId:var id}&&id==roll||
                     h.Binding is {Source:HudValueSource.SessionInt,SessionKey:var key}&&key==flag));
@@ -202,6 +221,7 @@ internal static class LootEdit
             ProjectService.GraphTransformTargets(scene),ProjectService.GraphLights(scene),ProjectService.GraphEmitters(scene),
             ProjectService.GraphObjects3D(scene),ProjectService.GraphDynamicBodies3D(scene),ProjectService.GraphPhysicalBodies3D(scene),
             ProjectService.GraphPositionTargets3D(scene),a.Markers,ProjectService.GraphHudTexts(scene),ProjectService.GraphBehaviourKinds(scene),nativeSensors:c.NativeSensors);
+        draft.SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         draft.ApplyLootDocument(shape.Source,document);
         return new(shape.Plan with{Settings=settings},draft,shape.Source,document,shape.Entry);
     }

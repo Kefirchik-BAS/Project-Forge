@@ -244,6 +244,7 @@ public sealed partial class ProjectService
 
     private static CompiledGraph CompileSceneGraph(GraphDocument document, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets)
     {
+        EncounterContactSettings.ValidateObstacleGuards(scene,document);
         foreach (var e in scene.Entities)
             if ((SceneBreakable2D.Read(e).HasValue||SceneNpcHealth2D.Read(e).HasValue) && SceneBreakable2D.HasGraphJointReference(document,e.Id))
                 throw new InvalidDataException(ProjectItems.L("Разрушаемый объект нельзя соединить физическим соединением в графе.",
