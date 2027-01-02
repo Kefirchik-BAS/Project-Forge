@@ -149,6 +149,26 @@ public partial class MainWindow
         Pick<ComboBox>(journalWindow,"QuestJournalPreviewState").SelectedIndex=1;
         if(!Pick<TextBlock>(journalWindow,"QuestJournalPreview").Text!.Contains(gatedEntry.Goals[0],StringComparison.Ordinal))
             throw new Exception("Journal preview did not display the real objective.");
+        // A search filters the visible rows, not their selection or the currently rehearsed state.
+        var questSearch=Pick<TextBox>(journalWindow,"QuestJournalSearch");
+        var questPreview=Pick<ComboBox>(journalWindow,"QuestJournalPreviewEntry");
+        var questPreviewState=Pick<ComboBox>(journalWindow,"QuestJournalPreviewState");
+        questSearch.Text="No matching quest";
+        await Until(()=>Pick<TextBlock>(journalWindow,"QuestJournalSearchCount").Text?.Contains("0 / ",StringComparison.Ordinal)==true,
+            "Quest search did not hide nonmatching rows.");
+        if(questPreview.SelectedItem is not QuestJournalEntry stillPreviewing||stillPreviewing.Reference!=gatedEntry.Reference||
+            questPreviewState.SelectedIndex!=1||!Pick<Button>(journalWindow,"QuestJournalApply").IsEnabled)
+            throw new Exception("Quest search discarded selected quests or rehearsal state.");
+        questSearch.Text="";
+        await Until(()=>Pick<TextBlock>(journalWindow,"QuestJournalSearchCount").Text?.Contains(entries.Length+" / "+entries.Length,StringComparison.Ordinal)==true,
+            "Clearing quest search did not restore all rows.");
+        int otherIndex=Array.FindIndex(entries,e=>e.Reference!=gatedEntry.Reference);
+        var otherQuest=Pick<CheckBox>(journalWindow,"QuestJournalSelect"+otherIndex);
+        otherQuest.IsChecked=false;
+        if(questPreview.SelectedItem is not QuestJournalEntry afterToggle||afterToggle.Reference!=gatedEntry.Reference||questPreviewState.SelectedIndex!=1)
+            throw new Exception("Changing another quest reset the rehearsed objective.");
+        otherQuest.IsChecked=true;
+        if(questPreviewState.SelectedIndex!=1)throw new Exception("Restoring a quest reset the preview.");
         CaptureTestWindow(journalWindow,"quest-journal-authoring");
         Press(Pick<Button>(journalWindow,"QuestJournalApply"));
         var journalChoice=await journalDialog??throw new Exception("Journal selection lost.");
@@ -320,7 +340,8 @@ public partial class MainWindow
         StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not open.");
         var window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);
         Pick<ComboBox>(window,"QuestGoalCount").SelectedItem=1;
-        Pick<ComboBox>(window,"QuestReward").SelectedIndex=0;
+        if(Pick<ComboBox>(window,"QuestReward").SelectedIndex!=0)
+            throw new Exception("A new quest assigned an arbitrary item reward without author selection.");
         if(!Pick<Button>(window,"QuestCreate").IsEnabled||Pick<TextBox>(window,"QuestRewardAmount").IsEnabled)throw new Exception("Single-goal no-reward authoring is unavailable.");
         window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-simple-original-no-reward");
         var acceptancePanel=Pick<Expander>(window,"QuestAcceptance");acceptancePanel.IsExpanded=true;
@@ -355,6 +376,8 @@ public partial class MainWindow
         await Until(()=>window.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestExtraReward1"),"More quest rewards not displayed.");
         Select("QuestExtraReward1","Reward");
         await Until(()=>!Pick<Button>(window,"QuestCreate").IsEnabled,"Duplicate reward accepted.");
+        if(!Pick<TextBlock>(window,"QuestStatus").Text!.Contains("Reward",StringComparison.Ordinal))
+            throw new Exception("Quest validation did not identify the conflicting reward.");
         Select("QuestExtraReward1","Bonus");
         Pick<TextBox>(window,"QuestExtraRewardAmount1").Text="2";
         Select("QuestParameterReward",currencyKey);

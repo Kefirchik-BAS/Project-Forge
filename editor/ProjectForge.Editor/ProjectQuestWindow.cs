@@ -49,7 +49,7 @@ internal sealed class ProjectQuestWindow:Window
             new Placement(4,L("Слева · посередине","Left · middle")),new Placement(5,L("Слева · снизу","Left · bottom"))}
             .Where(p=>ProjectQuestAuthoring.PositionAvailable(scene,p.Id)).ToArray();
         var position=Pick("QuestHudPosition",placements,0);
-        var count=Pick("QuestGoalCount",Enumerable.Range(1,ProjectQuestSettings.MaximumGoals).Cast<object>().ToArray(),1);var reward=Pick("QuestReward",new object[]{L("Без предмета","No item")}.Concat(choices).ToArray(),choices.Length);
+        var count=Pick("QuestGoalCount",Enumerable.Range(1,ProjectQuestSettings.MaximumGoals).Cast<object>().ToArray(),1);var reward=Pick("QuestReward",new object[]{L("Без предмета","No item")}.Concat(choices).ToArray());
         var rewardAmount=new TextBox{Name="QuestRewardAmount",Text="1",MaxLength=7};
         var extraRewards=new List<(ComboBox Item,TextBox Amount)>();
         var extraPanel=new StackPanel{Spacing=5};
@@ -102,42 +102,68 @@ internal sealed class ProjectQuestWindow:Window
             var summary=Text("");summary.Name="QuestPreview"+suffix;preview.Children.Add(StudioAssetCatalog.Surface(summary));cards.Children.Add(card);
             rows.Add(new(card,title,kind,key,item,zone,defeat,compare,amount,keyPanel,itemPanel,zonePanel,defeatPanel,summary));amountPanel.IsVisible=kind.SelectedIndex is 0 or 1;
         }
-        ProjectQuestSettings? Settings()
+        (ProjectQuestSettings? Value,string? Error) Settings()
         {
-            if(position.SelectedItem is not Placement placement||count.SelectedItem is not int n||reward.SelectedItem is null||reward.SelectedItem is ItemChoice&&Number(rewardAmount)<1)return null;
+            if(position.SelectedItem is not Placement placement)
+                return (null,L("Выберите свободное место задания в HUD.","Choose an available quest HUD position."));
+            if(count.SelectedItem is not int n)return (null,L("Выберите число целей.","Choose the number of objectives."));
+            if(reward.SelectedItem is null)return (null,L("Выберите награду или вариант «Без предмета».","Choose a reward or No item."));
             var goals=new List<QuestGoal>();
-            foreach(var r in rows.Take(n))
+            for(int i=0;i<n;i++)
             {
-                string title=r.Title.Text?.Trim()??"";int amount=Number(r.Count);
-                if(r.Kind.SelectedIndex is 0 or 1&&amount==int.MinValue)return null;
-                switch(r.Kind.SelectedIndex)
+                var r=rows[i];string title=r.Title.Text?.Trim()??"";int amount=Number(r.Count);
+                string stage=L("Цель ","Objective ")+(i+1)+": ";
+                if(title.Length==0||title.Any(char.IsControl))return (null,stage+L("введите название.","enter a name."));
+                if(r.Kind.SelectedIndex is 0 or 1&&amount==int.MinValue)
+                    return (null,stage+L("введите целое число.","enter an integer."));
+                QuestGoal? goal=r.Kind.SelectedIndex switch
                 {
-                    case 0 when r.Key.SelectedItem is KeyChoice k:goals.Add(new(title,k.Key,k.ExactValue??amount,Exact:k.ExactValue.HasValue||r.Compare.SelectedIndex==1));break;
-                    case 1 when r.Item.SelectedItem is ItemChoice item:goals.Add(new(title,item.Item.QuantityKey,amount,item.Item));break;
-                    case 2 when r.Zone.SelectedItem is ZoneChoice zone:goals.Add(new(title,null,0,TriggerId:zone.Id));break;
-                    case 3 when r.Defeat.SelectedItem is KeyChoice target:goals.Add(new(title,target.Key,1,Exact:true));break;
-                    default:return null;
-                }
+                    0 when r.Key.SelectedItem is KeyChoice k=>new(title,k.Key,k.ExactValue??amount,Exact:k.ExactValue.HasValue||r.Compare.SelectedIndex==1),
+                    1 when r.Item.SelectedItem is ItemChoice item=>new(title,item.Item.QuantityKey,amount,item.Item),
+                    2 when r.Zone.SelectedItem is ZoneChoice zone=>new(title,null,0,TriggerId:zone.Id),
+                    3 when r.Defeat.SelectedItem is KeyChoice target=>new(title,target.Key,1,Exact:true),
+                    _=>null
+                };
+                if(goal is null)return (null,stage+L("выберите источник цели.","choose an objective source."));
+                if(!goal.IsValid)return (null,stage+(goal.Item is not null?
+                    L("количество должно быть от 1 до ","amount must be from 1 to ")+Math.Min(1_000_000,goal.Item.Capacity??int.MaxValue)+".":L("проверьте название и условие.","review the name and condition.")));
+                if(goal.TriggerId is Guid zoneId&&goals.Any(g=>g.TriggerId==zoneId))
+                    return (null,stage+L("эта зона уже используется другой целью.","this zone is already used by another objective."));
+                if(goal.DestructionTarget is Guid targetId&&goals.Any(g=>g.DestructionTarget==targetId))
+                    return (null,stage+L("этот объект уже используется другой целью.","this object is already used by another objective."));
+                goals.Add(goal);
             }
-            int xp=Number(xpAmount);if(xp<0||xp>0&&experienceKey is null)return null;
-            var additional=new List<QuestItemReward>();
+            int xp=Number(xpAmount);
+            if(xp<0||xp>1_000_000||xp>0&&experienceKey is null)return (null,L("Опыт: укажите число от 0 до 1 000 000 при настроенном развитии.","XP: enter 0 to 1,000,000 with progression configured."));
+            var itemRewards=new List<QuestItemReward>();
+            if(reward.SelectedItem is ItemChoice initial)itemRewards.Add(new(initial.Item,Number(rewardAmount)));
             foreach(var row in extraRewards)
+                if(row.Item.SelectedItem is ItemChoice choice)itemRewards.Add(new(choice.Item,Number(row.Amount)));
+            foreach(var r in itemRewards)
             {
-                if(row.Item.SelectedItem is ItemChoice choice)
-                {
-                    if(Number(row.Amount)<1)return null;
-                    additional.Add(new(choice.Item,Number(row.Amount)));
-                }
+                if(!r.IsValid)return (null,L("Награда «","Reward «")+r.Item.Name+L("»: количество от 1 до ","»: amount from 1 to ")+Math.Min(1_000_000,r.Capacity)+".");
+                if(itemRewards.Count(other=>other.Item.QuantityKey==r.Item.QuantityKey)>1)
+                    return (null,L("Награда «","Reward «")+r.Item.Name+L("» выбрана несколько раз.","» is selected more than once."));
+                if(goals.Any(g=>g.Key==r.Item.QuantityKey))return (null,L("Награда «","Reward «")+r.Item.Name+L("» уже служит условием цели; выберите другой предмет.","» is an objective condition; choose a different item."));
             }
             var parameter=parameterReward.SelectedItem as KeyChoice;
-            if(parameter is not null&&Number(parameterAmount)<1)return null;
+            if(parameter is not null&&Number(parameterAmount) is <1 or >1_000_000)
+                return (null,L("Награда параметром: укажите число от 1 до 1 000 000.","Parameter reward: enter 1 to 1,000,000."));
             var accept=acceptance.SelectedItem as KeyChoice;
             int acceptValue=accept?.ExactValue??Number(acceptedValue);
-            if(accept is not null&&(acceptValue==int.MinValue||acceptValue==0))return null;
-            var questTitle=titleInput.Text?.Trim();
-            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),(reward.SelectedItem as ItemChoice)?.Item,reward.SelectedItem is ItemChoice?Number(rewardAmount):0,xp>0?experienceKey:null,xp,
-                string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id,additional.ToArray(),parameter?.Key,parameter is null?0:Number(parameterAmount),accept?.Key,accept is null?0:acceptValue);
-            return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
+            if(accept is not null&&(acceptValue==int.MinValue||acceptValue==0))
+                return (null,L("Принятие задания: введите целое ненулевое значение.","Quest acceptance: enter a nonzero integer."));
+            var questTitle=titleInput.Text?.Trim();string stateKey=state.Text?.Trim()??"";
+            var result=new ProjectQuestSettings(stateKey,goals.ToArray(),(reward.SelectedItem as ItemChoice)?.Item,reward.SelectedItem is ItemChoice?Number(rewardAmount):0,xp>0?experienceKey:null,xp,
+                string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id,itemRewards.Skip(reward.SelectedItem is ItemChoice?1:0).ToArray(),parameter?.Key,parameter is null?0:Number(parameterAmount),accept?.Key,accept is null?0:acceptValue);
+            if(result.IsValid&&result.SourcesAvailable(scene,source,report,items))return (result,null);
+            if(!GraphNodeTypes.IsSessionWatchKey(stateKey)||stateKey.StartsWith(ProjectQuestSettings.AcceptedPrefix,StringComparison.OrdinalIgnoreCase)||
+                ProjectQuestSettings.ConflictingGraph(source,stateKey)||report.Rows.Any(row=>row.Key==stateKey&&
+                    (row.InitialValue is not null and not 0||row.References.Any(r=>r.Usage.GraphWrites>0||r.Usage.BehaviourWrites>0)))||
+                goals.Any(g=>g.Key==stateKey)||items.Any(item=>item.QuantityKey==stateKey))
+                return (null,L("Ключ прогресса уже занят или недопустим. Измените его в разделе «Дополнительно».","Progress key is reserved or invalid. Change it in Advanced."));
+            if(report.Incomplete)return (null,L("Не удалось полностью прочитать общие параметры проекта.","The project shared data could not be fully read."));
+            return (null,L("Проверьте, что условие принятия, цели, опыт и награда используют совместимые отдельные параметры.","Check that acceptance, objectives, XP and rewards use compatible distinct data."));
         }
         bool refreshing=false;
         void Refresh()
@@ -193,9 +219,9 @@ internal sealed class ProjectQuestWindow:Window
             rewardPreview.Text=rewards.Length>0?L("Награда: ","Reward: ")+string.Join(" + ",rewards):L("Без награды · завершение автоматически","No reward · completes automatically");
             acceptancePreview.Text=acceptance.SelectedItem is KeyChoice accepted?
                 L("Принять: ","Accept: ")+accepted.Label+(accepted.ExactValue.HasValue?"":" = "+acceptedValue.Text):L("Принять сразу при запуске","Accept immediately on start");
-            var settings=Settings();apply.IsEnabled=settings is not null;
-            status.Text=placements.Length==0?L("Все места заданий заняты. Переместите существующее задание в редакторе интерфейса.","All quest positions are occupied. Move an existing quest in the UI editor."):settings is not null?L("Готово. Цепочка выполняется по порядку, награда один раз.","Ready. Objectives advance in order, reward once."):
-                L("Проверьте цели, неповторяющиеся зоны, отдельный ключ состояния и награду.","Review objectives, distinct zones, separate state key and reward.");
+            var settings=Settings();apply.IsEnabled=settings.Value is not null;
+            status.Text=placements.Length==0?L("Все места заданий заняты. Переместите существующее задание в редакторе интерфейса.","All quest positions are occupied. Move an existing quest in the UI editor."):settings.Value is not null?L("Готово. Цепочка выполняется по порядку, награда один раз.","Ready. Objectives advance in order, reward once."):
+                settings.Error;
             }
             finally{refreshing=false;}
         }
@@ -205,7 +231,7 @@ internal sealed class ProjectQuestWindow:Window
         parameterReward.SelectionChanged+=Changed;parameterAmount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
         foreach(var r in extraRewards){r.Item.SelectionChanged+=Changed;r.Amount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};}
         foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Defeat.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
-        apply.Click+=(_,_)=>{try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
+        apply.Click+=(_,_)=>{try{var settings=Settings();if(settings.Value is not {} value)return;validate(value);Close(value);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
         var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов, вход в зону или поражение/разрушение выбранного объекта; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items, zone entry or defeat/destruction of a selected object; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),
             new Expander{Name="QuestAcceptance",Header=L("Когда принять задание","When to accept quest"),IsExpanded=false,

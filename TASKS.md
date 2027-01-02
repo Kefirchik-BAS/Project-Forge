@@ -10,7 +10,7 @@
 
 | ID | Статус | Зависит от | Задача и критерий готовности |
 |---|---|---|---|
-| STUDIO-04 | На проверке · dot/STUDIO-04 | FLOW-01 | Видимый вход в логику, компактная панель графа, цветовые роли и правка чисел на карточке. [Передача](docs/handoffs/STUDIO-04.md) |
+| STUDIO-04 | Готово · [#868](https://github.com/Kefirchik-BAS/Project-Forge/pull/868) | FLOW-01 | Видимый вход в логику, компактная панель графа, цветовые роли и правка чисел на карточке. [Передача](docs/handoffs/STUDIO-04.md) |
 | FLOW-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | UX-01, EVENT-USER-02 | Логика объекта. Понятно, где начать, что запускает действие, на кого оно влияет и куда ведут «Да» и «Нет» |
 | DIALOGUE-UX-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | DIALOGUE-EDIT-04, DIALOGUE-GATES-01 | Диалоги. Ввести реплику, добавить два ответа на блоке, увидеть последствия, пройти обе ветви и изменить сохранённый текст |
 | HUD-UX-01 | Готово · [#864](https://github.com/Kefirchik-BAS/Project-Forge/pull/864) | HUD-PANEL-COORD-01 | Интерфейс игры. Выбрать экран и элемент, изменить его мышью, понять условия показа и увидеть результат без потери правок |
@@ -21,7 +21,9 @@
 
 | EXISTING-SYSTEMS-UX-01 | Готово · [#869](https://github.com/Kefirchik-BAS/Project-Forge/pull/869) | PLAY-VERIFY-01, DIALOGUE-CONTACT-DIRECT-01 | Повторная настройка существующего развития и контакта NPC в прежних окнах, прямой вход в сохранённое задание, сохранение выбранного объекта при сбросе поиска. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-01.md) |
 
-| EXISTING-SYSTEMS-UX-02 | На проверке · dot/EXISTING-SYSTEMS-UX-02 | EXISTING-SYSTEMS-UX-01 | Повторная настройка порога отношений NPC в том же окне и сохранение карточки предмета без лишнего применения и потери незавершённых данных. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-02.md) |
+| EXISTING-SYSTEMS-UX-02 | Готово · [#870](https://github.com/Kefirchik-BAS/Project-Forge/pull/870) | EXISTING-SYSTEMS-UX-01 | Повторная настройка порога отношений NPC в том же окне и сохранение карточки предмета без лишнего применения и потери незавершённых данных. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-02.md) |
+
+| EXISTING-SYSTEMS-UX-03 | На проверке · dot/EXISTING-SYSTEMS-UX-03 | EXISTING-SYSTEMS-UX-02, QUEST-JOURNAL-01 | Найти и выбрать настоящие задания без потери предпросмотра; мастер ясно объясняет, почему черновик не готов, не выбирает произвольную награду. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-03.md) |
 
 ## Реестр выполненных и ранее начатых задач
 
