@@ -10,7 +10,8 @@
 
 | ID | Статус | Зависит от | Задача и критерий готовности |
 |---|---|---|---|
-| STUDIO-05 | На проверке · dot/STUDIO-05 | STUDIO-04 | [Клавиша и сообщение на карточке, цели обеих ветвей](docs/handoffs/STUDIO-05.md) |
+| STUDIO-06 | На проверке · dot/STUDIO-06 | STUDIO-05 | [Выражения, поля и проба условий без изменения данных](docs/handoffs/STUDIO-06.md) |
+| STUDIO-05 | Готово · [#879](https://github.com/Kefirchik-BAS/Project-Forge/pull/879) | STUDIO-04 | [Клавиша и сообщение на карточке, цели обеих ветвей](docs/handoffs/STUDIO-05.md) |
 | STUDIO-04 | Готово · [#868](https://github.com/Kefirchik-BAS/Project-Forge/pull/868) | FLOW-01 | Видимый вход в логику, компактная панель графа, цветовые роли и правка чисел на карточке. [Передача](docs/handoffs/STUDIO-04.md) |
 | FLOW-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | UX-01, EVENT-USER-02 | Логика объекта. Понятно, где начать, что запускает действие, на кого оно влияет и куда ведут «Да» и «Нет» |
 | DIALOGUE-UX-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | DIALOGUE-EDIT-04, DIALOGUE-GATES-01 | Диалоги. Ввести реплику, добавить два ответа на блоке, увидеть последствия, пройти обе ветви и изменить сохранённый текст |

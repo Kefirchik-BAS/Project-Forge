@@ -289,10 +289,8 @@ public partial class MainWindow
             if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Named event undo lost original graph");
             await FindNode(start); // Restore the original rule before existing caption and variable-focus checks.
             await Task.Delay(80);
-            string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
-            string Constant(int v)=>EditorLocalization.Format("GraphIntConstant",v.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            string setSummary="Int32 · "+Constant(5)+" → "+Variable("Очки");
-            string addSummary="Int32 · "+Variable("Очки")+" + "+Variable("Бонус")+" → "+Variable("Очки");
+            string setSummary="Очки ← 5";
+            string addSummary="Очки ← Очки + Бонус";
             string Caption(Guid id)=>Card(id).GetVisualDescendants().OfType<TextBlock>().Single(t=>t.Name=="GraphIntegerBindingCaption").Text??"";
             var phrase=Find<WrapPanel>("StudioGraphRulePhrase");
             bool RuleShows(Guid id,string summary)=>phrase.Children.OfType<Button>().Any(b=>Equals(b.Tag,id)&&b.Content is TextBlock text&&text.Text?.Contains(summary,StringComparison.Ordinal)==true);
@@ -306,7 +304,7 @@ public partial class MainWindow
             bad["value"]=System.Text.Json.JsonSerializer.SerializeToElement(5);
             var conflictCaption=window.IntegerBindingSummary(addNode with {Properties=bad});
             if(Caption(set)!=setSummary||Caption(add)!=addSummary||!RuleShows(set,setSummary)||!RuleShows(add,addSummary)||
-                window.IntegerBindingSummary(comparison)!="Int32 · "+Variable("Очки")+" ≥ "+Variable("Бонус")||
+                window.IntegerBindingSummary(comparison)!="Очки ≥ Бонус"||
                 !missingCaption.Contains(EditorLocalization.Get("GraphMissing"))||!missingCaption.Contains(missing.ToString("N")[..8])||
                 !invalidCaption.Contains(EditorLocalization.Get("GraphIntInvalidReference"))||
                 !conflictCaption.Contains(EditorLocalization.Get("GraphIntConflictingSources"))||
@@ -1377,6 +1375,39 @@ public partial class MainWindow
             if(!outcomeLabels.Contains(EditorLocalization.Get("GraphTrue")+"\n"+EditorLocalization.Get("GraphMessage"))||
                !outcomeLabels.Contains(EditorLocalization.Get("GraphFalse")+"\n"+EditorLocalization.Get("GraphEnd")))
                 throw new Exception("Card outcomes did not follow the exact true and false connections.");
+            var sample=Find<TextBox>(fieldsWindow,"GraphTrialLeft");
+            var outcome=Find<TextBlock>(fieldsWindow,"GraphTrialOutcome");
+            var threshold=Find<TextBox>(fieldsWindow,"GraphIntegerLiteral");
+            var proposed=Find<TextBlock>(fieldsWindow,"GraphIntegerBindingPreview");
+            var sourcePicker=Find<ComboBox>(fieldsWindow,"GraphIntegerRight");
+            async Task ExpectOutcome(string expected)
+            {
+                for(int wait=0;wait<50;wait++)
+                {
+                    if(outcome.Text?.Contains(EditorLocalization.Get(expected),StringComparison.Ordinal)==true)return;
+                    await Task.Delay(20);
+                }
+                throw new Exception("Unexpected comparison result "+outcome.Text+" for "+expected);
+            }
+            sample.Text="0";
+            await ExpectOutcome("GraphFalse");
+            sample.Text="1";
+            await ExpectOutcome("GraphTrue");
+            threshold.Text="2";
+            await ExpectOutcome("GraphFalse");
+            if(proposed.Text!="Ключи ≥ 2")throw new Exception("Pending threshold is not shown on the inspector.");
+            sourcePicker.SelectedIndex=1;
+            await ExpectOutcome("GraphTrue");
+            if(threshold.IsVisible||Find<TextBox>(fieldsWindow,"GraphTrialRight").IsVisible)
+                throw new Exception("Repeated comparison source still asks for redundant input.");
+            sourcePicker.SelectedIndex=0;
+            threshold.Text="1";
+            sample.Text="bad";
+            await ExpectOutcome("GraphIntInvalid");
+            sample.Text="1";
+            await ExpectOutcome("GraphTrue");
+            if(!beforeFields.SequenceEqual(GraphJson.Serialize(fieldsWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Trying a comparison must not change the document.");
             fieldsWindow.UpdateLayout();CaptureTestWindow(fieldsWindow,"studio-graph-card-outcomes");
             TapField(yes,"GraphEditMessage");
             Find<TextBox>(FieldCard(yes),"GraphCardMessage").Text="Отмена";
