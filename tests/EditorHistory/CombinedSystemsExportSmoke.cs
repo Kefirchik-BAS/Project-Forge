@@ -308,7 +308,11 @@ public partial class MainWindow
             !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
             throw new Exception("Dashboard merchant cancellation changed authoring files.");
         RefreshHierarchy(merchant.Id);
-        InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==merchant.Id)).Single(m=>m.Name=="InspectorLogicGameSystems")
+        // ShowProjectAsync reloads the scene. The context command must be built from the same
+        // live snapshot and selected entity as the inspector, not the earlier fixture instance.
+        if(!TryInspectorHeaderTarget(out var liveScene,out var liveMerchant)||liveMerchant.Id!=merchant.Id)
+            throw new Exception("Object context did not select the live merchant.");
+        InspectorLogicChoices(liveScene,liveMerchant).Single(m=>m.Name=="InspectorLogicGameSystems")
             .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Object context did not open scoped systems.");
         var scopedDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
