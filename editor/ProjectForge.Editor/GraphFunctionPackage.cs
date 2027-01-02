@@ -10,6 +10,112 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
 {
     internal GraphFunction Root=>Functions.Single(f=>f.Id==RootId);
 
+    internal sealed record Issue(Guid? NodeId,string? NodeTypeId,string Reason,string? Field=null,Guid? TargetId=null,string? Detail=null)
+    {
+        internal string Category=>Reason switch
+        {
+            "Portable"=>"portable","NodeUnsupported"=>"scene","ExternalVariable" or "FunctionMissing"=>"dependency",_=>"invalid"
+        };
+    }
+    internal sealed record ReviewResult(GraphFunctionPackage? Package,Issue[] Issues,Issue[] Rows)
+    {
+        internal bool Allowed=>Package is not null&&Issues.Length==0;
+    }
+
+    /// <summary>Review the entire reachable function closure, including branches after incompatible nodes.
+    /// No source mutations or asset reads. Capture remains the authoritative portability/compiler gate.</summary>
+    internal static ReviewResult Review(GraphDocument source,Guid rootId)
+    {
+        var issues=new List<Issue>();
+        var reached=new List<GraphNode>();
+        var visitedNodes=new HashSet<Guid>();
+        var byId=new Dictionary<Guid,GraphNode>();
+        void Add(Guid? node,string reason,string? field=null,Guid? target=null,string? detail=null)
+        {
+            string? type=node is Guid id&&byId.TryGetValue(id,out var n)?n.NodeTypeId:null;
+            var issue=new Issue(node,type,reason,field,target,detail);
+            if(!issues.Contains(issue))issues.Add(issue);
+        }
+        try
+        {
+            if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxNodes||
+                source.Connections is null||source.Connections.Length>GraphCompiler.MaxNodes*2||source.Events is null||
+                !SceneGraphDraft.SupportedFunctions(source.Functions))
+                throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
+            byId=source.Nodes.ToDictionary(n=>n.Id);
+            var functions=source.Functions.Select(item=>GraphFunction.TryRead(item,out var f)?f!:throw new InvalidDataException())
+                .ToDictionary(f=>f.Id);
+            if(!functions.ContainsKey(rootId))Add(null,"FunctionMissing","function_id",rootId);
+            var outgoing=source.Connections.ToLookup(e=>e.FromNodeId);
+            var selectedFunctions=new HashSet<Guid>();
+            var owner=new Dictionary<Guid,Guid>();
+            var pendingFunctions=new Queue<Guid>();pendingFunctions.Enqueue(rootId);
+            while(pendingFunctions.TryDequeue(out Guid functionId))
+            {
+                if(!selectedFunctions.Add(functionId)||!functions.TryGetValue(functionId,out var function))continue;
+                var parameters=function.Inputs.Concat(function.Outputs).Select(p=>p.Id).ToHashSet();
+                var pending=new Queue<Guid>();pending.Enqueue(function.EntryNodeId);
+                var seen=new HashSet<Guid>();
+                while(pending.TryDequeue(out Guid nodeId))
+                {
+                    if(!seen.Add(nodeId))continue;
+                    if(!byId.TryGetValue(nodeId,out var node)){Add(nodeId,"MissingNode");continue;}
+                    if(visitedNodes.Add(nodeId))reached.Add(node);
+                    if(owner.TryGetValue(nodeId,out Guid previous)&&previous!=functionId)Add(nodeId,"SharedFlow",target:previous);
+                    else owner[nodeId]=functionId;
+                    if(!PortableNode(node.NodeTypeId))
+                    {
+                        bool identified=false;
+                        foreach(string field in new[]{"entity_id","other_entity_id","element_id","button_id","scene_id","clip_id","marker_id"})
+                            if(SceneGraphDraft.ReadId(node,field) is Guid target)
+                            {Add(nodeId,"NodeUnsupported",field,target);identified=true;}
+                        if(!identified)Add(nodeId,"NodeUnsupported");
+                    }
+                    // Only the owning function's parameters may be referenced in a detached function.
+                    foreach(string field in new[]{"variable_id","operand_variable_id","secondary_operand_variable_id","tertiary_operand_variable_id"})
+                        if(SceneGraphDraft.ReadId(node,field) is Guid value&&!parameters.Contains(value))
+                            Add(nodeId,"ExternalVariable",field,value);
+                    if(node.NodeTypeId==GraphNodeTypes.CallFunction)
+                    {
+                        Guid? target=SceneGraphDraft.ReadId(node,"function_id");
+                        if(target is not Guid called||!functions.ContainsKey(called))Add(nodeId,"FunctionMissing","function_id",target);
+                        else pendingFunctions.Enqueue(called);
+                        foreach(string field in new[]{"inputs","outputs"})
+                            if(node.Properties.TryGetValue(field,out var map)&&map.ValueKind==JsonValueKind.Object)
+                                foreach(var binding in map.EnumerateObject())
+                                    if(binding.Value.ValueKind==JsonValueKind.String&&binding.Value.TryGetGuid(out Guid value)&&!parameters.Contains(value))
+                                        Add(nodeId,"ExternalVariable",field,value, binding.Name);
+                    }
+                    foreach(var edge in outgoing[nodeId])pending.Enqueue(edge.ToNodeId);
+                }
+            }
+            foreach(var e in source.Events)
+                if(owner.ContainsKey(e.EntryNodeId))Add(e.EntryNodeId,"SharedFlow",target:e.Id);
+            foreach(var e in source.Connections)
+                if(!owner.ContainsKey(e.FromNodeId)&&owner.ContainsKey(e.ToNodeId))Add(e.ToNodeId,"SharedFlow",target:e.FromNodeId);
+            foreach(var f in functions.Values)
+                if(!selectedFunctions.Contains(f.Id)&&owner.ContainsKey(f.EntryNodeId))Add(f.EntryNodeId,"SharedFlow",target:f.Id);
+        }
+        catch(Exception e) when(e is InvalidDataException or InvalidOperationException or ArgumentException or JsonException or NullReferenceException)
+        {Add(null,"InvalidPackage",detail:e.Message);}
+
+        GraphFunctionPackage? result=null;
+        if(issues.Count==0)
+        {
+            try{result=Capture(source,rootId);}
+            catch(GraphDiagnosticException e){Add(e.NodeId,"Compiler",detail:e.Message);}
+            catch(Exception e) when(e is InvalidDataException or InvalidOperationException or ArgumentException or JsonException or NullReferenceException or KeyNotFoundException)
+            {Add(null,"InvalidPackage",detail:e.Message);}
+        }
+        var rows=reached.SelectMany(n=>
+        {
+            Issue[] errors=issues.Where(i=>i.NodeId==n.Id).ToArray();
+            return errors.Length==0?new[]{new Issue(n.Id,n.NodeTypeId,"Portable")}:errors;
+        }).Concat(issues.Where(i=>i.NodeId is not Guid id||!visitedNodes.Contains(id))).ToArray();
+        return new(result,issues.ToArray(),rows);
+    }
+
+
     /// <summary>Capture and validate a dependency closure without running code or loading any referenced assets.</summary>
     internal static GraphFunctionPackage Capture(GraphDocument source,Guid rootId)
     {

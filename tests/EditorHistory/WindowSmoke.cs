@@ -10827,6 +10827,26 @@ public partial class MainWindow
         try{source.SetFunctionDescription(f.Id,new string('x',513));throw new Exception("Oversized description accepted");}
         catch(InvalidOperationException){}
         if(!ReferenceEquals(source.Document,documented))throw new Exception("Invalid description modified source");
+        var review=GraphFunctionPackage.Review(source.Document,f.Id);
+        if(!review.Allowed||review.Package is null||review.Issues.Length!=0||review.Rows.Length!=7||
+            review.Rows.Any(row=>row.Category!="portable")||!ReferenceEquals(source.Document,documented))
+            throw new Exception("Portable closure review changed source or rejected transitive function.");
+        var externalReview=GraphFunctionPackage.Review(source.Document,external.Id);
+        if(externalReview.Allowed||externalReview.Package is not null||
+            !externalReview.Issues.Any(row=>row.NodeId==externalAdd&&row.Reason=="ExternalVariable"&&
+                row.Field=="variable_id"&&row.TargetId==global)||!ReferenceEquals(source.Document,documented))
+            throw new Exception("Portable review did not identify exact external variable.");
+        // Review invalid compatibility without modifying or executing the actual draft.
+        Guid sceneTarget=Guid.NewGuid();
+        var incompatible=source.Document with{Nodes=source.Document.Nodes.Select(n=>n.Id==gAdd?
+            n with{NodeTypeId=GraphNodeTypes.SetVisible,Ports=GraphNodeTypes.Ports(GraphNodeTypes.SetVisible),
+                Properties=new(){["entity_id"]=JsonSerializer.SerializeToElement(sceneTarget)}}:
+            n.Id==multiply?n with{Properties=new(n.Properties){["variable_id"]=JsonSerializer.SerializeToElement(global)}}:n).ToArray()};
+        var blocked=GraphFunctionPackage.Review(incompatible,f.Id);
+        if(blocked.Allowed||!blocked.Issues.Any(row=>row.NodeId==gAdd&&row.Reason=="NodeUnsupported"&&row.TargetId==sceneTarget)||
+            !blocked.Issues.Any(row=>row.NodeId==multiply&&row.Reason=="ExternalVariable"&&row.TargetId==global)||
+            !blocked.Rows.Any(row=>row.NodeId==gExit&&row.Category=="portable"))
+            throw new Exception("Portable review stopped at first blocker or omitted called-function dependency.");
         var package=GraphFunctionPackage.Capture(source.Document,f.Id);
         if(package.Functions.Length!=2||package.Nodes.Length!=7||package.Notes[gAdd]!="Сохранить пояснение")
             throw new Exception("Portable closure dependencies or notes");

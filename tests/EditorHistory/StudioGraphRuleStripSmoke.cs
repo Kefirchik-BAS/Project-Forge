@@ -112,6 +112,12 @@ public partial class MainWindow
         }
         var local=AddLocal("Расчёт",300);
         var otherLocal=AddLocal("Другая функция",570);
+        Guid externalValue=draft.AddVariable("Внешний запас",9);
+        Guid blockedEntry=draft.AddFunction("Непереносимое событие",30,850,550);
+        Guid blockedExit=draft.Document.Connections.Single(e=>e.FromNodeId==blockedEntry).ToNodeId;
+        Guid blockedNode=draft.AddNode(GraphNodeTypes.MessageInt,290,850);
+        draft.Connect(blockedEntry,"out",blockedNode);draft.Connect(blockedNode,"out",blockedExit);
+        draft.SetProperties(blockedNode,"",externalValue,0);
         _=draft.Compile();
         var rows=StudioVariableUsage.Read(draft.Document,score);
         var bonusRows=StudioVariableUsage.Read(draft.Document,bonus);
@@ -159,7 +165,36 @@ public partial class MainWindow
             await Task.Delay(100);
             var savedEvents=shelf.GetVisualDescendants().OfType<ListBox>().Single(x=>x.Name=="EventCatalogList");
             if(savedEvents.ItemCount!=1)throw new Exception("Saved event search did not isolate the project script");
-            CaptureTestWindow(shelf,"studio-graph-user-events");shelf.Close();await Task.Delay(80);
+            CaptureTestWindow(shelf,"studio-graph-user-events");
+            async Task<Window> ReviewEvent(string name)
+            {
+                searchEvent.Text=name;
+                for(int wait=0;wait<100&&(savedEvents.SelectedItem is not GraphEventCatalog.Entry row||row.Name!=name||
+                    !shelf.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="EventShelfReview"));wait++)await Task.Delay(20);
+                shelf.UpdateLayout();
+                if(savedEvents.SelectedItem is not GraphEventCatalog.Entry selected||selected.Name!=name)
+                    throw new Exception("Event search did not select the exact declaration: "+name);
+                Click(shelf.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EventShelfReview"));
+                for(int wait=0;wait<100&&!shelf.OwnedWindows.Any(w=>w.Name=="EventPublicationReview"&&w.IsVisible);wait++)await Task.Delay(20);
+                var reviewWindow=shelf.OwnedWindows.Single(w=>w.Name=="EventPublicationReview"&&w.IsVisible);
+                await Task.Delay(100);reviewWindow.UpdateLayout();return reviewWindow;
+            }
+            var readyReview=await ReviewEvent("Расчёт");
+            if(!readyReview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EventReviewSave").IsEnabled)
+                throw new Exception("Portable event unexpectedly blocked.");
+            Click(readyReview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EventReviewCancel"));
+            await Task.Delay(60);
+            var blockedReview=await ReviewEvent("Непереносимое событие");
+            await Task.Delay(100);blockedReview.UpdateLayout();CaptureTestWindow(blockedReview,"studio-graph-event-portability");
+            if(blockedReview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EventReviewSave").IsEnabled||
+                !blockedReview.GetVisualDescendants().OfType<TextBlock>().Any(t=>(t.Text??"").Contains(externalValue.ToString("D"))))
+                throw new Exception("External dependency not explained with exact referenced UUID: "+string.Join(" | ",blockedReview.GetVisualDescendants().OfType<TextBlock>().Select(t=>t.Text)));
+            Click(blockedReview.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EventReviewNode"&&Equals(b.Tag,blockedNode)));
+            for(int wait=0;wait<100&&shelf.IsVisible;wait++)await Task.Delay(20);
+            if(shelf.IsVisible||window.StructureSelectedNodeForSmoke!=blockedNode||!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Event dependency navigation changed authoring state or failed to focus the exact node.");
+            await FindNode(start); // Restore the original rule before existing caption and variable-focus checks.
+            await Task.Delay(80);
             string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
             string Constant(int v)=>EditorLocalization.Format("GraphIntConstant",v.ToString(System.Globalization.CultureInfo.InvariantCulture));
             string setSummary="Int32 · "+Constant(5)+" → "+Variable("Очки");
