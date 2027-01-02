@@ -54,6 +54,99 @@ public partial class MainWindow
         }
     }
 
+    /// <summary>A real four-recipe workshop: exact catalog references, HUD preview, stock/capacity guards and ordinary graph execution.</summary>
+    private static (CraftStationPlan Plan,CraftStationAuthoring.Prepared Prepared) VerifyCraftStationCore(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,
+        ForgeItemDefinition[] items,ProjectSharedKeyReport report)
+    {
+        var gate=new SharedValueRequirement("Shop.Wallet",3);
+        var settings=new CraftStationSettings(Enumerable.Range(0,4).Select(i=>new CraftStationRecipe(
+            [new(items[0],2),new(items[1],1),new(items[6],1)],items[2+i],2,gate)).ToArray());
+        if(!settings.SourcesAvailable(report,items)||
+            (settings with{Recipes=[settings.Recipes[0] with{Inputs=[new(items[0],1),new(items[0],2)]}]}).IsValid||
+            (settings with{Recipes=[settings.Recipes[0] with{Amount=7}]}).IsValid)
+            throw new Exception("Workshop accepted duplicate input or excess output.");
+        var plan=CraftStationAuthoring.Create(zone,owner,settings);
+        var memberIds=plan.PanelElements.ToHashSet();var hud=SceneHud.Read(plan.Scene);
+        foreach(var (w,h) in new[]{(1920d,1080d),(1024d,768d),(768d,1024d)})
+        {
+            var layout=ProjectForge.GameUI.HudLayout.Arrange(hud,w,h).Where(p=>memberIds.Contains(p.Element.Id)).ToArray();
+            if(layout.Length!=memberIds.Count||layout.Any(p=>p.X<0||p.Y<0||p.X+p.Width>w+.001||p.Y+p.Height>h+.001))
+                throw new Exception("Workshop layout clips.");
+            for(int i=0;i<layout.Length;i++)for(int j=i+1;j<layout.Length;j++)
+                if(Math.Min(layout[i].X+layout[i].Width,layout[j].X+layout[j].Width)-Math.Max(layout[i].X,layout[j].X)>.001&&
+                   Math.Min(layout[i].Y+layout[i].Height,layout[j].Y+layout[j].Height)-Math.Max(layout[i].Y,layout[j].Y)>.001)
+                    throw new Exception("Workshop layout overlaps.");
+        }
+        var prepared=CraftStationAuthoring.Prepare(plan,[plan.Scene],source);
+        var authored=prepared.Draft.Document;CraftStationAuthoring.RequireActions(authored,prepared);
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Workshop Undo.");
+        bool rejected=false;try{CraftStationAuthoring.RequireActions(prepared.Draft.Document,prepared);}catch(InvalidOperationException){rejected=true;}
+        if(!rejected)throw new Exception("Incomplete workshop would save.");
+        prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Workshop Redo.");
+        var state=GraphSessionState.FromValues([new(items[0].QuantityKey,4),new(items[1].QuantityKey,4),new(items[6].QuantityKey,1),new("Shop.Wallet",2)]);
+        var runtime=prepared.Draft.Compile().Instantiate(session:state);_=runtime.Start();
+        var last=plan.Rows[^1];void Stock(int a,int b,int c,int output)
+        {
+            if(state.Read(items[0].QuantityKey)!=a||state.Read(items[1].QuantityKey)!=b||
+                state.Read(items[6].QuantityKey)!=c||state.Read(last.Recipe.Output.QuantityKey)!=output)
+                throw new Exception("Workshop did not preserve an atomic stock transaction.");
+        }
+        GraphDispatchResult Click(Guid id)=>runtime.ClickUi(id,GraphCompiler.MaxExecutionSteps);
+        _=Click(plan.Prompt);_=Click(last.Craft);Stock(4,4,1,0);
+        _=runtime.Enter(owner);_=Click(last.Craft);Stock(4,4,1,0);
+        if(Click(plan.Prompt).Commands.Count(c=>c.Kind==GraphGameCommandKind.SetHudVisible&&c.Visible==true&&c.HudElementId is Guid id&&memberIds.Contains(id))!=memberIds.Count)
+            throw new Exception("Workshop did not reveal its real HUD.");
+        _=Click(last.Craft);Stock(4,4,1,0);state.TryWrite("Shop.Wallet",3);
+        state.TryWrite(items[6].QuantityKey,0);_=Click(last.Craft);Stock(4,4,0,0);
+        state.TryWrite(items[6].QuantityKey,1);state.TryWrite(last.Recipe.Output.QuantityKey,5);_=Click(last.Craft);Stock(4,4,1,5);
+        state.TryWrite(last.Recipe.Output.QuantityKey,0);_=Click(last.Craft);Stock(2,3,0,2);
+        _=Click(plan.Close);state.TryWrite(items[6].QuantityKey,1);_=Click(last.Craft);Stock(2,3,1,2);
+        _=Click(plan.Prompt);_=runtime.Exit(owner);_=Click(last.Craft);Stock(2,3,1,2);
+        return (plan,prepared);
+    }
+
+    private async Task VerifyCraftStationAsync(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,
+        ForgeItemDefinition[] items,ProjectSharedKeyReport report,string directory)
+    {
+        var (plan,prepared)=VerifyCraftStationCore(zone,owner,source,items,report);
+        var last=plan.Rows[^1];var hud=SceneHud.Read(plan.Scene);
+        static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        var window=new CraftStationWindow("Workshop",items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),
+            s=>CraftStationAuthoring.Create(zone,owner,s),s=>_=CraftStationAuthoring.Prepare(CraftStationAuthoring.Create(zone,owner,s),[zone],source));
+        var task=window.ShowDialog<CraftStationWindow.Result?>(this);
+        await Until(()=>window.IsVisible,"Workshop wizard missing.");
+        Pick<ComboBox>(window,"CraftStationCount").SelectedItem=4;
+        void Choose(string name,ForgeItemDefinition item)
+        {
+            var combo=Pick<ComboBox>(window,name);combo.SelectedItem=combo.Items.OfType<CraftStationWindow.ItemChoice>().Single(c=>c.Item?.Id==item.Id);
+        }
+        for(int i=0;i<4;i++){Choose("CraftStationOutput"+i,items[2+i]);Choose("CraftStationInput"+i+"_0",items[0]);
+            Choose("CraftStationInput"+i+"_1",items[1]);Choose("CraftStationInput"+i+"_2",items[6]);}
+        var amount=Pick<TextBox>(window,"CraftStationAmount0");var apply=Pick<Button>(window,"CraftStationCreate");
+        amount.Text="7";await Until(()=>!apply.IsEnabled,"Excess quantity accepted.");amount.Text="2";
+        await Until(()=>apply.IsEnabled,"Valid workshop preview missing.");window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();
+        var preview=Pick<HudPreviewCanvas>(window,"CraftStationHudPreview");
+        if(preview.Children.OfType<Button>().Count(b=>b.IsVisible)!=5||preview.IsHitTestVisible)throw new Exception("Workshop preview is not the actual HUD.");
+        CaptureTestWindow(window,"prototype-guided-mechanic-workshop");
+        Pick<Button>(window,"CraftStationCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>task.IsCompleted,"Workshop Cancel did not close.");
+        if(await task is not null)throw new Exception("Workshop Cancel published settings.");
+        // Same engine path used by F5 and standalone: actual zone occupancy and clickable HUD, not the wizard model.
+        var session=GraphSessionState.FromValues([new(items[0].QuantityKey,4),new(items[1].QuantityKey,4),new(items[6].QuantityKey,1),new("Shop.Wallet",3)]);
+        using(var world=EngineRuntimeService.StartScene(directory,plan.Scene.Entities,plan.Scene.Entities.Single(e=>e.Id==ScenePlayer.Read(plan.Scene).Id),
+            80,"WASD",graph:prepared.Draft.Compile(),hud:hud,session:session))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);
+            if(world.IsHudVisible(plan.Prompt)||world.QueueHudClick(last.Craft))throw new Exception("Workshop accepts distant interaction.");
+            world.SetMovementKey(3,true);for(int i=0;i<180&&!world.IsHudVisible(plan.Prompt);i++)world.Step();world.SetMovementKey(3,false);
+            if(!world.QueueHudClick(plan.Prompt))throw new Exception("Workshop native prompt inaccessible.");world.Step();
+            if(!world.IsHudVisible(last.Craft)||!world.QueueHudClick(last.Craft))throw new Exception("Workshop native recipe inaccessible.");world.Step();
+            if(world.SessionState.Read(items[0].QuantityKey)!=2||world.SessionState.Read(items[1].QuantityKey)!=3||
+                world.SessionState.Read(items[6].QuantityKey)!=0||world.SessionState.Read(last.Recipe.Output.QuantityKey)!=2)
+                throw new Exception("Workshop native transaction mismatch.");
+        }
+    }
+
     private sealed class ShopDistanceReader(Guid owner,Guid player):IGraphTransformReader
     {
         internal double Distance=20;
@@ -237,6 +330,7 @@ public partial class MainWindow
         var zone=ObjectDialogueAuthoring.ZoneScene(scene,merchant.Id,prior,32,32);
         var plan=ShopAuthoring.Create(zone,merchant.Id,settings);
         VerifyExpandedShop(zone,merchant.Id,source);
+        await VerifyCraftStationAsync(zone,merchant.Id,source,[medkit,gem,..extras],report,directory);
         VerifyShopSale(zone,merchant.Id,source,settings);
         VerifyDialogueShop(zone,merchant.Id,source,settings);
         var prepared=ShopAuthoring.Prepare(plan,[scene],source);

@@ -164,7 +164,11 @@
 
 | PLAYER-OBJECT-ACTION-01 | Готово · [#852](https://github.com/Kefirchik-BAS/Project-Forge/pull/852) | NPC-HEALTH-01, DESTRUCT-01, DATA-01, GENERIC-PROXIMITY-01 | Действие игрока по списку живых целей, свободный ввод, фактическое расстояние, настраиваемое воздействие и необязательный расход предмета; общий граф и одна отмена. |
 
-| PLAYER-OBJECT-ACTION-EDIT-02 | Подготовлено · dot/PLAYER-OBJECT-ACTION-EDIT-02 | PLAYER-OBJECT-ACTION-01 | Найти и изменить уже существующее действие без новых UUID, событий, слотов или связей. |
-| STORAGE-ITEMS-01 | Подготовлено · dot/PLAYER-OBJECT-ACTION-EDIT-02 | SHARED-LOADOUT-01 | Выбор предмета из каталога, отдельный запас станции и ограничения вместимости в готовой механике хранилища. |
+| PLAYER-OBJECT-ACTION-EDIT-02 | Готово · [#853](https://github.com/Kefirchik-BAS/Project-Forge/pull/853) | PLAYER-OBJECT-ACTION-01 | Найти и изменить уже существующее действие без новых UUID, событий, слотов или связей. |
+| STORAGE-ITEMS-01 | Готово · [#853](https://github.com/Kefirchik-BAS/Project-Forge/pull/853) | SHARED-LOADOUT-01 | Выбор предмета из каталога, отдельный запас станции и ограничения вместимости в готовой механике хранилища. |
+
+| CRAFT-STATION-01 | Подготовлено · dot/CRAFT-STATION-01 | DATA-01, STORAGE-ITEMS-01, HUD-PANEL-COORD-01 | Мастерская с 1–4 рецептами из каталога, 1–3 материалами, условием, реальным HUD и атомарной транзакцией у зоны. |
+
+| SCENE-SIGNAL-ROUTES-01 | Подготовлено · dot/CRAFT-STATION-01 | EVENT-USER-02, GAME-06 | Свободные вводы, кнопки HUD и вход/выход зоны подключаются к одному существующему или новому сигналу; редактирование распознанного действия без смены UUID. |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.
