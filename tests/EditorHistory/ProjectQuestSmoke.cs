@@ -168,6 +168,63 @@ public partial class MainWindow
         for(int tick=0;tick<4;tick++)foreach(Guid timer in directLive.AdvanceTimerTick())directLive.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
         if(directState.Read(generatedSettings.AcceptedKey)!=1||directState.Read(generatedSettings.StateKey)!=2)
             throw new Exception("Selected real NPC reply did not activate and complete its objective.");
+        // A named defeat/destruction objective observes the host's real persistent latch, never a manually writable key.
+        var questNpc=SceneNpcHealth2D.Write(new SceneDecorBehaviour("encounter",60,64,ApproachSpeed:90,
+            DetectionRadius:150,StopDistance:16).Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+                new ForgeSceneEntity{Id=Guid.NewGuid(),Enabled=true,Name="Quest NPC"},new ForgeTransform2D(-800,0,0,1,1)),InventoryTestAsset)),new SceneNpcHealth2D(10));
+        var questCrate=SceneBreakable2D.Write(ForgeSceneSprite2D.Write(Entity("Quest obstacle",-1000),InventoryTestAsset),new SceneBreakable2D(10));
+        var defeatScene=scene with{Entities=[..scene.Entities,questNpc,questCrate]};
+        var defeatReport=await ProjectService.ReadProjectSharedKeysAsync(project,defeatScene,source.Document,[defeatScene]);
+        var defeatWindow=new ProjectQuestWindow(defeatScene,source.Document,defeatReport,[item,reward,bonus],_=>{});
+        var defeatDialog=defeatWindow.ShowDialog<ProjectQuestSettings?>(this);
+        await Until(()=>defeatWindow.IsVisible&&defeatWindow.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestGoalCount"),"Defeat quest authoring did not open.");
+        Pick<ComboBox>(defeatWindow,"QuestGoalCount").SelectedItem=2;
+        Pick<ComboBox>(defeatWindow,"QuestReward").SelectedIndex=0;
+        Pick<ComboBox>(defeatWindow,"QuestGoalKind0").SelectedIndex=3;
+        Pick<ComboBox>(defeatWindow,"QuestGoalKind1").SelectedIndex=3;
+        var npcGoal=Pick<ComboBox>(defeatWindow,"QuestGoalDefeat0");
+        var crateGoal=Pick<ComboBox>(defeatWindow,"QuestGoalDefeat1");
+        npcGoal.SelectedItem=npcGoal.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Quest NPC",StringComparison.Ordinal));
+        crateGoal.SelectedItem=crateGoal.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Quest obstacle",StringComparison.Ordinal));
+        Pick<TextBox>(defeatWindow,"QuestGoalTitle0").Text="Defeat NPC";
+        Pick<TextBox>(defeatWindow,"QuestGoalTitle1").Text="Clear obstacle";
+        var defeatApply=Pick<Button>(defeatWindow,"QuestCreate");await Until(()=>defeatApply.IsEnabled,"Defeat quest not accepted.");
+        defeatWindow.UpdateLayout();await Task.Delay(130);CaptureTestWindow(defeatWindow,"quest-simple-no-reward");
+        Press(defeatApply);var defeatSettings=await defeatDialog??throw new Exception("Defeat quest form returned no settings.");
+        if(defeatSettings.Goals[0].DestructionTarget!=questNpc.Id||defeatSettings.Goals[1].DestructionTarget!=questCrate.Id||
+            defeatSettings.Goals.Any(g=>!g.Exact||g.Required!=1)||
+            (defeatSettings with{Goals=[defeatSettings.Goals[0],defeatSettings.Goals[0]]}).IsValid||
+            defeatSettings.SourcesAvailable(scene,source.Document,report,[item,reward,bonus]))
+            throw new Exception("Defeat quest goals allowed duplicates or missing targets.");
+        var defeatPlan=ProjectQuestAuthoring.Create(defeatScene,defeatSettings);
+        var defeatDraft=ProjectQuestAuthoring.Prepare(defeatPlan,[defeatPlan.Scene],source);
+        var defeatEdit=ProjectQuestEdit.Recognize(defeatPlan.Scene,defeatDraft.Draft.Document,ProjectQuestAuthoring.Screen(defeatSettings.StateKey),[item,reward,bonus])
+            ??throw new Exception("Defeat quest not editable.");
+        var defeatEditValues=defeatEdit.Initial;
+        if(defeatEdit.Goals.Any(g=>g.FixedTargetLabel is null||g.Minimum!=1||g.Maximum!=1)||
+            defeatEdit.Accepts(defeatEditValues with{GoalAmount=[0,1]}))
+            throw new Exception("Defeat quest edit allowed changing immutable predicate.");
+        var defeatCompiled=defeatDraft.Draft.Compile();
+        GraphSessionState savedDefeat;
+        using(var world=EngineRuntimeService.StartScene(directory,defeatPlan.Scene.Entities,player,80,"WASD",
+            graph:defeatCompiled,hud:SceneHud.Read(defeatPlan.Scene),session:GraphSessionState.FromValues([]),sceneId:scene.SceneId))
+        {
+            world.SetPaused(true);
+            world.SessionState.TryWrite(SceneBreakable2D.DamageKey(questCrate.Id),10);
+            for(int i=0;i<8;i++)world.Step();
+            if(world.SessionState.Read(defeatSettings.StateKey)!=0||world.SessionState.Read(SceneBreakable2D.LatchKey(questCrate.Id))!=1)
+                throw new Exception("Later defeat objective skipped earlier active goal.");
+            savedDefeat=world.SessionState.Clone();
+        }
+        using(var world=EngineRuntimeService.StartScene(directory,defeatPlan.Scene.Entities,player,80,"WASD",
+            graph:defeatCompiled,hud:SceneHud.Read(defeatPlan.Scene),session:savedDefeat,sceneId:scene.SceneId))
+        {
+            world.SetPaused(true);
+            world.SessionState.TryWrite(SceneNpcHealth2D.DamageKey(questNpc.Id),10);
+            for(int i=0;i<10;i++)world.Step();
+            if(world.SessionState.Read(defeatSettings.StateKey)!=defeatSettings.Done||world.SessionState.Read(SceneNpcHealth2D.LatchKey(questNpc.Id))!=1)
+                throw new Exception("Actual defeated NPC did not complete ordered saved destruction objectives.");
+        }
         void StartQuest()=>InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==player.Id)).Single(m=>m.Name=="InspectorLogicQuest").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not open.");
         var window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);

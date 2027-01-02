@@ -96,6 +96,7 @@ public partial class MainWindow
                     ProjectService.GraphEmitters(nextScene),ProjectService.GraphObjects3D(nextScene),ProjectService.GraphDynamicBodies3D(nextScene),
                     ProjectService.GraphPhysicalBodies3D(nextScene),ProjectService.GraphPositionTargets3D(nextScene),animation.Markers,
                     ProjectService.GraphHudTexts(nextScene),ProjectService.GraphBehaviourKinds(nextScene),nativeSensors:colliders.NativeSensors);
+                next.SetDestructionTargets(ProjectService.GraphDestructionTargets(nextScene));
                 next.UpdateProjectQuest(shape,values);SceneHud.ValidateBindings(nextScene,next.Document);edited=next;prospective=nextScene;
             });
             var accepted=await wizard.ShowDialog<QuestEditValues?>(this);

@@ -10,7 +10,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid InsertProjectQuest(ProjectQuestPlan plan)
     {
         var settings=plan.Settings;
-        if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||!settings.TriggersAvailable(plan.Scene,Document)||
+        if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||!settings.TriggersAvailable(plan.Scene,Document)||!settings.DestructionGoalsAvailable(plan.Scene)||
             ProjectQuestSettings.ConflictingGraph(Document,settings.StateKey)||settings.RequiresAcceptance&&ProjectQuestSettings.ConflictingGraph(Document,settings.AcceptedKey)||
             settings.ExperienceKey is not null&&ProgressionAuthoring.ExperienceKey(plan.Scene,Document)!=settings.ExperienceKey||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
@@ -143,7 +143,8 @@ internal sealed partial class SceneGraphDraft
         // Observation of state itself is display-only, preventing any write-back cycle.
         void Observe(string key,Guid function)
         {
-            Guid watch=Node(GraphNodeTypes.SessionIntChanged,0,key,operation:"0");
+            bool destruction=GraphNodeTypes.IsDestructionEventKey(key);
+            Guid watch=Node(GraphNodeTypes.SessionIntChanged,0,key,value:destruction?1:0,operation:destruction?"3":"0");
             Chain(watch,Call(function,2),end);row+=260;
         }
         Observe(settings.StateKey,render.Function);
