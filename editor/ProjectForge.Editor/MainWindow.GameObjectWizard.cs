@@ -182,6 +182,7 @@ public partial class MainWindow
         var arts=new[]{builtInArt}.Concat(_allSpriteAssets.Select(a=>new GameObjectArt(a.AssetPath,a.AssetPath))).ToArray();
         var artSearch=new TextBox{Name="GameObjectArtSearch",PlaceholderText=T("GameObjectArtSearch"),MaxLength=150};
         var art=new ComboBox{Name="GameObjectArt",ItemsSource=arts,SelectedItem=builtInArt,HorizontalAlignment=HorizontalAlignment.Stretch};
+        GameObjectArt? selectedArtDraft=builtInArt;
         var openArt=new Button{Name="GameObjectFile",Content=T("GameObjectSelectFile"),HorizontalAlignment=HorizontalAlignment.Stretch};
         var importNote=new TextBlock{Name="GameObjectImportNote",TextWrapping=TextWrapping.Wrap,FontSize=12};
         GameObjectArt? stagedArt=null;
@@ -251,44 +252,64 @@ public partial class MainWindow
         // The owner is disabled while this modal is open. Check its exact snapshots, not the general non-modal command predicate.
         bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
             !_switching&&!_saving&&!_confirming&&_runtimeService is null&&!_boundPreviewBusy;
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        string? draftError=null;
+        GameObjectPlan? Reject(string reason){draftError=reason;return null;}
+        string FieldError(string label)=>L("Проверьте поле: ","Check field: ")+label;
         static bool Number(TextBox field,out double value)=>double.TryParse(field.Text?.Trim().Replace(',','.'),NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,
             CultureInfo.InvariantCulture,out value)&&double.IsFinite(value);
         GameObjectPlan? Read()
         {
-            if(dialogClosed||!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice||string.IsNullOrWhiteSpace(name.Text)||
-                name.Text.Trim().Length>128||!Number(x,out var px)||!Number(y,out var py)||!Number(width,out var w)||!Number(height,out var h)||
-                w<=0||h<=0)return null;
+            draftError=null;
+            if(dialogClosed||!Current()||pickingArt||picker.SelectedItem is not GameObjectChoice choice)return null;
+            if(string.IsNullOrWhiteSpace(name.Text)||name.Text.Trim().Length>128)return Reject(FieldError(T("GameObjectName")));
+            if(!Number(x,out var px)||!InspectorTransformRules.IsValid(InspectorTransformRules.Field.PositionX,px))return Reject(FieldError("X")+" (−10000…10000)");
+            if(!Number(y,out var py)||!InspectorTransformRules.IsValid(InspectorTransformRules.Field.PositionY,py))return Reject(FieldError("Y")+" (−10000…10000)");
+            if(!Number(width,out var w)||w<=0)return Reject(FieldError(T("GameObjectWidth")));
+            if(!Number(height,out var h)||h<=0)return Reject(FieldError(T("GameObjectHeight")));
             if(choice.Role==GameObjectRole.IndependentZone)
             {
                 var zone=new SceneTriggerZone2D(w,h);
                 var identity=new ForgeTransform2D(px,py,0,1,1);
-                if(!zone.IsValid||!InspectorTransformRules.IsValid(identity)||
-                    scene.Entities.Count(e=>SceneTriggerZone2D.Read(e).HasValue)>=SceneTriggerZone2D.Limit)return null;
+                if(!zone.IsValid)return Reject(FieldError(T("GameObjectWidth")+" / "+T("GameObjectHeight"))+" (0.1…20000)");
+                if(!InspectorTransformRules.IsValid(identity))return null;
+                if(scene.Entities.Count(e=>SceneTriggerZone2D.Read(e).HasValue)>=SceneTriggerZone2D.Limit)return Reject(T("TriggerZoneLimit"));
                 return new(choice,name.Text.Trim(),identity,new Size(w,h),null,null,null,null,null,null);
             }
-            if(art.SelectedItem is not GameObjectArt selectedArt||selectedArt!=loadedArt||bitmap is null)return null;
+            if(art.SelectedItem is not GameObjectArt selectedArt)
+                return Reject(selectedArtDraft is {Path:not null} hidden
+                    ?L("Выбранный спрайт скрыт поиском: ","Selected sprite is hidden by the search: ")+hidden.Caption+
+                        L(". Очистите поиск или явно выберите другой спрайт.",". Clear the search or explicitly choose another sprite.")
+                    :L("Выберите изображение объекта.","Choose an object image."));
+            if(selectedArt!=loadedArt||bitmap is null)return Reject(L("Изображение не удалось прочитать: ","Could not read the image: ")+selectedArt.Caption);
             var spriteBasis=SpritePreviewGeometry.BaseSize(bitmap.PixelSize);
             var pose=new ForgeTransform2D(px,py,0,w/spriteBasis.Width,h/spriteBasis.Height);
+            if(!InspectorTransformRules.IsValid(InspectorTransformRules.Field.ScaleX,pose.ScaleX))return Reject(FieldError(T("GameObjectWidth"))+L(" (не более 10 размеров спрайта)"," (up to 10 times the sprite width)"));
+            if(!InspectorTransformRules.IsValid(InspectorTransformRules.Field.ScaleY,pose.ScaleY))return Reject(FieldError(T("GameObjectHeight"))+L(" (не более 10 размеров спрайта)"," (up to 10 times the sprite height)"));
             if(!InspectorTransformRules.IsValid(pose))return null;
             GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;GameTriggerSetup? triggerSetup=null;SceneDecorBehaviour? npcSetup=null;
             if(choice.Role==GameObjectRole.Player)
             {
-                if(!CanAuthorGamePlayer(scene)||movement.SelectedIndex is not (0 or 1)||!Number(speed,out var value)||
-                    !Number(cameraZoom,out var zoom)||!SceneMovementKeys.TryNormalize(keys.Text,out var bindings))return null;
+                if(!CanAuthorGamePlayer(scene)||movement.SelectedIndex is not (0 or 1))return null;
+                if(!Number(speed,out var value)||value is <1 or >10000)return Reject(FieldError(T("PlayerSpeedLabel"))+" (1…10000)");
+                if(!Number(cameraZoom,out var zoom)||zoom is <.15 or >4)return Reject(FieldError(T("CameraZoomLabel"))+" (0.15…4)");
+                if(!SceneMovementKeys.TryNormalize(keys.Text,out var bindings))return Reject(T("MovementKeysError"));
                 double jumpSpeed=6;
-                if(movement.SelectedIndex==1&&!Number(jump,out jumpSpeed))return null;
+                if(movement.SelectedIndex==1&&(!Number(jump,out jumpSpeed)||jumpSpeed is <.1 or >30))return Reject(FieldError(T("GameObjectJumpSpeedLabel"))+" (0.1…30)");
                 playerSetup=new(movement.SelectedIndex==1,value,jumpSpeed,zoom,bindings);
                 if(!playerSetup.IsValid)return null;
             }
             if(choice.Role==GameObjectRole.OneWayPlatform)platformSetup=new(true,0,0,2);
             if(choice.Role==GameObjectRole.MovingPlatform)
             {
-                if(!Number(deltaX,out var dx)||!Number(deltaY,out var dy)||!Number(seconds,out var time))return null;
+                if(!Number(deltaX,out var dx))return Reject(FieldError(T("GameObjectTravelXLabel")));
+                if(!Number(deltaY,out var dy))return Reject(FieldError(T("GameObjectTravelYLabel")));
+                if(!Number(seconds,out var time)||time is <.1 or >600)return Reject(FieldError(T("GameObjectTravelSecondsLabel"))+" (0.1…600)");
                 platformSetup=new(false,dx,dy,time);
             }
             if(choice.Role is GameObjectRole.Damage or GameObjectRole.Heal)
             {
-                if(!int.TryParse(amount.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var units))return null;
+                if(!int.TryParse(amount.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var units)||units is <1 or >100)return Reject(FieldError(T("GameObjectTriggerAmountLabel"))+" (1…100)");
                 triggerSetup=new(choice.Role==GameObjectRole.Damage?4:5,units,null);
             }
             if(choice.Role==GameObjectRole.Checkpoint)triggerSetup=new(6,25,null,preserveHealth.IsChecked==true);
@@ -296,7 +317,7 @@ public partial class MainWindow
             if(choice.Role==GameObjectRole.Portal)
             {
                 if(loadingDestinations||destinations is null||destination.SelectedItem is not GamePortalTarget target||
-                    !destinations.Contains(target)||target.Id==scene.SceneId)return null;
+                    !destinations.Contains(target)||target.Id==scene.SceneId)return Reject(T("GameObjectPortalChoose"));
                 triggerSetup=new(7,25,target);
             }
             if(choice.Role==GameObjectRole.Npc)
@@ -336,7 +357,7 @@ public partial class MainWindow
             importNote.Text=pickingArt?T("SpriteImporting"):art.SelectedItem is GameObjectArt {Import:not null}
                 ?T("GameObjectImportOnCreate"):string.Empty;
             importNote.IsVisible=!string.IsNullOrEmpty(importNote.Text);
-            if(plan is null){exact.Text=T("GameObjectInvalid");return;}
+            if(plan is null){exact.Text=draftError??T("GameObjectInvalid");return;}
             var scale=130/Math.Max(plan.World.Width,plan.World.Height);
             image.Width=plan.World.Width*scale;image.Height=plan.World.Height*scale;
             zonePreview.Width=image.Width;zonePreview.Height=image.Height;
@@ -370,14 +391,20 @@ public partial class MainWindow
             }
             finally{loadingDestinations=false;if(!dialogClosed&&Current())Review();}
         }
+        // Geometry/name belong to the chosen role. Switching roles previews different defaults without discarding earlier input.
+        var roleDrafts=new Dictionary<GameObjectRole,(string Name,string Width,string Height,string Amount)>();
+        GameObjectRole? previousRole=null;
         void Select()
         {
             if(dialogClosed||picker.SelectedItem is not GameObjectChoice c)return;
+            if(previousRole is {} previous)roleDrafts[previous]=(name.Text??"",width.Text??"",height.Text??"",amount.Text??"");
+            previousRole=c.Role;
             description.Text=c.Description;
-            name.Text=c.Role is GameObjectRole.OneWayPlatform or GameObjectRole.MovingPlatform?c.Caption:
-                c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption;
-            width.Text=c.Dimensions.Width.ToString("G",CultureInfo.InvariantCulture);
-            height.Text=c.Dimensions.Height.ToString("G",CultureInfo.InvariantCulture);
+            var defaults=(Name:c.Role is GameObjectRole.OneWayPlatform or GameObjectRole.MovingPlatform?c.Caption:
+                c.Obstacle is {} obstacle?T("PrototypeObstacleName"+obstacle):c.Goal is {} goalName?T("PrototypeGoalName"+goalName):c.Caption,
+                Width:c.Dimensions.Width.ToString("G",CultureInfo.InvariantCulture),Height:c.Dimensions.Height.ToString("G",CultureInfo.InvariantCulture),Amount:"25");
+            var draft=roleDrafts.GetValueOrDefault(c.Role,defaults);
+            name.Text=draft.Name;width.Text=draft.Width;height.Text=draft.Height;amount.Text=draft.Amount;
             playerFields.IsVisible=c.Role==GameObjectRole.Player;
             platformFields.IsVisible=c.Role==GameObjectRole.MovingPlatform;
             preserveHealth.IsVisible=c.Role==GameObjectRole.Checkpoint;
@@ -423,18 +450,26 @@ public partial class MainWindow
         }
         picker.SelectionChanged+=(_,_)=>Select();
         bool filteringArt=false;
-        art.SelectionChanged+=(_,_)=>{if(!filteringArt)LoadArt();};
+        art.SelectionChanged+=(_,_)=>{
+            if(filteringArt)return;
+            if(art.SelectedItem is GameObjectArt chosen)selectedArtDraft=chosen;
+            LoadArt();
+        };
         void FilterArt(GameObjectArt? selected=null)
         {
             if(dialogClosed)return;
-            var previous=selected??art.SelectedItem as GameObjectArt;
+            if(selected is not null)selectedArtDraft=selected;
             var filter=artSearch.Text?.Trim()??"";
             var visible=arts.Where(a=>a.Path is null||a.Caption.Contains(filter,StringComparison.OrdinalIgnoreCase)).ToList();
             if(stagedArt is not null)visible.Insert(1,stagedArt);
             filteringArt=true;
-            try {art.ItemsSource=visible;art.SelectedItem=previous is not null&&visible.Contains(previous)?previous:builtInArt;}
+            try
+            {
+                art.ItemsSource=visible;
+                art.SelectedItem=selectedArtDraft is not null&&visible.Contains(selectedArtDraft)?selectedArtDraft:null;
+            }
             finally {filteringArt=false;}
-            if(!Equals(loadedArt,art.SelectedItem))LoadArt();
+            if(!Equals(loadedArt,art.SelectedItem))LoadArt();else Review();
         }
         artSearch.TextChanged+=(_,_)=>FilterArt();
         openArt.Click+=async (_,_)=>{
@@ -482,13 +517,14 @@ public partial class MainWindow
         artField=Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}});
         var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,npcFields,amountField,preserveHealth,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
             Child=new Grid{Children={image,zonePreview}}},artField,Field(T("GameObjectName"),name),
-            Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
-            exact,guidance}};
-        var root=new Grid{Margin=new Thickness(10),ColumnDefinitions=new("225,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=8,RowSpacing=8};
+            Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),guidance}};
+        var root=new Grid{Margin=new Thickness(10),ColumnDefinitions=new("225,*"),RowDefinitions=new("*,Auto,Auto"),ColumnSpacing=8,RowSpacing=8};
         root.Children.Add(StudioDialog.Section(T("GameObjectRole"),picker));
         var editor=StudioDialog.Section(T("GameObjectSettings"),new ScrollViewer{Content=fields});Grid.SetColumn(editor,1);root.Children.Add(editor);
+        // The current validation/result is visible beside Create even when the settings above are scrolled.
+        var review=new ScrollViewer{MaxHeight=108,Content=exact};Grid.SetRow(review,1);Grid.SetColumnSpan(review,2);root.Children.Add(review);
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply,configure}};
-        Grid.SetRow(footer,1);Grid.SetColumnSpan(footer,2);root.Children.Add(footer);dialog.Content=root;
+        Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,2);root.Children.Add(footer);dialog.Content=root;
         try
         {
             Select();
