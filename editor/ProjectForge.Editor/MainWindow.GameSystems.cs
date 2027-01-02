@@ -368,7 +368,15 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Ending,finish,L("Победа и поражение","Victory and defeat"),
             L("Задайте собственные финальные сообщения, не меняя условий победы или поражения.","Set custom final messages without changing win or lose conditions."),
             One(editedEnding?L("Собственные сообщения настроены.","Custom messages configured."):L("Используются стандартные сообщения.","Default messages are used."),edit:editedEnding));
-        Add(GameSystemsWindow.SystemKind.Run,finish,L("Запуск игры","Play game"),L("Запустите текущую сцену в редакторе.","Run the current scene in the editor."),One(Ready,RunPreviewButton.IsEnabled));
+        // The dashboard reuses the ordinary F5 and project-start commands; neither switches or saves the editor.
+        var launchRows=new List<GameSystemsWindow.Target>{Make(null,L("Текущая сцена","Current scene")+" · "+scene.Name,
+            project.DefaultScene==scene.SceneId?L("Это начальная сцена игры. Запуск использует текущий черновик.","This is the game's startup scene. Play uses the current draft."):
+                L("Проверить текущий черновик сцены.","Preview the current scene draft."),RunPreviewButton.IsEnabled)};
+        if(project.DefaultScene is Guid startupId&&startupId!=scene.SceneId&&catalog.SingleOrDefault(level=>level.SceneId==startupId) is {} startup)
+            launchRows.Add(new GameSystemsWindow.Target(null,L("С начала игры","From game start")+" · "+startup.Name,
+                L("Запустить с начального уровня проекта; текущая несохранённая сцена останется в редакторе и будет доступна при переходе.",
+                    "Play from the project startup level; the current unsaved scene stays in the editor and is used on transition."),RunPreviewButton.IsEnabled,RunFromStartup:true));
+        Add(GameSystemsWindow.SystemKind.Run,finish,L("Запуск игры","Play game"),L("Проверьте текущую сцену или весь путь с начала игры.","Preview the current scene or the whole path from game start."),launchRows.ToArray());
         Add(GameSystemsWindow.SystemKind.Export,finish,L("Экспорт игры","Export game"),L("Проверьте ресурсы и создайте отдельный Game.exe.","Validate assets and create a standalone Game.exe."),One(L("Откроется действительная предэкспортная проверка.","Opens the actual export readiness check.")));
         var overview=L("Сцена: ","Scene: ")+scene.Name+"   ·   "+L("Игрок: ","Player: ")+(hasPlayer?actor!.Name:L("нет","none"))+
             "   ·   "+L("Предметов: ","Items: ")+items.Length+"   ·   "+L("Узлов: ","Nodes: ")+(graph?.Nodes.Length??0);
@@ -450,7 +458,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Controls: OnSceneControlMapClick(this,click);break;
             case GameSystemsWindow.SystemKind.Briefing: OnGameBriefingClick(this,click);break;
             case GameSystemsWindow.SystemKind.Ending: OnGameEndingClick(this,click);break;
-            case GameSystemsWindow.SystemKind.Run: OnRunClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Run: StartCurrentPreview(null,fromStartup:result.Target.RunFromStartup);break;
             case GameSystemsWindow.SystemKind.Export: OnExportGame(this,click);break;
         }
     }

@@ -449,12 +449,11 @@ public partial class MainWindow
             issues.SelectedItem=exactIssue;
             await Until(()=>openIssue.IsEnabled,"Exact node navigation was unavailable.");
             Find<TextBox>(blockedReview,"ExportReadinessIssueSearch").Text="__not_current_issue__";
+            await Until(()=>!openIssue.IsEnabled&&issues.SelectedItem is null,"Filtered diagnostics still authorize stale navigation.");
             Click(openIssue);
             if(!blockedReview.IsVisible)throw new Exception("A stale filtered issue opened a graph node.");
             Find<TextBox>(blockedReview,"ExportReadinessIssueSearch").Text="";
-            await Until(()=>issues.Items.OfType<GameExportIssue>().Any(i=>ReferenceEquals(i,exactIssue)),"Issue filter did not restore the typed node.");
-            issues.SelectedItem=exactIssue;
-            await Until(()=>openIssue.IsEnabled,"Restored graph node did not permit navigation.");
+            await Until(()=>ReferenceEquals(issues.SelectedItem,exactIssue)&&openIssue.IsEnabled,"Issue filter did not restore the exact selected typed node.");
             Click(openIssue);
             if((await blockedDecision)?.InspectionTarget!=exact)throw new Exception("Export node repair lost its exact typed target.");
         }

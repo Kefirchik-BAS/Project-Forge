@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed class GameSystemsWindow : Window
 {
     internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction, PlayerObjectActionEdit, Storage, CraftStation, SceneSignals, Objects, TriggerZone, Checkpoint, LevelMap, SharedSwitch, ProgressZone, TimedActivation, LockedPortal, ChoicePortal, CompositeGate, RepeatableExchange, Controls, Briefing, Ending }
-    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null,SystemKind? Prerequisite=null,bool LocateOnly=false,GuidedWorldEditRoute? WorldEdit=null,SceneSignalInput? SignalInput=null)
+    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null,SystemKind? Prerequisite=null,bool LocateOnly=false,GuidedWorldEditRoute? WorldEdit=null,SceneSignalInput? SignalInput=null,bool RunFromStartup=false)
     {
         public override string ToString()=>Label;
     }
@@ -97,7 +97,8 @@ internal sealed class GameSystemsWindow : Window
             prerequisite.IsVisible=next is not null&&next.Kind!=Row()?.Kind&&next.Targets.Any(x=>x.Available||x.Prerequisite.HasValue);
             prerequisite.Content=next is not null?L("Сначала: ","First: ")+next.Title:"";
             open.Content=t?.LocateOnly==true?L("Выбрать на сцене","Select in scene"):t?.Node is not null?L("Открыть связанный узел","Open linked node"):
-                t?.OpenHud==true?L("Открыть HUD","Open HUD"):t?.QuestScreen is not null?L("Настроить задание","Edit quest"):t?.ExistingWizard==true?L("Редактировать","Edit"):L("Открыть","Open");
+                t?.OpenHud==true?L("Открыть HUD","Open HUD"):t?.QuestScreen is not null?L("Настроить задание","Edit quest"):t?.ExistingWizard==true?L("Редактировать","Edit"):
+                Row()?.Kind==SystemKind.Run?L("Запустить","Play"):L("Открыть","Open");
         }
         void UpdateRow(Target? retain=null)
         {
@@ -108,8 +109,8 @@ internal sealed class GameSystemsWindow : Window
                 detail.Text=L("Для выбранных условий нет доступных систем. Измените фильтр или сбросьте его.","No systems match these filters. Change or reset the filters.");return;
             }
             title.Text=row.Title;summary.Text=row.Summary;
-            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):row.Kind==SystemKind.Inventory?L("Панель инвентаря","Inventory panel"):L("Объект сцены","Scene object");
-            picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Any(t=>t.Entity.HasValue);
+            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):row.Kind==SystemKind.Inventory?L("Панель инвентаря","Inventory panel"):row.Kind==SystemKind.Run?L("Откуда запустить","Launch from"):L("Объект сцены","Scene object");
+            picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Length>1||row.Targets.Any(t=>t.Entity.HasValue);
             picker.SelectedItem=row.Targets.FirstOrDefault(t=>ReferenceEquals(t,retain))??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected&&t.Available)??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault();
             UpdateTarget();
         }

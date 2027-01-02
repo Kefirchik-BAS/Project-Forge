@@ -45,7 +45,8 @@ internal sealed class GameExportReadinessWindow : Window
     private readonly Button _inspect = new() { Name = "ExportReadinessInspect", IsEnabled = false };
     private readonly CancellationTokenSource _cancellation = new();
     private GameExportReadiness? _snapshot;
-    private bool _closed, _scanning, _issueBoardVisible=true;
+    private bool _closed, _scanning, _issueBoardVisible=true, _filteringIssues;
+    private GameExportIssue? _selectedIssue;
     private static string T(string key) => EditorLocalization.Get(key);
     private sealed record Choice(Guid Id, string Label) { public override string ToString() => Label; }
     private sealed record LocationChoice(CSharpExportDiagnosticTarget Target, string Label) { public override string ToString() => Label; }
@@ -118,7 +119,11 @@ internal sealed class GameExportReadinessWindow : Window
         var body = new Grid { RowDefinitions = new("Auto,*,Auto"), RowSpacing = 8, Margin = new Thickness(12) };
         body.Children.Add(header); Grid.SetRow(_reportGrid, 1); body.Children.Add(_reportGrid);
         Grid.SetRow(footer, 2); body.Children.Add(footer); Content = body;
-        _issueRows.SelectionChanged+=(_,_)=>DescribeSelectedIssue();
+        _issueRows.SelectionChanged+=(_,_)=>{
+            if(_filteringIssues)return;
+            _selectedIssue=_issueRows.SelectedItem as GameExportIssue;
+            DescribeSelectedIssue();
+        };
         _issueFilter.SelectionChanged+=(_,_)=>FilterIssues();_issueSearch.TextChanged+=(_,_)=>FilterIssues();
         FilterIssues();
         _start.SelectionChanged += (_, _) => UpdateContinue();
@@ -170,6 +175,7 @@ internal sealed class GameExportReadinessWindow : Window
         if (_closed || _scanning) return;
         _scanning = true;
         _snapshot = null;
+        _selectedIssue = null;
         _issueSearch.Text="";_issueFilter.SelectedIndex=0;FilterIssues();
         _refresh.IsEnabled = _continue.IsEnabled = _inspect.IsEnabled = _code.IsEnabled = _codeJump.IsEnabled = _spriteUses.IsEnabled = false;
         _code.IsVisible = _codeLocationPanel.IsVisible = _spritePanel.IsVisible = _startLabel.IsVisible = _start.IsVisible = _csharpTrust.IsVisible = false;
@@ -294,8 +300,8 @@ internal sealed class GameExportReadinessWindow : Window
     private void FilterIssues()
     {
         if(_issueFilter.SelectedIndex<0)return;
-        var previous=_issueRows.SelectedItem as GameExportIssue;
         var all=_snapshot?.Issues??[];
+        if(_selectedIssue is not null&&!all.Any(issue=>ReferenceEquals(issue,_selectedIssue)))_selectedIssue=null;
         bool board=all.Length>0;
         if(board!=_issueBoardVisible)
         {
@@ -308,7 +314,13 @@ internal sealed class GameExportReadinessWindow : Window
         }
         if(_issueDetailSurface is not null)_issueDetailSurface.IsVisible=board;
         var rows=all.Where(IssueMatches).ToArray();
-        _issueRows.ItemsSource=rows;_issueRows.SelectedItem=rows.FirstOrDefault(issue=>ReferenceEquals(issue,previous));
+        _filteringIssues=true;
+        try
+        {
+            _issueRows.ItemsSource=rows;
+            _issueRows.SelectedItem=rows.FirstOrDefault(issue=>ReferenceEquals(issue,_selectedIssue));
+        }
+        finally{_filteringIssues=false;}
         _issueCount.Text=EditorLocalization.Format("ExportReadinessIssueCount",rows.Length,all.Length,_snapshot?.IssueCount??0);
         DescribeSelectedIssue();
     }
