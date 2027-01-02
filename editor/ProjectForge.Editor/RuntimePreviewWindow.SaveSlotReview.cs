@@ -18,6 +18,25 @@ internal sealed partial class RuntimePreviewWindow
         var zone=scene?.Entities.SingleOrDefault(e=>e.Id==zoneId);
         return sceneName+" · "+(zone is null?zoneId.ToString("D"):Short(zone.Name));
     }
+    private static string DescribeSnapshot(int pickups,int healing,int shared,int? health)=>
+        EditorLocalization.Format("GameCheckpointData",pickups,healing,shared,health is int hp?
+            hp.ToString(System.Globalization.CultureInfo.InvariantCulture):EditorLocalization.Get("GameCheckpointFullHealth"));
+    private static string DescribeSnapshot(CheckpointSave saved)=>
+        DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.Session.Length,saved.Health);
+
+    private string DescribeCurrentCheckpointProgress()
+    {
+        if(_runtimeService.CaptureCheckpoint() is not {} saved)return "";
+        var live=_runtimeService.CheckpointLiveProgress();
+        string snapshot=EditorLocalization.Format("GameCheckpointSnapshot",
+            DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.SharedState?.Count??0,saved.Health));
+        string current=EditorLocalization.Format("GameCheckpointLive",DescribeSnapshot(live.Pickups,live.Healing,live.Shared,live.Health));
+        string differences=EditorLocalization.Format("GameCheckpointChanged",live.ChangedKeys,
+            EditorLocalization.Get(live.PickupsChanged||live.HealingChanged?"GameCheckpointChangedYes":"GameCheckpointChangedNo"));
+        return snapshot+"\n"+current+"\n"+differences+"\n"+EditorLocalization.Get(_refreshCheckpoint.IsEnabled?
+            "GameCheckpointRefreshAvailable":"GameCheckpointRefreshUnavailable");
+    }
+
     /// <summary>Preview uses the same compatibility check as actual loading, never replaces the live world.</summary>
     private static string DescribeSlot(CheckpointSlotReview review,Guid project,ForgeSceneManifest[] catalog,bool automatic)
     {
@@ -27,7 +46,7 @@ internal sealed partial class RuntimePreviewWindow
         string place=DescribeCheckpoint(catalog,saved.SceneId,saved.ZoneId);
         try{_=GameCheckpointPersistence.Restore(project,catalog,saved);}
         catch(Exception error) when(IsSaveError(error)){return EditorLocalization.Format("GameSlotIncompatible",place);}
-        return EditorLocalization.Format(automatic?"GameSlotAutoLocation":"GameSlotLocation",place);
+        return EditorLocalization.Format(automatic?"GameSlotAutoLocation":"GameSlotLocation",place)+"\n"+DescribeSnapshot(saved);
     }
 
     /// <summary>Require explicit replacement confirmation showing the existing contents and new exact checkpoint.</summary>

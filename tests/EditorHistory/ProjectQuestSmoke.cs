@@ -65,6 +65,28 @@ public partial class MainWindow
         var plan=ProjectQuestAuthoring.Create(scene,settings);var prepared=ProjectQuestAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Quest was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Quest redo changed identities.");
+        var editShape=ProjectQuestEdit.Recognize(plan.Scene,authored,ProjectQuestAuthoring.Screen(stateKey),[item,reward,bonus])
+            ??throw new Exception("Existing quest was not recognized.");
+        var editedValues=editShape.Initial with{Title="Updated quest",GoalText=["Talk again","Collect gems","Reach zone"],GoalAmount=[2,2,0],RewardAmount=[2]};
+        if(!editShape.Accepts(editedValues)||editShape.Accepts(editedValues with{RewardAmount=[3]}))throw new Exception("Quest edit bounds invalid.");
+        var editedScene=editShape.UpdateScene(plan.Scene,editedValues);
+        prepared.Draft.UpdateProjectQuest(editShape,editedValues);
+        if(!authored.Nodes.Select(n=>n.Id).SequenceEqual(prepared.Draft.Document.Nodes.Select(n=>n.Id))||
+            !authored.Connections.SequenceEqual(prepared.Draft.Document.Connections)||
+            ProjectQuestEdit.Recognize(editedScene,prepared.Draft.Document,ProjectQuestAuthoring.Screen(stateKey),[item,reward,bonus])?.Title!="Updated quest")
+            throw new Exception("Quest edit rebuilt identities or failed to reopen.");
+        var editedGraph=prepared.Draft.Compile();
+        var delayed=GraphSessionState.FromValues([new(resultKey,1),new(itemKey,2)]);
+        editedGraph.Instantiate(session:delayed).Start();
+        if(delayed.Read(stateKey)!=0)throw new Exception("Edited threshold did not prevent early advance.");
+        var completed=GraphSessionState.FromValues([new(stateKey,3),new(rewardKey,0)]);
+        editedGraph.Instantiate(session:completed).Start();
+        if(completed.Read(stateKey)!=4||completed.Read(rewardKey)!=2)throw new Exception("Edited reward did not apply exactly.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Quest edit was not one Undo.");
+        var editWindow=new ProjectQuestEditWindow(editShape,_=>{});
+        var editDialog=editWindow.ShowDialog<QuestEditValues?>(this);
+        await Task.Delay(150);editWindow.UpdateLayout();CaptureTestWindow(editWindow,"quest-edit-authoring");
+        editWindow.Close(null);await editDialog;
         var compiled=prepared.Draft.Compile();
         var unknown=GraphSessionState.FromValues([new(stateKey,99),new(rewardKey,0)]);
         var started=compiled.Instantiate(session:unknown).Start();

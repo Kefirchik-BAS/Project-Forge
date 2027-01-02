@@ -321,15 +321,32 @@ public partial class MainWindow
                 throw new Exception("Exported game did not initialize an independent new session.");
             void Move(bool held)=>game.RaiseEvent(new KeyEventArgs { RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D });
             Move(true);
-            await Until(()=>game.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.IsVisible &&
-                t.Text?.Contains(EditorLocalization.Get("GameCheckpoint"))==true),"Exported checkpoint");
+            await Until(()=>game.GameCheckpointRefreshAvailableForTest,"Exported live checkpoint overlap");
             Move(false);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             var save=Find(game,"GameSaveCheckpoint"); var load=Find(game,"GameLoadCheckpoint");
-            if(!save.IsEnabled || !save.IsVisible) throw new Exception("Exported game save not available");
-            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var refresh=Find(game,"GameRefreshCheckpoint");
             var slot=new ProjectForge.Gameplay.CheckpointSaveStore(savedRoot,exported.ProjectId);
-            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId || !slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==10)) throw new Exception("Exported checkpoint omitted the changed initial stock.");
+            var prior=game.GameCheckpointForTest??throw new Exception("Exported reached snapshot unavailable.");
+            if(!refresh.IsVisible||!refresh.IsEnabled||prior.SharedState?.Read(initialKey)!=10||
+                !game.GameSessionStateForTest.TryWrite(initialKey,11))throw new Exception("Exported refresh unavailable or initial snapshot wrong.");
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(prior.SharedState?.Read(initialKey)!=10||game.GameCheckpointForTest?.SharedState?.Read(initialKey)!=11||slot.Exists())
+                throw new Exception("Manual refresh mutated prior snapshot or wrote a slot without Save.");
+            // Move outside the zone before saving. Later live changes must not replace the reached snapshot.
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            Move(true);
+            await Until(()=>!game.GameCheckpointRefreshAvailableForTest&&game.GameSceneIdForTest==main.SceneId,"Exported departure from checkpoint");
+            Move(false);
+            game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
+            if(refresh.IsEnabled||!save.IsEnabled||!save.IsVisible||!game.GameSessionStateForTest.TryWrite(initialKey,99))
+                throw new Exception("Outside-zone manual snapshot guard.");
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(game.GameCheckpointForTest?.SharedState?.Read(initialKey)!=11)throw new Exception("Outside refresh changed the snapshot.");
+            save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId || !slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11))
+                throw new Exception("Exported checkpoint omitted refreshed stock or replaced it outside the zone.");
+            if(!game.GameSessionStateForTest.TryWrite(initialKey,11))throw new Exception("Cannot restore expected live stock.");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Move(true);
             await Until(()=>game.GameSceneIdForTest==storage.SceneId && game.Title==exported.Name && Displays(game,exportedLabel) && Displays(game,"Этап: 7") &&
@@ -343,19 +360,19 @@ public partial class MainWindow
             CaptureTestWindow(game,"adventure-edited-game");
             Move(false);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
-            if(!load.IsEnabled || game.GameSessionStateForTest.Read(initialKey)!=10 || !game.GameSessionStateForTest.TryWrite(initialKey,99)) throw new Exception("Exported transition reset the initial stock or checkpoint was unavailable.");
+            if(!load.IsEnabled || game.GameSessionStateForTest.Read(initialKey)!=11 || !game.GameSessionStateForTest.TryWrite(initialKey,99)) throw new Exception("Exported transition reset the initial stock or checkpoint was unavailable.");
             load.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.GameSceneIdForTest==main.SceneId && game.Title==exported.Name && Displays(game,"Этап: 1") &&
                 Displays(game,labObjective) && !Displays(game,storageObjective),"Exported game restored checkpoint");
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
-            if(game.GameSessionStateForTest.Read(initialKey)!=10)throw new Exception("Load reapplied the seed rather than the checkpoint.");
+            if(game.GameSessionStateForTest.Read(initialKey)!=11)throw new Exception("Load reapplied the seed rather than the refreshed checkpoint.");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Find(game,"GameNewSession").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameNewSessionTitle")),"New game confirmation");
             var confirm=game.OwnedWindows.Single(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameNewSessionTitle"));
             confirm.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GameNewSessionConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.GameSessionStateForTest.Read(initialKey)==7,"Explicit new game did not recreate the seed.");
-            if(!slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==10))
+            if(!slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11))
                 throw new Exception("New game rewrote a saved checkpoint.");
         }
         finally { game.Close(); }

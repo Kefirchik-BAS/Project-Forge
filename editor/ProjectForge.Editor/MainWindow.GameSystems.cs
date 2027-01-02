@@ -116,7 +116,17 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
         Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
-        Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Задания","Quests"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),PlayerRows(s=>s?.StartsWith("Quest ",StringComparison.Ordinal)==true,false));
+        Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
+            hasPlayer&&actor is not null&&Selectable(actor)?[Make(actor.Id,Label(actor),report.Incomplete?MissingData:Ready,!report.Incomplete)]:One(MissingPlayer,false));
+        var quests=ProjectQuestEdit.Screens(scene).Select(screen=>{
+            var shape=ProjectQuestEdit.Recognize(scene,graph,screen,items);
+            if(shape is not null&&actor is not null&&Selectable(actor))
+                return new GameSystemsWindow.Target(actor.Id,shape.Title.Length>0?shape.Title:shape.State,
+                    L("Изменить цели, пороги и награды без сброса прогресса.","Edit objectives, thresholds and rewards without resetting progress."),true,QuestScreen:screen);
+            return Existing(actor,s=>s==screen) is {} prior?prior with{Label=screen[6..]}:Make(actor?.Id,screen[6..],L("Откройте граф задания.","Open the quest graph."),false);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.QuestEdit,playerGroup,L("Готовые задания","Existing quests"),L("Выберите конкретное задание для настройки.","Select a specific quest to edit."),
+            quests.Length>0?quests:One(L("Сначала создайте задание.","Create a quest first."),false));
         Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
             One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&CanCreatePrototypeShape()));
         var contactTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
@@ -185,6 +195,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Breakable when e is not null: await OpenObjectBreakableAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Gear when e is not null: await OpenPlayerGearAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Progression when e is not null: await OpenPlayerProgressionAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.QuestEdit when e is not null&&result.Target.QuestScreen is string questScreen: await OpenProjectQuestEditAsync(scene,e,questScreen);break;
             case GameSystemsWindow.SystemKind.Quest when e is not null: await OpenProjectQuestAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Day: OnDayCycleClick(this,click);break;
             case GameSystemsWindow.SystemKind.Weather: OnWeatherClick(this,click);break;

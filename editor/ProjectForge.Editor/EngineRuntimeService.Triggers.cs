@@ -40,6 +40,44 @@ internal sealed partial class EngineRuntimeService
     internal PreviewCheckpoint? CaptureCheckpoint() => _checkpoint is { } saved
         ? saved with { Collected = saved.Collected.ToArray(), UsedHealing = saved.UsedHealing.ToArray(),
             SharedState = saved.SharedState?.Clone() } : null;
+    /// <summary>A manual snapshot refresh is only possible while genuinely overlapping the reached zone.
+    /// A swept contact, restored boundary touch, loss or portal transition does not qualify.</summary>
+    internal bool CheckpointRefreshAvailable=>TryCheckpointRefreshPosition(out _,out _);
+
+    private bool TryCheckpointRefreshPosition(out Vector position,out RuntimeTriggerZone? zone)
+    {
+        position=default;zone=null;
+        if(_disposed||GameEnded||PendingScene is not null||_checkpoint is not {} saved||saved.Player!=_controlledId||
+            _controlledEntity==0||!_insideTriggers.Contains(saved.Zone)||
+            !((ProjectForge.VisualLogic.IGraphTransformReader)this).TryReadTransform(_controlledId,out var pose)||
+            !double.IsFinite(pose.X)||!double.IsFinite(pose.Y)||Math.Abs(pose.X)>10000||Math.Abs(pose.Y)>10000)
+            return false;
+        zone=_triggerZones.FirstOrDefault(z=>z.Id==saved.Zone&&z.Action==6);
+        position=new Vector(pose.X,pose.Y);
+        return zone is not null&&HasTriggerOverlap(zone.Index,position);
+    }
+
+    /// <summary>Atomically replace only the in-memory retry snapshot at a paused, reached checkpoint.
+    /// Never replay its enter event, change live state or trigger an automatic disk save.</summary>
+    internal bool TryRefreshCheckpoint()
+    {
+        if(!_behaviourPaused||!TryCheckpointRefreshPosition(out var position,out var zone)||zone is null||
+            PlayerHealth is <1 or >100)return false;
+        _checkpoint=new(_controlledId,zone.Id,position,_collected.ToArray(),_consumedHealing.ToArray(),SessionState.Clone(),
+            zone.PreserveHealth?PlayerHealth:null);
+        return true;
+    }
+
+    internal (int Shared,int Pickups,int Healing,int Health,int ChangedKeys,bool PickupsChanged,bool HealingChanged) CheckpointLiveProgress()
+    {
+        var current=SessionState.Inspect().ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        var saved=(_checkpoint?.SharedState?.Inspect()??[]).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
+        int changed=current.Keys.Union(saved.Keys,StringComparer.Ordinal).Count(key=>
+            !current.TryGetValue(key,out int a)||!saved.TryGetValue(key,out int b)||a!=b);
+        return (current.Count,_collected.Count,_consumedHealing.Count,PlayerHealth,changed,
+            !_collected.SetEquals(_checkpoint?.Collected??[]),!_consumedHealing.SetEquals(_checkpoint?.UsedHealing??[]));
+    }
+
     internal int PlayerHealth { get; private set; } = 100;
     internal bool HasHealthZones => _hasHealthZones || _logicHasHealth;
     internal int CollectedCount => _collected.Count;
