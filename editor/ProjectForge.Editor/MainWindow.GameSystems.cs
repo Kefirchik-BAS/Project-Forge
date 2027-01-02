@@ -1,0 +1,158 @@
+using Avalonia.Interactivity;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Central discovery of real authoring tools, with exact scene identity and existing HUD/graph evidence.</summary>
+    private bool CanOpenGameSystems()=>CanOpenSessionDefaults()&&CanUseResources()&&_currentScene is {} s&&ScenePrimitives3D.Read(s).Length==0;
+
+    private async void OnGameSystemsClick(object? sender,RoutedEventArgs args)
+    {
+        if(!CanOpenGameSystems()||_currentProject is not {} project||_currentScene is not {} scene)return;
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        var revision=_savedSceneRevision;
+        bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&revision==_savedSceneRevision;
+        SceneGraphSource? source;ProjectSharedKeyReport report;
+        _confirming=true;
+        try
+        {
+            var acquired=scene with{SourceRevision=revision};
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            source=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("GameSystemsTitle"),error);return;}
+        finally{_confirming=false;}
+        if(!Current()||!CanOpenGameSystems())return;
+        var graph=source?.Document;
+        var items=ProjectItems.List(project);
+        var hud=SceneHud.Elements(scene);
+        var actor=scene.Entities.SingleOrDefault(e=>e.Id==ScenePlayer.Read(scene).Id&&e.Enabled);
+        bool hasPlayer=actor is not null&&SceneBox2D.Read(actor) is {IsTrigger:false};
+        bool Selectable(ForgeSceneEntity e)=>e.Enabled&&!_fixedObjects.Contains(e.Id)&&!_hiddenObjects.Contains(e.Id);
+        var targets=scene.Entities.Where(e=>e.Id!=actor?.Id&&Selectable(e)).OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(e=>e.Id).ToArray();
+        string MissingPlayer=L("Сначала создайте игрока с обычным коллайдером.","Create a player with a solid collider first.");
+        string MissingItems=L("Сначала добавьте предметы в библиотеку проекта.","Add items to the project library first.");
+        string MissingData=L("Ссылки на параметры проекта проверены не полностью; мастер недоступен.","Project data references are incomplete; wizard unavailable.");
+        string Ready=L("Можно настроить. Мастер проверит параметры перед применением.","Ready to configure. The wizard validates settings before applying.");
+        var repeatedNames=scene.Entities.GroupBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase)
+            .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        string Label(ForgeSceneEntity e)=>repeatedNames.Contains(e.Name)?e.Name+" · "+e.Id.ToString("D"):e.Name;
+        GameSystemsWindow.Target Make(Guid? id,string label,string detail,bool available,Guid? node=null,bool openHud=false)=>new(id,label,detail,available,node,openHud);
+        GameSystemsWindow.Target[] One(string detail,bool available=true)=>[Make(null,"",detail,available)];
+        GameSystemsWindow.Target? Existing(ForgeSceneEntity? e,Func<string?,bool> screen)
+        {
+            var ids=hud.Where(h=>screen(h.Screen)).Select(h=>h.Id).ToHashSet();
+            if(ids.Count==0)return null;
+            var node=graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id") is Guid id&&ids.Contains(id)) ??
+                graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id") is Guid id&&ids.Contains(id));
+            return Make(e?.Id,e is null?"":Label(e),node is null?L("Найдены элементы HUD; соответствующий узел не обнаружен. Проверьте интерфейс.",
+                "HUD elements found; no matching graph node. Inspect the interface."):
+                L("Найдены элементы HUD и точная ссылка в графе. Откройте логику для редактирования.",
+                    "HUD elements and exact graph reference found. Open logic to edit."),true,node?.Id,node is null);
+        }
+        // A cheap, conservative availability check. The real wizard performs full scene and graph validation.
+        var reservedZones=graph?.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)
+            .Select(n=>SceneGraphDraft.ReadId(n,"entity_id")).ToHashSet()??[];
+        bool ZoneAvailable(ForgeSceneEntity e)
+        {
+            if(e.PrefabInstance is not null||reservedZones.Contains(e.Id)||actor is null||SceneBox2D.Read(actor) is not {} body)return false;
+            if(SceneTriggerZone2D.Read(e) is {} zone)return body.CanCollide(zone.SensorShape());
+            if(SceneBox2D.Read(e) is {IsTrigger:true} box)return QuestTurnInSettings.CanAttach(scene,e,graph)&&body.CanCollide(box);
+            return body.CollidesWith!=0;
+        }
+        GameSystemsWindow.Target[] ObjectRows(bool shop,bool loot)
+        {
+            if(targets.Length==0)return One(hasPlayer?L("Создайте отдельный объект на сцене.","Create a separate scene object."):MissingPlayer,false);
+            return targets.Select(e=>{
+                if(!loot)
+                {
+                    if(Existing(e,s=>s==(shop?ShopAuthoring.Screen(e.Id):"Dialogue "+e.Id.ToString("N"))) is {} existing)return existing;
+                    if(!hasPlayer)return Make(e.Id,Label(e),MissingPlayer,false);
+                    if(report.Incomplete)return Make(e.Id,Label(e),MissingData,false);
+                    if(shop&&items.Length==0)return Make(e.Id,Label(e),MissingItems,false);
+                    if(shop&&report.Rows.Count(r=>CollectibleScriptSettings.IsCounterKey(r.Key))<2)
+                        return Make(e.Id,Label(e),L("Добавьте валюту и количество предмета в общие параметры.","Create currency and an item quantity in shared data."),false);
+                    bool available=ZoneAvailable(e);
+                    return Make(e.Id,Label(e),available?Ready:L("Зона уже занята, объект несовместим или входит в связанный шаблон.","Interaction zone occupied, object incompatible or linked prefab."),available);
+                }
+                var enter=graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==e.Id);
+                if(enter is not null&&graph!.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(e.Id)))
+                    return Make(e.Id,Label(e),L("Найдена логика однократного подбора. Откройте точное событие.","One-time pickup logic found. Open its exact event."),true,enter.Id);
+                if(!hasPlayer)return Make(e.Id,Label(e),MissingPlayer,false);
+                if(report.Incomplete)return Make(e.Id,Label(e),MissingData,false);
+                if(items.Length==0)return Make(e.Id,Label(e),MissingItems,false);
+                bool ok=CollectibleScriptSettings.SupportsEntity(e,true)&&!SceneTriggerZone2D.Read(e).HasValue&&e.PrefabInstance is null&&enter is null&&
+                    (SceneBox2D.Read(e) is not {} trigger||SceneBox2D.Read(actor!)!.Value.CanCollide(trigger));
+                return Make(e.Id,Label(e),ok?Ready:L("Нужен спрайт и свободный совместимый коллайдер подбора.","A sprite and unused compatible pickup collider are required."),ok);
+            }).ToArray();
+        }
+        GameSystemsWindow.Target[] PlayerRows(Func<string?,bool> screen)
+        {
+            var existing=Existing(actor,screen);if(existing is not null)return [existing];
+            if(!hasPlayer||actor is null||!Selectable(actor))return One(MissingPlayer,false);
+            bool ok=items.Length>0&&!report.Incomplete;
+            return [Make(actor.Id,Label(actor),items.Length==0?MissingItems:report.Incomplete?MissingData:Ready,ok)];
+        }
+        GameSystemsWindow.Target[] EnvironmentRows(string screen)
+        {
+            var existing=Existing(null,s=>s==screen);
+            return existing is not null?[existing]:One(report.Incomplete?MissingData:Ready,!report.Incomplete);
+        }
+        var rows=new List<GameSystemsWindow.SystemRow>();
+        void Add(GameSystemsWindow.SystemKind kind,string group,string title,string summary,GameSystemsWindow.Target[] choices)=>
+            rows.Add(new(kind,group,title,summary,choices));
+        var setup=L("Основа проекта","Project foundation");var playerGroup=L("Игрок и развитие","Player and progression");
+        var world=L("Объекты и мир","Objects and world");var finish=L("Проверка и выпуск","Play and release");
+        Add(GameSystemsWindow.SystemKind.Player,setup,L("Игрок","Player"),L("Создайте контролируемый объект, движение и камеру.","Create a controllable object, movement and camera."),
+            One(hasPlayer?L("Игрок: ","Player: ")+actor!.Name:CanAuthorGamePlayer(scene)?L("Создайте первого игрока через мастер объектов.","Create the first player with the object wizard."):MissingPlayer,CanAuthorGamePlayer(scene)));
+        Add(GameSystemsWindow.SystemKind.Items,setup,L("Предметы и валюта","Items and currency"),L("Общий каталог для магазина, инвентаря, экипировки и наград.","Shared catalogue for shops, inventory, equipment and rewards."),One(L("Карточек предметов: ","Item cards: ")+items.Length));
+        Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
+        Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
+        Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
+        Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Задания","Quests"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),PlayerRows(s=>s?.StartsWith("Quest ",StringComparison.Ordinal)==true));
+        Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
+        Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
+        Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес вероятности, количество, вместимость, однократный подбор.","Weighted chance, quantity, capacity and one-time pickup."),ObjectRows(false,true));
+        Add(GameSystemsWindow.SystemKind.Day,world,L("Время суток","Day cycle"),L("Четыре фазы, фон и интенсивность фонарей.","Four phases, ambient lighting and light intensity."),EnvironmentRows(DayCycleAuthoring.Screen));
+        Add(GameSystemsWindow.SystemKind.Weather,world,L("Погода и декорации","Weather and decorations"),L("Переключайте видимые наборы декораций и эффекты частиц.","Switch visible decoration and particle-effect groups."),EnvironmentRows(WeatherAuthoring.Screen("")));
+        Add(GameSystemsWindow.SystemKind.Hud,finish,L("Интерфейс игры","Game interface"),L("Редактируйте видимые панели, кнопки и индикаторы.","Edit visible panels, buttons and indicators."),One(L("Элементов HUD: ","HUD elements: ")+hud.Length));
+        Add(GameSystemsWindow.SystemKind.Graph,finish,L("Визуальная логика","Visual logic"),L("Просматривайте и изменяйте события и функции.","Inspect and edit events and functions."),One(L("Узлов графа: ","Graph nodes: ")+(graph?.Nodes.Length??0)));
+        Add(GameSystemsWindow.SystemKind.Run,finish,L("Запуск игры","Play game"),L("Запустите текущую сцену в редакторе.","Run the current scene in the editor."),One(Ready,RunPreviewButton.IsEnabled));
+        Add(GameSystemsWindow.SystemKind.Export,finish,L("Экспорт игры","Export game"),L("Проверьте ресурсы и создайте отдельный Game.exe.","Validate assets and create a standalone Game.exe."),One(L("Откроется действительная предэкспортная проверка.","Opens the actual export readiness check.")));
+        var overview=L("Сцена: ","Scene: ")+scene.Name+"   ·   "+L("Игрок: ","Player: ")+(hasPlayer?actor!.Name:L("нет","none"))+
+            "   ·   "+L("Предметов: ","Items: ")+items.Length+"   ·   "+L("Узлов: ","Nodes: ")+(graph?.Nodes.Length??0);
+        var result=await new GameSystemsWindow(scene.Name,overview,rows.ToArray(),_selectedEntityId).ShowDialog<GameSystemsWindow.Choice?>(this);
+        if(result is null||!Current()||!CanOpenGameSystems())return;
+        if(result.Target.Node is Guid node&&source is not null)
+        {
+            await ShowSceneGraphAsync(initialNode:node,expectedDigest:source.Digest);return;
+        }
+        if(result.Target.OpenHud){OnSceneHudClick(this,new RoutedEventArgs());return;}
+        var e=result.Target.Entity is Guid id?scene.Entities.SingleOrDefault(x=>x.Id==id&&Selectable(x)):null;
+        if(result.Target.Entity.HasValue&&e is null)return;
+        if(e is not null)RefreshHierarchy(e.Id);
+        var click=new RoutedEventArgs();
+        switch(result.Kind)
+        {
+            case GameSystemsWindow.SystemKind.Player: await ShowGameObjectWizardAsync(project,scene);break;
+            case GameSystemsWindow.SystemKind.Items: OnProjectItemsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Dialogue when e is not null: await OpenObjectDialogueAsync(scene,e,true);break;
+            case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Loot when e is not null: await OpenObjectLootAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Gear when e is not null: await OpenPlayerGearAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Quest when e is not null: await OpenProjectQuestAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Day: OnDayCycleClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Weather: OnWeatherClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Hud: OnSceneHudClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Graph: OnSceneGraphClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Run: OnRunClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Export: OnExportGame(this,click);break;
+        }
+    }
+}

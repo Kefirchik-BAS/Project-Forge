@@ -23,7 +23,7 @@ internal static class GameInputLabels
     /// <summary>Only the compiler-supported unique registered key events are candidates; no action semantics are inferred.</summary>
     internal static GameInputBinding[] Bindings(GraphDocument? graph)
     {
-        if(graph is null||graph.Events is null||graph.Nodes is null||graph.Events.Length>MaximumLabels||graph.Nodes.Length>GraphCompiler.MaxNodes)return [];
+        if(graph is null||graph.Events is null||graph.Nodes is null||graph.Events.Length>MaximumLabels||graph.Nodes.Length>GraphCompiler.MaxGraphNodes)return [];
         var candidates=new List<GameInputBinding>();
         foreach(var entry in graph.Events)
         {

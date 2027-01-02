@@ -107,6 +107,7 @@ public partial class MainWindow
             item.Click+=(_,_)=>{if(menu.IsOpen&&item.IsEnabled&&Current()){menu.Close();if(Current())action();}};
             configure.Items.Add(item);
         }
+        Configure("GameSystemsTitle",()=>OnGameSystemsClick(this,new RoutedEventArgs()),CanOpenGameSystems());
         Configure("MechanicsTitle",()=>OnMechanicsClick(this,new RoutedEventArgs()));
         Configure("GraphEditor",()=>OnSceneGraphClick(this,new RoutedEventArgs()));
         Configure("HudEditor",()=>OnSceneHudClick(this,new RoutedEventArgs()));

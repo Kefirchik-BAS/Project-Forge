@@ -410,7 +410,7 @@ internal sealed partial class SceneGraphDraft
             remap.Add(reference,matches[0].Key);
         }
         if (branch.Length != ids.Count || remap.Count==0 && !hasOwner && !branch.Any(n => ReadId(n, "entity_id") == source) ||
-            Document.Nodes.Length + branch.Length > GraphCompiler.MaxNodes ||
+            Document.Nodes.Length + branch.Length > GraphCompiler.MaxGraphNodes ||
             Document.Events.Length >= 64 || Document.Connections.Any(c => ids.ContainsKey(c.ToNodeId) && !ids.ContainsKey(c.FromNodeId)))
             throw new InvalidOperationException(EditorLocalization.Get("ObjCopyInvalid"));
         double offset = Document.Nodes.Max(n => n.Position.Y) + 360 - branch.Min(n => n.Position.Y);

@@ -22,7 +22,7 @@ internal sealed partial class GraphEditorWindow
     {
         var functions=_draft.LocalFunctions().Select(f=>new PaletteChoice(GraphNodeTypes.CallFunction,EditorLocalization.Format("GraphNamedCall",f.Name),f))
             .Concat(catalog.Where(c=>c.Ready is { } p&&original.Functions.Length+p.Functions.Length<=GraphFunction.MaxFunctions&&
-                original.Nodes.Length+p.Nodes.Length+3<=GraphCompiler.MaxNodes)).ToArray();
+                original.Nodes.Length+p.Nodes.Length+3<=GraphCompiler.MaxGraphNodes)).ToArray();
         ReadyFunctionBindings? reviewed=null;
         bool configuring=false;
         var options=new List<(string Type,string Caption)> {

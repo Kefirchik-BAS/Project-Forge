@@ -38,8 +38,8 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
         }
         try
         {
-            if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxNodes||
-                source.Connections is null||source.Connections.Length>GraphCompiler.MaxNodes*2||source.Events is null||
+            if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxGraphNodes||
+                source.Connections is null||source.Connections.Length>GraphCompiler.MaxGraphConnections||source.Events is null||
                 !SceneGraphDraft.SupportedFunctions(source.Functions))
                 throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
             byId=source.Nodes.ToDictionary(n=>n.Id);
@@ -119,8 +119,8 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
     /// <summary>Capture and validate a dependency closure without running code or loading any referenced assets.</summary>
     internal static GraphFunctionPackage Capture(GraphDocument source,Guid rootId)
     {
-        if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxNodes||
-           source.Connections is null||source.Connections.Length>GraphCompiler.MaxNodes*2||source.Events is null||!SceneGraphDraft.SupportedFunctions(source.Functions))
+        if(source.Format!="forge-graph"||source.SchemaVersion!=1||source.Nodes is null||source.Nodes.Length>GraphCompiler.MaxGraphNodes||
+           source.Connections is null||source.Connections.Length>GraphCompiler.MaxGraphConnections||source.Events is null||!SceneGraphDraft.SupportedFunctions(source.Functions))
             throw new InvalidDataException(EditorLocalization.Get("GraphUnsupported"));
         var functions=source.Functions.Select(item=>GraphFunction.TryRead(item,out var f)?f!:throw new InvalidDataException()).ToDictionary(f=>f.Id);
         if(!functions.ContainsKey(rootId))throw new InvalidOperationException(EditorLocalization.Get("GraphFunctionMissing"));
@@ -187,8 +187,8 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
     /// <summary>Build a closed graph containing only the package and a synthetic Start → Call → End.</summary>
     internal GraphDocument CreateIsolatedDocument(IReadOnlyDictionary<Guid,int>? inputs=null)
     {
-        if(Functions.Length is <1 or >GraphFunction.MaxFunctions||Nodes.Length>GraphCompiler.MaxNodes-3||
-           Connections.Length>GraphCompiler.MaxNodes*2-2||Nodes.Any(n=>!PortableNode(n.NodeTypeId)))
+        if(Functions.Length is <1 or >GraphFunction.MaxFunctions||Nodes.Length>GraphCompiler.MaxGraphNodes-3||
+           Connections.Length>GraphCompiler.MaxGraphConnections-2||Nodes.Any(n=>!PortableNode(n.NodeTypeId)))
             throw new InvalidDataException(EditorLocalization.Get("GraphFunctionPortableScope"));
         GraphNode Create(string type,Dictionary<string,JsonElement>? properties=null)=>new()
         {Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Ports=GraphNodeTypes.Ports(type),

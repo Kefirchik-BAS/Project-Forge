@@ -61,7 +61,7 @@ public sealed partial class ProjectService
                 }
                 if(graph is null)continue;
                 if(graph.Format!="forge-graph"||graph.SchemaVersion!=1||graph.Nodes is null||graph.Events is null||
-                    graph.Nodes.Length>GraphCompiler.MaxNodes||graph.Events.Length>GraphCompiler.MaxNodes||
+                    graph.Nodes.Length>GraphCompiler.MaxGraphNodes||graph.Events.Length>GraphCompiler.MaxEvents||
                     graph.Nodes.Any(n=>n is null||n.Id==Guid.Empty||n.Properties is null)||
                     graph.Nodes.Select(n=>n.Id).Distinct().Count()!=graph.Nodes.Length||
                     graph.Events.Any(e=>e is null||e.EntryNodeId==Guid.Empty)||

@@ -26,7 +26,7 @@ internal sealed partial class SceneGraphDraft
         if(targets.Count>MaxHudActionTargets||targets.Distinct().Count()!=targets.Count)return false;
         int count=HudButtonActionCount(action,targets.Count);
         return _sceneButtons.Contains(button)&&HudButtonEvent(button) is null&&Document.Events.Length<64&&
-            Document.Nodes.Length<=GraphCompiler.MaxNodes-2-count&&Document.Connections.Length<=GraphCompiler.MaxNodes*2-1-count&&
+            Document.Nodes.Length<=GraphCompiler.MaxGraphNodes-2-count&&Document.Connections.Length<=GraphCompiler.MaxGraphConnections-1-count&&
             (action switch
             {
                 HudButtonAction.Empty or HudButtonAction.ClearMessage=>targets.Count==0,

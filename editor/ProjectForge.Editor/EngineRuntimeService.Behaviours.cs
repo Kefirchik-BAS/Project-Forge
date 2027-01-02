@@ -494,7 +494,7 @@ internal sealed partial class EngineRuntimeService
         if(command.EntityId is not Guid entity||command.BehaviourSignal is not { } signal||!GraphIntEndpointCatalog.IsKnown(signal,GraphIntEndpointDirection.Command))return;
         if(!_behaviourSignalsReady)
         {
-            if(_earlyBehaviourSignals.Count>=GraphCompiler.MaxNodes)
+            if(_earlyBehaviourSignals.Count>=GraphCompiler.MaxExecutionSteps)
                 throw new InvalidOperationException("Initial graph signal budget exceeded.");
             _earlyBehaviourSignals.Add(command);return;
         }

@@ -20,8 +20,8 @@ internal sealed partial class SceneGraphDraft
     internal Guid ImportFunctionPackage(GraphFunctionPackage source,double x,double y,GraphPosition? callPosition=null)
     {
         if(Document.Functions.Length+source.Functions.Length>GraphFunction.MaxFunctions||
-           Document.Nodes.Length+source.Nodes.Length+(callPosition is null?0:1)>GraphCompiler.MaxNodes||
-           Document.Connections.Length+source.Connections.Length>GraphCompiler.MaxNodes*2)
+           Document.Nodes.Length+source.Nodes.Length+(callPosition is null?0:1)>GraphCompiler.MaxGraphNodes||
+           Document.Connections.Length+source.Connections.Length>GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         source.Validate();
         var copy=source.Remap(LocalFunctions().Select(f=>f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),x,y);
@@ -60,8 +60,8 @@ internal sealed partial class SceneGraphDraft
     /// <summary>List safe terminal choices along a linear chain. Stop before branches, exits or shared continuation nodes.</summary>
     internal GraphNode[] ExtractableChain(Guid first)
     {
-        if(Document.Functions.Length>=GraphFunction.MaxFunctions||Document.Nodes.Length>GraphCompiler.MaxNodes-3||
-            Document.Connections.Length>GraphCompiler.MaxNodes*2-3)return [];
+        if(Document.Functions.Length>=GraphFunction.MaxFunctions||Document.Nodes.Length>GraphCompiler.MaxGraphNodes-3||
+            Document.Connections.Length>GraphCompiler.MaxGraphConnections-3)return [];
         var chain=new List<GraphNode>();
         var seen=new HashSet<Guid>();
         var id=first;

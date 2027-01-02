@@ -42,6 +42,7 @@ jobs:
     outputs:
       studio_group: ${{ steps.scope.outputs.studio_group }}
       studio_authoring: ${{ steps.scope.outputs.studio_authoring }}
+      studio_combined: ${{ steps.scope.outputs.studio_combined }}
       studio_npc: ${{ steps.scope.outputs.studio_npc }}
       studio_inventory: ${{ steps.scope.outputs.studio_inventory }}
       studio_session_defaults: ${{ steps.scope.outputs.studio_session_defaults }}
@@ -96,7 +97,7 @@ jobs:
           python3 -m unittest discover -s tests/Contract/SchemaValidation
   windows-studio-group:
     needs: quick
-    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_graph_values == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true' || needs.quick.outputs.studio_authoring == 'true' || needs.quick.outputs.studio_npc == 'true' || needs.quick.outputs.studio_inventory == 'true')
+    if: github.event_name == 'pull_request' && (needs.quick.outputs.studio_group == 'true' || needs.quick.outputs.studio_graph == 'true' || needs.quick.outputs.studio_graph_values == 'true' || needs.quick.outputs.studio_hud == 'true' || needs.quick.outputs.studio_presets == 'true' || needs.quick.outputs.studio_camera == 'true' || needs.quick.outputs.studio_sprite == 'true' || needs.quick.outputs.studio_material == 'true' || needs.quick.outputs.studio_mask == 'true' || needs.quick.outputs.studio_joint == 'true' || needs.quick.outputs.studio_authoring == 'true' || needs.quick.outputs.studio_npc == 'true' || needs.quick.outputs.studio_inventory == 'true' || needs.quick.outputs.studio_combined == 'true')
     name: Редактор · вид и фильтры группы
     runs-on: windows-2022
     timeout-minutes: 16
@@ -108,7 +109,7 @@ jobs:
       - name: Подготовка нативного ABI редактора
         shell: pwsh
         run: |
-          if ('${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true' -or '${{ needs.quick.outputs.studio_npc }}' -eq 'true' -or '${{ needs.quick.outputs.studio_inventory }}' -eq 'true' -or '${{ needs.quick.outputs.studio_graph }}' -eq 'true') {
+          if ('${{ needs.quick.outputs.studio_platform_authoring }}' -eq 'true' -or '${{ needs.quick.outputs.studio_npc }}' -eq 'true' -or '${{ needs.quick.outputs.studio_inventory }}' -eq 'true' -or '${{ needs.quick.outputs.studio_graph }}' -eq 'true' -or '${{ needs.quick.outputs.studio_combined }}' -eq 'true') {
             cmake --preset windows-msvc -DFORGE_ENABLE_BOX2D=ON
           } else {
             cmake --preset windows-msvc
@@ -163,6 +164,23 @@ jobs:
             out/editor-views/quest-chain-authoring.png
             out/editor-views/day-cycle-authoring.png
             out/editor-views/weather-authoring.png
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Упаковка для сквозной проверки игры
+        if: needs.quick.outputs.studio_combined == 'true'
+        shell: pwsh
+        run: ./scripts/package-editor.ps1
+      - name: Связанные игровые системы и настоящий запуск Game.exe
+        if: needs.quick.outputs.studio_combined == 'true'
+        shell: pwsh
+        run: ./scripts/test-combined-export.ps1 -TestEditor out/test-studio-group/ProjectForge.Editor.exe
+      - name: Снимки самостоятельной игры
+        if: always() && needs.quick.outputs.studio_combined == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-combined-export-${{ github.run_number }}
+          path: out/editor-views/combined-*.png
           if-no-files-found: warn
           retention-days: 7
 
@@ -709,6 +727,17 @@ jobs:
           path: |
             out/editor-views/dialogue-authoring.png
             out/editor-views/dialogue-packaged-*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Связанные игровые системы и настоящий запуск Game.exe
+        shell: pwsh
+        run: ./scripts/test-combined-export.ps1 -TestEditor out/test-window/ProjectForge.Editor.exe
+      - name: Снимки самостоятельной игры
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-forge-combined-export-full-${{ github.run_number }}
+          path: out/editor-views/combined-*.png
           if-no-files-found: error
           retention-days: 14
 

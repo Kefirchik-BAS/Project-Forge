@@ -481,13 +481,18 @@ public sealed class CompiledGraph
     }
 
     /// <summary>Creates isolated local graph variables; an optional game session shares only explicit named values.</summary>
-    public GraphInstance Instantiate(int maxSteps = GraphCompiler.MaxNodes, GraphSessionState? session = null) => new(this, maxSteps, session);
+    public GraphInstance Instantiate(int maxSteps = GraphCompiler.MaxExecutionSteps, GraphSessionState? session = null) => new(this, maxSteps, session);
 }
 
 /// <summary>Validates source node types, ports, cardinality, references and acyclic execution before publishing IR.</summary>
 public static class GraphCompiler
 {
-    public const int MaxNodes = 256;
+    /// <summary>Maximum authored node identities in one graph. Execution uses a separate, unchanged bound.</summary>
+    public const int MaxGraphNodes = 1024;
+    public const int MaxGraphConnections = MaxGraphNodes * 2;
+    public const int MaxExecutionSteps = 256;
+    /// <summary>Compatibility alias for callers that previously supplied MaxNodes as the dispatch budget.</summary>
+    public const int MaxNodes = MaxExecutionSteps;
     public const int MaxAudioClips = 16;
 
     /// <summary>Canonical flat project WAV path; excludes traversal, alternate streams, and ambiguous filenames.</summary>
@@ -506,17 +511,17 @@ public static class GraphCompiler
                 first.StartsWith("LPT", StringComparison.Ordinal)) && char.IsDigit(first[3]));
     }
     public const int MaxTimerTicks = 36000;
-    private const int MaxVariables = 32;
-    private const int MaxEvents = 64;
+    public const int MaxVariables = 32;
+    public const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
     public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, IReadOnlySet<Guid>? sceneNativeSensors = null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
-            string.IsNullOrWhiteSpace(graph.Name) || graph.Name.Length > 120 || graph.Nodes is null || graph.Nodes.Length is < 1 or > MaxNodes ||
+            string.IsNullOrWhiteSpace(graph.Name) || graph.Name.Length > 120 || graph.Nodes is null || graph.Nodes.Length is < 1 or > MaxGraphNodes ||
             graph.Variables is null || graph.Variables.Length > MaxVariables || graph.Events is null || graph.Events.Length is < 1 or > MaxEvents ||
-            graph.Connections is null || graph.Connections.Length > MaxNodes * 2 || graph.Functions is null || graph.Functions.Length > GraphFunction.MaxFunctions ||
+            graph.Connections is null || graph.Connections.Length > MaxGraphConnections || graph.Functions is null || graph.Functions.Length > GraphFunction.MaxFunctions ||
             graph.ExposedParameters is not { Length: 0 })
             throw Error("GRAPH_FORMAT", null, "Unsupported or out-of-bounds graph document.");
         var ids = new HashSet<Guid>();
@@ -1547,21 +1552,27 @@ public static class GraphCompiler
         // An event may share its continuation with another event; function bodies must be independent scopes.
         // Follow only flow edges here: a call's FalseNext stores its separate entry, not an ordinary branch.
         var owners = Enumerable.Repeat(-2, instructions.Length).ToArray();
-        void AssignScope(int index, int owner)
+        void AssignScope(int entry, int owner)
         {
-            if (index < 0) return;
-            if (owners[index] != -2)
+            // Authored depth is independent of the runtime stack; an explicit bounded worklist avoids
+            // recursive compiler stack growth for long, valid but possibly over-budget authored paths.
+            var pending=new Stack<int>();pending.Push(entry);
+            while(pending.TryPop(out int index))
             {
-                if (owners[index] != owner)
-                    throw Error("GRAPH_FUNCTION_SCOPE", instructions[index].Node, "Function and event flow cannot share source nodes.");
-                return;
+                if(index<0)continue;
+                if(owners[index]!=-2)
+                {
+                    if(owners[index]!=owner)
+                        throw Error("GRAPH_FUNCTION_SCOPE",instructions[index].Node,"Function and event flow cannot share source nodes.");
+                    continue;
+                }
+                owners[index]=owner;
+                var instruction=instructions[index];
+                if(owner==-1&&instruction.Code==Op.ReturnFunction||owner>=0&&instruction.Code!=Op.ReturnFunction&&instruction.Next<0)
+                    throw Error("GRAPH_FUNCTION_SCOPE",instruction.Node,"Function paths must return; event paths must end.");
+                if(instruction.Code!=Op.CallFunction)pending.Push(instruction.FalseNext);
+                pending.Push(instruction.Next);
             }
-            owners[index] = owner;
-            var instruction = instructions[index];
-            if (owner == -1 && instruction.Code == Op.ReturnFunction || owner >= 0 && instruction.Code != Op.ReturnFunction && instruction.Next < 0)
-                throw Error("GRAPH_FUNCTION_SCOPE", instruction.Node, "Function paths must return; event paths must end.");
-            AssignScope(instruction.Next, owner);
-            if (instruction.Code != Op.CallFunction) AssignScope(instruction.FalseNext, owner);
         }
         foreach (int entry in entries) AssignScope(entry, -1);
         foreach (int entry in functionEntryNodes) AssignScope(entry, entry);
@@ -1578,16 +1589,23 @@ public static class GraphCompiler
                 throw Error("GRAPH_FUNCTION_SCOPE",instruction.Node,"Parameter accessed outside its function.");
         }
         // Tri-colour DFS follows both continuations and call targets, rejecting ordinary cycles and all recursive call chains.
-        // The global node cap bounds recursion and declared function count bounds the runtime return stack.
+        // Explicit DFS frames keep compiler depth separate from the unchanged bounded runtime return stack.
         var colour = new byte[instructions.Length];
-        void Visit(int index)
+        void Visit(int entry)
         {
-            if (index < 0 || colour[index] == 2) return;
-            if (colour[index] == 1) throw Error("GRAPH_CYCLE", instructions[index].Node, "Execution contains a cycle or recursive function call.");
-            colour[index] = 1;
-            Visit(instructions[index].Next);
-            Visit(instructions[index].FalseNext);
-            colour[index] = 2;
+            var pending=new Stack<(int Index,bool Exit)>();pending.Push((entry,false));
+            while(pending.TryPop(out var frame))
+            {
+                int index=frame.Index;
+                if(index<0)continue;
+                if(frame.Exit){colour[index]=2;continue;}
+                if(colour[index]==2)continue;
+                if(colour[index]==1)throw Error("GRAPH_CYCLE",instructions[index].Node,"Execution contains a cycle or recursive function call.");
+                colour[index]=1;
+                pending.Push((index,true));
+                pending.Push((instructions[index].FalseNext,false));
+                pending.Push((instructions[index].Next,false));
+            }
         }
         foreach (int entry in entries) Visit(entry);
         foreach (int entry in functionEntryNodes) Visit(entry);

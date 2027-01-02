@@ -48,15 +48,15 @@ internal sealed class InventorySlotsPreviewSession
     /// <summary>Use the actual authored key event with release, just like reopening a panel in the game.</summary>
     internal void Toggle()
     {
-        Apply(_graph.KeyChanged(_plan.Settings.ToggleKey,true,GraphCompiler.MaxNodes,Snapshot()));
-        Apply(_graph.KeyChanged(_plan.Settings.ToggleKey,false,GraphCompiler.MaxNodes,Snapshot()));
+        Apply(_graph.KeyChanged(_plan.Settings.ToggleKey,true,GraphCompiler.MaxExecutionSteps,Snapshot()));
+        Apply(_graph.KeyChanged(_plan.Settings.ToggleKey,false,GraphCompiler.MaxExecutionSteps,Snapshot()));
     }
 
     /// <summary>Hidden, unrelated or non-button elements never dispatch an event.</summary>
     internal bool Click(Guid id)
     {
         if(!IsVisible(id)||!_plan.Hud.Buttons.Any(b=>b.Id==id))return false;
-        Apply(_graph.ClickUi(id,GraphCompiler.MaxNodes,Snapshot()));
+        Apply(_graph.ClickUi(id,GraphCompiler.MaxExecutionSteps,Snapshot()));
         return true;
     }
 

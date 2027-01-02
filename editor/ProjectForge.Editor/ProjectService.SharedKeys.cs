@@ -54,7 +54,7 @@ public sealed partial class ProjectService
                     }
                 }
                 // A parsed but structurally malformed source is still incomplete, not evidence that a key is absent.
-                if(graph is not null&&(graph.Format!="forge-graph"||graph.SchemaVersion!=1||graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxNodes||
+                if(graph is not null&&(graph.Format!="forge-graph"||graph.SchemaVersion!=1||graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxGraphNodes||
                     graph.Nodes.Any(n=>n is null||n.Id==Guid.Empty||string.IsNullOrWhiteSpace(n.NodeTypeId)||n.Properties is null)||
                     graph.Nodes.Select(n=>n.Id).Distinct().Count()!=graph.Nodes.Length))
                     throw new InvalidDataException("Invalid graph node catalogue.");

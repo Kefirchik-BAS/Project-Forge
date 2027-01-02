@@ -2303,7 +2303,7 @@ public partial class MainWindow
         var dense=Draft(source.Document);var denseStart=dense.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         var oldNext=dense.Document.Connections.Single(e=>e.FromNodeId==denseStart&&e.FromPortId=="out").ToNodeId;
         Guid tail=denseStart;
-        while(dense.Document.Nodes.Length<GraphCompiler.MaxNodes-16)
+        while(dense.Document.Nodes.Length<GraphCompiler.MaxGraphNodes-16)
         {
             var filler=dense.AddNode(GraphNodeTypes.Message,40,4000);dense.SetProperties(filler,"Прочее авторское начало",null,0);dense.Connect(tail,"out",filler);tail=filler;
         }

@@ -34,6 +34,7 @@
     },
     "variables": {
       "type": "array",
+      "maxItems": 32,
       "items": {
         "type": "object",
         "required": [
@@ -63,18 +64,21 @@
     },
     "functions": {
       "type": "array",
+      "maxItems": 16,
       "items": {
         "$ref": "#/$defs/function"
       }
     },
     "events": {
       "type": "array",
+      "maxItems": 64,
       "items": {
         "$ref": "#/$defs/event"
       }
     },
     "nodes": {
       "type": "array",
+      "maxItems": 1024,
       "items": {
         "type": "object",
         "required": [
@@ -156,6 +160,7 @@
     },
     "connections": {
       "type": "array",
+      "maxItems": 2048,
       "items": {
         "type": "object",
         "required": [

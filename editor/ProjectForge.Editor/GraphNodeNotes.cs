@@ -8,6 +8,7 @@ internal static class GraphNodeNotes
 {
     internal const string Key="editor_node_notes";
     internal const int MaxLength=512;
+    internal const int MaxCount=256;
 
     /// <summary>Read a bounded UUID-to-text map. Malformed reserved metadata stays intact and cannot be edited.</summary>
     internal static Dictionary<Guid,string>? Read(GraphDocument document)
@@ -19,7 +20,7 @@ internal static class GraphNodeNotes
         var result=new Dictionary<Guid,string>();
         foreach(var entry in value.EnumerateObject())
         {
-            if(result.Count>=GraphCompiler.MaxNodes || !Guid.TryParseExact(entry.Name,"D",out Guid id) || id==Guid.Empty ||
+            if(result.Count>=MaxCount || !Guid.TryParseExact(entry.Name,"D",out Guid id) || id==Guid.Empty ||
                 entry.Value.ValueKind!=JsonValueKind.String || entry.Value.GetString() is not { } note ||
                 !Valid(note) || string.IsNullOrWhiteSpace(note) || !result.TryAdd(id,note))return null;
         }
@@ -40,6 +41,7 @@ internal static class GraphNodeNotes
         var live=document.Nodes.Select(n=>n.Id).ToHashSet();
         var values=notes.Where(p=>!pruneStale || live.Contains(p.Key)).OrderBy(p=>p.Key)
             .ToDictionary(p=>p.Key.ToString("D"),p=>p.Value,StringComparer.Ordinal);
+        if(values.Count>MaxCount)throw new InvalidOperationException(EditorLocalization.Get("GraphNoteInvalid"));
         if(values.Count==0)metadata.Remove(Key);
         else metadata[Key]=JsonSerializer.SerializeToElement(values);
         return document with {Metadata=metadata.Count==0?null:JsonSerializer.SerializeToElement(metadata)};

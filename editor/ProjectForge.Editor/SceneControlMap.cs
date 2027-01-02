@@ -40,10 +40,10 @@ internal static class SceneControlMap
         Dictionary<Guid,Guid> owners=[];
         if(graph is not null&&!GraphEventOwnership.TryRead(graph,out owners))owners.Clear();
         bool partial=unreadable||graph is not null&&(graph.Format!="forge-graph"||graph.SchemaVersion!=1||
-            graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxNodes||graph.Events is null||graph.Events.Length>64);
+            graph.Nodes is null||graph.Nodes.Length>GraphCompiler.MaxGraphNodes||graph.Events is null||graph.Events.Length>GraphCompiler.MaxEvents);
         var allNodes=graph?.Nodes??[];
-        var nodes=allNodes.Take(GraphCompiler.MaxNodes).Where(n=>n is not null&&IsInput(n.NodeTypeId)).ToArray();
-        var events=(graph?.Events??[]).Take(GraphCompiler.MaxNodes).Where(e=>e is not null).ToArray();
+        var nodes=allNodes.Take(GraphCompiler.MaxGraphNodes).Where(n=>n is not null&&IsInput(n.NodeTypeId)).ToArray();
+        var events=(graph?.Events??[]).Take(GraphCompiler.MaxEvents).Where(e=>e is not null).ToArray();
         var ids=allNodes.Where(n=>n is not null).GroupBy(n=>n.Id).ToDictionary(g=>g.Key,g=>g.Count());
         bool IsRegistered(GraphNode node)=>events.Count(e=>e.EntryNodeId==node.Id&&e.EventTypeId==node.NodeTypeId)==1&&
             events.Count(e=>e.EntryNodeId==node.Id)==1;
