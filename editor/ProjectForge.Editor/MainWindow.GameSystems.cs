@@ -47,6 +47,12 @@ public partial class MainWindow
         string Label(ForgeSceneEntity e)=>repeatedNames.Contains(e.Name)?e.Name+" · "+e.Id.ToString("D"):e.Name;
         GameSystemsWindow.Target Make(Guid? id,string label,string detail,bool available,Guid? node=null,bool openHud=false,bool edit=false,GameSystemsWindow.SystemKind? prerequisite=null,bool locate=false)=>new(id,label,detail,available,node,openHud,ExistingWizard:edit,Prerequisite:prerequisite,LocateOnly:locate);
         GameSystemsWindow.Target[] One(string detail,bool available=true,bool edit=false,GameSystemsWindow.SystemKind? prerequisite=null)=>[Make(null,"",detail,available,edit:edit,prerequisite:prerequisite)];
+        // Discover existing authored objects by their actual components, never by a name or guessed role.
+        // Keep the new-object command explicit and separate; selecting an existing object cannot open a generator.
+        GameSystemsWindow.Target[] ExistingObjectRows(Func<ForgeSceneEntity,bool> predicate,string existingDetail,
+            string newLabel,string newDetail,bool canCreate,GameSystemsWindow.SystemKind? prerequisite=null)=>
+            targets.Where(predicate).Select(e=>Make(e.Id,Label(e),existingDetail,true,locate:true))
+                .Append(Make(null,newLabel,newDetail,canCreate,prerequisite:prerequisite)).ToArray();
         GameSystemsWindow.Target? Existing(ForgeSceneEntity? e,Func<string?,bool> screen)
         {
             var ids=hud.Where(h=>screen(h.Screen)).Select(h=>h.Id).ToHashSet();
@@ -138,10 +144,14 @@ public partial class MainWindow
             One(CanAuthorGamePlayer(scene)?L("Создайте первого игрока через мастер объектов.","Create the first player with the object wizard."):MissingPlayer,CanAuthorGamePlayer(scene)&&canCreate));
         Add(GameSystemsWindow.SystemKind.Objects,setup,L("Создать объект","Create object"),L("Выберите назначение, готовый или собственный спрайт, размер и координаты.","Choose a role, a built-in or custom sprite, size and position."),One(Ready,canCreate));
         bool canZone=canCreate&&scene.Entities.Count(e=>SceneTriggerZone2D.Read(e).HasValue)<SceneTriggerZone2D.Limit;
-        Add(GameSystemsWindow.SystemKind.TriggerZone,world,L("Триггерная зона","Trigger zone"),L("Создайте отдельную область входа и выхода без физического препятствия.","Create an independent enter/exit area without a physical obstacle."),
-            One(canZone?Ready:L("В этой сцене сейчас нельзя добавить независимую зону.","An independent zone cannot be added to this scene right now."),canZone));
-        Add(GameSystemsWindow.SystemKind.Checkpoint,finish,L("Контрольная точка","Checkpoint"),L("Создайте зону штатного сохранения и восстановления прогресса.","Create a native save and restore zone."),
-            One(hasPlayer?Ready:MissingPlayer,canCreate&&CanCreatePrototypeGoal(scene),prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
+        Add(GameSystemsWindow.SystemKind.TriggerZone,world,L("Триггерная зона","Trigger zone"),L("Выберите существующую область или создайте новую без физического препятствия.","Select an existing area or create one without a physical obstacle."),
+            ExistingObjectRows(e=>SceneTriggerZone2D.Read(e).HasValue,
+                L("Зона уже настроена. Выберите её на сцене для изменения границ, слоёв и событий объекта.","Zone configured. Select it in the scene to change bounds, layers and object events."),
+                L("Новая триггерная зона","New trigger zone"),canZone?Ready:L("В этой сцене сейчас нельзя добавить независимую зону.","An independent zone cannot be added to this scene right now."),canZone));
+        Add(GameSystemsWindow.SystemKind.Checkpoint,finish,L("Контрольная точка","Checkpoint"),L("Выберите существующую или добавьте зону сохранения и восстановления прогресса.","Select an existing or add a new save and restore zone."),
+            ExistingObjectRows(e=>SceneBox2D.Read(e) is {IsTrigger:true,TriggerAction:6},
+                L("Контрольная точка уже настроена. Выберите её для изменения размеров и восстановления здоровья через инспектор.","Checkpoint configured. Select it to change size and health restoration in the inspector."),
+                L("Новая контрольная точка","New checkpoint"),hasPlayer?Ready:MissingPlayer,canCreate&&CanCreatePrototypeGoal(scene),prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
         Add(GameSystemsWindow.SystemKind.LevelMap,finish,L("Карта уровней","Level map"),L("Сцены, стартовый уровень и переходы по точным идентификаторам.","Scenes, start level and transitions by exact identity."),
             One(L("Откроется действительная карта проекта.","Opens the actual project map."),SceneConnectionsButton.IsEnabled));
         Add(GameSystemsWindow.SystemKind.Items,setup,L("Предметы и валюта","Items and currency"),L("Общий каталог для магазина, инвентаря, экипировки и наград.","Shared catalogue for shops, inventory, equipment and rewards."),One(L("Карточек предметов: ","Item cards: ")+items.Length));
@@ -216,8 +226,10 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.QuestJournal,playerGroup,L("Журнал заданий","Quest journal"),L("Модальная панель реальных заданий и прогресса из любых сцен проекта.","Modal panel for actual quests and progress across project scenes."),
             journalExists?[new GameSystemsWindow.Target(null,L("Журнал уже создан","Journal already created"),L("Настроить состав журнала без сброса прогресса.","Edit journal selection without resetting progress."),!report.Incomplete,ExistingWizard:true)]:
             One(L("Выберите задания проекта и кнопку открытия.","Choose project quests and the open button."),!report.Incomplete));
-        Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
-            One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&canCreate,prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
+        Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Выберите существующего персонажа или создайте нового со спрайтом, патрулём и приближением.","Select an existing character or create one with a sprite, patrol and approach."),
+            ExistingObjectRows(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"},
+                L("NPC уже настроен. Выберите его на сцене для изменения движения, внешности и компонентов.","NPC configured. Select it in the scene to change movement, appearance and components."),
+                L("Новый NPC","New NPC"),CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&canCreate,prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
         var contactTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
             if(EncounterContactEdit.Recognize(scene,graph,e) is not null)
                 return Make(e.Id,Label(e),L("Изменить расстояние, интервал и величину контакта.","Edit contact distance, interval and amount."),true,edit:true);
