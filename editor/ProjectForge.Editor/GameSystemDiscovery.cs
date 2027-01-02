@@ -54,11 +54,24 @@ internal static class GameSystemDiscovery
         string Normalize(string s)=>s.Replace('ё','е').Replace('Ё','Е');
         string[] words=Normalize(query.Trim()).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
         bool ContainsAll(string text)=>words.All(w=>Normalize(text).Contains(w,StringComparison.CurrentCultureIgnoreCase));
-        var filtered=rows.Where(r=>(group is null||r.Group==group)&&(path is null||path.Contains(r.Kind))).Select(r=>{
+        // A combined intent + exact object name narrows the targets even when that name is also an intent alias.
+        // A lone generic term remains an ordinary search; repeated object names still return all matching identities.
+        bool NamesExactObject(GameSystemsWindow.Target t)
+        {
+            if(t.Entity is null||words.Length<2)return false;
+            string[] name=Normalize(t.Label.Split(" · ",2,StringSplitOptions.None)[0]).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+            if(name.Length==0||name.Length>=words.Length)return false;
+            for(int i=0;i<=words.Length-name.Length;i++)
+                if(name.SequenceEqual(words.Skip(i).Take(name.Length),StringComparer.CurrentCultureIgnoreCase))return true;
+            return false;
+        }
+        var candidates=rows.Where(r=>(group is null||r.Group==group)&&(path is null||path.Contains(r.Kind))).Select(r=>{
             string common=r.Title+" "+r.Group+" "+r.Summary+" "+Aliases(r.Kind);
             var targets=r.Targets.Where(t=>(entity is null||t.Entity==entity)&&MatchesState(t,state)&&ContainsAll(common+" "+t.Label)).ToArray();
             return r with{Targets=targets};
-        }).Where(r=>r.Targets.Length>0);
+        }).Where(r=>r.Targets.Length>0).ToArray();
+        bool exact=entity is null&&candidates.Any(r=>r.Targets.Any(NamesExactObject));
+        var filtered=exact?candidates.Select(r=>r with{Targets=r.Targets.Where(NamesExactObject).ToArray()}).Where(r=>r.Targets.Length>0):candidates;
         return (path is null?filtered:filtered.OrderBy(r=>Array.IndexOf(path,r.Kind))).ToArray();
     }
 }
