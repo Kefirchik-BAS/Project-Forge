@@ -886,7 +886,10 @@ public partial class MainWindow
                 try
                 {
                     Find<TextBox>(crossRule,"RuleLookupText").Text=start.ToString("D");
-                    if(Find<ListBox>(crossRule,"RuleLookupResults").ItemCount!=1)
+                    var hits=Find<ListBox>(crossRule,"RuleLookupResults");
+                    // Avalonia dispatches TextChanged after the current event; wait for the real filtered results.
+                    for(int i=0;i<100&&(hits.ItemCount!=1||hits.SelectedIndex!=0);i++)await Task.Delay(20);
+                    if(hits.ItemCount!=1||hits.SelectedIndex!=0)
                         throw new Exception("Exact global event was hidden by the current object's scope.");
                     Click(Find<Button>(crossRule,"OpenFoundRule"));
                     await Task.Delay(80);
