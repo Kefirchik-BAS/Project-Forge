@@ -83,6 +83,9 @@ internal sealed class DialogueBoardWindow : Window
     private readonly bool _objectInteraction;
     private readonly ObjectDialogueEditShape? _existing;
     private readonly string[] _sharedKeys;
+    private readonly QuestJournalEntry[] _quests;
+    private sealed record ConditionChoice(string Key,string Label,string? Operation=null,int? Threshold=null)
+    {public override string ToString()=>Label;}
     private string _assetName="";
     private ProjectDialogueLibrary.Entry? _selectedAsset;
     private sealed record SaveChoice(string Name,bool Update);
@@ -115,10 +118,11 @@ internal sealed class DialogueBoardWindow : Window
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
     /// <summary>Keep editing and file operations separate from graph insertion.</summary>
-    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null,ObjectDialogueEditShape? existing=null)
+    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null,ObjectDialogueEditShape? existing=null,IReadOnlyList<QuestJournalEntry>? quests=null)
     {
         _apply=apply;_project=project;_objectInteraction=objectInteraction;_existing=existing;
         _sharedKeys=(sharedKeys??Array.Empty<string>()).Where(GraphSessionState.IsValidKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        _quests=(quests??Array.Empty<QuestJournalEntry>()).Where(q=>_sharedKeys.Contains(q.State,StringComparer.Ordinal)).ToArray();
         if(source!=null)_plan=ProjectDialogueLibrary.Copy(source);
         Name="DialogueBoardWindow";Title=_existing is not null?L("Редактирование диалога объекта","Edit object dialogue"):_objectInteraction&&_apply is null?EditorLocalization.Get("ProjectDialogueTitle"):EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -183,9 +187,11 @@ internal sealed class DialogueBoardWindow : Window
         if(_existing is null||_existing.Condition.HasValue)
         {
             _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
-            Control condition=_objectInteraction?SharedKeyField(_plan.Condition,_existing is null,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim());condition.Name="DialogueStartCondition";_bar.Children.Add(condition);
-            _bar.Children.Add(ComparisonPicker("DialogueStartComparison",_plan.Comparison,v=>_plan.Comparison=v));
-            var required=Number(_plan.Required,v=>_plan.Required=v);required.Name="DialogueStartRequired";_bar.Children.Add(required);
+            var comparison=ComparisonPicker("DialogueStartComparison",_plan.Comparison,v=>_plan.Comparison=v);
+            var required=Number(_plan.Required,v=>_plan.Required=v);required.Name="DialogueStartRequired";
+            Control condition=_objectInteraction?ConditionKeyField(_plan.Condition,_plan.Comparison,_plan.Required,_existing is null,165,v=>_plan.Condition=v,comparison,required):
+                Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim());
+            condition.Name="DialogueStartCondition";_bar.Children.Add(condition);_bar.Children.Add(comparison);_bar.Children.Add(required);
         }
         else _bar.Children.Add(new TextBlock{Text=L("Без условия начала","No start condition"),VerticalAlignment=VerticalAlignment.Center});
         if(_existing is null)_bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
@@ -279,10 +285,14 @@ internal sealed class DialogueBoardWindow : Window
                 {
                     var gate=new StackPanel{Spacing=3};
                     gate.Children.Add(new TextBlock{Text=protectedAnswer?L("🔒 Условие ответа, связанного с магазином","🔒 Shop-linked reply condition"):L("Ответ доступен, если…","Reply available if…"),FontSize=11,TextWrapping=TextWrapping.Wrap});
-                    var fields=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedAnswer};
-                    Control gateKey=_objectInteraction?SharedKeyField(requirement.Key,false,133,v=>requirement.Key=v):Field(requirement.Key,L("Ключ условия","Condition key"),133,48,v=>requirement.Key=v.Trim());gateKey.Name="DialogueReplyRequirementKey"+suffix;fields.Children.Add(gateKey);
-                    fields.Children.Add(ComparisonPicker("DialogueReplyRequirementOperation"+suffix,requirement.Operation,v=>requirement.Operation=v));
-                    var amount=Number(requirement.Value,v=>requirement.Value=v);amount.Name="DialogueReplyRequirementValue"+suffix;fields.Children.Add(amount);
+                    Panel fields=_objectInteraction&&_quests.Length>0?new WrapPanel{Orientation=Orientation.Horizontal,IsEnabled=!protectedAnswer}:
+                        new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedAnswer};
+                    var comparison=ComparisonPicker("DialogueReplyRequirementOperation"+suffix,requirement.Operation,v=>requirement.Operation=v);
+                    var amount=Number(requirement.Value,v=>requirement.Value=v);amount.Name="DialogueReplyRequirementValue"+suffix;
+                    Control gateKey=_objectInteraction?ConditionKeyField(requirement.Key,requirement.Operation,requirement.Value,false,133,v=>requirement.Key=v,comparison,amount):
+                        Field(requirement.Key,L("Ключ условия","Condition key"),133,48,v=>requirement.Key=v.Trim());
+                    gateKey.Name="DialogueReplyRequirementKey"+suffix;fields.Children.Add(gateKey);
+                    fields.Children.Add(comparison);fields.Children.Add(amount);
                     if(_existing is null&&!protectedAnswer){var removeGate=Cmd("×",()=>{a.Requirement=null;RenderBoard();});removeGate.Name="DialogueReplyRequirementRemove"+suffix;ToolTip.SetTip(removeGate,L("Убрать условие ответа","Remove reply condition"));fields.Children.Add(removeGate);}
                     gate.Children.Add(fields);body.Children.Add(gate);
                 }
@@ -312,6 +322,59 @@ internal sealed class DialogueBoardWindow : Window
             cards.Add(card);_board.Children.Add(card);
         }
         ArrangeBoard(cards,links);
+    }
+
+    /// <summary>Use an existing quest's real terminal state without asking the author for its internal value.</summary>
+    private Control ConditionKeyField(string current,string operation,int threshold,bool optional,int width,Action<string> edit,ComboBox comparison,NumericUpDown amount)
+    {
+        if(_quests.Length==0)return SharedKeyField(current,optional,width,edit);
+        string NameOf(QuestJournalEntry entry)
+        {
+            string label=entry.Title+" · "+entry.SceneName;
+            if(_quests.Count(q=>string.Equals(q.Title,entry.Title,StringComparison.CurrentCultureIgnoreCase)&&
+                string.Equals(q.SceneName,entry.SceneName,StringComparison.CurrentCultureIgnoreCase))>1)
+                label+=" · "+entry.Entry.ToString("N")[..8];
+            return label;
+        }
+        var values=new[]{""}.Concat(_sharedKeys).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>()).ToArray();
+        var items=(_project is {} p?ProjectItems.List(p):[]).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
+        var choices=new List<ConditionChoice>{new("",optional?L("Всегда","Always"):L("Выберите параметр","Choose a value"))};
+        foreach(var quest in _quests)
+        {
+            choices.Add(new(quest.State,L("Задание завершено: ","Quest complete: ")+NameOf(quest),"eq",quest.Goals.Length+1));
+            choices.Add(new(quest.State,L("Задание не завершено: ","Quest not complete: ")+NameOf(quest),"ne",quest.Goals.Length+1));
+        }
+        foreach(string value in values.Skip(1))
+        {
+            var quest=_quests.SingleOrDefault(q=>q.State==value);
+            string label=quest is not null?L("Этап задания: ","Quest stage: ")+NameOf(quest):
+                items.TryGetValue(value,out var name)?name+" · "+value:value;
+            if(!_sharedKeys.Contains(value,StringComparer.Ordinal))label+=" · "+L("нет в проекте","missing in project");
+            choices.Add(new(value,label));
+        }
+        var selected=choices.FirstOrDefault(c=>c.Key==current&&c.Operation==operation&&c.Threshold==threshold)??
+            choices.Single(c=>c.Key==current&&c.Operation is null);
+        var select=new ComboBox{Width=width<150?352:260,ItemsSource=choices.ToArray(),SelectedItem=selected,MaxDropDownHeight=420};
+        select.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<ConditionChoice>((choice,_)=>{
+            if(choice is null)return null;
+            var text=new TextBlock{Text=choice.Label,TextWrapping=TextWrapping.Wrap};ToolTip.SetTip(text,choice.Label);return text;
+        });
+        void Show(ConditionChoice choice,bool explicitSelection)
+        {
+            bool preset=choice.Operation is not null;
+            comparison.IsEnabled=amount.IsEnabled=!preset;
+            ToolTip.SetTip(select,choice.Label);
+            if(!explicitSelection)return;
+            edit(choice.Key);
+            if(preset)
+            {
+                comparison.SelectedIndex=choice.Operation=="eq"?0:1;
+                amount.Value=choice.Threshold!.Value;
+            }
+        }
+        Show(selected,false);
+        select.SelectionChanged+=(_,_)=>{if(select.SelectedItem is ConditionChoice choice)Show(choice,true);};
+        return select;
     }
 
     private Control SharedKeyField(string current,bool optional,int width,Action<string> edit)
