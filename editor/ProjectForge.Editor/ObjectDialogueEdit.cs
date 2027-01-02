@@ -92,15 +92,14 @@ internal static class ObjectDialogueEdit
                 End(Next(condition,"false"));opening=Next(condition,"true");
             }
             Local(opening,GraphNodeTypes.SetInt,stage,1);
-            // Exit always hides reply buttons in their actual authored order, then caption and optional prompt.
-            var replies=new List<Guid>();var current=Next(hideRoot);
-            while(current.NodeTypeId==GraphNodeTypes.SetHudVisible&&Ref(current,"element_id")!=caption)
+            // The generator hides caption first, then replies in authored order and finally the prompt.
+            var replies=new List<Guid>();var current=Next(Visible(Next(hideRoot),caption,false));
+            while(current.NodeTypeId==GraphNodeTypes.SetHudVisible&&Ref(current,"element_id")!=prompt)
             {
-                Guid id=Ref(current,"element_id");Require(buttonIds.Contains(id)&&id!=prompt&&!replies.Contains(id));
+                Guid id=Ref(current,"element_id");Require(buttonIds.Contains(id)&&!replies.Contains(id));
                 Visible(current,id,false);replies.Add(id);current=Next(current);Require(replies.Count<=9);
             }
             Require(replies.Count>0&&replies.Count+(prompt.HasValue?1:0)==buttonIds.Count);
-            current=Visible(current,caption,false);current=Next(current);
             if(prompt is Guid p)current=Next(Visible(current,p,false));End(current);
             // The stage variable uniquely identifies even an unreachable authored page; no raw layout guesses.
             var roots=graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SetInt&&SceneGraphDraft.ReadId(n,"variable_id")==stage&&
@@ -136,7 +135,7 @@ internal static class ObjectDialogueEdit
                 if(close is Guid previous){Require(previous==candidate.Id);return;}
                 Require(candidate.Id!=hideRoot.Id);close=candidate.Id;
                 var c=Next(Local(candidate,GraphNodeTypes.SetInt,stage,0));
-                foreach(Guid id in replies.Append(caption))c=Next(Visible(c,id,false));
+                foreach(Guid id in replies.Prepend(caption))c=Next(Visible(c,id,false));
                 if(prompt is Guid p2)c=Next(Visible(c,p2,true));End(c);
             }
             var rows=rowNodes.Select(row=>new ObjectDialogueEditPage(row.Caption,new ObjectDialogueEditAnswer[row.Labels.Count])).ToArray();
@@ -166,8 +165,14 @@ internal static class ObjectDialogueEdit
             Require(graph.Connections.Where(e=>visited.Contains(e.FromNodeId)||visited.Contains(e.ToNodeId)).All(e=>edges.Contains(e.Id)));
             Require(graph.Events.Where(e=>visited.Contains(e.EntryNodeId)).All(e=>owners.Contains(e.EntryNodeId)));
             Require(graph.Nodes.Where(n=>!visited.Contains(n.Id)).All(n=>
-                !n.Properties.Any(p=>p.Value.ValueKind==JsonValueKind.String&&Guid.TryParse(p.Value.GetString(),out Guid id)&&
-                    (id==near||id==stage||id==caption||buttonIds.Contains(id)))));
+                !n.Properties.Any(p=>ContainsPrivate(p.Value))));
+            bool ContainsPrivate(JsonElement value)=>value.ValueKind switch
+            {
+                JsonValueKind.String=>Guid.TryParse(value.GetString(),out Guid id)&&(id==near||id==stage||id==caption||buttonIds.Contains(id)),
+                JsonValueKind.Array=>value.EnumerateArray().Any(ContainsPrivate),
+                JsonValueKind.Object=>value.EnumerateObject().Any(p=>ContainsPrivate(p.Value)),
+                _=>false
+            };
             plan.Check();
             return new(graph,owner,enter.Id,plan,caption,condition?.Id,close,roots.Select(n=>n.Id).ToArray(),rows);
         }
