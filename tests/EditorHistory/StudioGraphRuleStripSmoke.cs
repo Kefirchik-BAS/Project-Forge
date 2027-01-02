@@ -1358,6 +1358,49 @@ public partial class MainWindow
         }
         finally { window.Close(false); await opened; }
 
+        // Use an independent draft so the keyboard interaction cannot change the rule navigation fixture.
+        var fieldsDraft=new SceneGraphDraft(ownedGraph,[],sceneEntities:[door.Id,crate.Id]);
+        var keyEvent=fieldsDraft.AddNode(GraphNodeTypes.KeyDown,30,440);
+        fieldsDraft.Connect(keyEvent,"out",branch);
+        var beforeFields=GraphJson.Serialize(fieldsDraft.Document);
+        var fieldsWindow=new GraphEditorWindow(project,scene,new SceneGraphSource(fieldsDraft.Document,beforeFields),initialNode:branch);
+        var fieldsOpen=fieldsWindow.ShowDialog<bool>(this);
+        try
+        {
+            await Task.Delay(150);
+            var view=Find<ScrollViewer>(fieldsWindow,"GraphCanvasScroll");
+            Border FieldCard(Guid id)=>view.GetVisualDescendants().OfType<Border>().Single(c=>Equals(c.Tag,id));
+            void TapField(Guid id,string name)=>Find<Button>(FieldCard(id),name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            GraphNode CurrentField(Guid id)=>fieldsWindow.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.Id==id);
+            Find<Button>(fieldsWindow,"GraphZoomResetButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var outcomeLabels=FieldCard(branch).GetVisualDescendants().OfType<TextBlock>().Select(t=>t.Text).ToArray();
+            if(!outcomeLabels.Contains(EditorLocalization.Get("GraphTrue")+"\n"+EditorLocalization.Get("GraphMessage"))||
+               !outcomeLabels.Contains(EditorLocalization.Get("GraphFalse")+"\n"+EditorLocalization.Get("GraphEnd")))
+                throw new Exception("Card outcomes did not follow the exact true and false connections.");
+            fieldsWindow.UpdateLayout();CaptureTestWindow(fieldsWindow,"studio-graph-card-outcomes");
+            TapField(yes,"GraphEditMessage");
+            Find<TextBox>(FieldCard(yes),"GraphCardMessage").Text="Отмена";
+            TapField(yes,"GraphCardCancel");
+            if(!beforeFields.SequenceEqual(GraphJson.Serialize(fieldsWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Cancelled message changed the draft.");
+            TapField(yes,"GraphEditMessage");
+            Find<TextBox>(FieldCard(yes),"GraphCardMessage").Text="Дверь открыта";
+            TapField(yes,"GraphCardApply");
+            if(SceneGraphDraft.ReadValue(CurrentField(yes),"text")!="Дверь открыта")
+                throw new Exception("Inline message did not commit.");
+            TapField(keyEvent,"GraphEditKey");
+            var keyField=Find<ComboBox>(FieldCard(keyEvent),"GraphCardKey");
+            var previousKey=SceneGraphDraft.ReadValue(CurrentField(keyEvent),"key");
+            keyField.SelectedIndex=keyField.SelectedIndex==0?1:0;
+            TapField(keyEvent,"GraphCardApply");
+            if(SceneGraphDraft.ReadValue(CurrentField(keyEvent),"key")==previousKey)
+                throw new Exception("Inline key did not commit.");
+            for(int i=0;i<2;i++)Find<Button>(fieldsWindow,"GraphUndoButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!beforeFields.SequenceEqual(GraphJson.Serialize(fieldsWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Inline edits must undo independently.");
+        }
+        finally {fieldsWindow.Close(false);await fieldsOpen;}
+
         await CheckReadyRulesAsync();
 
         // Exercise the same owner workspace on a complete, compilable graph.
