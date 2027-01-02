@@ -31,7 +31,7 @@ internal sealed partial class RuntimePreviewWindow
     /// <summary>Match the runtime's supported integer observation kinds, including nodes not yet executed.</summary>
     private static bool CanObserveNode(string type) => GraphNodeTypes.IsInteger(type)||GraphNodeTypes.IsSession(type)||
         GraphNodeTypes.IsSessionDirect(type)||GraphNodeTypes.IsSpeedRead3D(type)||type is
-        GraphNodeTypes.ReadGameInt or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D or GraphNodeTypes.ReadTransform2D or
+        GraphNodeTypes.RandomInt or GraphNodeTypes.ReadGameInt or GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D or GraphNodeTypes.ReadTransform2D or
         GraphNodeTypes.ReadAnimationState or GraphNodeTypes.ReadTileRouteLength2D or GraphNodeTypes.ReadSphereCount3D;
 
     /// <summary>Optional focused event inspection; exported games never expose these controls.</summary>

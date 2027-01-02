@@ -1,0 +1,120 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Review one saved equipment slot and the actual movement modifier it will apply.</summary>
+internal sealed class GearWindow:Window
+{
+    internal sealed record Result(GearSettings Settings,IReadOnlyDictionary<string,string> IconDigests);
+    private sealed record Choice(ForgeItemDefinition Item)
+    {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
+    private sealed record Row(Border Card,ComboBox Item,TextBox Speed,Image Icon,TextBlock Summary);
+    internal GearWindow(ForgeSceneManifest scene,GraphDocument? source,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
+        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<GearSettings> validate)
+    {
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
+        static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
+        static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture,out int value)?value:-1;
+        Title=L("Слот экипировки · скорость","Equipment slot · speed");Name="GearWindow";Width=920;Height=690;MinWidth=650;MinHeight=470;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
+        var key=new TextBox{Name="GearSlotKey",Text="Equipment.Movement",MaxLength=64};
+        var keysAvailable=QuestTurnInSettings.AvailableKeys(scene,source);
+        var toggle=new ComboBox{Name="GearToggle",ItemsSource=keysAvailable,SelectedItem=keysAvailable.Contains("O")?"O":keysAvailable.FirstOrDefault(),HorizontalAlignment=HorizontalAlignment.Stretch};
+        var count=new ComboBox{Name="GearCount",ItemsSource=Enumerable.Range(1,Math.Min(3,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var rows=new List<Row>();var cards=new StackPanel{Spacing=8};
+        var status=Text("");status.Name="GearStatus";
+        var apply=new Button{Name="GearCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var cancel=new Button{Name="GearCancel",Content=L("Отмена","Cancel")};
+        var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);var gate=new SemaphoreSlim(1);long generation=0;bool closed=false;
+        async Task<InventorySlotIconReview?> Load(string path)
+        {
+            await gate.WaitAsync();
+            try{if(closed)return null;var icon=await iconReader(path);if(closed){icon?.Dispose();return null;}return icon;}
+            finally{gate.Release();}
+        }
+        Task<InventorySlotIconReview?> Icon(string path)
+        {if(!cache.TryGetValue(path,out var task))cache[path]=task=Load(path);return task;}
+        for(int i=0;i<3;i++)
+        {
+            string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var pick=new ComboBox{Name="GearItem"+suffix,ItemsSource=choices,SelectedIndex=choices.Length>i?i:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+            var speed=new TextBox{Name="GearSpeed"+suffix,Text=(110+i*10).ToString(System.Globalization.CultureInfo.InvariantCulture),MaxLength=3};
+            var fields=new Grid{ColumnDefinitions=new("2*,*"),ColumnSpacing=8};fields.Children.Add(Field(L("Предмет","Item"),pick));
+            var modifier=Field(L("Скорость, % (80–150)","Speed, % (80–150)"),speed);Grid.SetColumn(modifier,1);fields.Children.Add(modifier);
+            var picture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};var summary=Text("");summary.Name="GearSummary"+suffix;
+            var inner=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=9};inner.Children.Add(picture);
+            var values=new StackPanel{Spacing=5,Children={fields,summary}};Grid.SetColumn(values,1);inner.Children.Add(values);
+            var card=StudioAssetCatalog.Surface(inner);cards.Children.Add(card);rows.Add(new(card,pick,speed,picture,summary));
+        }
+        GearSettings? Settings()
+        {
+            if(count.SelectedItem is not int n)return null;var options=new List<GearOption>();
+            foreach(var r in rows.Take(n))
+            {
+                if(r.Item.SelectedItem is not Choice c)return null;
+                options.Add(new(c.Item,GearOption.StableValue(c.Item.Id),Number(r.Speed)));
+            }
+            var result=new GearSettings(key.Text?.Trim()??"",toggle.SelectedItem as string??"",options.ToArray());
+            return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
+        }
+        async Task Refresh()
+        {
+            long request=++generation;int n=count.SelectedItem is int size?size:0;
+            var settings=Settings();apply.IsEnabled=false;
+            for(int i=0;i<rows.Count;i++)
+            {
+                var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;
+                if(i>=n||r.Item.SelectedItem is not Choice choice)continue;
+                int initial=report.Rows.FirstOrDefault(x=>x.Key==choice.Item.QuantityKey)?.InitialValue??0;
+                int speed=Number(r.Speed);r.Summary.Text=L("Начальное количество: ","Initial quantity: ")+initial+
+                    " · "+L("Изменение скорости: ","Speed change: ")+(speed-100).ToString("+0;-0;0")+"%";
+            }
+            if(settings is null){status.Text=L("Нужны разные предметы, допустимые проценты, свободная клавиша и незанятый общий ключ.","Select distinct items, valid percentages, an available key and an unused shared slot key.");return;}
+            status.Text=L("Проверяем иконки…","Checking icons…");
+            for(int i=0;i<n;i++)
+            {
+                var icon=await Icon(settings.Options[i].Item.Icon);
+                if(closed||request!=generation)return;
+                if(icon is null){status.Text=L("Иконка предмета недоступна: ","Item icon unavailable: ")+settings.Options[i].Item.Name;return;}
+                rows[i].Icon.Source=icon.Preview;
+            }
+            if(closed||request!=generation)return;
+            status.Text=L("Готово: выбрать можно только имеющийся предмет. Снятие возвращает 100%.","Ready: only owned items can be equipped. Unequip restores 100%.");apply.IsEnabled=true;
+        }
+        void Changed(object? sender,EventArgs args)=>_=Refresh();
+        key.TextChanged+=Changed;toggle.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
+        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Speed.TextChanged+=Changed;}
+        apply.Click+=(_,_)=>{
+            try
+            {
+                var settings=Settings();if(settings is null)return;
+                var digests=new Dictionary<string,string>(StringComparer.Ordinal);
+                foreach(var option in settings.Options)
+                    if(cache.TryGetValue(option.Item.Icon,out var task)&&task.IsCompletedSuccessfully&&task.Result is {} icon)digests[option.Item.Icon]=icon.Digest;
+                    else throw new InvalidOperationException(L("Иконки ещё проверяются.","Icons are not yet verified."));
+                validate(settings);Close(new Result(settings,digests));
+            }
+            catch(Exception e){status.Text=e.Message;}
+        };
+        cancel.Click+=(_,_)=>Close(null);
+        Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
+        var keys=new Grid{ColumnDefinitions=new("2*,*"),ColumnSpacing=8};keys.Children.Add(Field(L("Ключ сохранения слота","Saved slot key"),key));
+        var toggleField=Field(L("Клавиша меню","Menu key"),toggle);Grid.SetColumn(toggleField,1);keys.Children.Add(toggleField);
+        var body=new StackPanel{Spacing=10,Children={
+            Text(L("Один слот с выбираемыми предметами: например, обувь или аксессуар. Значение 100% — исходная скорость игрока. Существующий граф не заменяется.","One selectable slot, such as shoes or an accessory. 100% is the original player speed. Existing graph logic is not replaced.")),
+            keys,Field(L("Число вариантов экипировки","Number of equipment options"),count),cards,
+            Text(L("В этой сцене эффект применяется при экипировке и восстановлении контрольной точки. Количество предмета не расходуется; при его потере экипировка снимается. В других сценах скорость определяется их собственными настройками.","In this scene, equipping and checkpoint restoration apply the effect. Equipping does not spend the item; losing it unequips it. Other scenes retain their own movement settings."))
+        }};
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8};
+        layout.Children.Add(new ScrollViewer{Content=body});Grid.SetRow(status,1);layout.Children.Add(status);Grid.SetRow(buttons,2);layout.Children.Add(buttons);Content=layout;
+        _=Refresh();
+    }
+}

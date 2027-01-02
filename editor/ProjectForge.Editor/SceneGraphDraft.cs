@@ -9,7 +9,7 @@ internal sealed partial class SceneGraphDraft
 {
     internal static readonly string[] Types =
     [
-        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.AnimationCompleted, GraphNodeTypes.AnimationMarker, GraphNodeTypes.BehaviourIntEvent, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt,
+        GraphNodeTypes.Start, GraphNodeTypes.MovementStart, GraphNodeTypes.MovementStop, GraphNodeTypes.AnimationCompleted, GraphNodeTypes.AnimationMarker, GraphNodeTypes.BehaviourIntEvent, GraphNodeTypes.TriggerEnter, GraphNodeTypes.Message, GraphNodeTypes.MessageInt, GraphNodeTypes.ClearMessage, GraphNodeTypes.SetInt, GraphNodeTypes.RandomInt,
         GraphNodeTypes.AddInt, GraphNodeTypes.SubtractInt, GraphNodeTypes.MultiplyInt, GraphNodeTypes.DivideInt, GraphNodeTypes.ModuloInt,
         GraphNodeTypes.BranchIntGe, GraphNodeTypes.BranchIntGt, GraphNodeTypes.BranchIntLe, GraphNodeTypes.BranchIntLt,
         GraphNodeTypes.BranchIntEq, GraphNodeTypes.BranchIntNe, GraphNodeTypes.BranchTileRoute2D, GraphNodeTypes.ReadTileRouteLength2D, GraphNodeTypes.BranchRay2D, GraphNodeTypes.BranchRay3D, GraphNodeTypes.BranchLastContact3D, GraphNodeTypes.BranchPersistentContact3D, GraphNodeTypes.BranchSensorContact3D, GraphNodeTypes.BranchGround3D, GraphNodeTypes.BranchSphere3D, GraphNodeTypes.ReadSphereCount3D, GraphNodeTypes.BranchArea2D, GraphNodeTypes.BranchJointLength2D, GraphNodeTypes.BranchBodySpeed2D, GraphNodeTypes.BranchLinearSpeed3D, GraphNodeTypes.BranchAngularSpeed3D, GraphNodeTypes.ReadLinearSpeed3D, GraphNodeTypes.ReadAngularSpeed3D, GraphNodeTypes.BreakJoint2D, GraphNodeTypes.CreateJoint2D, GraphNodeTypes.End,
@@ -717,7 +717,7 @@ internal sealed partial class SceneGraphDraft
         }
         else if (type == GraphNodeTypes.PlayerSpeed)
             properties["percent"] = JsonSerializer.SerializeToElement(100);
-        else if (IsInteger(type))
+        else if (IsInteger(type)||type==GraphNodeTypes.RandomInt)
         {
             if (variables.Length == 0)
                 variables = [new GraphVariable { Id = Guid.NewGuid(), Name = EditorLocalization.Get("GraphCounter"), DataType = "Int32", DefaultValue = JsonSerializer.SerializeToElement(0) }];
@@ -1329,6 +1329,15 @@ internal sealed partial class SceneGraphDraft
             if (value is < -100 or > 100) throw new InvalidOperationException(EditorLocalization.Get("GraphHealthInvalid"));
             properties["value"] = JsonSerializer.SerializeToElement(value);
         }
+        else if(node.NodeTypeId==GraphNodeTypes.RandomInt)
+        {
+            if(reference is not Guid randomTarget||!VariablesForNode(id).Any(v=>v.Id==randomTarget))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphVariableInvalid"));
+            if(operandVariable.HasValue||!GraphNodeTypes.ValidRandomBound(value))
+                throw new InvalidOperationException(EditorLocalization.Get("GraphRandomBound"));
+            properties["variable_id"]=JsonSerializer.SerializeToElement(randomTarget);
+            properties["value"]=JsonSerializer.SerializeToElement(value);
+        }
         else if (IsInteger(node.NodeTypeId))
         {
             if (reference is not Guid variable || !VariablesForNode(id).Any(v => v.Id == variable))
@@ -1359,7 +1368,7 @@ internal sealed partial class SceneGraphDraft
         {
             GraphNodeTypes.Timer => "interval_ticks",
             GraphNodeTypes.PlayerSpeed => "percent",
-            GraphNodeTypes.ChangeHealth or GraphNodeTypes.SendBehaviourInt => "value",
+            GraphNodeTypes.ChangeHealth or GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.RandomInt => "value",
             _ when IsInteger(node.NodeTypeId) || GraphNodeTypes.IsSessionDirect(node.NodeTypeId) => "value",
             _ => null
         };
@@ -1373,7 +1382,7 @@ internal sealed partial class SceneGraphDraft
         if (!ReferenceEquals(Find(expected.Id),expected) || !TryReadInlineLiteral(expected,out var old))
             throw new InvalidOperationException(EditorLocalization.Get("GraphInlineLiteralStale"));
         if (old==value) return;
-        if (IsInteger(expected.NodeTypeId))
+        if (IsInteger(expected.NodeTypeId)||expected.NodeTypeId==GraphNodeTypes.RandomInt)
             SetProperties(expected.Id,"",ReadId(expected,"variable_id"),value);
         else if (GraphNodeTypes.IsSessionDirect(expected.NodeTypeId))
             SetProperties(expected.Id,ReadValue(expected,"key"),null,value,sessionOperation:ReadValue(expected,"operation"));

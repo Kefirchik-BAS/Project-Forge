@@ -144,6 +144,45 @@ public partial class MainWindow
             StartDialogue("InspectorDialogueClick","ObjectDialogueClick",true);
             StartDialogue("InspectorDialogueEnter","ObjectDialogueEnter",false);
             items.Add(dialogue);
+            var shop=new MenuItem{Name="InspectorLogicShop",Header=ProjectItems.L("Настроить торговца…","Set up shop…")};
+            shop.Click+=async(_,_)=>{
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenObjectShopAsync(scene,entity);
+            };
+            items.Add(shop);
+            if(CollectibleScriptSettings.SupportsEntity(entity,true)&&!SceneTriggerZone2D.Read(entity).HasValue)
+            {
+                var loot=new MenuItem{Name="InspectorLogicLoot",Header=ProjectItems.L("Настроить случайную добычу…","Set up random loot…")};
+                loot.Click+=async(_,_)=>
+                {
+                    if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                        !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                    await OpenObjectLootAsync(scene,entity);
+                };
+                items.Add(loot);
+            }
+        }
+        if(ScenePlayer.Read(scene).Id==entity.Id&&ConsumableRecipeSettings.HasPlayer(scene)&&entity.Enabled&&
+            entity.PrefabInstance is null&&!_fixedObjects.Contains(entity.Id)&&!_hiddenObjects.Contains(entity.Id)&&ScenePrimitives3D.Read(scene).Length==0)
+        {
+            var gear=new MenuItem{Name="InspectorLogicGear",Header=ProjectItems.L("Настроить экипировку…","Set up equipment…")};
+            gear.Click+=async(_,_)=>
+            {
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenPlayerGearAsync(scene,entity);
+            };
+            items.Add(gear);
+            var quest=new MenuItem{Name="InspectorLogicQuest",Header=ProjectItems.L("Создать цепочку задания…","Create quest chain…")};
+            quest.Click+=async(_,_)=>
+            {
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenProjectQuestAsync(scene,entity);
+            };
+            items.Add(quest);
+
         }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);

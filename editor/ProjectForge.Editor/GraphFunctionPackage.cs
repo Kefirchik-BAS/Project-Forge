@@ -167,7 +167,7 @@ internal sealed record GraphFunctionPackage(Guid RootId,GraphFunction[] Function
 
     /// <summary>Reject scene entities, direct world operations, assets, and external variables at the portability boundary.</summary>
     private static bool PortableNode(string type)=>GraphNodeTypes.IsInteger(type)||
-        type is GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.CallFunction or
+        type is GraphNodeTypes.RandomInt or GraphNodeTypes.FunctionEntry or GraphNodeTypes.ReturnFunction or GraphNodeTypes.CallFunction or
             GraphNodeTypes.Message or GraphNodeTypes.MessageInt or GraphNodeTypes.ClearMessage or
             GraphNodeTypes.BranchSessionInt or GraphNodeTypes.CommandSessionInt;
 

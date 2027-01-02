@@ -1,0 +1,139 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Author a shop using existing exact project item and state references. No project file is written here.</summary>
+internal sealed class ShopWindow:Window
+{
+    internal sealed record Result(ShopSettings Settings,IReadOnlyDictionary<string,string> IconDigests);
+    private sealed record KeyChoice(string? Key,string Label,string Name)
+    {public override string ToString()=>Label;}
+    private sealed record ItemChoice(ForgeItemDefinition Item)
+    {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
+    private sealed record OfferRow(Border Card,ComboBox Item,TextBox Price,TextBox Amount,ComboBox Stock,Image Picture,TextBlock Summary);
+    internal ShopWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
+        Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan)
+    {
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
+        static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
+        static ComboBox Pick(string name,object[] options,int index=0)=>new(){Name=name,ItemsSource=options,SelectedIndex=options.Length>index?index:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+        static TextBox Entry(string name,string value)=>new(){Name=name,Text=value,MaxLength=7,MinHeight=32};
+        static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int v)?v:-1;
+        Title=L("Торговец","Shop")+" · "+ownerName;Name="ShopWindow";Width=1030;Height=690;MinWidth=720;MinHeight=500;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var available=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(i=>new ItemChoice(i)).ToArray();
+        var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
+            .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(row=>new KeyChoice(row.Key,
+            row.Caption+" · "+L("начало","initial")+": "+(row.InitialValue??0),row.ItemName??row.Key)).ToArray();
+        var stocks=keys.Prepend(new KeyChoice(null,L("Без ограничения","Unlimited"),"")).ToArray();
+        var currency=Pick("ShopCurrency",keys,0);var count=Pick("ShopOfferCount",[1,2,3],0);
+        var cards=new StackPanel{Spacing=8};
+        var previewCards=new StackPanel{Spacing=8};
+        var rows=new List<OfferRow>();
+        var status=Text("");status.Name="ShopStatus";
+        var wallet=Text("");wallet.Name="ShopWalletPreview";wallet.FontWeight=FontWeight.Bold;
+        var apply=new Button{Name="ShopCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var cancel=new Button{Name="ShopCancel",Content=L("Отмена","Cancel")};
+        var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
+        var gate=new SemaphoreSlim(1);bool closed=false;long generation=0;
+        async Task<InventorySlotIconReview?> Load(string path)
+        {
+            await gate.WaitAsync();
+            try
+            {
+                if(closed)return null;
+                var icon=await readIcon(path);
+                if(closed){icon?.Dispose();return null;}return icon;
+            }
+            finally{gate.Release();}
+        }
+        Task<InventorySlotIconReview?> Review(string path)
+        {
+            if(!cache.TryGetValue(path,out var task))cache[path]=task=Load(path);
+            return task;
+        }
+        for(int i=0;i<3;i++)
+        {
+            string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var item=Pick("ShopItem"+suffix,available,Math.Min(i+1,Math.Max(0,available.Length-1)));
+            var price=Entry("ShopPrice"+suffix,"5");var amount=Entry("ShopAmount"+suffix,"1");var stock=Pick("ShopStock"+suffix,stocks,0);
+            var pair=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};
+            pair.Children.Add(Field(L("Цена за всё количество","Total price"),price));var second=Field(L("Количество за покупку","Amount per purchase"),amount);Grid.SetColumn(second,1);pair.Children.Add(second);
+            var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={new TextBlock{Text=L("Предложение","Offer")+" "+(i+1),FontWeight=FontWeight.Bold},
+                Field(L("Предмет из библиотеки","Item from library"),item),pair,Field(L("Запас продавца (отдельный параметр)","Seller stock (separate value)"),stock)}});
+            var picture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};var summary=Text("");
+            var previewRow=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=8};previewRow.Children.Add(picture);Grid.SetColumn(summary,1);previewRow.Children.Add(summary);
+            previewCards.Children.Add(StudioAssetCatalog.Surface(previewRow));cards.Children.Add(card);rows.Add(new(card,item,price,amount,stock,picture,summary));
+        }
+        int Initial(string key)=>report.Rows.FirstOrDefault(r=>r.Key==key)?.InitialValue??0;
+        ShopSettings? Settings()
+        {
+            if(currency.SelectedItem is not KeyChoice {Key:{ } key} money||count.SelectedItem is not int n)return null;
+            var offers=new List<ShopOffer>();
+            foreach(var r in rows.Take(n))
+            {
+                if(r.Item.SelectedItem is not ItemChoice selected||r.Stock.SelectedItem is not KeyChoice stock)return null;
+                offers.Add(new(selected.Item,Number(r.Price),Number(r.Amount),stock.Key));
+            }
+            var result=new ShopSettings(key,money.Name.Length>40?money.Name[..40]:money.Name,offers.ToArray());
+            return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
+        }
+        async Task Refresh()
+        {
+            long request=++generation;int n=count.SelectedItem is int size?size:1;
+            wallet.Text=currency.SelectedItem is KeyChoice {Key:{ } key} money?L("Кошелёк: ","Wallet: ")+money.Name+" · "+Initial(key):L("Выберите валюту","Select currency");
+            foreach(var (r,i) in rows.Select((r,i)=>(r,i)))
+            {
+                r.Card.IsVisible=i<n;previewCards.Children[i].IsVisible=i<n;r.Picture.Source=null;
+                if(i>=n||r.Item.SelectedItem is not ItemChoice selected){r.Summary.Text="";continue;}
+                var item=selected.Item;var stock=r.Stock.SelectedItem as KeyChoice;
+                r.Summary.Text=item.Name+" × "+r.Amount.Text+"\n"+L("Цена: ","Price: ")+r.Price.Text+" · "+L("У игрока: ","Owned: ")+Initial(item.QuantityKey)
+                    +"\n"+L("Запас: ","Stock: ")+(stock?.Key is {} stockKey?Initial(stockKey).ToString():L("без ограничения","unlimited"))
+                    +" · "+L("Вместимость: ","Capacity: ")+(item.Capacity?.ToString()??"∞");
+            }
+            var settings=Settings();apply.IsEnabled=false;
+            if(settings is null){status.Text=L("Выберите разные предметы, валюту и отдельные ключи запасов. Цена и количество должны быть положительными.","Choose distinct items, currency and separate stock keys. Price and amount must be positive.");return;}
+            status.Text=L("Проверяем иконки…","Checking icons…");
+            foreach(var r in rows.Take(n))
+            {
+                if(r.Item.SelectedItem is not ItemChoice selected)return;
+                var review=await Review(selected.Item.Icon);
+                if(closed||request!=generation)return;
+                if(review is null){status.Text=L("Иконка предмета недоступна: ","Item icon unavailable: ")+selected.Item.Name;return;}
+                r.Picture.Source=review.Preview;
+            }
+            if(closed||request!=generation)return;
+            status.Text=L("Готово. Покупки проверят кошелёк, запас и вместимость.","Ready. Each purchase checks wallet, stock and capacity.");apply.IsEnabled=true;
+        }
+        void Changed(object? sender,EventArgs args)=>_=Refresh();
+        currency.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
+        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Price.TextChanged+=Changed;r.Amount.TextChanged+=Changed;}
+        apply.Click+=(_,_)=>{
+            try
+            {
+                var settings=Settings();if(settings is null)return;
+                var digests=new Dictionary<string,string>(StringComparer.Ordinal);
+                foreach(var item in settings.Offers.Select(o=>o.Item))
+                    if(cache.TryGetValue(item.Icon,out var task)&&task.IsCompletedSuccessfully&&task.Result is {} icon)digests[item.Icon]=icon.Digest;
+                    else throw new InvalidOperationException(L("Иконка ещё не проверена.","Icon not verified."));
+                validatePlan(settings);
+                Close(new Result(settings,digests));
+            }
+            catch(Exception e){status.Text=e.Message;}
+        };
+        cancel.Click+=(_,_)=>Close(null);
+        Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
+        var left=new StackPanel{Spacing=10,Children={Text(L("Выберите валюту из общих параметров проекта и товары из библиотеки предметов. Начальный запас задаётся в общем состоянии.","Select a currency from shared project values and items from the library. Initial stock is set in shared state.")),Field(L("Валюта","Currency"),currency),Field(L("Число предложений","Number of offers"),count),cards}};
+        var preview=new StackPanel{Spacing=10,Children={new TextBlock{Text=L("Предварительный вид","Preview"),FontWeight=FontWeight.Bold},wallet,previewCards,Text(L("В игре: подойдите к объекту, откройте магазин, нажмите «Купить». При недостатке валюты, запаса или места ничего не списывается. Выход из зоны закрывает окно.","In game: approach, open shop, click Buy. Insufficient currency, stock or space prevents spending. Leaving the zone closes the shop."))}};
+        var content=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};
+        content.Children.Add(new ScrollViewer{Content=left});var right=new ScrollViewer{Content=preview};Grid.SetColumn(right,1);content.Children.Add(right);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8};layout.Children.Add(content);Grid.SetRow(status,1);layout.Children.Add(status);Grid.SetRow(buttons,2);layout.Children.Add(buttons);Content=layout;
+        _=Refresh();
+    }
+}

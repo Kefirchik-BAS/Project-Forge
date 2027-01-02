@@ -984,7 +984,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.BehaviourIntEvent => "GraphBehaviourIntEvent", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.SessionIntChanged => "GraphSessionIntChanged", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
         GraphNodeTypes.FunctionEntry => "GraphFunctionEntry", GraphNodeTypes.CallFunction => "GraphCallFunction", GraphNodeTypes.ReturnFunction => "GraphReturnFunction",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
-        GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet",
+        GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet", GraphNodeTypes.RandomInt => "GraphRandomInt",
         GraphNodeTypes.AddInt => "GraphAdd", GraphNodeTypes.SubtractInt => "GraphSubtract",
         GraphNodeTypes.MultiplyInt => "GraphMultiply", GraphNodeTypes.DivideInt => "GraphDivide", GraphNodeTypes.ModuloInt => "GraphModulo",
         GraphNodeTypes.BranchIntGe => "GraphBranch", GraphNodeTypes.BranchIntGt => "GraphBranchGt",
@@ -2014,6 +2014,11 @@ internal sealed partial class GraphEditorWindow : Window
             return EditorLocalization.Format("GraphTimerSummary", SceneGraphDraft.ReadValue(node, "interval_ticks"),
                 T(node.Properties.TryGetValue("repeat", out var repeat) && repeat.ValueKind == System.Text.Json.JsonValueKind.True ? "GraphTimerRepeat" : "GraphTimerOnce"));
         if (node.NodeTypeId == GraphNodeTypes.ChangeHealth) return SceneGraphDraft.ReadValue(node, "value");
+        if(node.NodeTypeId==GraphNodeTypes.RandomInt)
+        {
+            return T("GraphRandomInt")+" [0, "+SceneGraphDraft.ReadValue(node,"value")+") → "+
+                (_draft.VariableNameForNode(node.Id,SceneGraphDraft.ReadId(node,"variable_id"))??T("GraphMissing"));
+        }
         if (SceneGraphDraft.IsInteger(node.NodeTypeId)) return IntegerBindingSummary(node);
         return "";
     }
@@ -2695,6 +2700,15 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(Label(T(sensor ? "GraphSensorVisitor" : "GraphContactOther")));
             _inspector.Children.Add(otherChoice);
             _inspector.Children.Add(Label(T(sensor ? "GraphSensorHelp" : "GraphContactHelp")));
+        }
+        else if(node.NodeTypeId==GraphNodeTypes.RandomInt)
+        {
+            var choices=_draft.VariablesForNode(node.Id).Select(v=>new Choice(v.Id,v.Name)).ToArray();
+            reference=new ComboBox{ItemsSource=choices,SelectedIndex=Array.FindIndex(choices,c=>c.Id==SceneGraphDraft.ReadId(node,"variable_id")),
+                HorizontalAlignment=HorizontalAlignment.Stretch};
+            number=new TextBox{Name="GraphRandomBound",Text=SceneGraphDraft.ReadValue(node,"value")};
+            _inspector.Children.Add(Label(T("GraphIntTarget")));_inspector.Children.Add(reference);
+            _inspector.Children.Add(Label(T("GraphRandomBound")));_inspector.Children.Add(number);
         }
         else if (SceneGraphDraft.IsTrigger(node.NodeTypeId) || SceneGraphDraft.IsInteger(node.NodeTypeId))
         {

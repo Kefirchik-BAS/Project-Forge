@@ -21,7 +21,7 @@ internal static class StudioVariableUsage
         if(field!="variable_id")return StudioVariableAccess.Other;
         return node.NodeTypeId switch
         {
-            GraphNodeTypes.SetInt or GraphNodeTypes.LoadSessionInt or GraphNodeTypes.ReadGameInt or
+            GraphNodeTypes.RandomInt or GraphNodeTypes.SetInt or GraphNodeTypes.LoadSessionInt or GraphNodeTypes.ReadGameInt or
             GraphNodeTypes.ReadTileRouteLength2D or GraphNodeTypes.ReadSphereCount3D or
             GraphNodeTypes.ReadLinearSpeed3D or GraphNodeTypes.ReadAngularSpeed3D or
             GraphNodeTypes.ReadPosition3D or GraphNodeTypes.ReadPose3D or GraphNodeTypes.ReadTransform2D or

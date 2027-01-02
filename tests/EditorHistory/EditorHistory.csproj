@@ -32,6 +32,10 @@
     <Compile Remove="ObjectiveGateSmoke.cs" />
     <Compile Remove="ConsumableRecipeSmoke.cs" />
     <Compile Remove="InventorySlotsSmoke.cs" />
+    <Compile Remove="ShopSmoke.cs" />
+    <Compile Remove="LootSmoke.cs" />
+    <Compile Remove="GearSmoke.cs" />
+    <Compile Remove="ProjectQuestSmoke.cs" />
     <Compile Remove="InventorySlotsEditSmoke.cs" />
     <Compile Remove="MissionHudRecipeSmoke.cs" />
     <Compile Remove="QuestTurnInSmoke.cs" />
