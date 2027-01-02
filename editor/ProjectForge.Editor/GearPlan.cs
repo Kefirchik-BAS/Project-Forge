@@ -17,14 +17,18 @@ internal sealed record GearOption(ForgeItemDefinition Item,int Value,int SpeedPe
     internal bool IsValid=>Item is {Valid:true}&&Value==StableValue(Item.Id)&&SpeedPercent is >=80 and <=150&&(Requirement is null||Requirement.IsValid);
 }
 
-internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[] Options)
+internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[] Options,string? AccessoryKey=null,GearOption? Accessory=null)
 {
+    internal GearOption[] AllOptions=>Accessory is {} extra?Options.Append(extra).ToArray():Options;
     internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(SlotKey)&&GraphInputKeys.IsSupported(ToggleKey)&&
         Options is {Length:>=1 and <=3}&&Options.All(o=>o is {IsValid:true})&&
         Options.Select(o=>o.Item.Id).Distinct().Count()==Options.Length&&
         Options.Select(o=>o.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==Options.Length&&
         Options.Select(o=>o.Value).Distinct().Count()==Options.Length&&
-        Options.All(o=>o.Item.QuantityKey!=SlotKey&&o.Requirement?.Key!=SlotKey);
+        Options.All(o=>o.Item.QuantityKey!=SlotKey&&o.Requirement?.Key!=SlotKey)&&
+        (Accessory is null?AccessoryKey is null:Accessory.IsValid&&GraphNodeTypes.IsSessionWatchKey(AccessoryKey)&&AccessoryKey!=SlotKey&&
+            Accessory.Item.QuantityKey!=SlotKey&&Accessory.Item.QuantityKey!=AccessoryKey&&Accessory.Requirement?.Key!=SlotKey&&Accessory.Requirement?.Key!=AccessoryKey&&
+            Options.All(o=>o.Item.Id!=Accessory.Item.Id&&o.Item.QuantityKey!=Accessory.Item.QuantityKey&&o.Item.QuantityKey!=AccessoryKey&&o.Requirement?.Key!=AccessoryKey));
     internal static bool ConflictingGraph(GraphDocument? source,string slot)=>source?.Nodes.Any(n=>
         n.NodeTypeId==GraphNodeTypes.PlayerSpeed||
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==slot)==true;
@@ -36,19 +40,25 @@ internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[]
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||
             !QuestTurnInSettings.AvailableKeys(scene,source).Contains(ToggleKey,StringComparer.Ordinal)||
-            ConflictingGraph(source,SlotKey)||items.Any(i=>i.QuantityKey==SlotKey)||
-            Options.Any(o=>!items.Contains(o.Item)||!report.Rows.Any(row=>row.Key==o.Item.QuantityKey)||o.Requirement is {} req&&!req.Known(report)))return false;
-        var slot=report.Rows.SingleOrDefault(r=>r.Key==SlotKey);
-        return slot is null||slot.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
-            (slot.InitialValue is null or 0||Options.Any(o=>o.Value==slot.InitialValue));
+            ConflictingGraph(source,SlotKey)||AccessoryKey is {} accessoryKey&&ConflictingGraph(source,accessoryKey)||items.Any(i=>i.QuantityKey==SlotKey||i.QuantityKey==AccessoryKey)||
+            AllOptions.Any(o=>!items.Contains(o.Item)||!report.Rows.Any(row=>row.Key==o.Item.QuantityKey)||o.Requirement is {} req&&!req.Known(report)))return false;
+        bool Free(string key,IEnumerable<GearOption> options)
+        {
+            var slot=report.Rows.SingleOrDefault(r=>r.Key==key);
+            return slot is null||slot.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
+                (slot.InitialValue is null or 0||options.Any(o=>o.Value==slot.InitialValue));
+        }
+        return Free(SlotKey,Options)&&(Accessory is null||Free(AccessoryKey!,[Accessory]));
     }
 }
 
 internal sealed record GearOptionIdentity(GearOption Option,Guid Icon,Guid Count,Guid Equip);
-internal sealed record GearPlan(ForgeSceneManifest Scene,GearSettings Settings,Guid Status,Guid Unequip,Guid Close,GearOptionIdentity[] Options)
+internal sealed record GearPlan(ForgeSceneManifest Scene,GearSettings Settings,Guid Status,Guid Unequip,Guid Close,GearOptionIdentity[] Options,GearOptionIdentity? Accessory=null,Guid? AccessoryStatus=null,Guid? AccessoryUnequip=null)
 {
-    internal Guid[] Buttons=>Options.Select(o=>o.Equip).Concat([Unequip,Close]).ToArray();
-    internal Guid[] Elements=>Options.SelectMany(o=>new[]{o.Icon,o.Count,o.Equip}).Concat([Status,Unequip,Close]).ToArray();
+    internal Guid[] Buttons=>Options.Select(o=>o.Equip).Concat([Unequip,Close])
+        .Concat(Accessory is {} a&&AccessoryUnequip is Guid remove?[a.Equip,remove]:Array.Empty<Guid>()).ToArray();
+    internal Guid[] Elements=>Options.SelectMany(o=>new[]{o.Icon,o.Count,o.Equip}).Concat([Status,Unequip,Close])
+        .Concat(Accessory is {} a&&AccessoryUnequip is Guid remove&&AccessoryStatus is Guid status?[a.Icon,a.Count,a.Equip,remove,status]:Array.Empty<Guid>()).ToArray();
 }
 
 internal static class GearAuthoring
@@ -65,9 +75,11 @@ internal static class GearAuthoring
         if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||
             SceneHud.Elements(scene).Any(e=>e.Screen==Screen))throw Unavailable();
         var hud=SceneHud.Read(scene);
-        if(hud.Texts.Length+settings.Options.Length+1>HudLayout.MaxTexts||
-            hud.Images.Length+settings.Options.Length>HudLayout.MaxImages||
-            hud.Buttons.Length+settings.Options.Length+2>HudLayout.MaxButtons)throw Unavailable();
+        bool duo=settings.Accessory is not null;
+        int extra=duo?2:0;
+        if(hud.Texts.Length+settings.Options.Length+1+extra>HudLayout.MaxTexts||
+            hud.Images.Length+settings.Options.Length+(duo?1:0)>HudLayout.MaxImages||
+            hud.Buttons.Length+settings.Options.Length+2+extra>HudLayout.MaxButtons)throw Unavailable();
         var texts=new List<HudText>(hud.Texts);var images=new List<HudImage>(hud.Images);var buttons=new List<HudButton>(hud.Buttons);
         var options=new List<GearOptionIdentity>();
         double spacing=settings.Options.Length==3?264:330;
@@ -75,18 +87,30 @@ internal static class GearAuthoring
         {
             var option=settings.Options[i];double x=(i-(settings.Options.Length-1)/2d)*spacing;
             var image=new HudImage{Id=Guid.NewGuid(),Text=option.Item.Name,AssetPath=option.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=-110,Width=100,Height=100,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=duo?-190:-110,Width=duo?64:100,Height=duo?64:100,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
             images.Add(image);
-            var count=Text(option.Item.Name+" · ",x,-36,246,36,option.Item.QuantityKey);
-            var equip=Button(L("Надеть · ","Equip · ")+option.SpeedPercent+"%"+(option.Requirement is null?"":" · "+L("условие","gate")),x,12,246);
+            var count=Text(option.Item.Name+" · ",x,duo?-142:-36,246,duo?28:36,option.Item.QuantityKey);
+            var equip=Button(L("Надеть · ","Equip · ")+option.SpeedPercent+"%"+(option.Requirement is null?"":" · "+L("условие","gate")),x,duo?-103:12,246);
             options.Add(new(option,image.Id,count.Id,equip.Id));
         }
-        var status=Text(None,0,78,780,48);
-        var unequip=Button(L("Снять","Unequip"),-118,150,210);
-        var close=Button(L("Закрыть","Close"),118,150,210);
+        var status=Text(duo?L("Основной слот: пусто","Main slot: empty"):None,duo?-120:0,duo?-49:78,duo?540:780,48);
+        var unequip=Button(duo?L("Снять основной","Remove main"):L("Снять","Unequip"),duo?298:-118,duo?-49:150,210);
+        GearOptionIdentity? accessory=null;Guid? accessoryStatus=null,accessoryUnequip=null;
+        if(settings.Accessory is {} accessoryOption)
+        {
+            var picture=new HudImage{Id=Guid.NewGuid(),Text=accessoryOption.Item.Name,AssetPath=accessoryOption.Item.Icon,Anchor=HudAnchor.Center,
+                OffsetX=-330,OffsetY=37,Width=64,Height=64,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+            images.Add(picture);
+            var amount=Text(accessoryOption.Item.Name+" · ",-135,37,280,36,accessoryOption.Item.QuantityKey);
+            var equipAccessory=Button(L("Надеть аксессуар","Equip accessory")+" · "+accessoryOption.SpeedPercent+"%",180,37,300);
+            accessory=new(accessoryOption,picture.Id,amount.Id,equipAccessory.Id);
+            accessoryStatus=Text(L("Аксессуар: пусто","Accessory: empty"),-120,105,540,48).Id;
+            accessoryUnequip=Button(L("Снять аксессуар","Remove accessory"),298,105,210).Id;
+        }
+        var close=Button(L("Закрыть","Close"),duo?0:118,duo?182:150,210);
         var next=hud with{Texts=texts.ToArray(),Images=images.ToArray(),Buttons=buttons.ToArray()};
         HudLayout.Validate(next);
-        var plan=new GearPlan(SceneHud.Write(scene,next),settings,status.Id,unequip.Id,close.Id,options.ToArray());
+        var plan=new GearPlan(SceneHud.Write(scene,next),settings,status.Id,unequip.Id,close.Id,options.ToArray(),accessory,accessoryStatus,accessoryUnequip);
         if(plan.Elements.Distinct().Count()!=plan.Elements.Length||plan.Elements.Length>HudPanelSettings.MaximumElements)throw Unavailable();
         return plan;
 
@@ -133,8 +157,8 @@ internal static class GearAuthoring
         bool Speed(int value)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.PlayerSpeed&&
             n.Properties.TryGetValue("percent",out var number)&&number.ValueKind==System.Text.Json.JsonValueKind.Number&&
             number.TryGetInt32(out int actual)&&actual==value);
-        bool Set(int value)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
-            SceneGraphDraft.ReadValue(n,"key")==plan.Settings.SlotKey&&SceneGraphDraft.ReadValue(n,"operation")=="set"&&
+        bool Set(int value,string? slot=null)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
+            SceneGraphDraft.ReadValue(n,"key")== (slot??plan.Settings.SlotKey)&&SceneGraphDraft.ReadValue(n,"operation")=="set"&&
             n.Properties.TryGetValue("value",out var number)&&number.ValueKind==System.Text.Json.JsonValueKind.Number&&
             number.TryGetInt32(out int actual)&&actual==value&&!n.Properties.ContainsKey("operand_variable_id"));
         if(!plan.Buttons.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==id&&Executable(n)))||
@@ -142,6 +166,10 @@ internal static class GearAuthoring
             !plan.Elements.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id")==id))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==plan.Status)||
             !Watch(plan.Settings.SlotKey)||!Speed(100)||!Set(0)||
-            !plan.Settings.Options.All(o=>Watch(o.Item.QuantityKey)&&Speed(o.SpeedPercent)&&Set(o.Value)&&(o.Requirement is null||Watch(o.Requirement.Key))))throw Unavailable();
+            !plan.Settings.Options.All(o=>Watch(o.Item.QuantityKey)&&Speed(o.SpeedPercent)&&Set(o.Value)&&(o.Requirement is null||Watch(o.Requirement.Key)))||
+            plan.Settings.Accessory is {} extra&&(!document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==plan.AccessoryStatus)||!Watch(plan.Settings.AccessoryKey!)||!Watch(extra.Item.QuantityKey)||
+                !Set(0,plan.Settings.AccessoryKey)||!Set(extra.Value,plan.Settings.AccessoryKey)||!Speed(extra.SpeedPercent)||
+                plan.Settings.Options.Any(o=>!Speed(o.SpeedPercent+extra.SpeedPercent-100))||
+                extra.Requirement is {} req&&!Watch(req.Key)))throw Unavailable();
     }
 }

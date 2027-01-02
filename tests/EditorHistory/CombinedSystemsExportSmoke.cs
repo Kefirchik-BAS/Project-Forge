@@ -173,6 +173,54 @@ public partial class MainWindow
         if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
             !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
             throw new Exception("Dashboard cancellation changed authoring files.");
+        // The detached library can be used without selecting a character or saving dirty scene data.
+        var originalScene=_currentScene??throw new Exception("Missing active scene.");
+        var dirtyScene=originalScene with{Name=originalScene.Name+" (unsaved)"};
+        _currentScene=dirtyScene;
+        try
+        {
+            OnProjectDialogueClick(this,new RoutedEventArgs());
+            await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Standalone dialogue board required scene save.");
+            var libraryBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
+            if(libraryBoard.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="DialogueBoardApply"))
+                throw new Exception("Detached board can mutate the graph.");
+            Find<TextBox>(libraryBoard,"DialogueLine0").Text="Detached project dialogue";
+            libraryBoard.UpdateLayout();await Task.Delay(150);CaptureTestWindow(libraryBoard,"combined-dialogue-library");
+            Find<Button>(libraryBoard,"DialogueLibrarySave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Until(()=>libraryBoard.OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog),"Dialogue save dialog missing.");
+            var saveDialog=libraryBoard.OwnedWindows.Single(w=>w.IsVisible&&w.IsDialog);
+            Find<TextBox>(saveDialog,"DialogueLibraryName").Text="Detached scenario";
+            Find<Button>(saveDialog,"DialogueLibrarySaveApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ProjectDialogueLibrary.Listing listing;
+            for(int wait=0;;wait++)
+            {
+                listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);
+                if(listing.Entries.Any(e=>e.Name=="Detached scenario"))break;
+                if(wait>=100)throw new Exception("Dialogue library copy was not saved.");
+                await Task.Delay(30);
+            }
+            var detached=await ProjectDialogueLibrary.ReadSelectedAsync(project,listing.Entries.Single(e=>e.Name=="Detached scenario"));
+            if(detached.Plan.Pages[0].Line!="Detached project dialogue"||!ReferenceEquals(_currentScene,dirtyScene))
+                throw new Exception("Library saved wrong dialogue or changed dirty scene.");
+            libraryBoard.Close();
+            await Until(()=>!_confirming&&!libraryBoard.IsVisible,"Detached dialogue close failed.");
+            if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
+                !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
+                throw new Exception("Standalone dialogue saved scene or graph unexpectedly.");
+        }
+        finally{_currentScene=originalScene;}
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Dialogue library dashboard missing.");
+        var libraryDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var libraryRows=Find<ListBox>(libraryDashboard,"GameSystemsRows");
+        libraryRows.SelectedItem=libraryRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow r&&r.Kind==GameSystemsWindow.SystemKind.DialogueLibrary);
+        var libraryOpen=Find<Button>(libraryDashboard,"GameSystemsOpen");
+        if(!libraryOpen.IsEnabled||Find<ComboBox>(libraryDashboard,"GameSystemsTarget").IsVisible)
+            throw new Exception("Independent dialogue entry incorrectly requires a scene object.");
+        libraryOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Dashboard did not open detached dialogue board.");
+        OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible).Close();
+        await Until(()=>!_confirming&&!OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog),"Detached dashboard close failed.");
         try
         {
             OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());

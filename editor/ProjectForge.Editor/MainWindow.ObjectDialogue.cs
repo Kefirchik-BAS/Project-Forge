@@ -4,6 +4,28 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Open the independent project dialogue library without saving or modifying the active scene.</summary>
+    private async void OnProjectDialogueClick(object? sender,Avalonia.Interactivity.RoutedEventArgs args)
+    {
+        if(!CanOpenSessionDefaults()||!CanUseResources()||_currentProject is not {} project||_currentScene is not {} scene)return;
+        bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene);
+        _confirming=true;
+        try
+        {
+            var graph=await ProjectService.ReadSceneGraphSourceAsync(project,scene);
+            var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
+            var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,graph?.Document,catalog);
+            if(!Current())return;
+            var initial=new DialoguePlan();initial.Pages[0].Answers[0].Text=EditorLocalization.Get("ScriptMultiDialogueContinue");
+            // Drafts can be saved even if the bounded key scan is incomplete. Attachment still validates all keys.
+            var board=new DialogueBoardWindow(null,initial,project,objectInteraction:true,
+                sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray());
+            await board.ShowDialog(this);
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("ProjectDialogueTitle"),error);}
+        finally{_confirming=false;}
+    }
+
     /// <summary>Create or reuse a dialogue directly from an exact object, leaving scene and graph untouched on cancel.</summary>
     private async Task OpenObjectDialogueAsync(ForgeSceneManifest scene,ForgeSceneEntity entity,bool clickToStart)
     {

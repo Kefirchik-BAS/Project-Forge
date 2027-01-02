@@ -198,7 +198,7 @@ public partial class MainWindow
     private void CreatePrototypeShape(PrototypeShape shape,ForgeProjectManifest project,ForgeSceneManifest scene,ForgeTransform2D pose,
         bool firstPlayer=false, PrototypeObstaclePreset? obstacle=null, PrototypeGoalPreset? goal=null,int galleryTint=0xFFFFFF,
         PrototypeSpriteGalleryWindow.PlacementKind? galleryKind=null,bool authoringPlayer=false,string? nameOverride=null,
-        Size? worldOverride=null,string? existingAsset=null,string? existingDigest=null,GamePlayerSetup? playerSetup=null,GamePlatformSetup? platformSetup=null,GameTriggerSetup? triggerSetup=null)
+        Size? worldOverride=null,string? existingAsset=null,string? existingDigest=null,GamePlayerSetup? playerSetup=null,GamePlatformSetup? platformSetup=null,GameTriggerSetup? triggerSetup=null,SceneDecorBehaviour? npcSetup=null)
     {
         if(!CanCreatePrototypeShape()||!ReferenceEquals(project,_currentProject)||!ReferenceEquals(scene,_currentScene)||
             !Enum.IsDefined(shape)||!InspectorTransformRules.IsValid(pose)||galleryTint is <0 or >0xFFFFFF||
@@ -216,6 +216,8 @@ public partial class MainWindow
                 (!platformSetup.OneWay&&!InspectorTransformRules.IsValid(pose with{PositionX=pose.PositionX+platformSetup.DeltaX,PositionY=pose.PositionY+platformSetup.DeltaY}))))||
             (triggerSetup is not null&&(firstPlayer||obstacle.HasValue||goal.HasValue||galleryKind.HasValue||platformSetup is not null||
                 !triggerSetup.IsValid||!CanCreatePrototypeGoal(scene)||triggerSetup.Target?.Id==scene.SceneId))||
+            (npcSetup is {} npc&&(!npc.IsValid||npc.Mode!="encounter"||!CanCreatePrototypeGoal(scene)||firstPlayer||obstacle.HasValue||goal.HasValue||
+                triggerSetup is not null||platformSetup is not null||galleryKind!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))||
             (obstacle is {} obstacleKind&&(!Enum.IsDefined(obstacleKind)||shape!=PrototypeShape.Square||goal.HasValue))||
             (goal is {} goalKind&&(!Enum.IsDefined(goalKind)||shape!=PrototypeGoalShape(goalKind)||!CanCreatePrototypeGoal(scene))))return;
         string? path=null;
@@ -289,6 +291,7 @@ public partial class MainWindow
                 entity=SceneLighting2D.Write(entity,PointLight2D.Default);
             if(galleryKind==PrototypeSpriteGalleryWindow.PlacementKind.Particles)
                 entity=SceneParticleEmitter.Write(entity,ParticleEmitterSettings.Default);
+            if(npcSetup is {} character)entity=character.Write(entity);
             var next=scene with{Entities=scene.Entities.Append(entity).ToArray()};
             if(firstPlayer)
             {
@@ -296,7 +299,7 @@ public partial class MainWindow
                 next=new SceneCamera(entity.Id,playerSetup?.Zoom??1).Write(next);
                 if(playerSetup is not null)next=SceneMovementKeys.Write(next,playerSetup.Keys);
             }
-            if(firstPlayer||obstacle.HasValue||goal.HasValue||triggerSetup is not null||(galleryKind.HasValue&&galleryKind.Value!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))
+            if(firstPlayer||obstacle.HasValue||goal.HasValue||triggerSetup is not null||npcSetup is not null||(galleryKind.HasValue&&galleryKind.Value!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration))
                 ProjectService.ValidateLinkedPrefabScene(next.Entities);
             RememberScene();_currentScene=next;
             // Select the reusable resource, but keep the new object and hierarchy controls in view.
@@ -306,6 +309,7 @@ public partial class MainWindow
             if(_floatingResourceBrowser?.Browser is {} browser)_=browser.RefreshAsync();
             if(galleryKind is {} chosen&&chosen!=PrototypeSpriteGalleryWindow.PlacementKind.Decoration)
                 SetStatus(EditorLocalization.Format("PrototypeGalleryRoleCreated",EditorLocalization.Get("PrototypePlacement"+chosen),path));
+            else if(npcSetup is not null)SetStatus(EditorLocalization.Format("GameObjectNpcCreated",name,path));
             else if(triggerSetup is not null)SetStatus(EditorLocalization.Format("GameObjectTriggerCreated",name,path));
             else SetStatus(EditorLocalization.Format(firstPlayer?"FirstPlayerCreated":
                 obstacle.HasValue?"PrototypeObstacleCreated":goal.HasValue?"PrototypeGoalCreated":"PrototypeShapeCreated",path));

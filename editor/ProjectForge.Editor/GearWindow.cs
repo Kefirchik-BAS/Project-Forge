@@ -30,6 +30,17 @@ internal sealed class GearWindow:Window
         var keysAvailable=QuestTurnInSettings.AvailableKeys(scene,source);
         var toggle=new ComboBox{Name="GearToggle",ItemsSource=keysAvailable,SelectedItem=keysAvailable.Contains("O")?"O":keysAvailable.FirstOrDefault(),HorizontalAlignment=HorizontalAlignment.Stretch};
         var count=new ComboBox{Name="GearCount",ItemsSource=Enumerable.Range(1,Math.Min(3,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var secondEnabled=new CheckBox{Name="GearAccessoryEnabled",Content=L("Дополнительный слот аксессуара","Additional accessory slot")};
+        var secondKey=new TextBox{Name="GearAccessoryKey",Text="Equipment.Accessory",MaxLength=48};
+        var secondItem=new ComboBox{Name="GearAccessoryItem",ItemsSource=choices,SelectedIndex=choices.Length>1?1:-1};
+        var secondSpeed=new TextBox{Name="GearAccessorySpeed",Text="110",MaxLength=3};
+        var secondGate=new ComboBox{Name="GearAccessoryRequirement",ItemsSource=requirements,SelectedIndex=0};
+        var secondMin=new TextBox{Name="GearAccessoryMinimum",Text="1",MaxLength=7};
+        var secondCard=new StackPanel{Spacing=6,Children={Field(L("Ключ аксессуара","Accessory key"),secondKey),
+            Field(L("Предмет","Item"),secondItem),Field(L("Скорость, % (80–150)","Speed, % (80–150)"),secondSpeed),
+            Field(L("Требование","Requirement"),secondGate),Field(L("Не меньше","At least"),secondMin),
+            Text(L("Изменения складываются: 125% + 110% = 135%. Снятие любого слота сохраняет эффект другого.","Modifiers add: 125% + 110% = 135%. Removing either slot preserves the other's effect."))}};
+        var secondPicture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};secondCard.Children.Add(secondPicture);
         var rows=new List<Row>();var cards=new StackPanel{Spacing=8};
         var status=Text("");status.Name="GearStatus";
         var apply=new Button{Name="GearCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -65,13 +76,23 @@ internal sealed class GearWindow:Window
                 if(r.Item.SelectedItem is not Choice c)return null;
                 options.Add(new(c.Item,GearOption.StableValue(c.Item.Id),Number(r.Speed),r.Requirement.SelectedItem is GateChoice {Key:string req}?new SharedValueRequirement(req,Number(r.Minimum)):null));
             }
-            var result=new GearSettings(key.Text?.Trim()??"",toggle.SelectedItem as string??"",options.ToArray());
+            GearOption? extra=null;string? extraKey=null;
+            if(secondEnabled.IsChecked==true)
+            {
+                if(secondItem.SelectedItem is not Choice selected)return null;
+                extra=new(selected.Item,GearOption.StableValue(selected.Item.Id),Number(secondSpeed),
+                    secondGate.SelectedItem is GateChoice {Key:string req}?new SharedValueRequirement(req,Number(secondMin)):null);
+                extraKey=secondKey.Text?.Trim()??"";
+            }
+            var result=new GearSettings(key.Text?.Trim()??"",toggle.SelectedItem as string??"",options.ToArray(),extraKey,extra);
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
         }
         async Task Refresh()
         {
             long request=++generation;int n=count.SelectedItem is int size?size:0;
             var settings=Settings();apply.IsEnabled=false;
+            secondCard.IsVisible=secondEnabled.IsChecked==true;secondMin.IsEnabled=secondGate.SelectedItem is GateChoice {Key:not null};
+            secondPicture.Source=null;
             for(int i=0;i<rows.Count;i++)
             {
                 var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;r.Minimum.IsEnabled=r.Requirement.SelectedItem is GateChoice {Key:not null};
@@ -90,18 +111,28 @@ internal sealed class GearWindow:Window
                 if(icon is null){status.Text=L("Иконка предмета недоступна: ","Item icon unavailable: ")+settings.Options[i].Item.Name;return;}
                 rows[i].Icon.Source=icon.Preview;
             }
+            if(settings.Accessory is {} extra)
+            {
+                var reviewed=await Icon(extra.Item.Icon);
+                if(closed||request!=generation)return;
+                if(reviewed is null){status.Text=L("Иконка аксессуара недоступна.","Accessory icon unavailable.");return;}
+                secondPicture.Source=reviewed.Preview;
+            }
             if(closed||request!=generation)return;
-            status.Text=L("Готово: выбрать можно только имеющийся предмет. Снятие возвращает 100%.","Ready: only owned items can be equipped. Unequip restores 100%.");apply.IsEnabled=true;
+            status.Text=settings.Accessory is null?L("Готово: выбрать можно только имеющийся предмет. Снятие возвращает 100%.","Ready: only owned items can be equipped. Unequip restores 100%."):
+                L("Готово: два независимых слота. Итоговое изменение скорости складывается.","Ready: two independent slots. Speed modifiers add together.");apply.IsEnabled=true;
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
         key.TextChanged+=Changed;toggle.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
+        secondEnabled.IsCheckedChanged+=Changed;secondKey.TextChanged+=Changed;secondItem.SelectionChanged+=Changed;
+        secondSpeed.TextChanged+=Changed;secondGate.SelectionChanged+=Changed;secondMin.TextChanged+=Changed;
         foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Speed.TextChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.Minimum.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{
             try
             {
                 var settings=Settings();if(settings is null)return;
                 var digests=new Dictionary<string,string>(StringComparer.Ordinal);
-                foreach(var option in settings.Options)
+                foreach(var option in settings.AllOptions)
                     if(cache.TryGetValue(option.Item.Icon,out var task)&&task.IsCompletedSuccessfully&&task.Result is {} icon)digests[option.Item.Icon]=icon.Digest;
                     else throw new InvalidOperationException(L("Иконки ещё проверяются.","Icons are not yet verified."));
                 validate(settings);Close(new Result(settings,digests));
@@ -113,8 +144,8 @@ internal sealed class GearWindow:Window
         var keys=new Grid{ColumnDefinitions=new("2*,*"),ColumnSpacing=8};keys.Children.Add(Field(L("Ключ сохранения слота","Saved slot key"),key));
         var toggleField=Field(L("Клавиша меню","Menu key"),toggle);Grid.SetColumn(toggleField,1);keys.Children.Add(toggleField);
         var body=new StackPanel{Spacing=10,Children={
-            Text(L("Один слот с выбираемыми предметами: например, обувь или аксессуар. Значение 100% — исходная скорость игрока. Существующий граф не заменяется.","One selectable slot, such as shoes or an accessory. 100% is the original player speed. Existing graph logic is not replaced.")),
-            keys,Field(L("Число вариантов экипировки","Number of equipment options"),count),cards,
+            Text(L("Основной слот с выбираемыми предметами, дополнительно — независимый аксессуар. Значение 100% — исходная скорость игрока. Существующий граф не заменяется.","One primary slot with selectable options, plus an optional independent accessory. 100% is the original player speed. Existing graph logic is not replaced.")),
+            keys,Field(L("Число вариантов экипировки","Number of equipment options"),count),cards,secondEnabled,secondCard,
             Text(L("В этой сцене эффект применяется при экипировке и восстановлении контрольной точки. Количество предмета не расходуется; при его потере экипировка снимается. В других сценах скорость определяется их собственными настройками.","In this scene, equipping and checkpoint restoration apply the effect. Equipping does not spend the item; losing it unequips it. Other scenes retain their own movement settings."))
         }};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};

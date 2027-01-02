@@ -115,6 +115,10 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и две настраиваемые характеристики.","XP, levels, points and two configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Задания","Quests"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),PlayerRows(s=>s?.StartsWith("Quest ",StringComparison.Ordinal)==true));
+        Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
+            One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&CanCreatePrototypeShape()));
+        Add(GameSystemsWindow.SystemKind.DialogueLibrary,world,L("Диалоги проекта","Project dialogues"),L("Создавайте и сохраняйте реплики и ветвления отдельно от сцены, затем назначайте персонажам.","Create and save dialogue branches independently of scenes, then assign to characters."),
+            One(L("Не требуется выбирать персонажа, создавать игрока или сохранять сцену.","No character selection, player, or scene save required.")));
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
         Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес вероятности, количество, вместимость, однократный подбор.","Weighted chance, quantity, capacity and one-time pickup."),ObjectRows(false,true));
@@ -152,6 +156,8 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Items: OnProjectItemsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Npc: await ShowGameObjectWizardAsync(project,scene,GameObjectRole.Npc);break;
+            case GameSystemsWindow.SystemKind.DialogueLibrary: OnProjectDialogueClick(this,click);break;
             case GameSystemsWindow.SystemKind.Dialogue when e is not null: await OpenObjectDialogueAsync(scene,e,true);break;
             case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Loot when e is not null: await OpenObjectLootAsync(scene,e);break;

@@ -46,7 +46,7 @@ public partial class MainWindow
                 catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
                 var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
                 if(!Current()||!chosen.Settings.SourcesAvailable(acquired,latest?.Document,currentReport,ProjectItems.List(project))||
-                    !chosen.Settings.Options.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
+                    !chosen.Settings.AllOptions.Select(o=>o.Item.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
                 foreach(var (path,digest) in result.IconDigests)
                 {
                     var reviewed=await SceneSpriteSwap.ReadTargetAsync(directory,new(ProjectResourceKind.Sprite,Path.GetFileName(path),path));

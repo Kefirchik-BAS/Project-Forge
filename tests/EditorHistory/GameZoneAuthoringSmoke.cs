@@ -52,6 +52,24 @@ public partial class MainWindow
             return _currentScene!.Entities.Single(e=>e.Name==name);
         }
         var player=await Create(await Open(GameObjectRole.Player,"Runner",0),"Runner");
+        // A ready NPC must be an ordinary sprite with one real encounter behaviour, no physics body or duplicate graph.
+        var beforeNpc=_currentScene!;
+        var npcDialog=await Open(GameObjectRole.Npc,"Patrol character",900,900);
+        var npcStop=Find<TextBox>(npcDialog,"GameObjectNpcStop");npcStop.Text="999";
+        await Until(()=>!Find<Button>(npcDialog,"GameObjectCreate").IsEnabled,"Invalid NPC stop distance accepted.");
+        npcStop.Text="20";Find<TextBox>(npcDialog,"GameObjectNpcPatrol").Text="75";
+        if(Find<CheckBox>(npcDialog,"GameObjectNpcNavigation").IsChecked!=true)throw new Exception("Ready NPC navigation not enabled.");
+        await Until(()=>Find<Button>(npcDialog,"GameObjectCreate").IsEnabled,"NPC settings failed to validate.");
+        npcDialog.UpdateLayout();await Task.Delay(150);CaptureTestWindow(npcDialog,"prototype-game-npc-wizard");
+        var npc=await Create(npcDialog,"Patrol character");
+        var afterNpc=_currentScene!;
+        if(SceneDecorBehaviour.Read(npc) is not {Mode:"encounter",Rate:75,StopDistance:20,NavigateTiles:true}||
+            SceneBox2D.Read(npc).HasValue||!npc.Components.Any(c=>c.TypeId=="forge.sprite2d")||_selectedEntityId!=npc.Id)
+            throw new Exception("NPC wizard did not create its real movement component and sprite.");
+        MoveHistory(false);if(!ReferenceEquals(beforeNpc,_currentScene))throw new Exception("NPC creation not one Undo.");
+        MoveHistory(true);if(!ReferenceEquals(afterNpc,_currentScene))throw new Exception("NPC redo changed the authored scene.");
+        MoveHistory(false);
+
         var beforeTrigger=_currentScene!;
         var generic=await Open(GameObjectRole.Trigger,"Configurable zone",900,900);
         await Until(()=>Find<Button>(generic,"GameObjectCreateMechanic").IsEnabled&&Find<Button>(generic,"GameObjectCreateMechanic").IsVisible,

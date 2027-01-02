@@ -8,6 +8,42 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private static void VerifyDualGear(ForgeSceneManifest scene,SceneGraphSource source,GearSettings settings,ForgeItemDefinition accessoryItem)
+    {
+        const string extraKey="Gear.Extra";
+        var first=settings.Options[0];
+        var extra=new GearOption(accessoryItem,GearOption.StableValue(accessoryItem.Id),110);
+        var dual=settings with{Options=[first],AccessoryKey=extraKey,Accessory=extra};
+        var plan=GearAuthoring.Create(scene,dual);var prepared=GearAuthoring.Prepare(plan,[plan.Scene],source);
+        var entries=HudLayout.Arrange(SceneHud.Read(plan.Scene),HudLayout.ReferenceWidth,HudLayout.ReferenceHeight)
+            .Where(e=>plan.Elements.Contains(e.Element.Id)).ToArray();
+        if(entries.Length!=plan.Elements.Length||entries.Any(e=>e.X<0||e.Y<0||e.X+e.Width>HudLayout.ReferenceWidth||e.Y+e.Height>HudLayout.ReferenceHeight))
+            throw new Exception("Dual equipment rendering outside HUD.");
+        for(int i=0;i<entries.Length;i++)for(int j=i+1;j<entries.Length;j++)
+            if(Math.Min(entries[i].X+entries[i].Width,entries[j].X+entries[j].Width)-Math.Max(entries[i].X,entries[j].X)>0.001&&
+                Math.Min(entries[i].Y+entries[i].Height,entries[j].Y+entries[j].Height)-Math.Max(entries[i].Y,entries[j].Y)>0.001)
+                throw new Exception("Dual equipment controls overlap.");
+        var state=GraphSessionState.FromValues([new(first.Item.QuantityKey,1),new(extra.Item.QuantityKey,1)]);
+        var runtime=prepared.Draft.Compile().Instantiate(session:state);_=runtime.Start();
+        _=runtime.KeyChanged(dual.ToggleKey,true,GraphCompiler.MaxExecutionSteps);
+        int Speed(Guid id)=>runtime.ClickUi(id,GraphCompiler.MaxExecutionSteps).Commands.Single(c=>c.Kind==GraphGameCommandKind.PlayerSpeed).Value;
+        if(Speed(plan.Options[0].Equip)!=first.SpeedPercent||Speed(plan.Accessory!.Equip)!=first.SpeedPercent+10||
+            state.Read(dual.SlotKey)!=first.Value||state.Read(extraKey)!=extra.Value||
+            state.Read(extra.Item.QuantityKey)!=1||state.Read(first.Item.QuantityKey)!=1)
+            throw new Exception("Dual gear composition or independent state.");
+        if(Speed(plan.Unequip)!=110||state.Read(extraKey)!=extra.Value||Speed(plan.Options[0].Equip)!=first.SpeedPercent+10||
+            Speed(plan.AccessoryUnequip!.Value)!=first.SpeedPercent||state.Read(dual.SlotKey)!=first.Value)
+            throw new Exception("Dual gear independent removal.");
+        state.TryWrite(extraKey,extra.Value);var restored=prepared.Draft.Compile().Instantiate(session:state.Clone()).Start();
+        if(restored.Commands.Single(c=>c.Kind==GraphGameCommandKind.PlayerSpeed).Value!=first.SpeedPercent+10)
+            throw new Exception("Dual gear restored composition.");
+        state.TryWrite(extra.Item.QuantityKey,0);
+        var clean=prepared.Draft.Compile().Instantiate(session:state).Start();
+        if(state.Read(extraKey)!=0||state.Read(dual.SlotKey)!=first.Value||
+            clean.Commands.Single(c=>c.Kind==GraphGameCommandKind.PlayerSpeed).Value!=first.SpeedPercent)
+            throw new Exception("Dual gear lost accessory normalization.");
+    }
+
     /// <summary>Selected player → equipment form → saved HUD and speed modifier in the real world.</summary>
     private async Task VerifyGearAsync(DirectoryInfo root)
     {
@@ -35,6 +71,7 @@ public partial class MainWindow
             (settings with{SlotKey=first}).IsValid||
             new GearOption(boots,bootId==1?2:1,125).IsValid)
             throw new Exception("Gear accepted wrong stable ID, aliased key or movement binding.");
+        VerifyDualGear(scene,source,settings,coat);
         var plan=GearAuthoring.Create(scene,settings);var prepared=GearAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Gear authoring was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Gear redo changed identities.");
@@ -51,7 +88,16 @@ public partial class MainWindow
         void StartGear()=>InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==player.Id)).Single(m=>m.Name=="InspectorLogicGear").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         StartGear();await Until(()=>OwnedWindows.OfType<GearWindow>().Any(w=>w.IsVisible),"Gear authoring did not open.");
         var window=OwnedWindows.OfType<GearWindow>().Single(w=>w.IsVisible);
-        Press(Pick<Button>(window,"GearCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Gear cancel did not finish.");
+        // Exercise the new real configuration, including rejection of the same item in both slots.
+        Pick<ComboBox>(window,"GearCount").SelectedItem=1;
+        var mainItem=Pick<ComboBox>(window,"GearItem0");mainItem.SelectedItem=mainItem.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Boots",StringComparison.Ordinal));
+        Pick<CheckBox>(window,"GearAccessoryEnabled").IsChecked=true;
+        var accessory=Pick<ComboBox>(window,"GearAccessoryItem");accessory.SelectedItem=accessory.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Boots",StringComparison.Ordinal));
+        await Until(()=>!Pick<Button>(window,"GearCreate").IsEnabled,"One item was accepted in both equipment slots.");
+        accessory.SelectedItem=accessory.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Coat",StringComparison.Ordinal));
+        await Until(()=>Pick<Button>(window,"GearCreate").IsEnabled,"Independent accessory configuration rejected.");
+        accessory.BringIntoView();window.UpdateLayout();await Task.Delay(150);CaptureTestWindow(window,"prototype-game-equipment-dual");
+                Press(Pick<Button>(window,"GearCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Gear cancel did not finish.");
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Gear cancel changed scene/graph.");
         StartGear();await Until(()=>OwnedWindows.OfType<GearWindow>().Any(w=>w.IsVisible),"Gear re-open did not finish.");

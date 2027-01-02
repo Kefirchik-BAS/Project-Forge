@@ -57,6 +57,13 @@ public interface IWorldTileNavigationReader
     bool TryReadTilePath2D(in TileNavigationQuery2D query, out TileNavigationCell[] cells, out TileNavigationInfo info);
 }
 
+/// <summary>Optional conservative static-object navigation, separate from the authored TileMap-only API.</summary>
+public interface IWorldStaticNavigationReader
+{
+    /// <summary>Read a complete bounded route using solid tiles and static object collider bounds.</summary>
+    bool TryReadStaticPath2D(in TileNavigationQuery2D query,out TileNavigationCell[] cells,out TileNavigationInfo info);
+}
+
 /// <summary>Host-only ray intersection sample; a successful miss is default.</summary>
 public readonly record struct WorldRaycastSample(bool HasHit, EntityId Entity, double X, double Y,
     float NormalX, float NormalY, float Fraction);
@@ -323,12 +330,24 @@ public sealed class BehaviourRuntime : IDisposable, IEntityLease
                 reader.TryReadMovement(out input);
         }
         /// <summary>Validate the complete bounded route before exposing any cells to a script.</summary>
-        public bool TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)
+        public bool TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)=>
+            TryFindPath2D(in query,destination,false,out info);
+        public bool TryFindStaticPath2D(in TileNavigationQuery2D query,Span<TileNavigationCell> destination,out TileNavigationInfo info)=>
+            TryFindPath2D(in query,destination,true,out info);
+
+        private bool TryFindPath2D(in TileNavigationQuery2D query,Span<TileNavigationCell> destination,bool includeStatic,out TileNavigationInfo info)
         {
             info=default;
-            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||
-                !query.IsValid||owner._world is not IWorldTileNavigationReader reader||
-                !reader.TryReadTilePath2D(in query,out var cells,out var sample)||cells is null||
+            if(owner._disposed||Environment.CurrentManagedThreadId!=owner._ownerThread||owner._world.WorldId!=Id||!query.IsValid)return false;
+            TileNavigationCell[] cells;TileNavigationInfo sample;
+            if(includeStatic)
+            {
+                if(owner._world is not IWorldStaticNavigationReader staticReader||
+                   !staticReader.TryReadStaticPath2D(in query,out cells,out sample))return false;
+            }
+            else if(owner._world is not IWorldTileNavigationReader reader||
+                    !reader.TryReadTilePath2D(in query,out cells,out sample))return false;
+            if(cells is null||
                 sample.CellSize is <8 or >256||sample.RequiredCount!=cells.Length||cells.Length>query.Width*query.Height||
                 sample.Explored<0||sample.Explored>query.Width*query.Height||sample.Status is <TileNavigationStatus.Found or >TileNavigationStatus.Unreachable)
                 return false;
