@@ -21,6 +21,15 @@ public sealed record HudBinding
     public string? SessionKey { get; init; }
 }
 
+/// <summary>Optional text for an exact committed integer value, without executing graph actions.</summary>
+public sealed record HudStateLabel([property:JsonPropertyName("value"),JsonRequired] int Value,
+    [property:JsonPropertyName("text"),JsonRequired] string Text);
+
+/// <summary>Stable reference to the original authored quest, rather than a copied rule.</summary>
+public sealed record HudQuestReference([property:JsonPropertyName("scene_id"),JsonRequired] Guid SceneId,
+    [property:JsonPropertyName("entry_id"),JsonRequired] Guid EntryId,
+    [property:JsonPropertyName("state_key"),JsonRequired] string StateKey);
+
 /// <summary>Version-one text element. All sizes are logical units at 960×540.</summary>
 public record HudText
 {
@@ -47,6 +56,16 @@ public record HudText
     public int ShowValue { get; init; }
     [JsonPropertyName("binding")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HudBinding? Binding { get; init; }
+    [JsonPropertyName("state_labels")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HudStateLabel[]? StateLabels { get; init; }
+    [JsonPropertyName("unknown_state_label")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? UnknownStateLabel { get; init; }
+    [JsonPropertyName("state_gate_key")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StateGateKey { get; init; }
+    [JsonPropertyName("state_gate_label")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StateGateLabel { get; init; }
+    [JsonPropertyName("quest_reference")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HudQuestReference? QuestReference { get; init; }
 }
 
 /// <summary>Authored screen button; input routing is provided by the presentation adapter.</summary>
@@ -119,9 +138,26 @@ public static class HudLayout
                 (!IsColor(item.Color) || (item is HudButton button && (!IsColor(button.Background) || item.Binding is not null))) ||
                 (item is HudImage picture && (picture.Binding is not null || !IsAssetPath(picture.AssetPath) || picture.NineSlice is {} margins && (picture.Stretch||!margins.IsValid()))) ||
                 (item is HudMeter meter && (meter.Binding is null || meter.Minimum >= meter.Maximum || !IsColor(meter.Fill) || !IsColor(meter.Background))) ||
-                (item.Binding is { } binding && !IsBindingValid(binding)))
+                (item.Binding is { } binding && !IsBindingValid(binding)) || !ValidStateLabels(item))
                 throw new InvalidDataException("Invalid HUD element.");
         }
+    }
+
+    /// <summary>Only plain bound text may format a finite set of exact session states.</summary>
+    private static bool ValidStateLabels(HudText item)
+    {
+        if(item.QuestReference is {} quest&&(item.GetType()!=typeof(HudText)||quest.SceneId==Guid.Empty||quest.EntryId==Guid.Empty||
+            item.Binding?.Source!=HudValueSource.SessionInt||item.Binding.SessionKey!=quest.StateKey))return false;
+        if(item.StateLabels is not {} labels)return item.UnknownStateLabel is null&&item.StateGateKey is null&&item.StateGateLabel is null;
+        static bool Valid(string? text)=>text is {Length:>0 and <=280}&&!string.IsNullOrWhiteSpace(text)&&
+            text.All(c=>!char.IsControl(c)||c is '\n' or '\r' or '\t');
+        return item.GetType()==typeof(HudText)&&item.Binding?.Source==HudValueSource.SessionInt&&
+            labels.Length is >=1 and <=16&&labels.All(label=>label is not null&&Valid(label.Text)&&item.Text.Length+label.Text.Length<=300)&&
+            labels.Select(label=>label.Value).Distinct().Count()==labels.Length&&
+            (item.UnknownStateLabel is null||Valid(item.UnknownStateLabel)&&item.Text.Length+item.UnknownStateLabel.Length<=300)&&
+            (item.StateGateKey is null?item.StateGateLabel is null:item.StateGateKey.Length is >0 and <=48&&
+                item.StateGateKey.All(c=>char.IsLetterOrDigit(c)||c is '_' or '-' or '.')&&
+                Valid(item.StateGateLabel)&&item.Text.Length+item.StateGateLabel!.Length<=300);
     }
 
     /// <summary>Checks binding shape independently of the runtime graph and session providers.</summary>
@@ -162,8 +198,8 @@ public static class HudLayout
         HudValueSource.SystemCpu or HudValueSource.SystemMemoryPercent or HudValueSource.SystemMemoryUsedMiB;
 
     /// <summary>Formats the latest integer value with a literal prefix; no expression or template evaluation.</summary>
-    public static string DisplayText(HudText item, int? value) => item.Binding is null ? item.Text :
-        item.Text + (value is not int number ? "—" : item.Binding.Source is HudValueSource.FrameTime or HudValueSource.WorstFrameTime or HudValueSource.UpdateTime or HudValueSource.ViewTime
+    public static string DisplayText(HudText item, int? value,int? gateValue=null) => item.Binding is null ? item.Text :
+        item.Text + (item.StateGateKey is not null&&gateValue!=1 ? (gateValue==0?item.StateGateLabel:item.UnknownStateLabel)??"—" : item.StateLabels is {} labels ? (value is int state?labels.FirstOrDefault(label=>label.Value==state)?.Text:null)??item.UnknownStateLabel??"—" : value is not int number ? "—" : item.Binding.Source is HudValueSource.FrameTime or HudValueSource.WorstFrameTime or HudValueSource.UpdateTime or HudValueSource.ViewTime
             ? (number / 10.0).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
             : number.ToString(System.Globalization.CultureInfo.InvariantCulture));
 

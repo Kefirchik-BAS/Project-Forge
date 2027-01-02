@@ -20,11 +20,14 @@ public partial class MainWindow
         // Selection-based fallback must not override a decoration's authored behaviour.
         if (!diagnostic && player.Id is null && controlled is not null && (SceneDecorBehaviour.Read(controlled).HasValue||ForgeSceneTransform2D.PersistWorld(controlled)))
             controlled = null;
+        var hud=diagnostic?null:SceneHud.Read(level);
+        if(hud?.Texts.Any(t=>t.QuestReference is not null)==true&&_currentProject is {} journalProject&&_runtimeCatalog is {} journalScenes&&_runtimeGraphs is {} journalGraphs)
+            hud=QuestJournalCatalog.Resolve(hud,QuestJournalCatalog.Read(journalProject,journalScenes,journalGraphs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Document)));
         _runtimeService = EngineRuntimeService.StartScene(projectDirectory, entities, controlled,
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
             diagnostic ? SceneMovementKeys.Default : SceneMovementKeys.Read(level), checkpoint,
             !diagnostic && level is not null ? _runtimeGraphs?.GetValueOrDefault(level.SceneId)?.Compiled : null,
-            diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level),
+            hud, session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level),
             diagnostic || level is null ? null : ScenePrimitives3D.Read(level),
             diagnostic || level is null ? null : SceneCamera3D.Read(level),
             diagnostic ? null : _currentProject?.Materials,sceneId:diagnostic?null:level?.SceneId,worldObjects:worldObjects);

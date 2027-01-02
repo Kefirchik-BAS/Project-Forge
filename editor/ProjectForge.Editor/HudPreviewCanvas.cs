@@ -43,7 +43,8 @@ internal sealed class HudPreviewCanvas : Canvas
         internal HudText Item = item;
         internal readonly TextBlock Control = control;
         internal readonly ProgressBar? Meter = meter;
-        internal int? Last;
+        internal readonly HudBinding? GateBinding=item.StateGateKey is string key?new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}:null;
+        internal int? Last,LastGate;
     }
     private readonly List<BoundLabel> _boundLabels = new();
 
@@ -53,9 +54,10 @@ internal sealed class HudPreviewCanvas : Canvas
         foreach (var label in _boundLabels)
         {
             int? next = ReadValue?.Invoke(label.Item.Binding!);
-            if (label.Last == next) continue;
-            label.Last = next;
-            label.Control.Text = HudLayout.DisplayText(label.Item, next);
+            int? gate=label.GateBinding is {} binding?ReadValue?.Invoke(binding):null;
+            if (label.Last == next&&label.LastGate==gate) continue;
+            label.Last = next;label.LastGate=gate;
+            label.Control.Text = HudLayout.DisplayText(label.Item, next,gate);
             if (label.Item is HudMeter meter && label.Meter is { } bar) bar.Value = HudLayout.MeterFraction(meter, next);
         }
     }
