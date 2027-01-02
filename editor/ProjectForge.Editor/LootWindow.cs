@@ -100,6 +100,30 @@ internal sealed class LootWindow:Window
             var result=new LootSettings(offers.ToArray(),miss);
             return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
         }
+        // Point to the invalid outcome and limit; the unchanged LootSettings contract still decides readiness.
+        string InvalidReason()
+        {
+            if(report.Incomplete)return L("Не удалось прочитать все параметры проекта. Проверьте источники проекта.","Not all project values could be read. Review project sources.");
+            if(count.SelectedItem is not int n)return L("Выберите число вариантов.","Choose the number of outcomes.");
+            int miss=empty.IsChecked==true?Number(emptyWeight):0;
+            if(empty.IsChecked==true&&(miss<1||miss>1_000_000))return L("Вес пустого результата должен быть от 1 до 1 000 000.","Empty outcome weight must be 1 to 1,000,000.");
+            long total=miss;
+            var ids=new HashSet<Guid>();var keys=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++)
+            {
+                var row=rows[i];string prefix=L("Вариант ","Outcome ")+(i+1)+": ";
+                if(row.Item.SelectedItem is not Choice selected)return prefix+L("выберите предмет.","choose an item.");
+                var item=selected.Item;prefix=L("Вариант ","Outcome ")+(i+1)+" · "+item.Name+": ";
+                if(!ids.Add(item.Id)||!keys.Add(item.QuantityKey))return prefix+L("предмет или его параметр уже есть в другом варианте.","item or its value is already used by another outcome.");
+                int amount=Number(row.Amount),limit=Math.Min(1_000_000,item.Capacity??int.MaxValue);
+                if(amount<1||amount>limit)return prefix+L("количество должно быть от 1 до ","amount must be 1 to ")+limit+".";
+                int weight=Number(row.Weight);
+                if(weight<1||weight>1_000_000)return prefix+L("вес должен быть от 1 до 1 000 000.","weight must be 1 to 1,000,000.");
+                total+=weight;
+            }
+            if(total>1_000_000)return L("Общая сумма весов (включая пустой результат) должна быть не выше 1 000 000.","Total weight (including empty result) must not exceed 1,000,000.");
+            return L("Источники награды недоступны. Проверьте предметы и параметры проекта.","Reward sources are unavailable. Review project items and values.");
+        }
         async Task Refresh()
         {
             long request=++generation;int n=count.SelectedItem is int size?size:0;
@@ -114,7 +138,7 @@ internal sealed class LootWindow:Window
                 r.Summary.Text= L("Вероятность: ","Chance: ")+share+" · "+L("У игрока: ","Owned: ")+initial+
                     " · "+L("Вместимость: ","Capacity: ")+(choice.Item.Capacity?.ToString()??"∞");
             }
-            if(settings is null){status.Text=L("Нужны разные предметы, положительные количество и вес (сумма весов до 1 000 000).","Select distinct items and positive amounts and weights (total weight up to 1,000,000).");return;}
+            if(settings is null){status.Text=InvalidReason();return;}
             status.Text=L("Загрузка иконок…","Loading icons…");
             for(int i=0;i<n;i++)
             {

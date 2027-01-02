@@ -114,6 +114,35 @@ internal sealed class CraftStationWindow:Window
             var settings=new CraftStationSettings(recipes.ToArray());return settings.SourcesAvailable(report,items)&&
                 (existing is null||CraftStationEdit.SameIdentity(existing,settings))?settings:null;
         }
+        // Report the exact recipe and field, while Read/previewPlan still enforce the complete contract.
+        string InvalidReason()
+        {
+            if(report.Incomplete)return L("Не удалось прочитать все параметры проекта. Проверьте источники проекта.","Not all project values could be read. Review project sources.");
+            if(count.SelectedItem is not int n)return L("Выберите число рецептов.","Choose the number of recipes.");
+            var outputs=new HashSet<Guid>();
+            for(int i=0;i<n;i++)
+            {
+                var row=rows[i];string prefix=L("Рецепт ","Recipe ")+(i+1)+": ";
+                if(row.Output.SelectedItem is not ItemChoice{Item:{ } output})return prefix+L("выберите результат.","choose an output.");
+                prefix=L("Рецепт ","Recipe ")+(i+1)+" · "+output.Name+": ";
+                if(!outputs.Add(output.Id))return prefix+L("этот результат уже есть в другом рецепте.","this output is already in another recipe.");
+                int amount=Number(row.Amount),limit=Math.Min(1_000_000,output.Capacity??int.MaxValue);
+                if(amount<1||amount>limit)return prefix+L("количество результата должно быть от 1 до ","output amount must be 1 to ")+limit+".";
+                if(row.Inputs[0].SelectedItem is not ItemChoice{Item:not null})return prefix+L("выберите хотя бы первый материал.","choose at least the first material.");
+                var used=new HashSet<string>(StringComparer.Ordinal){output.QuantityKey};
+                for(int j=0;j<3;j++)
+                {
+                    if(row.Inputs[j].SelectedItem is not ItemChoice{Item:{ } ingredient})continue;
+                    string material=prefix+L("материал ","material ")+(j+1)+" · "+ingredient.Name+": ";
+                    if(!used.Add(ingredient.QuantityKey))return material+L("совпадает с результатом или другим материалом.","matches the output or another material.");
+                    int units=Number(row.Quantities[j]),capacity=Math.Min(1_000_000,ingredient.Capacity??int.MaxValue);
+                    if(units<1||units>capacity)return material+L("количество должно быть от 1 до ","amount must be 1 to ")+capacity+".";
+                }
+                if(row.Gate.SelectedItem is KeyChoice{Key:not null}&&(Number(row.Minimum) is <1 or >1_000_000))
+                    return prefix+L("минимум требования должен быть от 1 до 1 000 000.","requirement minimum must be 1 to 1,000,000.");
+            }
+            return L("Источники рецепта недоступны. Проверьте предметы и параметры проекта.","Recipe sources are unavailable. Review project items and values.");
+        }
         async Task Refresh()
         {
             if(filling)return;
@@ -126,7 +155,7 @@ internal sealed class CraftStationWindow:Window
                 row.Minimum.IsEnabled=row.Gate.SelectedItem is KeyChoice{Key:not null};
             }
             var settings=Read();
-            if(settings is null){status.Text=L("Выберите разные материалы и результат; каждый результат должен быть уникальным. Количество положительное и не выше вместимости.","Choose distinct inputs and output, unique outputs across recipes, positive quantities within capacity.");return;}
+            if(settings is null){status.Text=InvalidReason();return;}
             status.Text=L("Проверяем рецепты и иконки…","Checking recipes and icons…");
             try
             {
