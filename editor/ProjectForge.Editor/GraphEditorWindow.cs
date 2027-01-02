@@ -1430,9 +1430,9 @@ internal sealed partial class GraphEditorWindow : Window
                 BorderBrush = port.Id switch { "false"=>Brushes.Salmon, "true"=>Brushes.MediumAquamarine,
                     _=>outgoing?Brushes.LightSteelBlue:Brushes.SlateGray }
             };
-            PlaceControl(button, layout.Ports[port.Id]);
             ToolTip.SetTip(button, CardPortLabel(node,port.Id,true) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
-            if(outgoing&&port.DataType=="Flow")InstallOutputMenu(button,node,port.Id,width);
+            var portControl=outgoing&&port.DataType=="Flow"?InstallOutputMenu(button,node,port.Id,card):button;
+            PlacePortControl(portControl,layout.Ports[port.Id]);
             button.Click += (_, _) =>
             {
                 _groupNodes.Clear(); _selected = node.Id;
@@ -1440,7 +1440,7 @@ internal sealed partial class GraphEditorWindow : Window
                 else if (_armed is { } source) TryEdit(() => { _draft.Connect(source.Id, source.Port, node.Id); _armed = null; Refresh(); });
                 else { RefreshSelection(); RefreshInspector(); _status.Text = T("GraphChooseOutput"); }
             };
-            content.Children.Add(button);
+            content.Children.Add(portControl);
         }
         Canvas.SetLeft(card, node.Position.X + _originX); Canvas.SetTop(card, node.Position.Y + _originY);
         ApplyOverviewTitle(content,layout);

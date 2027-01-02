@@ -1712,7 +1712,7 @@ public partial class MainWindow
                 throw new Exception("Card target picker changed the original tint.");
             UndoCard();
             // Open a port directly, without arming another output or invoking the rule view.
-            async Task<Window> OpenPort(Guid id,string role,string query)
+            async Task<Window> OpenPort(Guid id,string role,string query,string? directPort=null)
             {
                 var nodeCard=Find<ScrollViewer>(targetWindow,"GraphCanvasScroll").GetVisualDescendants()
                     .OfType<Border>().Single(c=>Equals(c.Tag,id));
@@ -1720,7 +1720,17 @@ public partial class MainWindow
                     .Where(c=>c.ContextMenu is not null).SelectMany(c=>c.ContextMenu!.Items.OfType<MenuItem>()).ToArray();
                 if(id==start&&commands.Any(m=>m.Name=="GraphPortAddCondition"))
                     throw new Exception("A connected output offered a destructive branch insertion.");
-                commands.Single(m=>m.Name=="GraphPortAdd"+role).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                if(directPort is null)
+                    commands.Single(m=>m.Name=="GraphPortAdd"+role).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                else
+                {
+                    targetWindow.UpdateLayout();
+                    var plus=nodeCard.GetVisualDescendants().OfType<Button>()
+                        .Single(b=>b.Name=="GraphContinueOutput"&&Equals(b.Tag,directPort));
+                    if(!plus.IsVisible||plus.Bounds.Width<20||plus.Bounds.Height<20)
+                        throw new Exception("Output has no usable continuation button.");
+                    plus.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
                 for(int attempt=0;attempt<100;attempt++)
                 {
                     if(targetWindow.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="GraphQuickAddWindow") is { } palette)
@@ -1743,6 +1753,25 @@ public partial class MainWindow
             await Task.Delay(100);
             if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Cancelled port search changed the graph.");
+            var appendPicker=await OpenPort(loose,"",GraphNodeTypes.BranchIntGe,"out");
+            Find<Button>(appendPicker,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            var appendedDoc=targetWindow.ObjectScriptDocumentForSmoke;
+            var appendedId=appendedDoc.Connections.Single(e=>e.FromNodeId==loose&&e.FromPortId=="out").ToNodeId;
+            if(appendedDoc.Nodes.Single(n=>n.Id==appendedId).NodeTypeId!=GraphNodeTypes.BranchIntGe)
+                throw new Exception("Free output did not append the requested condition.");
+            UndoCard();
+            var negativePicker=await OpenPort(branch,"",GraphNodeTypes.Message,"false");
+            Find<Button>(negativePicker,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            var routedDoc=targetWindow.ObjectScriptDocumentForSmoke;
+            var negativeId=routedDoc.Connections.Single(e=>e.FromNodeId==branch&&e.FromPortId=="false").ToNodeId;
+            if(!routedDoc.Connections.Any(e=>e.FromNodeId==negativeId&&e.ToNodeId==end)||
+                !routedDoc.Connections.Any(e=>e.FromNodeId==branch&&e.FromPortId=="true"&&e.ToNodeId==yes))
+                throw new Exception("Continuation changed the sibling output or lost the original destination.");
+            UndoCard();
+            if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Direct continuation did not undo atomically.");
             var linkedPort=await OpenPort(start,"Action",GraphNodeTypes.Message);
             Find<Button>(linkedPort,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(120);
