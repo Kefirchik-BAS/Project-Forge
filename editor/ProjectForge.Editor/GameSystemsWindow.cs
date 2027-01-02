@@ -25,7 +25,7 @@ internal sealed class GameSystemsWindow : Window
         var root=new Grid{Margin=new Thickness(14),RowDefinitions=new("Auto,*,Auto"),ColumnDefinitions=new("300,*"),RowSpacing=10,ColumnSpacing=12};
         var heading=new StackPanel{Spacing=5,Children={
             new TextBlock{Text=L("Создавайте игровые системы, а не отдельные узлы","Create game systems, not individual nodes"),FontSize=19,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap},
-            new TextBlock{Text=overview,Foreground=Brush.Parse("#B4C1D3"),TextWrapping=TextWrapping.Wrap}}};
+            new TextBlock{Name="GameSystemsOverview",Text=overview,Foreground=Brush.Parse("#B4C1D3"),TextWrapping=TextWrapping.Wrap}}};
         Grid.SetColumnSpan(heading,2);root.Children.Add(heading);
         ListBoxItem RowItem(SystemRow row)
         {

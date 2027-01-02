@@ -18,17 +18,19 @@ public partial class MainWindow
         const string cash="Wallet.Cash",stock="Shop.Stock",bootKey="Items.Boots",gemKey="Items.Gem",rewardKey="Items.Reward",
             gearKey="Gear.Slot",questKey="Quest.Stage",dayKey="Environment.Day",weatherKey="Environment.Weather",
             xpKey="Progress.XP",levelKey="Progress.Level",pointsKey="Progress.Points",masteryKey="Progress.Mastery",enduranceKey="Progress.Endurance";
-        const string asset="Assets/Sprites/combined-item.png",speedPrefix="Combined speed: ";
+        const string asset="Assets/Sprites/combined-item.png",speedPrefix="Combined speed: ",supplyKey="Items.Supply";
         var project=await _projectService.CreateAsync(root.FullName,"Combined systems export");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(cash,12),new(stock,2),new(bootKey,0),new(gemKey,0),
-            new(rewardKey,0),new(dayKey,0),new(weatherKey,0),new(xpKey,0)]);
+            new(rewardKey,0),new(dayKey,0),new(weatherKey,0),new(xpKey,0),new(supplyKey,2)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,asset));
         var boots=new ForgeItemDefinition(Guid.NewGuid(),"Boots",bootKey,asset,1,6,"none",0,0);
         var gem=new ForgeItemDefinition(Guid.NewGuid(),"Gem",gemKey,asset,1,6,"none",0,0);
         var reward=new ForgeItemDefinition(Guid.NewGuid(),"Reward",rewardKey,asset,1,6,"none",0,0);
-        ForgeItemDefinition[] items=[boots,gem,reward];
+        var supplies=new ForgeItemDefinition(Guid.NewGuid(),"Supply",supplyKey,asset,1,6,"consume",1,0);
+        ForgeItemDefinition[] items=[boots,gem,reward,..Enumerable.Range(1,8).Select(i=>new ForgeItemDefinition(
+            Guid.NewGuid(),"Material "+i,"Items.Material"+i,asset,1,6,"none",0,0)),supplies];
         project=await ProjectService.UpdateItemsAsync(project,items);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x,double y=0)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},
@@ -157,12 +159,23 @@ public partial class MainWindow
         if(!weatherSettings.SourcesAvailable(scene,source?.Document,await Report()))throw new Exception("Combined weather source unavailable.");
         var weather=WeatherAuthoring.Create(scene,weatherSettings);
         Accept(weather.Scene,WeatherAuthoring.Prepare(weather,[scene],source).Draft);
+        // The large ordinary inventory must coexist with all seven existing systems in one scene.
+        // Its last stack is an actual consumable, using the same quantity store as shop and quest.
+        var inventorySettings=new InventorySlotsSettings("Supplies","B",items.Select(i=>i.Slot()).ToArray());
+        if(!inventorySettings.SourcesAvailable(scene,source?.Document,await Report(),new HashSet<string>{asset}))
+            throw new Exception("Combined inventory sources unavailable.");
+        var inventory=InventorySlotsPlan.Create(SceneHud.Read(scene),inventorySettings);
+        var inventoryScene=SceneHud.Write(scene,inventory.Hud);
+        Accept(inventoryScene,InventorySlotsAuthoring.Prepare(inventoryScene,[inventoryScene],source,inventory).Draft);
+        if(SceneHud.Read(scene).Buttons.Length<=16||inventory.Slots.Length!=12)
+            throw new Exception("Combined scene does not exercise expanded HUD capacity.");
         if(source is not {} composed||composed.Document.Nodes.Length is <=256 or >GraphCompiler.MaxGraphNodes||composed.Document.Functions.Length>GraphFunction.MaxFunctions||
             composed.Document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.RandomInt)!=1)
             throw new Exception("Combined graph exceeds actual limits or lost loot draw.");
         ShopAuthoring.RequireActions(composed.Document,shop);LootAuthoring.RequireActions(composed.Document,pickup);
         GearAuthoring.RequireActions(composed.Document,gear);ProjectQuestAuthoring.RequireActions(composed.Document,quest);
         DayCycleAuthoring.RequireActions(composed.Document,day);WeatherAuthoring.RequireActions(composed.Document,weather);
+        InventorySlotsAuthoring.RequireActions(composed.Document,inventory);
         await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
         var saved=await ProjectService.SaveSceneGraphAsync(project,scene,composed.Document,initialDigest);
         var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Combined graph did not reopen.");
@@ -178,6 +191,11 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Game systems dashboard did not open.");
         var dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
         T Find<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        var quotaText=Find<TextBlock>(dashboard,"GameSystemsOverview").Text??"";
+        var combinedHud=SceneHud.Read(scene);
+        if(!quotaText.Contains(combinedHud.Buttons.Length+"/"+HudLayout.MaxButtons,StringComparison.Ordinal)||
+           !quotaText.Contains(combinedHud.Texts.Length+"/"+HudLayout.MaxTexts,StringComparison.Ordinal))
+            throw new Exception("Central dashboard does not report actual HUD capacity.");
         var rows=Find<ListBox>(dashboard,"GameSystemsRows");
         var targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
         void SelectSystem(GameSystemsWindow.SystemKind kind,Guid? entity=null)
@@ -378,6 +396,14 @@ public partial class MainWindow
             await Click(shop.Offers[0].Buy);
             await Until(ProgressDone,"Combined transaction did not advance/award quest from actual shared item quantities.");
             await Click(shop.Close);
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.B});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.B});
+            await Click(inventory.Slots[^1].Selector);
+            await Click(inventory.Use);
+            await Until(()=>Key(supplyKey)==1,"Combined inventory did not consume the last shared stack.");
+            game.UpdateLayout();await Task.Delay(150);CaptureTestWindow(game,"combined-standalone-twelve-inventory");
+            await Click(inventory.Close);
+            await Until(()=>Hud(inventory.Use) is null,"Combined inventory close did not hide the panel.");
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
             await Click(gear.Options[1].Equip);
@@ -411,7 +437,7 @@ public partial class MainWindow
                 savedObject.SceneId!=scene.SceneId||savedObject.EntityId!=persistent.Id||savedObject.X!=300||savedObject.Y!=-90||!savedObject.Visible||savedObject.Pose is not {RotationDegrees:0,ScaleX:1,ScaleY:1})
                 throw new Exception("Combined checkpoint omitted exact marked world object.");
             if(captured.ZoneId!=checkpoint.Id||Saved(cash)!=7||Saved(stock)!=1||Saved(bootKey)!=1||
-                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
+                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(supplyKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
                 Saved(CollectibleScriptSettings.FlagKey(loot.Id))!=1||Saved(dayKey) is <0 or >3||Saved(weatherKey) is <0 or >1)
                 throw new Exception("Combined actual checkpoint omitted gameplay/environment state.");
         }
@@ -421,11 +447,11 @@ public partial class MainWindow
         try
         {
             game.Width=1280;game.Height=720;game.Show();
-            await Until(()=>Key(cash)==12&&Key(bootKey)==0&&Displays(speedPrefix+"100"),"Combined standalone new run not independent.");
+            await Until(()=>Key(cash)==12&&Key(bootKey)==0&&Key(supplyKey)==2&&Displays(speedPrefix+"100"),"Combined standalone new run not independent.");
             Pause();await Until(()=>Control("GameLoadCheckpoint").IsEnabled,"Combined standalone saved slot unavailable.");
             Control("GameLoadCheckpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>ProgressDone()&&Key(gearKey)==gearValue&&Displays(speedPrefix+"125")&&
-                game.GameCheckpointForTest?.Zone==checkpoint.Id&&Key(pointsKey)==0&&Key(masteryKey)==1&&Key(enduranceKey)==1,"Combined standalone reopen lost shared state or equipment.");
+                game.GameCheckpointForTest?.Zone==checkpoint.Id&&Key(supplyKey)==1&&Key(pointsKey)==0&&Key(masteryKey)==1&&Key(enduranceKey)==1,"Combined standalone reopen lost shared state or equipment.");
             // Real fixed-step environment continues from the restored phase; HUD always reflects a valid live state.
             await Until(()=>Key(dayKey) is >=0 and <=3&&Key(weatherKey) is >=0 and <=1&&
                 Displays(DayCycleAuthoring.Caption(Key(dayKey)))&&Displays(WeatherAuthoring.Caption(states[Key(weatherKey)].Name)),

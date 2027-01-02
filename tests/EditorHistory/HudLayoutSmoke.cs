@@ -137,9 +137,23 @@ internal static class HudLayoutSmoke
             HudNineSliceLayout.Arrange(cuts,12,32,100,80,1).Length!=0||
             HudNineSliceLayout.Arrange(cuts,32,32,double.NaN,80,1).Length!=0)
             throw new Exception("HUD nine-slice zero side or invalid source");
+        // A bounded full scene including hidden panels; all four maxima are independent.
+        var full=HudDocument.Empty with
+        {
+            Texts=Enumerable.Range(0,HudLayout.MaxTexts).Select(_=>item with{Id=Guid.NewGuid(),HiddenAtStart=true}).ToArray(),
+            Buttons=Enumerable.Range(0,HudLayout.MaxButtons).Select(_=>button with{Id=Guid.NewGuid(),HiddenAtStart=true}).ToArray(),
+            Images=Enumerable.Range(0,HudLayout.MaxImages).Select(_=>picture with{Id=Guid.NewGuid(),HiddenAtStart=true}).ToArray(),
+            Meters=Enumerable.Range(0,HudLayout.MaxMeters).Select(_=>meter with{Id=Guid.NewGuid(),HiddenAtStart=true}).ToArray()
+        };
+        HudLayout.Validate(full);
+        if(HudLayout.Arrange(full,960,540).Length!=144)throw new Exception("Full HUD capacity not arranged.");
         foreach (var invalid in new[]
         {
             document with { Version = 2 },
+            full with { Texts=[..full.Texts,item with{Id=Guid.NewGuid()}] },
+            full with { Buttons=[..full.Buttons,button with{Id=Guid.NewGuid()}] },
+            full with { Images=[..full.Images,picture with{Id=Guid.NewGuid()}] },
+            full with { Meters=[..full.Meters,meter with{Id=Guid.NewGuid()}] },
             framedDocument with { Images=[framed with { Stretch=true }] },
             framedDocument with { Images=[framed with { NineSlice=new(0,0,0,0) }] },
             framedDocument with { Images=[framed with { NineSlice=new(-1,4,4,4) }] },
