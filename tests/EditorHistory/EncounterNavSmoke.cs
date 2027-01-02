@@ -134,7 +134,7 @@ public partial class MainWindow
         if(!losCheck.IsEnabled||losCheck.IsChecked==true)throw new Exception("LOS option eligibility/default wrong.");
         losCheck.IsChecked=true;
         losWindow.GetVisualDescendants().OfType<TextBox>().Single(t=>t.Name=="EncounterContactInterval").Text="0.2";
-        CaptureTestWindow(losWindow,"npc-contact-obstacles");
+        CaptureTestWindow(losWindow,"npc-contact-authoring");
         losWindow.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="EncounterContactCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(await Task.WhenAny(losDialog,Task.Delay(3000))!=losDialog){losWindow.Close(null);throw new Exception("LOS wizard did not close.");}
         var losAccepted=await losDialog;
@@ -148,11 +148,16 @@ public partial class MainWindow
         var losCoincident=ForgeSceneTransform2D.Write(near,ForgeSceneTransform2D.Read(losPlayer));
         var losTiny=ForgeSceneTransform2D.Write(near,ForgeSceneTransform2D.Read(losPlayer) with{PositionX=ForgeSceneTransform2D.Read(losPlayer).PositionX+.001});
         var compiledLos=losPrepared.Draft.Compile();
-        foreach(var (entities,expectedHealth) in new (ForgeSceneEntity[],int)[]{([losPlayer,near],90),([losPlayer,near,losWall],100),([losPlayer,near,losSensor],90),([losPlayer,losCoincident],90),([losPlayer,losTiny],100)})
+        foreach(var (scenario,entities,expectedHealth) in new (string,ForgeSceneEntity[],int)[]{("clear",[losPlayer,near],90),("solid",[losPlayer,near,losWall],100),("sensor",[losPlayer,near,losSensor],90),("coincident",[losPlayer,losCoincident],90),("subresolution",[losPlayer,losTiny],100)})
         {
             using var losWorld=EngineRuntimeService.StartScene(directory,entities,losPlayer,180,"WASD",graph:compiledLos,session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty);
             losWorld.SetPaused(true);for(int i=0;i<13;i++)losWorld.Step();
-            if(losWorld.PlayerHealth!=expectedHealth)throw new Exception("Native LOS clear/blocked/coincident result wrong: "+losWorld.PlayerHealth);
+            var positions=losWorld.CaptureSnapshot().Where(e=>e.Id==losPlayer.Id||e.Id==near.Id).Select(e=>e.Id+":"+e.Transform.PositionX.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+","+e.Transform.PositionY.ToString("R",System.Globalization.CultureInfo.InvariantCulture));
+            var query=new GraphRayQuery(losPlayer.Id,near.Id,1,255,false){CoincidentClear=true};
+            bool available=((IGraphRayReader)losWorld).TryReadRay(in query,out bool obstruction);
+            Console.WriteLine($"NPC contact {scenario}: expected health {expectedHealth}, actual {losWorld.PlayerHealth}; ray available={available}, obstacle={obstruction}, state={losWorld.SessionState.Read("Npc.State")}; {string.Join(";",positions)}");
+            if(losWorld.PlayerHealth!=expectedHealth||!available||obstruction!=(expectedHealth==100))
+                throw new Exception("Native LOS result wrong for "+scenario+": "+losWorld.PlayerHealth);
         }
         bool staleLos=false;try{EncounterContactSettings.ValidateObstacleGuards(contactScene,losGraph);}catch(InvalidDataException){staleLos=true;}
         if(!staleLos)throw new Exception("LOS accepted a changed nonphysical player.");

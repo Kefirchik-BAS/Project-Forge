@@ -238,7 +238,7 @@ public partial class MainWindow
         window=OwnedWindows.OfType<LootWindow>().Single(w=>w.IsVisible);
         Pick<ComboBox>(window,"LootCount").SelectedItem=1;Select("LootItem0","Gem");
         var defeatApply=Pick<Button>(window,"LootCreate");await Until(()=>defeatApply.IsEnabled,"Defeat table unavailable.");
-        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"loot-defeat-authoring");
+        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"loot-authoring");
         Press(defeatApply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Defeat loot graph draft missing.");
         graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Defeat loot save failed.");
