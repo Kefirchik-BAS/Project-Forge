@@ -79,7 +79,46 @@ public partial class MainWindow
             !original.Events.All(e=>authored.Events.Contains(e))||plan.Hud.Texts.Single(t=>t.Id==plan.Detail).Text!=EditorLocalization.Get("InventorySlotChoose"))
             throw new Exception("Inventory rehearsal reset or full health protection failed.");
         VerifyInventorySlotsEditCoreForSmoke();
+        VerifyExpandedInventorySlots(scene,source);
+    }
 
+    /// <summary>Maximum eight actual stacks: ordinary HUD arrangement, compile, preview, recognition and edit in place.</summary>
+    private static void VerifyExpandedInventorySlots(ForgeSceneManifest scene,SceneGraphSource source)
+    {
+        foreach(int count in new[]{4,5,6,7,InventorySlotsSettings.MaximumSlots})
+        {
+            var slots=Enumerable.Range(0,count).Select(i=>new InventorySlotSpec("Item "+i,"Inventory.Item"+i,
+                InventoryTestAsset,InventorySlotAction.Heal,2,10)).ToArray();
+            var plan=InventorySlotsPlan.Create(SceneHud.Read(scene),new("Expanded","I",slots));
+            var proposed=SceneHud.Write(scene,plan.Hud);
+            var draft=InventorySlotsAuthoring.Prepare(proposed,[proposed],source,plan).Draft;
+            var original=draft.Document;
+            if(plan.Elements.Length!=3*count+3||original.Nodes.Length>GraphCompiler.MaxGraphNodes||
+                !source.Document.Events.All(e=>original.Events.Contains(e)))throw new Exception("Expanded inventory quota or continuation.");
+            foreach(var (w,h) in new[]{(1920d,1080d),(1024d,768d),(768d,1024d)})
+            {
+                var layout=HudLayout.Arrange(plan.Hud,w,h).Where(p=>plan.Elements.Contains(p.Element.Id)).ToArray();
+                if(layout.Length!=plan.Elements.Length||layout.Any(p=>p.X<0||p.Y<0||p.X+p.Width>w+.001||p.Y+p.Height>h+.001))
+                    throw new Exception("Expanded inventory outside viewport.");
+                for(int i=0;i<layout.Length;i++)for(int j=i+1;j<layout.Length;j++)
+                    if(Math.Min(layout[i].X+layout[i].Width,layout[j].X+layout[j].Width)-Math.Max(layout[i].X,layout[j].X)>.001&&
+                       Math.Min(layout[i].Y+layout[i].Height,layout[j].Y+layout[j].Height)-Math.Max(layout[i].Y,layout[j].Y)>.001)
+                        throw new Exception("Expanded inventory overlaps.");
+            }
+            var preview=InventorySlotsPreviewSession.Create(scene,plan,_=>4,40);
+            preview.Toggle();
+            if(!preview.IsOpen||!preview.Click(plan.Slots[^1].Selector)||!preview.Click(plan.Use)||
+                preview.ReadQuantity(slots[^1].Key)!=2||preview.ReadQuantity(slots[0].Key)!=4||preview.Health!=50)
+                throw new Exception("Last inventory slot failed.");
+            preview.Click(plan.Close);if(preview.IsOpen||preview.Click(plan.Use))throw new Exception("Expanded inventory close.");
+            var edit=draft.InventorySlotsEdits(proposed).Single();
+            var values=edit.Slots.Select(s=>new InventorySlotBalance(s.Initial.Cost,s.Initial.Healing)).ToArray();
+            values[^1]=new(1,20);
+            if(!draft.EditInventorySlots(proposed,edit,values)||!original.Nodes.Select(n=>n.Id).SequenceEqual(draft.Document.Nodes.Select(n=>n.Id))||
+                !original.Connections.SequenceEqual(draft.Document.Connections)||draft.InventorySlotsEdits(proposed).Single().Slots[^1].Initial.Healing!=20)
+                throw new Exception("Expanded inventory edit lost identities.");
+            draft.Undo(false);if(!ReferenceEquals(draft.Document,original))throw new Exception("Expanded inventory edit Undo.");
+        }
     }
 
     /// <summary>Exercise the object-first entry, exact HUD graph commands, one Undo and reusable dialogue snapshots.</summary>
@@ -257,6 +296,35 @@ public partial class MainWindow
         if(!ReferenceEquals(scene,_currentScene)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||
             (await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=originalDigest||_history.CanUndo)
             throw new Exception("Canceled inventory wizard modified scene or graph.");
+        // Exercise all eight authored cards in the same actual window, independently of the two linked items.
+        var eightReport=new ProjectSharedKeyReport(Enumerable.Range(0,8).Select(i=>
+            new ProjectSharedKeyRow("Inventory.Test"+i,[],4)).ToArray(),1,1,0,false);
+        var eight=new InventorySlotsWindow(scene,source.Document,eightReport,[InventoryTestAsset],
+            path=>InventorySlotIconReview.ReadAsync(directory,path));
+        var eightTask=eight.ShowDialog<InventorySlotsPlan?>(this);
+        await Until(()=>eight.IsVisible,"Eight-slot inventory window missing.");
+        Pick<ComboBox>(eight,"InventorySlotsCount").SelectedItem=8;
+        for(int i=0;i<8;i++)
+        {
+            Pick<ComboBox>(eight,"InventorySlotIcon"+i).SelectedIndex=0;
+            Pick<TextBox>(eight,"InventorySlotName"+i).Text="Item "+(i+1);
+        }
+        await Until(()=>Pick<Button>(eight,"InventorySlotsApply").IsEnabled,"Expanded inventory preview unavailable.");
+        Click(Pick<Button>(eight,"InventorySlotsPreviewRun"));
+        var eightCanvas=Pick<HudPreviewCanvas>(eight,"InventorySlotsPreviewCanvas");
+        await Until(()=>eightCanvas.Children.OfType<Button>().Count(b=>b.IsVisible)==10,"Eight slots did not expose ten interactive buttons.");
+        eight.UpdateLayout();await Task.Delay(150);eight.UpdateLayout();
+        var eightFrame=Pick<Canvas>(eight,"InventorySlotsPreviewFrame");
+        foreach(var button in eightCanvas.Children.OfType<Button>().Where(b=>b.IsVisible))
+        {
+            var point=button.TranslatePoint(default,eightFrame);
+            if(point is null||point.Value.X<0||point.Value.Y<0||point.Value.X+button.Bounds.Width>eightFrame.Bounds.Width+.5||
+                point.Value.Y+button.Bounds.Height>eightFrame.Bounds.Height+.5)
+                throw new Exception("Expanded inventory clipped a usable button.");
+        }
+        CaptureTestWindow(eight,"inventory-eight-slots");
+        Click(Pick<Button>(eight,"InventorySlotsCancel"));await Until(()=>eightTask.IsCompleted,"Expanded inventory cancellation failed.");
+        if(!ReferenceEquals(scene,_currentScene))throw new Exception("Expanded inventory trial mutated the scene.");
         modal=await Open();
         Pick<ComboBox>(modal,"InventorySlotsToggle").SelectedItem="I";
         for(int i=0;i<2;i++)

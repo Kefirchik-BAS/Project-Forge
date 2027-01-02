@@ -5,7 +5,7 @@ using ProjectForge.GameUI;
 namespace ProjectForge.Editor;
 
 /// <summary>In-memory progress at a checkpoint; never written to project files.</summary>
-internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing, GraphSessionState? SharedState = null);
+internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing, GraphSessionState? SharedState = null, int? Health = null);
 
 internal sealed partial class EngineRuntimeService
 {
@@ -84,6 +84,7 @@ internal sealed partial class EngineRuntimeService
         // Allow a new capture only once the player leaves and re-enters.
         _insideTriggers.Add(saved.Zone);
         _restoredCheckpointZone = saved.Zone;
-        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
+        PlayerHealth = saved.Health ?? 100;
+        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), saved.Health);
     }
 }

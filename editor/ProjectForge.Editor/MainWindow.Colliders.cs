@@ -81,6 +81,7 @@ public partial class MainWindow
         BodyInitialVelocityYInput.Text = (shape?.InitialVelocityY ?? 0).ToString("G", CultureInfo.CurrentCulture);
         BodyInitialAngularVelocityInput.Text = (shape?.InitialAngularVelocity ?? 0).ToString("G", CultureInfo.CurrentCulture);
         TriggerActionChoice.SelectedIndex = shape?.TriggerAction ?? 0;
+        CheckpointPreserveHealth.IsChecked = shape?.PreserveCheckpointHealth ?? false;
         TriggerAmountInput.Text = (shape?.TriggerAmount ?? 25).ToString(CultureInfo.InvariantCulture);
         _portalTarget = shape?.TargetScene;
         PortalTargetStatus.Text = EditorLocalization.Get(_portalTarget.HasValue ? "PortalTargetSet" : "PortalTargetMissing");
@@ -112,9 +113,10 @@ public partial class MainWindow
     /// <summary>Supports initialization and selection changes without modifying the authored collider.</summary>
     private void RefreshTriggerFields()
     {
-        if (TriggerAmountPanel is null || PortalTargetPanel is null || ColliderTrigger is null || TriggerActionChoice is null) return;
+        if (TriggerAmountPanel is null || PortalTargetPanel is null || CheckpointPreserveHealth is null || ColliderTrigger is null || TriggerActionChoice is null) return;
         bool active = ColliderTrigger.IsChecked == true;
         TriggerAmountPanel.IsVisible = active && TriggerActionChoice.SelectedIndex is 4 or 5;
+        CheckpointPreserveHealth.IsVisible = active && TriggerActionChoice.SelectedIndex == 6;
         PortalTargetPanel.IsVisible = active && TriggerActionChoice.SelectedIndex == 7;
     }
 
@@ -156,6 +158,7 @@ public partial class MainWindow
             bool trigger = ColliderTrigger.IsChecked == true;
             bool dynamicBody = ColliderDynamic.IsChecked == true;
             int action = trigger ? Math.Max(0, TriggerActionChoice.SelectedIndex) : 0;
+            bool preserveHealth = action == 6 && CheckpointPreserveHealth.IsChecked == true;
             int amount = 25;
             var target = action == 7 ? _portalTarget : null;
             if (action == 7 && (!target.HasValue || target == scene.SceneId))
@@ -247,7 +250,7 @@ public partial class MainWindow
             }
             if (sender == ColliderRect) mask = null;
             next = new SceneBox2D(width, height, mask, offsetX, offsetY, layer, filter, trigger, dynamicBody, density, friction, bounce, gravity, dynamicBody && BodyLockInput.IsChecked == true,
-                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target, linearDamping, angularDamping, velocityX, velocityY, angularVelocity);
+                dynamicBody && BodyPlatformInput.IsChecked == true, jumpSpeed, dx, dy, seconds, oneWay, action, amount, target, linearDamping, angularDamping, velocityX, velocityY, angularVelocity, preserveHealth);
         }
         if (ProtectedSelection() || SceneBox2D.Read(entity) == next) return;
         if(next is {IsTrigger:true}&&SceneTriggerZone2D.Read(entity).HasValue)

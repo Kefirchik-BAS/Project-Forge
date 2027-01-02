@@ -42,20 +42,23 @@ internal sealed class InventorySlotsWindow:Window
         Name="InventorySlotsWindow";Title=L("InventorySlotsTitle");Width=1180;Height=740;MinWidth=740;MinHeight=500;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var hud=SceneHud.Read(scene);
         var known=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>new Choice(r.Key,
-            r.Key+(r.InitialValue is int value?" · "+F("InventorySlotInitial",value):""))).OrderBy(r=>r.Value,StringComparer.Ordinal).ToArray();
+            r.Caption+(r.InitialValue is int value?" · "+F("InventorySlotInitial",value):""))).OrderBy(r=>r.Value,StringComparer.Ordinal).ToArray();
         var assets=icons.Where(ProjectForge.GameUI.HudLayout.IsAssetPath).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Select(path=>new Choice(path,Path.GetFileName(path)+" · "+path)).ToArray();
         var assetSet=assets.Select(a=>a.Value).ToHashSet(StringComparer.Ordinal);
         string screenName=L("InventorySlotsDefault");
         for(int i=2;SceneHud.Elements(scene).Any(e=>e.Screen==screenName);i++)screenName=L("InventorySlotsDefault")+" "+i;
         var screen=Entry("InventorySlotsScreen",screenName,60);
-        var count=Pick("InventorySlotsCount",[2,3],0);
+        int maximum=Math.Min(InventorySlotsSettings.MaximumSlots,Math.Min(known.Length,
+            Math.Min(ProjectForge.GameUI.HudLayout.MaxTexts-hud.Texts.Length-1,
+                Math.Min(ProjectForge.GameUI.HudLayout.MaxImages-hud.Images.Length,ProjectForge.GameUI.HudLayout.MaxButtons-hud.Buttons.Length-2))));
+        var count=Pick("InventorySlotsCount",Enumerable.Range(2,Math.Max(0,maximum-1)).Cast<object>().ToArray(),maximum>=2?0:-1);
         string[] keys=QuestTurnInSettings.AvailableKeys(scene,source);
         var key=Pick("InventorySlotsToggle",keys.Cast<object>().ToArray(),Array.IndexOf(keys,"I"));
         if(key.SelectedIndex<0&&keys.Length>0)key.SelectedIndex=0;
         var cards=new StackPanel{Spacing=8};var rows=new List<Row>();
         var itemChoices=ProjectItems.Choices(projectItems??[]);
-        for(int i=0;i<3;i++)
+        for(int i=0;i<InventorySlotsSettings.MaximumSlots;i++)
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var item=Pick("InventorySlotItem"+suffix,itemChoices,0);item.IsVisible=itemChoices.Length>1;

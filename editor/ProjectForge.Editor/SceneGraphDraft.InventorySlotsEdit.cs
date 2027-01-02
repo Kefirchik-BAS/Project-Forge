@@ -72,7 +72,7 @@ internal sealed partial class SceneGraphDraft
 
             Require(ConsumableRecipeSettings.HasPlayer(scene)&&panel.Initial.ToggleKey is not null&&panel.Initial.OpenButton is null&&
                 panel.Initial.CloseButton is Guid close&&panel.Initial.Elements[^1]==close&&
-                panel.Initial.Elements.Length is 9 or 12);
+                panel.Initial.Elements.Length is >=9 and <=3*InventorySlotsSettings.MaximumSlots+3&&panel.Initial.Elements.Length%3==0);
             var members=panel.Initial.Elements;int count=(members.Length-3)/3;
             var hud=SceneHud.Read(scene);
             var detail=hud.Texts.Single(t=>t.Id==members[^3]&&t.Binding is null);

@@ -56,17 +56,17 @@ public partial class MainWindow
     }
 
     /// <summary>Native action roles use the same collider dispatcher as authored inspector triggers.</summary>
-    private sealed record GameTriggerSetup(int Action,int Amount,GamePortalTarget? Target)
+    private sealed record GameTriggerSetup(int Action,int Amount,GamePortalTarget? Target,bool PreserveHealth=false)
     {
-        internal bool IsValid=>Action switch
+        internal bool IsValid=>(!PreserveHealth || Action==6) && (Action switch
         {
             2 or 6=>Amount==25&&Target is null,
             4 or 5=>Amount is >=1 and <=100&&Target is null,
             7=>Amount==25&&Target is not null,
             _=>false
-        };
+        });
         internal SceneBox2D Body(Size basis)=>new(basis.Width,basis.Height,IsTrigger:true,
-            TriggerAction:Action,TriggerAmount:Amount,TargetScene:Target?.Id);
+            TriggerAction:Action,TriggerAmount:Amount,TargetScene:Target?.Id,PreserveCheckpointHealth:PreserveHealth);
     }
 
     /// <summary>The original neutral art is tinted per role; imported images remain unchanged.</summary>
@@ -233,6 +233,8 @@ public partial class MainWindow
             Field(T("GameObjectKeysLabel"),keys),jumpField,controlPreview}};
         var platformFields=new StackPanel{Spacing=5,Children={Pair(Field(T("GameObjectTravelXLabel"),deltaX),Field(T("GameObjectTravelYLabel"),deltaY)),
             Field(T("GameObjectTravelSecondsLabel"),seconds),new TextBlock{Text=T("GameObjectRouteExplanation"),TextWrapping=TextWrapping.Wrap,FontSize=12}}};
+        var preserveHealth=new CheckBox{Name="GameObjectCheckpointHealth",Content=new TextBlock{Text=T("CheckpointPreserveHealth"),TextWrapping=TextWrapping.Wrap}};
+        ToolTip.SetTip(preserveHealth,T("CheckpointPreserveHealthHelp"));
         var amountField=Field(T("GameObjectTriggerAmountLabel"),amount);
         var portalFields=new StackPanel{Spacing=5,Children={Field(T("GameObjectPortalTarget"),destination),portalStatus}};
         Control? artField=null;
@@ -279,7 +281,7 @@ public partial class MainWindow
                 if(!int.TryParse(amount.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var units))return null;
                 triggerSetup=new(choice.Role==GameObjectRole.Damage?4:5,units,null);
             }
-            if(choice.Role==GameObjectRole.Checkpoint)triggerSetup=new(6,25,null);
+            if(choice.Role==GameObjectRole.Checkpoint)triggerSetup=new(6,25,null,preserveHealth.IsChecked==true);
             if(choice.Role==GameObjectRole.Defeat)triggerSetup=new(2,25,null);
             if(choice.Role==GameObjectRole.Portal)
             {
@@ -324,6 +326,7 @@ public partial class MainWindow
             exact.Text=EditorLocalization.Format("GameObjectExact",plan.Pose.PositionX,plan.Pose.PositionY,plan.World.Width,plan.World.Height);
             if(plan.Trigger is {Action:4 or 5} zone)
                 exact.Text+="\n"+EditorLocalization.Format("GameObjectTriggerExact",zone.Amount);
+            if(plan.Trigger is {Action:6} checkpoint)exact.Text+="\n"+T(checkpoint.PreserveHealth?"CheckpointPreserveHealth":"CheckpointRestoreFullHealth");
             if(plan.Trigger?.Target is {} targetScene)
                 exact.Text+="\n"+EditorLocalization.Format("GameObjectPortalExact",targetScene.Name,targetScene.File);
             if(plan.Platform is {OneWay:false} route)
@@ -360,6 +363,7 @@ public partial class MainWindow
             height.Text=c.Dimensions.Height.ToString("G",CultureInfo.InvariantCulture);
             playerFields.IsVisible=c.Role==GameObjectRole.Player;
             platformFields.IsVisible=c.Role==GameObjectRole.MovingPlatform;
+            preserveHealth.IsVisible=c.Role==GameObjectRole.Checkpoint;
             amountField.IsVisible=c.Role is GameObjectRole.Damage or GameObjectRole.Heal;
             portalFields.IsVisible=c.Role==GameObjectRole.Portal;
             bool independent=c.Role==GameObjectRole.IndependentZone;
@@ -448,6 +452,7 @@ public partial class MainWindow
         };
         movement.SelectionChanged+=(_,_)=>Review();
         destination.SelectionChanged+=(_,_)=>Review();
+        preserveHealth.IsCheckedChanged+=(_,_)=>Review();
         foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds,amount})
             field.TextChanged+=(_,_)=>Review();
         apply.Click+=(_,_)=>{if(Read() is {} plan)dialog.Close(plan);else Review();};
@@ -456,7 +461,7 @@ public partial class MainWindow
         var artRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={art}};
         Grid.SetColumn(openArt,1);artRow.Children.Add(openArt);
         artField=Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}});
-        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,amountField,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
+        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,amountField,preserveHealth,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
             Child=new Grid{Children={image,zonePreview}}},artField,Field(T("GameObjectName"),name),
             Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
             exact,guidance}};

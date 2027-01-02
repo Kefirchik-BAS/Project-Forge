@@ -99,7 +99,13 @@ public partial class MainWindow
         var healDialog=await Open(GameObjectRole.Heal,"Heal",210);
         Find<TextBox>(healDialog,"GameObjectTriggerAmount").Text="20";
         var healed=await Create(healDialog,"Heal");
-        var checkpoint=await Create(await Open(GameObjectRole.Checkpoint,"Checkpoint",320),"Checkpoint");
+        var checkpointDialog=await Open(GameObjectRole.Checkpoint,"Checkpoint",320);
+        var preserve=Find<CheckBox>(checkpointDialog,"GameObjectCheckpointHealth");
+        await Until(()=>preserve.IsEffectivelyVisible&&preserve.IsChecked==false,"Checkpoint health control missing or not legacy default.");
+        preserve.IsChecked=true;
+        await Task.Delay(150);
+        CaptureTestWindow(checkpointDialog,"checkpoint-health");
+        var checkpoint=await Create(checkpointDialog,"Checkpoint");
         var danger=await Create(await Open(GameObjectRole.Defeat,"Defeat",430,200),"Defeat");
         var beforePortal=_currentScene!;
         var beforeImages=Images();
@@ -135,7 +141,7 @@ public partial class MainWindow
         var authored=_currentScene!;
         if(SceneBox2D.Read(damaged) is not {IsTrigger:true,TriggerAction:4,TriggerAmount:37}||
             SceneBox2D.Read(healed) is not {IsTrigger:true,TriggerAction:5,TriggerAmount:20}||
-            SceneBox2D.Read(checkpoint) is not {IsTrigger:true,TriggerAction:6}||
+            SceneBox2D.Read(checkpoint) is not {IsTrigger:true,TriggerAction:6,PreserveCheckpointHealth:true}||
             SceneBox2D.Read(danger) is not {IsTrigger:true,TriggerAction:2}||
             SceneBox2D.Read(portal) is not {IsTrigger:true,TriggerAction:7} box||box.TargetScene!=second.SceneId)
             throw new Exception("Wizard zones did not author exact native trigger components.");
@@ -149,12 +155,24 @@ public partial class MainWindow
             world.SetPaused(true);world.SetPreviewFocus(true);
             world.SetMovementKey(3,true);for(int i=0;i<161;i++)world.Step();world.SetMovementKey(3,false);
             world.SetMovementKey(2,true);for(int i=0;i<115&&!world.GameEnded;i++)world.Step();world.SetMovementKey(2,false);
-            if(!world.GameLost||world.RetryCheckpoint?.Zone!=checkpoint.Id)throw new Exception("Defeat did not preserve the authored retry checkpoint.");
+            if(!world.GameLost||world.RetryCheckpoint is not {Health:83} saved||saved.Zone!=checkpoint.Id)
+                throw new Exception("Defeat did not preserve the authored retry checkpoint and health.");
+            var disk=GameCheckpointPersistence.Capture(project.ProjectId,authored.SceneId,saved);
+            var decoded=ProjectForge.Gameplay.CheckpointSaveCodec.Decode(
+                ProjectForge.Gameplay.CheckpointSaveCodec.Encode(disk,project.ProjectId),project.ProjectId);
+            var (_,restored)=GameCheckpointPersistence.Restore(project.ProjectId,[authored],decoded);
+            using var retry=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored);
+            if(retry.PlayerHealth!=83||retry.CaptureCheckpoint()?.Health!=83)
+                throw new Exception("Checkpoint load did not restore captured health.");
+            using var legacy=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored with{Health=null});
+            if(legacy.PlayerHealth!=100||legacy.CaptureCheckpoint()?.Health is not null)
+                throw new Exception("Legacy checkpoint must retain full health.");
         }
         if(!await SaveCurrentAsync())throw new Exception("Authored gameplay zone save failed.");
         var reloaded=await _projectService.LoadSceneAsync(project,Path.GetFileName(authored.SceneFilePath));
         if(SceneBox2D.Read(reloaded.Entities.Single(e=>e.Id==portal.Id))?.TargetScene!=second.SceneId||
-            SceneBox2D.Read(reloaded.Entities.Single(e=>e.Id==damaged.Id))?.TriggerAmount!=37)
+            SceneBox2D.Read(reloaded.Entities.Single(e=>e.Id==damaged.Id))?.TriggerAmount!=37||
+            SceneBox2D.Read(reloaded.Entities.Single(e=>e.Id==checkpoint.Id))?.PreserveCheckpointHealth!=true)
             throw new Exception("Authored gameplay zone save round trip changed its values.");
         var route=await _projectService.ReadSceneConnectionsAsync(_currentProject!,_currentScene!);
         if(!route.Links.Any(link=>link.ReferenceId==portal.Id&&link.TargetId==second.SceneId&&!link.Invalid&&!link.Disabled))

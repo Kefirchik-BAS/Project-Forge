@@ -11,7 +11,7 @@ internal sealed partial class EngineRuntimeService
     private readonly Dictionary<Guid,SceneTriggerZone2D> _separateTriggerZones=new();
     private readonly HashSet<Guid> _triggerZoneOnlyEntities=new();
     private sealed record RuntimeTriggerZone(Guid Id,CollisionIndex Index,int Action,int Amount,Guid? TargetScene,
-        SceneTriggerZone2D? Separate=null,ForgeTransform2D? Pose=null);
+        SceneTriggerZone2D? Separate=null,ForgeTransform2D? Pose=null,bool PreserveHealth=false);
     private RuntimeTriggerZone[] _triggerZones=[];
 
     private readonly HashSet<Guid> _insideTriggers = new();
@@ -82,7 +82,7 @@ internal sealed partial class EngineRuntimeService
             .Where(pair => pair.Key != player && !_separateTriggerZones.ContainsKey(pair.Key) &&
                 (shape.IsTrigger || pair.Value.Shape.IsTrigger) && shape.CanCollide(pair.Value.Shape))
             .Select(pair=>new RuntimeTriggerZone(pair.Key,new CollisionIndex(pair.Value.Parts),
-                pair.Value.Shape.TriggerAction,pair.Value.Shape.TriggerAmount,pair.Value.Shape.TargetScene))
+                pair.Value.Shape.TriggerAction,pair.Value.Shape.TriggerAmount,pair.Value.Shape.TargetScene,PreserveHealth:pair.Value.Shape.PreserveCheckpointHealth))
             .Concat(_separateTriggerZones.Where(pair=>pair.Key!=player&&shape.CanCollide(pair.Value.SensorShape()))
                 .Select(pair=>
                 {
@@ -146,7 +146,7 @@ internal sealed partial class EngineRuntimeService
                         PlayerHealth = Math.Min(100, PlayerHealth + zone.Amount);
                     break;
                 case 6:
-                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone());
+                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), zone.PreserveHealth ? PlayerHealth : null);
                     CheckpointRevision++;
                     break;
                 case 7:

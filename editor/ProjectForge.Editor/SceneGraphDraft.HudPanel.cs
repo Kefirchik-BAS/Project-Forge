@@ -6,7 +6,9 @@ namespace ProjectForge.Editor;
 /// <summary>A group of existing HUD elements controlled by a private, scene-local open state.</summary>
 internal sealed record HudPanelSettings(Guid[] Elements,string? ToggleKey,Guid? OpenButton,Guid? CloseButton,bool InitiallyVisible)
 {
-    internal const int MaximumElements=16;
+    // Eight inventory stacks each use an icon, counter and selector, plus detail/Use/Close.
+    // One visibility dispatch executes only one 27-element branch, not both branches.
+    internal const int MaximumElements=3*InventorySlotsSettings.MaximumSlots+3;
     internal bool IsValid=>Elements is {Length:>=2 and <=MaximumElements}&&Elements.All(id=>id!=Guid.Empty)&&
         Elements.Distinct().Count()==Elements.Length&&
         (ToggleKey is not null||OpenButton.HasValue&&CloseButton.HasValue)&&

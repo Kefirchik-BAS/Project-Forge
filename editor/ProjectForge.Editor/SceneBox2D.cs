@@ -10,7 +10,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     double Density = 1, double Friction = 0.4, double Bounce = 0, double Gravity = 1, bool FixedRotation = false,
     bool Platformer = false, double JumpSpeed = 6,
     double TravelX = 0, double TravelY = 0, double TravelSeconds = 2, bool OneWay = false, int TriggerAction = 0, int TriggerAmount = 25, Guid? TargetScene = null,
-    double LinearDamping = 0, double AngularDamping = 0, double InitialVelocityX = 0, double InitialVelocityY = 0, double InitialAngularVelocity = 0)
+    double LinearDamping = 0, double AngularDamping = 0, double InitialVelocityX = 0, double InitialVelocityY = 0, double InitialAngularVelocity = 0, bool PreserveCheckpointHealth = false)
 {
     internal bool HasMotionSettings => LinearDamping != 0 || AngularDamping != 0 || InitialVelocityX != 0 || InitialVelocityY != 0 || InitialAngularVelocity != 0;
     internal bool Moving => TravelX != 0 || TravelY != 0;
@@ -22,7 +22,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
     {
         var c = entity.Components.FirstOrDefault(x => x.TypeId == TypeId);
         if (c is null) return null;
-        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion is 12 or 14 ? 2 : c.SchemaVersion is 11 or 13 ? 1 : c.SchemaVersion == 9 ? 3 : c.SchemaVersion == 4 ? 1 : c.SchemaVersion == 15 ? 12 : c.SchemaVersion == 8 ? 7 : c.SchemaVersion == 7 ? 5 : c.SchemaVersion == 6 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
+        if (c.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12 or 13 or 14 or 15 or 16) || c.Data.Count != (c.Data.ContainsKey("mask") ? 3 : 2) + (c.SchemaVersion >= 2 ? 4 : 0) + (c.SchemaVersion is 12 or 14 or 16 ? 2 : c.SchemaVersion is 11 or 13 ? 1 : c.SchemaVersion == 9 ? 3 : c.SchemaVersion == 4 ? 1 : c.SchemaVersion == 15 ? 12 : c.SchemaVersion == 8 ? 7 : c.SchemaVersion == 7 ? 5 : c.SchemaVersion == 6 ? 4 : 0) || !c.Data.TryGetValue("width", out var w) ||
             !c.Data.TryGetValue("height", out var h)) throw new InvalidDataException("Invalid 2D box component.");
         var mask = c.Data.TryGetValue("mask", out var value) ? value switch
         {
@@ -71,10 +71,10 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
                 return number;
             throw new InvalidDataException($"Invalid physics property: {key}");
         }
-        if (c.SchemaVersion is 11 or 12 or 13 or 14)
+        if (c.SchemaVersion is 11 or 12 or 13 or 14 or 16)
         {
             if (!c.Data.TryGetValue("action", out var action)) throw new InvalidDataException("Missing trigger action.");
-            int mode = c.SchemaVersion switch { 11 => Integer(action, 1, 3), 12 => Integer(action, 4, 5), 13 => Integer(action, 6, 6), _ => Integer(action, 7, 7) };
+            int mode = c.SchemaVersion switch { 11 => Integer(action, 1, 3), 12 => Integer(action, 4, 5), 13 or 16 => Integer(action, 6, 6), _ => Integer(action, 7, 7) };
             int amount = c.SchemaVersion == 12
                 ? c.Data.TryGetValue("amount", out var points) ? Integer(points, 1, 100) : throw new InvalidDataException("Missing health amount.")
                 : 25;
@@ -92,7 +92,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
                 target = id;
             }
             return new SceneBox2D(Dimension(w), Dimension(h), mask, Offset(x), Offset(y),
-                Integer(layer, 1, 8), Integer(filter, 0, 255), IsTrigger: true, TriggerAction: mode, TriggerAmount: amount, TargetScene: target);
+                Integer(layer, 1, 8), Integer(filter, 0, 255), IsTrigger: true, TriggerAction: mode, TriggerAmount: amount, TargetScene: target, PreserveCheckpointHealth: c.SchemaVersion == 16 && ReadFlag("preserve_health"));
         }
         if (c.SchemaVersion == 10)
         {
@@ -184,6 +184,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
         {
             if(b.IsTrigger&&entity.Components.Any(c=>c.TypeId==SceneTriggerZone2D.TypeId))
                 throw new InvalidDataException(EditorLocalization.Get("TriggerZoneConflict"));
+            if (b.PreserveCheckpointHealth && (!b.IsTrigger || b.TriggerAction != 6)) throw new InvalidDataException("Preserved health requires a checkpoint.");
             bool variable = b.Mask != null && b.Mask.Length != Side * Side;
             if (b.HasMotionSettings && !b.Dynamic) throw new InvalidDataException("Motion settings require a dynamic body.");
             if (b.Dynamic && b.IsTrigger) throw new InvalidDataException("A dynamic collider cannot be a trigger.");
@@ -193,7 +194,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
             bool extended = b.OneWay || b.Moving || b.Dynamic || b.IsTrigger || variable || b.OffsetX != 0 || b.OffsetY != 0 || b.Layer != 1 || b.CollidesWith != 255;
             var component = new ForgeSceneComponent
             {
-                TypeId = TypeId, SchemaVersion = b.IsTrigger && b.TriggerAction != 0 ? (b.TriggerAction == 7 ? 14 : b.TriggerAction == 6 ? 13 : b.TriggerAction >= 4 ? 12 : 11) : b.OneWay ? 10 : b.Moving ? 9 : b.Dynamic ? (b.HasMotionSettings ? 15 : 8) : b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
+                TypeId = TypeId, SchemaVersion = b.IsTrigger && b.TriggerAction != 0 ? (b.TriggerAction == 7 ? 14 : b.TriggerAction == 6 ? (b.PreserveCheckpointHealth ? 16 : 13) : b.TriggerAction >= 4 ? 12 : 11) : b.OneWay ? 10 : b.Moving ? 9 : b.Dynamic ? (b.HasMotionSettings ? 15 : 8) : b.IsTrigger ? 4 : variable ? 3 : extended ? 2 : 1,
                 Data = new() { ["width"] = Dimension(b.Width), ["height"] = Dimension(b.Height) }
             };
             if (b.Mask is string mask) component.Data["mask"] = mask;
@@ -208,6 +209,7 @@ internal readonly record struct SceneBox2D(double Width, double Height, string? 
             {
                 component.Data["action"] = Integer(b.TriggerAction, 1, 7);
                 if (b.TriggerAction is 4 or 5) component.Data["amount"] = Integer(b.TriggerAmount, 1, 100);
+                if (b.TriggerAction == 6 && b.PreserveCheckpointHealth) component.Data["preserve_health"] = true;
                 if (b.TriggerAction == 7) component.Data["target_scene"] = b.TargetScene?.ToString("D") ?? throw new InvalidDataException("Missing target scene.");
             }
             else if (b.IsTrigger) component.Data["is_trigger"] = true;
