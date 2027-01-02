@@ -16,7 +16,6 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Both palettes share the same exact node/function catalogue, category visibility and search rules.</summary>
     private PaletteChoice[] PaletteChoices(int categoryIndex, string? search)
     {
-        var query = (search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         bool Visible(string type) => !_workspace.HiddenCategories.Contains(PaletteCategory(type)) &&
             (categoryIndex <= 0 || (categoryIndex == PaletteCategories.Length - 1
                 ? _workspace.Favorites.Contains(type) : PaletteCategory(type) == categoryIndex));
@@ -24,9 +23,7 @@ internal sealed partial class GraphEditorWindow
         var custom = Visible(GraphNodeTypes.CallFunction) ? _draft.LocalFunctions().OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .Select(f => new PaletteChoice(GraphNodeTypes.CallFunction, EditorLocalization.Format("GraphNamedCall", f.Name), f))
             : Enumerable.Empty<PaletteChoice>();
-        return standard.Concat(custom).Where(item => query.All(term => ContainsPaletteTerm(item.Label, term) ||
-            ContainsPaletteTerm(item.Type, term) || (item.Function is null && ContainsPaletteTerm(GraphNodePurposeCatalog.Describe(item.Type),term)) ||
-            item.Function is { } function && FunctionMatchesTerm(function, term))).ToArray();
+        return SearchPalette(standard.Concat(custom),search);
     }
 
     /// <summary>Show real compiler flow ports in ordinary language instead of guessing execution routes.</summary>
@@ -140,16 +137,15 @@ internal sealed partial class GraphEditorWindow
             PaletteChoice[] Choices(int index,string? query)
             {
                 if (eventsOnly) return PaletteChoices(1,query);
-                var standard=index==readyCategory?[]:PaletteChoices(index,query);
+                var standard=index==readyCategory?Array.Empty<PaletteChoice>():PaletteChoices(index,null);
                 bool favorites=index==PaletteCategories.Length-1;
-                if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory&&!favorites)return standard;
-                var terms=(query??"").Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-                return standard.Concat(ready.Where(item=>(!favorites||ReadyFunctionFavorite(item.ReadyKey))&&terms.All(term=>ContainsPaletteTerm(item.Label,term)||
-                    FunctionMatchesTerm(item.Function!,term)||ContainsPaletteTerm(item.ReadyKey??"",term)||ContainsPaletteTerm(T("GraphFunctionLibraryBuiltIn"),term)))).ToArray();
+                if(index!=0&&index!=PaletteCategory(GraphNodeTypes.CallFunction)&&index!=readyCategory&&!favorites)
+                    return SearchPalette(standard,query);
+                return SearchPalette(standard.Concat(ready.Where(item=>!favorites||ReadyFunctionFavorite(item.ReadyKey))),query);
             }
             var dialog = new Window { Name = "GraphQuickAddWindow", Title = T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"), Width = 760, Height = 550,
                 MinWidth = 570, MinHeight = 380, WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T("GraphPaletteSearch"), MaxLength = 100 };
+            var search = new TextBox { Name = "GraphQuickAddSearch", PlaceholderText = T(eventsOnly?"GraphSearchEvent":"GraphSearchIntent"), MaxLength = 100 };
             var category = new ComboBox { Name = "GraphQuickAddCategory", ItemsSource = categories,
                 SelectedIndex = 0, IsEnabled=!eventsOnly, HorizontalAlignment = HorizontalAlignment.Stretch };
             var connect=new CheckBox{Name="GraphQuickAddConnect",IsVisible=offer,IsChecked=offer,Content=offer&&output is { } from?
@@ -190,6 +186,24 @@ internal sealed partial class GraphEditorWindow
                 ToolTip.SetTip(card,row.Caption+"\n"+row.Choice.Type);
                 return card;
             });
+            var resetSearch=new Button{Name="GraphQuickClearSearch",Content=T("GraphQuickClearSearch"),
+                IsVisible=false,HorizontalAlignment=HorizontalAlignment.Stretch};
+            var routeText=new TextBlock{Name="GraphQuickRoute",TextWrapping=TextWrapping.Wrap,
+                Foreground=Brush.Parse("#FFD390"),FontWeight=FontWeight.SemiBold};
+            var routeSurface=StudioSurface(routeText);
+            // Preview the actual source and old destination. Never infer a new branch or execute it.
+            string RoutePreview(PaletteChoice? selected)
+            {
+                if(selected is null||!fromCard||output is not {} origin||_draft.Find(origin.Id) is not {} source)return "";
+                string Caption(GraphNode node)
+                {
+                    var detail=CardDetails(node);
+                    return string.IsNullOrWhiteSpace(detail)?CardTitle(node):CardTitle(node)+" · "+detail;
+                }
+                string result=Caption(source)+" / "+PortLabel(origin.Port)+" "+selected.Label;
+                if(wireEdge is not null&&_draft.Find(wireEdge.ToNodeId) is {} next)result+=" → "+Caption(next);
+                return T("GraphQuickRoute")+"\n"+result;
+            }
             var count=Label("");count.Name="StudioQuickAddCount";
             var selectedTitle=new TextBlock{Name="StudioQuickAddTitle",TextWrapping=TextWrapping.Wrap,FontSize=16,FontWeight=FontWeight.SemiBold};
             var selectedRole=new TextBlock{Name="StudioQuickAddRole",MinHeight=18,FontWeight=FontWeight.SemiBold,TextWrapping=TextWrapping.Wrap};
@@ -228,7 +242,9 @@ internal sealed partial class GraphEditorWindow
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 add.IsEnabled = selected is not null && CurrentResults();
                 add.Content = selected?.Ready is not null || routed&&selected?.Function is not null
-                    ? T("GraphReadyConfigure") : T("GraphAddNode");
+                    ? T("GraphReadyConfigure") : T(fromCard?(linked?"GraphQuickInsertStep":"GraphQuickAddStep"):"GraphAddNode");
+                routeText.Text=RoutePreview(selected);
+                routeSurface.IsVisible=!string.IsNullOrEmpty(routeText.Text);
                 favorite.IsEnabled=CurrentResults()&&CanFavorite(selected);
                 bool isFavorite=selected is not null&&IsFavorite(selected);
                 favorite.Content=T(isFavorite?"StudioQuickFavoriteRemove":"StudioQuickFavoriteAdd");
@@ -246,18 +262,20 @@ internal sealed partial class GraphEditorWindow
                 }
                 // Keep detail surfaces measured during empty-result searches; the next selection must not inherit a collapsed height.
                 details.Text = selected is null ? "—" : selected.Function is { } function
-                    ? selected.Label + (selected.Ready is null?" · " + function.Id.ToString("D"):" · "+T("GraphFunctionLibraryBuiltIn")) + "\n" + (function.Description ?? "")
-                    : GraphNodePurposeCatalog.Describe(selected.Type)+"\n"+FlowPurpose(selected.Type)+"\n"+selected.Label + " · " + selected.Type;
+                    ? function.Description??selected.Label
+                    : GraphNodePurposeCatalog.Describe(selected.Type);
+                ToolTip.SetTip(details,selected is null?null:selected.Function?.Id.ToString("D")??selected.Type);
                 selectedRole.InvalidateMeasure();details.InvalidateMeasure();
             }
             void Rebuild()
             {
-                var prior = (list.SelectedItem as QuickPaletteRow)?.Choice;
+                var prior = shownQuery==(search.Text??"") ? (list.SelectedItem as QuickPaletteRow)?.Choice : null;
                 shownQuery = search.Text ?? ""; shownCategory = category.SelectedIndex;shownRole=roleFilter.SelectedIndex;shownConnect=connect.IsChecked==true;
                 var rows = Choices(shownCategory, shownQuery).Where(item=>!shownConnect||Connectable(item))
                     .Where(item=>shownRole<=0 || shownRole<=roles.Length&&StudioCardRole(item.Type,GraphNodeTypes.Ports(item.Type).Any(p=>p.Id=="false"))==roles[shownRole-1])
                     .Select(item => new QuickPaletteRow(item,
                     (item.Ready is not null?T("GraphFunctionLibraryBuiltIn"):T(PaletteCategories[PaletteCategory(item.Type)])) + " · " + item.Label)).ToArray();
+                resetSearch.IsVisible=rows.Length==0&&(shownQuery.Length>0||shownCategory>0||shownRole>0);
                 list.ItemsSource = rows;
                 count.Text=EditorLocalization.Format("StudioQuickAddCount",rows.Length);
                 list.SelectedIndex = rows.Length == 0 ? -1 : Math.Max(0, Array.FindIndex(rows,
@@ -292,6 +310,12 @@ internal sealed partial class GraphEditorWindow
                 }
                 catch(Exception error){favoriteStatus.Text=error.Message;}
             };
+            resetSearch.Click+=(_,_)=>{
+                category.SelectedIndex=0;
+                roleFilter.SelectedIndex=0;
+                search.Text="";
+                search.Focus();
+            };
             add.Click += (_, _) => Confirm();
             cancel.Click += (_, _) => dialog.Close(null);
             dialog.KeyDown += (_, e) =>
@@ -312,17 +336,18 @@ internal sealed partial class GraphEditorWindow
             var body=new Grid{Margin=new Thickness(12),ColumnDefinitions=new("290,6,*"),RowDefinitions=new("*,Auto"),ColumnSpacing=5,RowSpacing=8};
             body.ColumnDefinitions[0].MinWidth=185;body.ColumnDefinitions[2].MinWidth=240;
             StudioDialog.Divider(body,1,0,"StudioQuickAddDivider");
-            var left=new Grid{RowDefinitions=new("Auto,Auto,*,Auto"),RowSpacing=6};
+            var left=new Grid{RowDefinitions=new("Auto,Auto,*,Auto,Auto"),RowSpacing=6};
             left.Children.Add(search);var filters=new StackPanel{Spacing=4,Children={category,roleFilter}};
             Grid.SetRow(filters,1);left.Children.Add(filters);
             Grid.SetRow(list,2);left.Children.Add(list);Grid.SetRow(count,3);left.Children.Add(count);
+            Grid.SetRow(resetSearch,4);left.Children.Add(resetSearch);
             body.Children.Add(StudioDialog.Section(T(eventsOnly?"GraphStructureNewEvent":"GraphQuickAddTitle"),left));
             var right=new Grid{RowDefinitions=new("Auto,*"),RowSpacing=6};
             right.Children.Add(StudioSurface(new StackPanel{Spacing=5,Children={selectedTitle,selectedRole,favorite,favoriteStatus}}));
-            connect.Content=new TextBlock{Text=connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
+            connect.Content=new TextBlock{Text=fromCard?T(linked?"GraphQuickInsertLinked":"GraphQuickConnectFree"):connect.Content?.ToString(),TextWrapping=TextWrapping.Wrap};
             var connectSurface=StudioSurface(connect);connectSurface.IsVisible=offer;
             var scroll=new ScrollViewer{HorizontalScrollBarVisibility=Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
-                Content=new StackPanel{Spacing=6,Children={connectSurface,portPreview,StudioSurface(details)}}};
+                Content=new StackPanel{Spacing=6,Children={routeSurface,connectSurface,StudioSurface(details),portPreview}}};
             Grid.SetRow(scroll,1);right.Children.Add(scroll);Grid.SetColumn(right,2);body.Children.Add(right);
             var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={disconnect,cancel,add}};
             Grid.SetRow(actions,1);Grid.SetColumnSpan(actions,3);body.Children.Add(actions);
