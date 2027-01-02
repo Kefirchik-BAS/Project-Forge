@@ -76,7 +76,7 @@ internal sealed partial class SceneGraphDraft
         row+=260;Guid enough=MathOp(GraphNodeTypes.BranchIntGe,points,0,2),zero=MathOp(GraphNodeTypes.SetInt,points,0,3),
             store=Store(s.PointsKey,points,4);
         Chain(prior,enough);Link(enough,"true",store);Link(enough,"false",zero);Chain(zero,store,
-            Caption(ProgressionAuthoring.L("Развитие персонажа","Character progression"),5),ret);
+            Caption(s.PanelTitle,5),ret);
         row+=260;Guid start=next.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.Start).Id;
         Guid continuation=next.Document.Connections.Single(e=>e.FromNodeId==start&&e.FromPortId=="out").ToNodeId;
         Chain(start,Call(2),continuation);row+=260;
@@ -90,14 +90,30 @@ internal sealed partial class SceneGraphDraft
         }
         for(int i=0;i<s.Attributes.Length;i++)
         {
-            var a=s.Attributes[i];Guid click=Node(GraphNodeTypes.UiClick,0,id:plan.Upgrade[i]),
-                check=Shared(GraphNodeTypes.BranchSessionInt,s.PointsKey,"ge",a.Cost,2),
-                limit=Shared(GraphNodeTypes.BranchSessionInt,a.Key,"lt",a.Maximum,3),valid=Shared(GraphNodeTypes.BranchSessionInt,a.Key,"ge",0,4),
-                buy=Shared(GraphNodeTypes.CommandSessionInt,a.Key,"add",1,5),reject=Node(GraphNodeTypes.Message,5,
-                    ProgressionAuthoring.L("Недостаточно очков или достигнут предел.","Not enough points or rank cap reached."));
-            Chain(click,Call(1),check);Link(check,"false",reject);Link(check,"true",limit);
+            var a=s.Attributes[i];Guid click=Node(GraphNodeTypes.UiClick,0,id:plan.Upgrade[i]);
+            Guid gatePrior=Call(1);Chain(click,gatePrior);
+            string port="out";int column=2;
+            void Require(string key,int threshold,string reason)
+            {
+                Guid gate=Shared(GraphNodeTypes.BranchSessionInt,key,"ge",threshold,column);
+                Link(gatePrior,port,gate);
+                // Keep the rejection off the successful path in the visual graph.
+                row+=140;Guid rejection=Node(GraphNodeTypes.Message,column,reason);row-=140;
+                Link(gate,"false",rejection);Chain(rejection,end);
+                gatePrior=gate;port="true";column++;
+            }
+            if(a.MinimumLevel>0)Require(s.LevelKey,a.MinimumLevel,s.LevelRequirement(a)!);
+            if(a.RequiredRankKey is {} requiredKey)Require(requiredKey,a.RequiredRank,s.RankRequirement(a)!);
+            Guid check=Shared(GraphNodeTypes.BranchSessionInt,s.PointsKey,"ge",a.Cost,column),
+                limit=Shared(GraphNodeTypes.BranchSessionInt,a.Key,"lt",a.Maximum,column+1),
+                valid=Shared(GraphNodeTypes.BranchSessionInt,a.Key,"ge",0,column+2),
+                buy=Shared(GraphNodeTypes.CommandSessionInt,a.Key,"add",1,column+3);
+            // Both the optional prerequisites and existing exact balance/rank checks must pass before any write.
+            row+=140;Guid reject=Node(GraphNodeTypes.Message,column+2,
+                ProgressionAuthoring.L("Недостаточно очков или достигнут предел.","Not enough points or rank cap reached."));row-=140;
+            Link(gatePrior,port,check);Link(check,"false",reject);Link(check,"true",limit);
             Link(limit,"false",reject);Link(limit,"true",valid);Link(valid,"false",reject);Link(valid,"true",buy);
-            Chain(buy,Call(6),end);Chain(reject,end);row+=260;
+            Chain(buy,Call(column+4),end);Chain(reject,end);row+=a.HasPrerequisite?400:260;
         }
         _=next.Compile();Change(next.Document);return entry;
     }

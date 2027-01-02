@@ -168,6 +168,7 @@ jobs:
             out/editor-views/inventory-shared-effect.png
             out/editor-views/crafting-item-library.png
             out/editor-views/object-dialogue-authoring.png
+            out/editor-views/object-dialogue-editing.png
             out/editor-views/project-item-library.png
             out/editor-views/merchant-authoring.png
             out/editor-views/loot-authoring.png

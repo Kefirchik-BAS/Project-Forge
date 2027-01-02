@@ -4,10 +4,14 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One persistent, bounded character attribute represented by an ordinary shared game value.</summary>
-internal sealed record ProgressionAttribute(string Name,string Key,int Cost,int Maximum)
+internal sealed record ProgressionAttribute(string Name,string Key,int Cost,int Maximum,
+    int MinimumLevel=0,string? RequiredRankKey=null,int RequiredRank=0)
 {
     internal bool Valid=>Name is {Length:>0 and <=32}&&Name==Name.Trim()&&!Name.Any(char.IsControl)&&
-        CollectibleScriptSettings.IsCounterKey(Key)&&Cost is >=1 and <=50&&Maximum is >=1 and <=50;
+        CollectibleScriptSettings.IsCounterKey(Key)&&Cost is >=1 and <=50&&Maximum is >=1 and <=50&&
+        MinimumLevel is >=0 and <=100&&(RequiredRankKey is null?RequiredRank==0:
+            CollectibleScriptSettings.IsCounterKey(RequiredRankKey)&&RequiredRank is >=1 and <=50);
+    internal bool HasPrerequisite=>MinimumLevel>0||RequiredRankKey is not null;
 }
 internal sealed record ProgressionSettings(string ExperienceKey,string LevelKey,string PointsKey,int XpPerLevel,int MaxLevel,int PointsPerLevel,
     string ToggleKey,ProgressionAttribute[] Attributes)
@@ -18,7 +22,18 @@ internal sealed record ProgressionSettings(string ExperienceKey,string LevelKey,
         CollectibleScriptSettings.IsCounterKey(PointsKey)&&XpPerLevel is >=1 and <=1_000_000&&MaxLevel is >=2 and <=100&&PointsPerLevel is >=1 and <=10&&
         GraphInputKeys.IsSupported(ToggleKey)&&Attributes is {Length:>=1 and <=MaximumAttributes}&&Attributes.All(a=>a is {Valid:true})&&
         Attributes.Select(a=>a.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==Attributes.Length&&
-        Outputs.Append(ExperienceKey).Distinct(StringComparer.Ordinal).Count()==Attributes.Length+3;
+        Outputs.Append(ExperienceKey).Distinct(StringComparer.Ordinal).Count()==Attributes.Length+3&&
+        Attributes.Select((a,i)=>a.MinimumLevel<=MaxLevel&&(a.RequiredRankKey is null||
+            Attributes.Take(i).Any(prior=>prior.Key==a.RequiredRankKey&&a.RequiredRank<=prior.Maximum))).All(valid=>valid);
+    internal string? LevelRequirement(ProgressionAttribute attribute)=>attribute.MinimumLevel==0?null:
+        ProgressionAuthoring.L("Требуется уровень ≥ ","Requires level ≥ ")+attribute.MinimumLevel;
+    internal string? RankRequirement(ProgressionAttribute attribute)=>attribute.RequiredRankKey is null?null:
+        ProgressionAuthoring.L("Требуется ранг «","Requires rank “")+
+        Attributes.Single(prior=>prior.Key==attribute.RequiredRankKey).Name+
+        ProgressionAuthoring.L("» ≥ ","” ≥ ")+attribute.RequiredRank;
+    internal string PanelTitle=>Attributes.Any(a=>a.HasPrerequisite)?
+        ProgressionAuthoring.L("Развитие · * — условия","Progression · * = requirements"):
+        ProgressionAuthoring.L("Развитие персонажа","Character progression");
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? graph,ProjectSharedKeyReport report)
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ScenePrimitives3D.Read(scene).Length!=0||
@@ -67,7 +82,7 @@ internal static class ProgressionAuthoring
             Anchor=HudAnchor.Center,OffsetX=0,OffsetY=y,Width=420,Height=34,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
         HudButton Button(string text,double x,double y,double width)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
             Width=width,Height=38,FontSize=16,Color="#FFFFFF",Background="#354457",Screen=Screen,HiddenAtStart=true};
-        var status=Text(L("Развитие персонажа","Character progression"),null,-168);
+        var status=Text(settings.PanelTitle,null,-168);
         var xp=Text(L("Опыт: ","XP: "),settings.ExperienceKey,-124);var level=Text(L("Уровень: ","Level: "),settings.LevelKey,-88);
         var points=Text(L("Очки навыков: ","Skill points: "),settings.PointsKey,-52);
         // Preserve the original two-rank panel. Larger sets use two columns of rank/upgrade
@@ -81,7 +96,9 @@ internal static class ProgressionAuthoring
         }
         var ranks=settings.Attributes.Select((a,i)=>Text(a.Name+": ",a.Key,Place(i).Y) with
             {OffsetX=Place(i).X-(grid?102:130),Width=grid?232:240,FontSize=grid?16:18}).ToArray();
-        var upgrades=settings.Attributes.Select((a,i)=>Button(L("Улучшить · ","Upgrade · ")+a.Cost,
+        // An asterisk flags conditions without crowding the old button geometry. The attempted upgrade
+        // reports the exact unmet condition using the game's ordinary message, before any rank write.
+        var upgrades=settings.Attributes.Select((a,i)=>Button((a.HasPrerequisite?L("Улучшить* · ","Upgrade* · "):L("Улучшить · ","Upgrade · "))+a.Cost,
             Place(i).X+(grid?114:130),Place(i).Y,grid?180:220)).ToArray();
         var close=Button(L("Закрыть","Close"),0,grid?205:130,220);
         var next=hud with{Texts=hud.Texts.Concat([status,xp,level,points,..ranks]).ToArray(),Buttons=hud.Buttons.Concat([..upgrades,close]).ToArray()};

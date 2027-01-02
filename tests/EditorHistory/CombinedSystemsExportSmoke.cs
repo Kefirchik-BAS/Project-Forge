@@ -52,7 +52,7 @@ public partial class MainWindow
         }
         VerifyExpandedProgression(scene,source);
         var progressionSettings=new ProgressionSettings(xpKey,levelKey,pointsKey,100,20,1,"P",
-            [new("Мастерство",masteryKey,1,10),new("Выносливость",enduranceKey,1,10)]);
+            [new("Мастерство",masteryKey,1,10),new("Выносливость",enduranceKey,1,10,3,masteryKey,1)]);
         // Start from the actual central window and publish the real progression wizard.
         await _projectService.SaveSceneAsync(project,scene);
         await ShowProjectAsync(project);scene=_currentScene!;
@@ -81,7 +81,12 @@ public partial class MainWindow
             "Inactive rank fields visible.");
         Find<TextBox>(progressionWindow,"ProgressionName0").Text=progressionSettings.Attributes[0].Name;
         Find<TextBox>(progressionWindow,"ProgressionName1").Text=progressionSettings.Attributes[1].Name;
+        Find<TextBox>(progressionWindow,"ProgressionMinLevel1").Text="3";
+        Find<ComboBox>(progressionWindow,"ProgressionRequiredRank1").SelectedIndex=1;
+        Find<TextBox>(progressionWindow,"ProgressionRankThreshold1").Text="11";
         var createProgression=Find<Button>(progressionWindow,"ProgressionCreate");
+        await Until(()=>!createProgression.IsEnabled,"Impossible rank prerequisite accepted.");
+        Find<TextBox>(progressionWindow,"ProgressionRankThreshold1").Text="1";
         await Until(()=>createProgression.IsEnabled,"Progression settings not accepted.");
         progressionWindow.UpdateLayout();await Task.Delay(150);CaptureTestWindow(progressionWindow,"combined-progression-authoring");
         createProgression.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -356,6 +361,8 @@ public partial class MainWindow
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.P});
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.P});
             await Until(()=>Key(pointsKey)==2&&Hud(progression.Upgrade[0]) is not null,"Combined XP didn't generate points and panel.");
+            await Click(progression.Upgrade[1]);
+            if(Key(enduranceKey)!=0||Key(pointsKey)!=2)throw new Exception("Rank prerequisite spent points before mastery.");
             await Click(progression.Upgrade[0]);
             await Until(()=>Key(masteryKey)==1&&Key(pointsKey)==1,"Combined first attribute upgrade failed.");
             await Click(progression.Upgrade[1]);
@@ -408,6 +415,7 @@ public partial class MainWindow
         foreach(int count in new[]{1,3,4,5,6})
         {
             var attributes=Enumerable.Range(0,count).Select(i=>new ProgressionAttribute("Rank "+i,"Test.Progress.Rank"+i,i+1,1)).ToArray();
+            if(count==6)attributes[^1]=attributes[^1] with{MinimumLevel=9,RequiredRankKey=attributes[0].Key,RequiredRank=1};
             var settings=new ProgressionSettings("Test.Progress.Xp","Test.Progress.Level","Test.Progress.Points",100,20,2,"P",attributes);
             var plan=ProgressionAuthoring.Create(scene,settings);
             var hud=SceneHud.Read(plan.Scene);
@@ -424,15 +432,24 @@ public partial class MainWindow
             }
             if(count!=6)continue;
             var prepared=ProgressionAuthoring.Prepare(plan,[plan.Scene],source);
-            var state=GraphSessionState.FromValues([new(settings.ExperienceKey,800)]);
+            var state=GraphSessionState.FromValues([new(settings.ExperienceKey,700)]);
             var live=prepared.Draft.Compile().Instantiate(session:state);_=live.Start();
-            if(state.Read(settings.LevelKey)!=9||state.Read(settings.PointsKey)!=16)throw new Exception("Expanded progression initial points incorrect.");
+            if(state.Read(settings.LevelKey)!=8||state.Read(settings.PointsKey)!=14)throw new Exception("Expanded progression initial points incorrect.");
+            _=live.KeyChanged("P",true,GraphCompiler.MaxExecutionSteps);
+            var rejected=live.ClickUi(plan.Upgrade[^1],GraphCompiler.MaxExecutionSteps);
+            if(rejected.Message!=settings.LevelRequirement(attributes[^1])||state.Read(attributes[^1].Key)!=0||state.Read(settings.PointsKey)!=14)
+                throw new Exception("Level prerequisite not enforced before rank write.");
+            _=live.ClickUi(plan.Upgrade[0],GraphCompiler.MaxExecutionSteps);
+            if(!state.TryWrite(settings.ExperienceKey,800))throw new Exception("Cannot update XP.");
+            // Load the same exact graph and shared values; rank/point derivation and prerequisites must survive.
+            var reloaded=state.Clone();
+            live=prepared.Draft.Compile().Instantiate(session:reloaded);_=live.Start();
             _=live.KeyChanged("P",true,GraphCompiler.MaxExecutionSteps);_=live.ClickUi(plan.Upgrade[^1],GraphCompiler.MaxExecutionSteps);
-            if(state.Read(attributes[^1].Key)!=1||state.Read(settings.PointsKey)!=16-count)throw new Exception("Last attribute upgrade did not consume exact points.");
+            if(reloaded.Read(attributes[^1].Key)!=1||reloaded.Read(settings.PointsKey)!=15-count)throw new Exception("Last attribute upgrade did not consume exact points.");
             _=live.ClickUi(plan.Upgrade[^1],GraphCompiler.MaxExecutionSteps);
-            if(state.Read(attributes[^1].Key)!=1||state.Read(settings.PointsKey)!=16-count)throw new Exception("Attribute exceeded its cap.");
-            var restored=state.Clone();_=prepared.Draft.Compile().Instantiate(session:restored).Start();
-            if(restored.Read(settings.PointsKey)!=16-count||restored.Read(attributes[^1].Key)!=1)
+            if(reloaded.Read(attributes[^1].Key)!=1||reloaded.Read(settings.PointsKey)!=15-count)throw new Exception("Attribute exceeded its cap.");
+            var restored=reloaded.Clone();_=prepared.Draft.Compile().Instantiate(session:restored).Start();
+            if(restored.Read(settings.PointsKey)!=15-count||restored.Read(attributes[^1].Key)!=1)
                 throw new Exception("Expanded progression restore duplicated points.");
             prepared.Draft.Undo(false);
             if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Expanded progression was not one Undo.");

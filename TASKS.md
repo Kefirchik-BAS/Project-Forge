@@ -110,7 +110,10 @@
 | QUEST-REWARDS-03 | Готово · [#833](https://github.com/Kefirchik-BAS/Project-Forge/pull/833) | QUEST-OPTIONAL-02, ITEM-LIBRARY-02 | До четырёх предметов, опыта и денег или общего параметра; одновременная проверка всех вместимостей до одной выдачи |
 | PROGRESSION-SCALE-02 | Готово · [#833](https://github.com/Kefirchik-BAS/Project-Forge/pull/833) | PROGRESSION-01, QUEST-XP | От одной до шести настраиваемых характеристик, компактное меню, выбранные цены и пределы, восстановление без повторной выдачи |
 
-| GENERIC-PROXIMITY-01 | На проверке · dot/NPC-CONTACT-01 | VL-33 | Узел ветвления по расстоянию между точными активными объектами 2D; реальная позиция, границы, выбор обоих объектов |
-| NPC-CONTACT-01 | На проверке · dot/NPC-CONTACT-01 | GENERIC-PROXIMITY-01 | Настроить игровой контакт NPC из инспектора и игровых систем, обычный редактируемый граф |
+| GENERIC-PROXIMITY-01 | Готово · [#834](https://github.com/Kefirchik-BAS/Project-Forge/pull/834) | VL-33 | Узел ветвления по расстоянию между точными активными объектами 2D; реальная позиция, границы, выбор обоих объектов |
+| NPC-CONTACT-01 | Готово · [#834](https://github.com/Kefirchik-BAS/Project-Forge/pull/834) | GENERIC-PROXIMITY-01 | Настроить игровой контакт NPC из инспектора и игровых систем, обычный редактируемый граф |
+
+| PROGRESSION-PREREQ-03 | На проверке · dot/DIALOGUE-EDIT-PROGRESSION-03 | PROGRESSION-SCALE-02 | Условия улучшения по уровню и рангу предыдущей характеристики, точный отказ до покупки |
+| DIALOGUE-EDIT-04 | На проверке · dot/DIALOGUE-EDIT-PROGRESSION-03 | DIALOGUE-LIBRARY-03, UX-01 | Открыть уже созданный диалог объекта в доске, изменить тексты, переходы и действия без пересоздания UUID |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.
