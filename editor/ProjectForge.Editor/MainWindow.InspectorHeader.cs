@@ -163,6 +163,27 @@ public partial class MainWindow
                 items.Add(loot);
             }
         }
+        if(ScenePlayer.Read(scene).Id==entity.Id&&ConsumableRecipeSettings.HasPlayer(scene)&&entity.Enabled&&
+            entity.PrefabInstance is null&&!_fixedObjects.Contains(entity.Id)&&!_hiddenObjects.Contains(entity.Id)&&ScenePrimitives3D.Read(scene).Length==0)
+        {
+            var gear=new MenuItem{Name="InspectorLogicGear",Header=ProjectItems.L("Настроить экипировку…","Set up equipment…")};
+            gear.Click+=async(_,_)=>
+            {
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenPlayerGearAsync(scene,entity);
+            };
+            items.Add(gear);
+            var quest=new MenuItem{Name="InspectorLogicQuest",Header=ProjectItems.L("Создать цепочку задания…","Create quest chain…")};
+            quest.Click+=async(_,_)=>
+            {
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenProjectQuestAsync(scene,entity);
+            };
+            items.Add(quest);
+
+        }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
         Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);

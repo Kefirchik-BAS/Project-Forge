@@ -159,6 +159,8 @@ jobs:
             out/editor-views/project-item-library.png
             out/editor-views/merchant-authoring.png
             out/editor-views/loot-authoring.png
+            out/editor-views/equipment-authoring.png
+            out/editor-views/quest-chain-authoring.png
           if-no-files-found: warn
           retention-days: 7
 

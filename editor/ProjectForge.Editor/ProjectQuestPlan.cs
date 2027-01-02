@@ -1,0 +1,119 @@
+using ProjectForge.GameUI;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>One persistent state objective, an owned item threshold, or an exact future trigger entry.
+/// Item objectives never spend items. A trigger objective has no key and Required=0.</summary>
+internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItemDefinition? Item=null,Guid? TriggerId=null,bool Exact=false)
+{
+    internal bool IsValid=>Title is {Length:>0 and <=80}&&Title==Title.Trim()&&!Title.Any(char.IsControl)&&
+        (TriggerId is Guid zone?zone!=Guid.Empty&&Key is null&&Item is null&&Required==0&&!Exact:
+            GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
+                Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
+}
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount)
+{
+    internal int Pending=>Goals.Length;
+    internal int Done=>Goals.Length+1;
+    internal int Capacity=>Reward.Capacity??int.MaxValue;
+    internal string[] GoalKeys=>Goals.Select(g=>g.Key).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=2 and <=4}&&Goals.All(g=>g is {IsValid:true})&&
+        Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
+        Reward is {Valid:true}&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey&&
+        Goals.All(g=>g.Key!=StateKey&&g.Key!=Reward.QuantityKey);
+    internal static bool ConflictingGraph(GraphDocument? source,string state)=>source?.Nodes.Any(n=>
+        (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==state)==true;
+    internal bool TriggersAvailable(ForgeSceneManifest scene,GraphDocument? source)=>Goals.Where(g=>g.TriggerId.HasValue).All(g=>
+        scene.Entities.SingleOrDefault(e=>e.Id==g.TriggerId&&e.Enabled) is {} entity&&QuestTurnInSettings.CanAttach(scene,entity,source)&&
+        entity.PrefabInstance is null&&!(source?.Nodes??[]).Any(n=>
+            (n.NodeTypeId is GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)&&SceneGraphDraft.ReadId(n,"entity_id")==entity.Id));
+    /// <summary>A new explicitly named public key is allowed only after a complete census. No project file is written.</summary>
+    internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)
+    {
+        if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ConflictingGraph(source,StateKey)||
+            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||!items.Contains(Reward)||
+            Goals.Any(g=>g.Item is {} item&&!items.Contains(item))||
+            !GoalKeys.Append(Reward.QuantityKey).All(key=>report.Rows.Any(row=>row.Key==key)))return false;
+        var state=report.Rows.SingleOrDefault(r=>r.Key==StateKey);
+        return state is null||state.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
+            state.InitialValue is null or 0;
+    }
+}
+
+internal sealed record ProjectQuestPlan(ForgeSceneManifest Scene,ProjectQuestSettings Settings,Guid Caption,Guid Progress,Guid Claim)
+{
+    internal Guid[] Elements=>[Caption,Progress,Claim];
+}
+internal static class ProjectQuestAuthoring
+{
+    internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
+    internal static string L(string ru,string en)=>ProjectItems.L(ru,en);
+    internal static string Screen(string state)=>"Quest "+state;
+    internal static string Waiting=>L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward.");
+    internal static string Completed=>L("Задание завершено. Награда получена.","Quest complete. Reward received.");
+    internal static string Unknown=>L("Неизвестный этап задания. Награда заблокирована.","Unknown quest state. Reward blocked.");
+    internal static string Progress(int done,int total)=>L("Цели: ","Goals: ")+done+"/"+total;
+    internal static string GoalCaption(QuestGoal goal)=>goal.Item is {} item?goal.Title+" · "+item.Name+" × "+goal.Required:goal.Title;
+    internal static InvalidOperationException Unavailable()=>new(L("Задание недоступно: проверьте свободный ключ состояния, цели, награду и зоны.",
+        "Quest unavailable: check the unused state key, objectives, reward and zones."));
+    internal static ProjectQuestPlan Create(ForgeSceneManifest scene,ProjectQuestSettings settings)
+    {
+        if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||!settings.TriggersAvailable(scene,null))
+            throw Unavailable();
+        var hud=SceneHud.Read(scene);string screen=Screen(settings.StateKey);
+        if(SceneHud.Elements(scene).Any(e=>e.Screen==screen)||hud.Texts.Length+2>HudLayout.MaxTexts||
+            hud.Buttons.Length+1>HudLayout.MaxButtons)throw Unavailable();
+        var caption=new HudText{Id=Guid.NewGuid(),Text=GoalCaption(settings.Goals[0]),Anchor=HudAnchor.TopRight,
+            OffsetX=18,OffsetY=18,Width=420,Height=54,FontSize=18,Color="#FFFFFF",Screen=screen};
+        var progress=new HudText{Id=Guid.NewGuid(),Text=Progress(0,settings.Goals.Length),Anchor=HudAnchor.TopRight,
+            OffsetX=18,OffsetY=76,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen};
+        var claim=new HudButton{Id=Guid.NewGuid(),Text=L("Получить награду","Claim reward"),Anchor=HudAnchor.TopRight,
+            OffsetX=18,OffsetY=112,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+        var next=hud with{Texts=hud.Texts.Concat([caption,progress]).ToArray(),Buttons=hud.Buttons.Append(claim).ToArray()};
+        HudLayout.Validate(next);
+        return new(SceneHud.Write(scene,next),settings,caption.Id,progress.Id,claim.Id);
+    }
+
+    /// <summary>Compile exactly against prospective editable HUD and the current scene's real triggers.</summary>
+    internal static Prepared Prepare(ProjectQuestPlan plan,ForgeSceneManifest[] catalog,SceneGraphSource? source)
+    {
+        var scene=plan.Scene;var colliders=ProjectService.GraphColliderTargets(scene);
+        var targets=ProjectService.GraphSceneTargets(scene,catalog);var entities=ProjectService.GraphEntities(scene);
+        var buttons=ProjectService.GraphButtons(scene);var hud=ProjectService.GraphHudElements(scene);var texts=ProjectService.GraphHudTexts(scene);
+        var behaviours=ProjectService.GraphBehaviourKinds(scene);var animation=ProjectService.GraphAnimationTargets(scene);
+        var transforms=ProjectService.GraphTransformTargets(scene);var lights=ProjectService.GraphLights(scene);var emitters=ProjectService.GraphEmitters(scene);
+        var objects3D=ProjectService.GraphObjects3D(scene);var dynamic3D=ProjectService.GraphDynamicBodies3D(scene);
+        var physical3D=ProjectService.GraphPhysicalBodies3D(scene);var position3D=ProjectService.GraphPositionTargets3D(scene);
+        var draft=source is null?SceneGraphDraft.Create(scene.Name,colliders.Triggers,targets,entities,buttons,hud,animation.Animations,
+            animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
+            animation.Markers,texts,behaviours,explicitEnd:true,nativeSensors:colliders.NativeSensors):
+            new SceneGraphDraft(source.Document,colliders.Triggers,targets,entities,buttons,hud,animation.Animations,
+                animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
+                animation.Markers,texts,behaviours,nativeSensors:colliders.NativeSensors);
+        var baseline=draft.Document;Guid entry=draft.InsertProjectQuest(plan);
+        _=draft.Compile();SceneHud.ValidateBindings(scene,draft.Document);return new(draft,baseline,entry);
+    }
+
+    /// <summary>Do not publish newly generated HUD after an Undo: require progress, observations and reward route.</summary>
+    internal static void RequireActions(GraphDocument document,ProjectQuestPlan plan)
+    {
+        var settings=plan.Settings;
+        bool Executable(GraphNode n)=>document.Connections.Any(e=>e.FromNodeId==n.Id&&e.FromPortId=="out");
+        bool Watch(string key)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged&&
+            SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"change_direction")=="0"&&Executable(n));
+        bool Command(string key,string op,int amount)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
+            SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"operation")==op&&!n.Properties.ContainsKey("operand_variable_id")&&
+            n.Properties.TryGetValue("value",out var number)&&number.ValueKind==System.Text.Json.JsonValueKind.Number&&
+            number.TryGetInt32(out int actual)&&actual==amount);
+        bool Visible(bool show)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id")==plan.Claim&&
+            n.Properties.TryGetValue("visible",out var value)&&value.ValueKind==(show?System.Text.Json.JsonValueKind.True:System.Text.Json.JsonValueKind.False));
+        if(!Watch(settings.StateKey)||!settings.GoalKeys.All(Watch)||
+            !settings.Goals.Select(g=>g.TriggerId).OfType<Guid>().All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&
+                SceneGraphDraft.ReadId(n,"entity_id")==id&&Executable(n)))||
+            !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==plan.Claim&&Executable(n))||
+            !new[]{plan.Caption,plan.Progress}.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==id))||
+            !Visible(true)||!Visible(false)||!Command(settings.Reward.QuantityKey,"add",settings.RewardAmount)||
+            !Enumerable.Range(1,settings.Done).All(stage=>Command(settings.StateKey,"set",stage)))throw Unavailable();
+    }
+}

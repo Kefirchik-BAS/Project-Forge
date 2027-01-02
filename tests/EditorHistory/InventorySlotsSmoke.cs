@@ -160,6 +160,8 @@ public partial class MainWindow
         await VerifyObjectDialogueAsync(root);
         await VerifyShopAsync(root);
         await VerifyLootAsync(root);
+        await VerifyGearAsync(root);
+        await VerifyProjectQuestAsync(root);
         VerifyInventorySlotsCoreForSmoke();
         var project=await _projectService.CreateAsync(root.FullName,"Item slots inventory");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(InventoryTestMedkits,2),new(InventoryTestCoins,1)]);

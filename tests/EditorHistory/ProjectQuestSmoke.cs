@@ -1,0 +1,111 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Existing dialogue result, owned item and real zone enter drive one persistent quest with capacity-safe reward.</summary>
+    private async Task VerifyProjectQuestAsync(DirectoryInfo root)
+    {
+        const string resultKey="Quest.Talked",itemKey="Quest.Gem",rewardKey="Quest.Reward",stateKey="Quest.Progress";
+        var project=await _projectService.CreateAsync(root.FullName,"Quest chain authoring");
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(resultKey,0),new(itemKey,2),new(rewardKey,2)]);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
+        var item=new ForgeItemDefinition(Guid.NewGuid(),"Gem",itemKey,InventoryTestAsset,1,6,"none",0,0);
+        var reward=new ForgeItemDefinition(Guid.NewGuid(),"Reward",rewardKey,InventoryTestAsset,1,2,"none",0,0);
+        project=await ProjectService.UpdateItemsAsync(project,[item,reward]);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
+        var player=Entity("Player",0);
+        var zone=SceneBox2D.Write(Entity("Quest zone",100),new SceneBox2D(32,32,IsTrigger:true));
+        var checkpoint=SceneBox2D.Write(Entity("Checkpoint",240),new SceneBox2D(24,30,IsTrigger:true,TriggerAction:6));
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,zone,checkpoint]});
+        await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
+        var prior=MessageGraph("Quest prior");var saved=await ProjectService.SaveSceneGraphAsync(project,scene,prior,null);
+        var source=new SceneGraphSource(saved.Document,saved.Bytes);
+        var settings=new ProjectQuestSettings(stateKey,[new("Talk",resultKey,1,Exact:true),new("Collect",itemKey,2,item),new("Reach",null,0,TriggerId:zone.Id)],reward,1);
+        var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,prior,[scene]);
+        if(!settings.SourcesAvailable(scene,prior,report,[item,reward])||
+            (settings with{StateKey=itemKey}).IsValid||
+            (settings with{Reward=item}).IsValid||
+            (settings with{Goals=[new("Reach",null,0,TriggerId:zone.Id),new("Again",null,0,TriggerId:zone.Id)]}).IsValid)
+            throw new Exception("Quest accepted aliased state/reward or duplicate trigger.");
+        var plan=ProjectQuestAuthoring.Create(scene,settings);var prepared=ProjectQuestAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Quest was not one Undo.");
+        prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Quest redo changed identities.");
+        var compiled=prepared.Draft.Compile();
+        var unknown=GraphSessionState.FromValues([new(stateKey,99),new(rewardKey,0)]);
+        var started=compiled.Instantiate(session:unknown).Start();
+        if(unknown.Read(stateKey)!=99||unknown.Read(rewardKey)!=0||!started.Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudText==ProjectQuestAuthoring.Unknown))
+            throw new Exception("Unknown quest state was reset or accepted reward.");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
+        await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(player.Id);
+        static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Press(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        void StartQuest()=>InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==player.Id)).Single(m=>m.Name=="InspectorLogicQuest").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not open.");
+        var window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);
+        Press(Pick<Button>(window,"QuestCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Quest cancel did not finish.");
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
+            throw new Exception("Quest cancel changed source.");
+        StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not re-open.");
+        window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);
+        Pick<ComboBox>(window,"QuestGoalCount").SelectedItem=3;
+        void Select(string name,string match){var box=Pick<ComboBox>(window,name);box.SelectedItem=box.Items.Cast<object>().Single(o=>o.ToString()!.Contains(match,StringComparison.Ordinal));}
+        Pick<TextBox>(window,"QuestGoalTitle0").Text="Talk";Select("QuestGoalKey0",resultKey);Pick<ComboBox>(window,"QuestGoalCompare0").SelectedIndex=1;
+        Pick<TextBox>(window,"QuestGoalTitle1").Text="Collect";Pick<ComboBox>(window,"QuestGoalKind1").SelectedIndex=1;Select("QuestGoalItem1","Gem");Pick<TextBox>(window,"QuestGoalAmount1").Text="2";
+        Pick<TextBox>(window,"QuestGoalTitle2").Text="Reach";Pick<ComboBox>(window,"QuestGoalKind2").SelectedIndex=2;Select("QuestGoalZone2","Quest zone");
+        Select("QuestReward","Reward");
+        var apply=Pick<Button>(window,"QuestCreate");await Until(()=>apply.IsEnabled,"Quest authoring invalid.");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-chain-authoring");
+        Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Quest draft missing.");
+        var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
+            throw new Exception("Quest was saved before explicit save.");
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Quest Save Together failed.");
+        var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Quest missing.");
+        var hud=SceneHud.Read(reopened);Guid claim=hud.Buttons.Single(b=>b.Text==ProjectQuestAuthoring.L("Получить награду","Claim reward")).Id;
+        Guid caption=hud.Texts.Single(t=>t.Text=="Talk").Id;
+        string saves=Path.Combine(root.FullName,"QuestChainCheckpointSaves");var store=new ProjectForge.Gameplay.CheckpointSaveStore(saves,project.ProjectId);
+        using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
+            graph:published.Compiled,hud:hud,session:ForgeSessionDefaults.CreateSession(project)))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);
+            string Caption()=>world.Hud.Texts.Single(t=>t.Id==caption).Text;
+            if(world.SessionState.Read(stateKey)!=0||Caption()!="Talk"||world.IsHudVisible(claim)||world.QueueHudClick(claim))throw new Exception("Quest not initially active and hidden claim.");
+            world.SetMovementKey(3,true);for(int i=0;i<100;i++)world.Step();world.SetMovementKey(3,false);
+            if(world.SessionState.Read(stateKey)!=0)throw new Exception("Early zone entry incorrectly credited.");
+            world.SetMovementKey(1,true);for(int i=0;i<100;i++)world.Step();world.SetMovementKey(1,false);
+            world.SessionState.TryWrite(resultKey,1);for(int i=0;i<4;i++)world.Step();
+            if(world.SessionState.Read(stateKey)!=2||Caption()!="Reach"||world.SessionState.Read(itemKey)!=2)throw new Exception("Dialogue and owned item goals did not advance without spending.");
+            world.SetMovementKey(3,true);for(int i=0;i<180&&world.SessionState.Read(stateKey)<3;i++)world.Step();world.SetMovementKey(3,false);
+            if(world.SessionState.Read(stateKey)!=3||world.SessionState.Read(rewardKey)!=2||Caption()!=ProjectQuestAuthoring.Waiting||!world.IsHudVisible(claim))
+                throw new Exception("Quest did not preserve pending reward when full.");
+            if(!world.QueueHudClick(claim))throw new Exception("Pending reward button inaccessible.");world.Step();
+            if(world.SessionState.Read(stateKey)!=3||world.SessionState.Read(rewardKey)!=2)throw new Exception("Full reward incorrectly granted.");
+            world.SessionState.TryWrite(rewardKey,0);world.Step();
+            if(!world.QueueHudClick(claim))throw new Exception("Pending reward button disappeared.");world.Step();
+            if(world.SessionState.Read(stateKey)!=4||world.SessionState.Read(rewardKey)!=1||Caption()!=ProjectQuestAuthoring.Completed||world.IsHudVisible(claim)||world.QueueHudClick(claim))
+                throw new Exception("Reward was not granted exactly once.");
+            world.SetMovementKey(3,true);for(int i=0;i<240&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(3,false);
+            var reached=world.CaptureCheckpoint()??throw new Exception("Quest checkpoint unreachable.");
+            if(reached.Zone!=checkpoint.Id||reached.SharedState?.Read(stateKey)!=4)throw new Exception("Quest progress omitted from checkpoint.");
+            store.Save(GameCheckpointPersistence.Capture(project.ProjectId,reopened.SceneId,reached));
+        }
+        var fresh=await _projectService.OpenAsync(project.ProjectFilePath);var reload=await _projectService.LoadMainSceneAsync(fresh);
+        var restored=GameCheckpointPersistence.Restore(fresh.ProjectId,[reload],store.Load());
+        var asset=await ProjectService.LoadSceneGraphAsync(fresh,restored.Scene)??throw new Exception("Quest graph missing after reload.");
+        using var loaded=EngineRuntimeService.StartScene(directory,restored.Scene.Entities,restored.Scene.Entities.Single(e=>e.Id==player.Id),80,"WASD",restored.Checkpoint,
+            graph:asset.Compiled,hud:SceneHud.Read(restored.Scene),session:ForgeSessionDefaults.CreateSession(fresh));
+        loaded.SetPreviewFocus(true);loaded.SetPaused(true);
+        if(loaded.SessionState.Read(stateKey)!=4||loaded.SessionState.Read(rewardKey)!=1||loaded.SessionState.Read(itemKey)!=2||loaded.IsHudVisible(claim)||
+            loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=ProjectQuestAuthoring.Completed)
+            throw new Exception("Restored quest incorrectly repeated reward or lost progress.");
+    }
+}

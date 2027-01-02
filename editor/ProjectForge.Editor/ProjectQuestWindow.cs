@@ -1,0 +1,118 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+/// <summary>Create an ordered game objective chain from actual scene zones, item definitions and shared data.</summary>
+internal sealed class ProjectQuestWindow:Window
+{
+    private sealed record KeyChoice(string Key,string Label){public override string ToString()=>Label;}
+    private sealed record ItemChoice(ForgeItemDefinition Item){public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
+    private sealed record ZoneChoice(Guid Id,string Label){public override string ToString()=>Label;}
+    private sealed record Row(Border Card,TextBox Title,ComboBox Kind,ComboBox Key,ComboBox Item,ComboBox Zone,ComboBox Compare,TextBox Count,StackPanel KeyPanel,StackPanel ItemPanel,StackPanel ZonePanel,TextBlock Summary);
+    internal ProjectQuestWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items,
+        Action<ProjectQuestSettings> validate)
+    {
+        static string L(string ru,string en)=>ProjectItems.L(ru,en);
+        static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
+        static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
+        static ComboBox Pick(string name,object[] options,int index=0)=>new(){Name=name,ItemsSource=options,SelectedIndex=options.Length>index?index:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+        static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,out int value)?value:int.MinValue;
+        Title=L("Создать цепочку задания","Create quest chain");Name="ProjectQuestWindow";Width=1040;Height=740;MinWidth=740;MinHeight=520;
+        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
+            .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(r=>new KeyChoice(r.Key,r.Caption)).ToArray();
+        var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new ItemChoice(x)).ToArray();
+        var used=source?.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)
+            .Select(n=>SceneGraphDraft.ReadId(n,"entity_id")).OfType<Guid>().ToHashSet()??[];
+        var triggers=ProjectService.GraphColliderTargets(scene).Triggers;
+        var zones=scene.Entities.Where(e=>e.Enabled&&e.Id!=ScenePlayer.Read(scene).Id&&triggers.Contains(e.Id)&&!used.Contains(e.Id)&&e.PrefabInstance is null&&QuestTurnInSettings.CanAttach(scene,e,source))
+            .OrderBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase).Select(e=>new ZoneChoice(e.Id,e.Name+" · "+e.Id.ToString("N")[..8])).ToArray();
+        // Propose a fresh public key; the user may override, and the complete project census still validates it.
+        string root="Quest.Progress",fresh=root;for(int i=2;report.Rows.Any(r=>r.Key==fresh);i++)fresh=root+i;
+        var state=new TextBox{Name="QuestStateKey",Text=fresh,MaxLength=64};
+        var count=Pick("QuestGoalCount",[2,3,4],0);var reward=Pick("QuestReward",choices,Math.Max(0,choices.Length-1));
+        var rewardAmount=new TextBox{Name="QuestRewardAmount",Text="1",MaxLength=7};
+        var cards=new StackPanel{Spacing=8};var rows=new List<Row>();
+        var status=Text("");status.Name="QuestStatus";
+        var apply=new Button{Name="QuestCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var cancel=new Button{Name="QuestCancel",Content=L("Отмена","Cancel")};
+        var preview=new StackPanel{Spacing=8};var rewardPreview=Text("");rewardPreview.Name="QuestRewardPreview";
+        for(int i=0;i<4;i++)
+        {
+            string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var title=new TextBox{Name="QuestGoalTitle"+suffix,Text=L("Цель ","Objective ")+(i+1),MaxLength=80};
+            var kind=Pick("QuestGoalKind"+suffix,[L("Результат действия или диалога","Action or dialogue result"),L("Иметь предметы","Own items"),L("Войти в зону","Enter zone")],keys.Length>0?0:1);
+            var key=Pick("QuestGoalKey"+suffix,keys,Math.Min(i,Math.Max(0,keys.Length-1)));
+            var item=Pick("QuestGoalItem"+suffix,choices,Math.Min(i,Math.Max(0,choices.Length-1)));
+            var zone=Pick("QuestGoalZone"+suffix,zones,Math.Min(i,Math.Max(0,zones.Length-1)));
+            var compare=Pick("QuestGoalCompare"+suffix,[L("Не меньше","At least"),L("Равно","Equals")],0);
+            var amount=new TextBox{Name="QuestGoalAmount"+suffix,Text="1",MaxLength=11};
+            var keyPanel=Field(L("Общий результат","Shared result"),key);keyPanel.Children.Add(Field(L("Сравнение","Compare"),compare));
+            var itemPanel=Field(L("Предмет из библиотеки","Item from library"),item);var zonePanel=Field(L("Свободная зона сцены","Unused scene zone"),zone);
+            var amountPanel=Field(L("Значение / количество","Value / quantity"),amount);
+            var detail=new StackPanel{Spacing=5,Children={keyPanel,itemPanel,zonePanel,amountPanel}};
+            kind.SelectionChanged+=(_,_)=>amountPanel.IsVisible=kind.SelectedIndex!=2;
+            var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={new TextBlock{Text=L("Этап ","Stage ")+(i+1),FontWeight=FontWeight.Bold},Field(L("Название цели","Objective title"),title),Field(L("Когда выполнена","Complete when"),kind),detail}});
+            var summary=Text("");summary.Name="QuestPreview"+suffix;preview.Children.Add(StudioAssetCatalog.Surface(summary));cards.Children.Add(card);
+            rows.Add(new(card,title,kind,key,item,zone,compare,amount,keyPanel,itemPanel,zonePanel,summary));amountPanel.IsVisible=kind.SelectedIndex!=2;
+        }
+        ProjectQuestSettings? Settings()
+        {
+            if(count.SelectedItem is not int n||reward.SelectedItem is not ItemChoice selected||Number(rewardAmount)<1)return null;
+            var goals=new List<QuestGoal>();
+            foreach(var r in rows.Take(n))
+            {
+                string title=r.Title.Text?.Trim()??"";int amount=Number(r.Count);
+                if(r.Kind.SelectedIndex!=2&&amount==int.MinValue)return null;
+                switch(r.Kind.SelectedIndex)
+                {
+                    case 0 when r.Key.SelectedItem is KeyChoice k:goals.Add(new(title,k.Key,amount,Exact:r.Compare.SelectedIndex==1));break;
+                    case 1 when r.Item.SelectedItem is ItemChoice item:goals.Add(new(title,item.Item.QuantityKey,amount,item.Item));break;
+                    case 2 when r.Zone.SelectedItem is ZoneChoice zone:goals.Add(new(title,null,0,TriggerId:zone.Id));break;
+                    default:return null;
+                }
+            }
+            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),selected.Item,Number(rewardAmount));
+            return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
+        }
+        void Refresh()
+        {
+            int n=count.SelectedItem is int size?size:2;
+            for(int i=0;i<rows.Count;i++)
+            {
+                var r=rows[i];r.Card.IsVisible=i<n;preview.Children[i].IsVisible=i<n;r.KeyPanel.IsVisible=r.Kind.SelectedIndex==0;
+                r.ItemPanel.IsVisible=r.Kind.SelectedIndex==1;r.ZonePanel.IsVisible=r.Kind.SelectedIndex==2;
+                if(i>=n)continue;
+                string detail=r.Kind.SelectedIndex switch
+                {
+                    0=>r.Key.SelectedItem is KeyChoice k?k.Label+" "+(r.Compare.SelectedIndex==1?"=":"≥")+" "+r.Count.Text:L("Выберите результат","Choose result"),
+                    1=>r.Item.SelectedItem is ItemChoice item?item.Item.Name+" × "+r.Count.Text:L("Выберите предмет","Choose item"),
+                    2=>r.Zone.SelectedItem is ZoneChoice z?L("Войти в: ","Enter: ")+z.Label:L("Выберите зону","Choose zone"),
+                    _=>""
+                };
+                r.Summary.Text=(i+1)+". "+r.Title.Text+"\n"+detail;
+            }
+            rewardPreview.Text=reward.SelectedItem is ItemChoice choice?L("Награда: ","Reward: ")+choice.Item.Name+" × "+rewardAmount.Text:"";
+            var settings=Settings();apply.IsEnabled=settings is not null;
+            status.Text=settings is not null?L("Готово. Цепочка выполняется по порядку, награда один раз.","Ready. Objectives advance in order, reward once."):
+                L("Проверьте цели, неповторяющиеся зоны, отдельный ключ состояния и награду.","Review objectives, distinct zones, separate state key and reward.");
+        }
+        void Changed(object? sender,EventArgs args)=>Refresh();
+        state.TextChanged+=Changed;count.SelectionChanged+=Changed;reward.SelectionChanged+=Changed;rewardAmount.TextChanged+=Changed;
+        foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
+        apply.Click+=(_,_)=>{try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
+        cancel.Click+=(_,_)=>Close(null);
+        var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Число целей","Number of objectives"),count),cards}};
+        var right=new StackPanel{Spacing=9,Children={new TextBlock{Text=L("План задания","Quest plan"),FontWeight=FontWeight.Bold},preview,Field(L("Предмет награды","Reward item"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),rewardPreview,Field(L("Ключ сохранения прогресса","Saved progression key"),state),
+            Text(L("Предметы целей не расходуются. Выдача награды однократная; если места нет, её можно забрать позже. Вход в зону засчитывается только на соответствующем этапе. Контрольная точка сохраняет прогресс.","Objective items are not spent. Completion grants the reward once; if the inventory is full, claim it later. The checkpoint preserves the quest state."))}};
+        var content=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};content.Children.Add(new ScrollViewer{Content=left});var rightScroll=new ScrollViewer{Content=right};Grid.SetColumn(rightScroll,1);content.Children.Add(rightScroll);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
+        var layout=new Grid{Margin=new Thickness(14),RowDefinitions=new("*,Auto,Auto"),RowSpacing=8};layout.Children.Add(content);Grid.SetRow(status,1);layout.Children.Add(status);Grid.SetRow(buttons,2);layout.Children.Add(buttons);Content=layout;
+        Refresh();
+    }
+}

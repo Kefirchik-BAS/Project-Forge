@@ -211,6 +211,28 @@ internal static class VisualLogicSmoke
                 Connect(win, "out", end), Connect(keep, "out", end)
             ]
         };
+        // The random instruction is the same runtime primitive used by the loot authoring graph.
+        GraphDocument RandomGraph(int bound,bool variableOperand=false)
+        {
+            var random=variableOperand?Node(GraphNodeTypes.RandomInt,("variable_id",variable),("operand_variable_id",variable)):
+                Node(GraphNodeTypes.RandomInt,("variable_id",variable),("value",bound));
+            return blueprint with{Nodes=[start,random,end],Events=[Entry(start)],Connections=[Connect(start,"out",random),Connect(random,"out",end)]};
+        }
+        foreach(int bound in new[]{1,3,1_000_000})
+        {
+            var random=GraphCompiler.Compile(GraphJson.Parse(GraphJson.Serialize(RandomGraph(bound))));
+            for(int i=0;i<32;i++)
+            {
+                var rngInstance=random.Instantiate();rngInstance.Start();
+                int value=rngInstance.InspectVariables().Single(v=>v.Id==variable).Value;
+                if(value<0||value>=bound)throw new Exception("Random Int32 outside the exclusive upper bound.");
+            }
+        }
+        foreach(var invalid in new[]{RandomGraph(0),RandomGraph(1_000_001),RandomGraph(1,true)})
+        {
+            try{_=GraphCompiler.Compile(invalid);throw new Exception("Invalid random bounds or operand accepted.");}
+            catch(GraphDiagnosticException){}
+        }
         try { _ = GraphJson.Parse("""{"format":"forge-graph","format":"forge-graph"}"""u8); throw new Exception("Duplicate source key accepted"); }
         catch (JsonException) { }
         var graph = GraphJson.Parse(GraphJson.Serialize(blueprint));
