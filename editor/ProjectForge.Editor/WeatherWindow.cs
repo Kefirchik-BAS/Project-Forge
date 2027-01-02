@@ -19,12 +19,13 @@ internal sealed class WeatherWindow:Window
         Width=940;Height=690;MinWidth=650;MinHeight=470;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var objects=WeatherSettings.AvailableObjects(scene,source);
         var key=new TextBox{Name="WeatherKey",Text="Environment.Weather",MaxLength=64};
-        var count=new ComboBox{Name="WeatherCount",ItemsSource=new[]{2,3},SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
-        var automatic=new CheckBox{Name="WeatherAutomatic",Content=L("Автоматически по кругу","Cycle automatically"),IsChecked=true};
+        var count=new ComboBox{Name="WeatherCount",ItemsSource=Enumerable.Range(2,WeatherSettings.MaximumStates-1).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var automatic=new CheckBox{Name="WeatherAutomatic",Content=L("Автоматическое изменение","Change automatically"),IsChecked=true};
+        var random=new CheckBox{Name="WeatherRandom",Content=L("Случайный переход (без повтора)","Random change (no repeat)")};
         var seconds=new TextBox{Name="WeatherSeconds",Text="90",MaxLength=3};
         var cards=new StackPanel{Spacing=8};var rows=new List<StateRow>();
-        var names=new[]{L("Ясно","Clear"),L("Дождь","Rain"),L("Туман","Fog")};
-        for(int i=0;i<3;i++)
+        var names=new[]{L("Ясно","Clear"),L("Дождь","Rain"),L("Туман","Fog"),L("Снег","Snow"),L("Гроза","Storm"),L("Облачно","Cloudy")};
+        for(int i=0;i<WeatherSettings.MaximumStates;i++)
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var name=new TextBox{Name="WeatherName"+suffix,Text=names[i],MaxLength=40};
@@ -45,30 +46,30 @@ internal sealed class WeatherWindow:Window
             int n=count.SelectedItem is int size?size:0;
             int? duration=automatic.IsChecked==true?(int.TryParse(seconds.Text,out int value)?value:-1):null;
             return new(key.Text?.Trim()??"",rows.Take(n).Select(r=>new WeatherState(r.Name.Text?.Trim()??"",
-                objects.Where((o,index)=>r.Visuals[index].IsChecked==true).Select(o=>o.Id).ToArray())).ToArray(),duration);
+                objects.Where((o,index)=>r.Visuals[index].IsChecked==true).Select(o=>o.Id).ToArray())).ToArray(),duration,automatic.IsChecked==true&&random.IsChecked==true);
         }
         void Refresh()
         {
-            var settings=Settings();seconds.IsEnabled=automatic.IsChecked==true;
-            for(int i=0;i<3;i++)
+            var settings=Settings();seconds.IsEnabled=automatic.IsChecked==true;random.IsEnabled=automatic.IsChecked==true;
+            for(int i=0;i<WeatherSettings.MaximumStates;i++)
             {
                 rows[i].Card.IsVisible=i<settings.States.Length;
                 rows[i].Summary.Text=L("Выбрано: ","Selected: ")+rows[i].Visuals.Count(c=>c.IsChecked==true);
             }
             apply.IsEnabled=settings.SourcesAvailable(scene,source,report);
             status.Text=apply.IsEnabled?L("Готово: видимость и подпись обновятся при смене состояния. Старые частицы постепенно исчезнут.","Ready: visuals and caption update on state changes. Existing particles fade naturally."):
-                L("Нужны разные имена и наборы, 1–8 подходящих объектов в наборе, допустимый ключ и 1–600 секунд для автосмены.","Use distinct names and compositions, 1–8 eligible objects in the set, a valid key and 1–600 seconds for automatic cycling.");
+                L("Нужны разные имена и наборы, 1–16 подходящих объектов в наборах, допустимый ключ и 1–600 секунд для автосмены.","Use distinct names and compositions, 1–16 eligible objects across sets, a valid key and 1–600 seconds for automatic cycling.");
         }
-        key.TextChanged+=(_,_)=>Refresh();count.SelectionChanged+=(_,_)=>Refresh();automatic.IsCheckedChanged+=(_,_)=>Refresh();seconds.TextChanged+=(_,_)=>Refresh();
+        key.TextChanged+=(_,_)=>Refresh();count.SelectionChanged+=(_,_)=>Refresh();automatic.IsCheckedChanged+=(_,_)=>Refresh();random.IsCheckedChanged+=(_,_)=>Refresh();seconds.TextChanged+=(_,_)=>Refresh();
         foreach(var r in rows){r.Name.TextChanged+=(_,_)=>Refresh();foreach(var c in r.Visuals)c.IsCheckedChanged+=(_,_)=>Refresh();}
         apply.Click+=(_,_)=>{try{var settings=Settings();if(!settings.SourcesAvailable(scene,source,report))return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
         var settingsGrid=new Grid{ColumnDefinitions=new("2*,*"),ColumnSpacing=7};settingsGrid.Children.Add(Field(L("Общий ключ состояния","Shared state key"),key));
         var nField=Field(L("Число состояний","Number of states"),count);Grid.SetColumn(nField,1);settingsGrid.Children.Add(nField);
         var left=new StackPanel{Spacing=9,Children={Text(L("Выбирайте готовые эффекты и декоративные спрайты сцены. Например, дождь из частиц и мокрые декорации.",
-            "Choose existing effects and scenery sprites, such as a rain emitter and wet scenery.")),settingsGrid,automatic,Field(L("Длительность состояния, с","State duration, s"),seconds),
-            Text(L("Если автосмена выключена, состояния переключаются через существующий общий ключ: 0, 1 или 2. Коллизии и игровые объекты не меняются.",
-            "If cycling is off, change the existing shared key to 0, 1 or 2. Collisions and gameplay objects are unchanged.")),
+            "Choose existing effects and scenery sprites, such as a rain emitter and wet scenery.")),settingsGrid,automatic,random,Field(L("Длительность состояния, с","State duration, s"),seconds),
+            Text(L("Если автосмена выключена, состояния переключаются через существующий общий ключ: 0…число состояний − 1. При случайной автосмене выбирается любое другое состояние с равной вероятностью. Коллизии и игровые объекты не меняются.",
+            "If cycling is off, change the existing shared key to 0…state count − 1. Random changes choose any other state with equal probability. Collisions and gameplay objects are unchanged.")),
             Text(L("Подходящие объекты: ","Eligible objects: ")+objects.Length),
             Text(L("Нужны отдельные включённые декоративные спрайты или эмиттеры без физики, света, скриптов и родительских связей.","Use separate enabled decorative sprites or emitters with no physics, lights, scripts or hierarchy links."))}};
         var panels=new Grid{ColumnDefinitions=new("2*,3*"),ColumnSpacing=12};panels.Children.Add(new ScrollViewer{Content=left});

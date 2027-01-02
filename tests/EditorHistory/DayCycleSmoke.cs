@@ -7,10 +7,42 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    private static void VerifyPersistentDaySeconds(ForgeSceneManifest scene,SceneGraphSource source,DayCycleSettings settings)
+    {
+        const string seconds="Environment.DaySeconds";
+        var options=settings with{RemainingKey=seconds,Phases=settings.Phases.Select(p=>p with {DurationSeconds=4}).ToArray()};
+        var plan=DayCycleAuthoring.Create(scene,options);
+        var compiled=DayCycleAuthoring.Prepare(plan,[plan.Scene],source).Draft.Compile();
+        var state=GraphSessionState.FromValues([new(settings.PhaseKey,1),new(seconds,2)]);
+        var active=compiled.Instantiate(session:state);_=active.Start();
+        void Steps(GraphInstance graph,int count)
+        {
+            for(int i=0;i<count;i++)foreach(Guid timer in graph.AdvanceTimerTick())_=graph.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
+        }
+        if(state.Read(seconds)!=2)throw new Exception("Saved phase seconds were reset.");
+        Steps(active,60);
+        if(state.Read(seconds)!=1||state.Read(settings.PhaseKey)!=1)throw new Exception("Whole-second countdown was not committed.");
+        var saved=state.Clone();var loaded=compiled.Instantiate(session:saved);_=loaded.Start();
+        Steps(loaded,59);
+        if(saved.Read(seconds)!=1||saved.Read(settings.PhaseKey)!=1)throw new Exception("Restored phase advanced early.");
+        Steps(loaded,1);
+        if(saved.Read(seconds)!=4||saved.Read(settings.PhaseKey)!=2)throw new Exception("Restored phase did not expire atomically.");
+        saved.TryWrite(settings.PhaseKey,-1);Steps(loaded,1);
+        if(saved.Read(settings.PhaseKey)!=-1||saved.Read(seconds)!=4)throw new Exception("Unknown phase modified saved values.");
+        Steps(loaded,120);if(saved.Read(seconds)!=4)throw new Exception("Unknown phase continued countdown.");
+        saved.TryWrite(settings.PhaseKey,3);Steps(loaded,1);
+        if(saved.Read(seconds)!=4||saved.Read(settings.PhaseKey)!=3)throw new Exception("External valid phase did not reset.");
+        var invalid=GraphSessionState.FromValues([new(settings.PhaseKey,0),new(seconds,int.MaxValue)]);
+        _=compiled.Instantiate(session:invalid).Start();
+        if(invalid.Read(seconds)!=4)throw new Exception("Invalid saved remainder not normalized.");
+        var fresh=new GraphSessionState();_=compiled.Instantiate(session:fresh).Start();
+        if(fresh.Read(seconds)!=4||fresh.Read(settings.PhaseKey)!=0)throw new Exception("Fresh countdown default.");
+    }
+
     /// <summary>Author four phases using the scene command and verify actual lighting, ticking and restored phase.</summary>
     private async Task VerifyDayCycleAsync(DirectoryInfo root)
     {
-        const string key="Environment.DayPhase";
+        const string key="Environment.DayPhase",secondsKey="Environment.DaySeconds";
         var project=await _projectService.CreateAsync(root.FullName,"Day cycle authoring");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,2)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -28,6 +60,7 @@ public partial class MainWindow
         var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,prior,[scene]);
         if(!settings.SourcesAvailable(scene,prior,report)||(settings with{Phases=[new(99,0,50),..phases.Skip(1)]}).IsValid||
             (settings with{Lights=[light.Id,light.Id]}).IsValid)throw new Exception("Invalid cycle settings accepted.");
+        VerifyPersistentDaySeconds(scene,source,settings);
         var plan=DayCycleAuthoring.Create(scene,settings);var prepared=DayCycleAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Day cycle was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Day cycle redo changed identities.");
@@ -52,6 +85,8 @@ public partial class MainWindow
         for(int i=0;i<4;i++)Pick<TextBox>(window,"DaySeconds"+i).Text=phases[i].DurationSeconds.ToString();
         Pick<CheckBox>(window,"DayCycleLight"+light.Id.ToString("N")).IsChecked=true;
         var apply=Pick<Button>(window,"DayCycleCreate");await Until(()=>apply.IsEnabled,"Cycle authoring invalid.");
+        Pick<CheckBox>(window,"DayCyclePersistSeconds").IsChecked=true;
+        Pick<TextBox>(window,"DayCycleRemainingKey").Text=secondsKey;await Until(()=>apply.IsEnabled,"Persistent countdown form invalid.");
         window.UpdateLayout();await Task.Delay(120);window.UpdateLayout();CaptureTestWindow(window,"day-cycle-authoring");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Cycle draft missing.");
         var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
@@ -74,9 +109,11 @@ public partial class MainWindow
             }
             void Steps(int number){for(int i=0;i<number;i++)world.Step();}
             Check(2);Steps(59);Check(2);Steps(1);Check(3);Steps(60);Check(0);Steps(60);Check(1);Steps(119);Check(1);Steps(1);Check(2);
+            Steps(180);Check(1);Steps(60);Check(1);
+            if(world.SessionState.Read(secondsKey)!=1)throw new Exception("Native partial countdown not persisted.");
             world.SetMovementKey(3,true);for(int i=0;i<60&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(3,false);
             var reached=world.CaptureCheckpoint()??throw new Exception("Cycle checkpoint unreachable.");
-            if(reached.Zone!=checkpoint.Id||reached.SharedState is null)throw new Exception("Day phase missing from checkpoint.");
+            if(reached.Zone!=checkpoint.Id||reached.SharedState is null||reached.SharedState.Read(key)!=1||reached.SharedState.Read(secondsKey)!=1)throw new Exception("Partial native day countdown missing from checkpoint.");
             store.Save(GameCheckpointPersistence.Capture(project.ProjectId,reopened.SceneId,reached));
             world.SessionState.TryWrite(key,99);Steps(2);
             var fallback=world.CaptureLightingComparison();
@@ -93,8 +130,9 @@ public partial class MainWindow
         int phase=loaded.SessionState.Read(key);
         if(phase is <0 or >3||loaded.AmbientLight!=phases[phase].AmbientPercent||loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=DayCycleAuthoring.Caption(phase))
             throw new Exception("Restored phase did not apply actual lighting.");
-        for(int i=0;i<phases[phase].DurationSeconds*60-1;i++)loaded.Step();
-        if(loaded.SessionState.Read(key)!=phase)throw new Exception("Phase countdown did not restart on load.");
-        loaded.Step();if(loaded.SessionState.Read(key)!=(phase+1)%4)throw new Exception("Restored phase did not advance.");
+        if(phase!=1||loaded.SessionState.Read(secondsKey)!=1)throw new Exception("Checkpoint lost saved whole seconds.");
+        for(int i=0;i<59;i++)loaded.Step();
+        if(loaded.SessionState.Read(key)!=phase)throw new Exception("Saved phase advanced too early on load.");
+        loaded.Step();if(loaded.SessionState.Read(key)!=(phase+1)%4||loaded.SessionState.Read(secondsKey)!=phases[(phase+1)%4].DurationSeconds)throw new Exception("Restored partial phase did not advance.");
     }
 }

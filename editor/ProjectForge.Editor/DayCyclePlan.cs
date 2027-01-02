@@ -8,21 +8,27 @@ internal sealed record DayCyclePhase(int AmbientPercent,int DurationSeconds,int 
 {
     internal bool IsValid=>AmbientPercent is >=0 and <=100&&DurationSeconds is >=1 and <=3600&&LightPercent is >=0 and <=100;
 }
-internal sealed record DayCycleSettings(string PhaseKey,DayCyclePhase[] Phases,Guid[] Lights)
+internal sealed record DayCycleSettings(string PhaseKey,DayCyclePhase[] Phases,Guid[] Lights,string? RemainingKey=null)
 {
-    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(PhaseKey)&&Phases is {Length:4}&&Phases.All(p=>p is {IsValid:true})&&
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(PhaseKey)&&
+        (RemainingKey is null||GraphNodeTypes.IsSessionWatchKey(RemainingKey)&&RemainingKey!=PhaseKey)&&Phases is {Length:4}&&Phases.All(p=>p is {IsValid:true})&&
         Lights is {Length:<=4}&&Lights.All(id=>id!=Guid.Empty)&&Lights.Distinct().Count()==Lights.Length;
-    internal static bool ConflictingGraph(GraphDocument? source,string key,IReadOnlyCollection<Guid> lights)=>source?.Nodes.Any(n=>
+    internal static bool ConflictingGraph(GraphDocument? source,string key,IReadOnlyCollection<Guid> lights,string? remainingKey=null)=>source?.Nodes.Any(n=>
         n.NodeTypeId==GraphNodeTypes.SetAmbientLight||
         n.NodeTypeId==GraphNodeTypes.SetLightIntensity&&SceneGraphDraft.ReadId(n,"entity_id") is Guid id&&lights.Contains(id)||
-        (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==key)==true;
+        (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&(SceneGraphDraft.ReadValue(n,"key")==key||remainingKey is not null&&SceneGraphDraft.ReadValue(n,"key")==remainingKey))==true;
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report)
     {
         if(!IsValid||report.Incomplete||ScenePrimitives3D.Read(scene).Length!=0||
-            !Lights.All(ProjectService.GraphLights(scene).Contains)||ConflictingGraph(source,PhaseKey,Lights))return false;
+            !Lights.All(ProjectService.GraphLights(scene).Contains)||ConflictingGraph(source,PhaseKey,Lights,RemainingKey))return false;
         var phase=report.Rows.SingleOrDefault(r=>r.Key==PhaseKey);
-        return phase is null||phase.ItemName is null&&phase.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
-            (phase.InitialValue is null or >=0 and <=3);
+        bool Free(ProjectSharedKeyRow? row)=>row is null||row.ItemName is null&&row.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0);
+        if(!Free(phase)||phase?.InitialValue is int seededPhase&&(seededPhase<0||seededPhase>3))return false;
+        if(RemainingKey is not string seconds)return true;
+        var remaining=report.Rows.SingleOrDefault(r=>r.Key==seconds);
+        int duration=Phases[phase?.InitialValue??0].DurationSeconds;
+        return Free(remaining)&&(remaining?.InitialValue is not int secondsSeed||secondsSeed==0||secondsSeed>=1&&secondsSeed<=duration)&&
+            report.Rows.Select(r=>r.Key).Union([PhaseKey,seconds],StringComparer.Ordinal).Count()<=GraphSessionState.MaxKeys;
     }
 }
 internal sealed record DayCyclePlan(ForgeSceneManifest Scene,DayCycleSettings Settings,Guid Caption);
@@ -82,6 +88,11 @@ internal static class DayCycleAuthoring
         bool Phase(int phase)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
             SceneGraphDraft.ReadValue(n,"key")==settings.PhaseKey&&SceneGraphDraft.ReadValue(n,"operation")=="set"&&
             Literal(n,"value",phase)&&!n.Properties.ContainsKey("operand_variable_id"));
+        bool RemainingActions(string key)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.LoadSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key)&&
+            document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key&&
+                SceneGraphDraft.ReadValue(n,"operation")=="set"&&n.Properties.ContainsKey("operand_variable_id"))&&
+            settings.Phases.All(p=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key&&
+                SceneGraphDraft.ReadValue(n,"operation")=="set"&&Literal(n,"value",p.DurationSeconds)&&!n.Properties.ContainsKey("operand_variable_id")));
         bool Ambient(int value)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetAmbientLight&&Literal(n,"percent",value));
         bool Light(Guid id,int value)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetLightIntensity&&Literal(n,"percent",value)&&
             SceneGraphDraft.ReadId(n,"entity_id")==id);
@@ -90,7 +101,7 @@ internal static class DayCycleAuthoring
                 n.Properties.TryGetValue("repeat",out var repeat)&&repeat.ValueKind==System.Text.Json.JsonValueKind.True&&Executable(n))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged&&SceneGraphDraft.ReadValue(n,"key")==settings.PhaseKey&&Executable(n))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==plan.Caption)||
-            !Enumerable.Range(0,4).All(Phase)||!settings.Phases.All(p=>Ambient(p.AmbientPercent)&&settings.Lights.All(id=>Light(id,p.LightPercent))))
+            settings.RemainingKey is string seconds&&!RemainingActions(seconds)||!Enumerable.Range(0,4).All(Phase)||!settings.Phases.All(p=>Ambient(p.AmbientPercent)&&settings.Lights.All(id=>Light(id,p.LightPercent))))
             throw Unavailable();
     }
 }
