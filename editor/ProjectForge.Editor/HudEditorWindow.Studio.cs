@@ -174,7 +174,6 @@ internal sealed partial class HudEditorWindow
         _studioHudFields.Children.Add(_readyButtonGuide);
         _initialHidden.Content = T("HudInitiallyHidden"); _initialDisabled.Content = T("HudInitiallyDisabled");
         ToolTip.SetTip(_initialHidden, T("HudInitialStateHelp")); ToolTip.SetTip(_initialDisabled, T("HudInitialStateHelp"));
-        _studioHudFields.Children.Add(_studioHudVisibility);
         _studioHudFields.Children.Add(_initialHidden); _studioHudFields.Children.Add(_initialDisabled);
         _studioHudFields.Children.Add(BuildFocusPolicyFields());
         _studioHudFields.Children.Add(_apply);
@@ -184,7 +183,8 @@ internal sealed partial class HudEditorWindow
         checkSizes.Name = "HudStudioCheckSizes";
         checkSizes.HorizontalAlignment = HorizontalAlignment.Stretch;
         ToolTip.SetTip(checkSizes, T("HudStudioCheckSizesHelp"));
-        return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudEmpty, checkSizes, _studioHudFields, _initialPreview } };
+        // Show the existing condition and launch-state preview before geometry, not below the inspector fold.
+        return new StackPanel { Spacing = 5, Children = { _studioHudSelection, _studioHudVisibility, _initialPreview, _studioHudEmpty, checkSizes, _studioHudFields } };
     }
 
     /// <summary>Offer an explicit anchor change without moving the element in the currently selected screen format.</summary>
