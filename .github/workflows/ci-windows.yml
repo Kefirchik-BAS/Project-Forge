@@ -155,6 +155,7 @@ jobs:
             out/editor-views/adventure-edited-*.png
             out/editor-views/npc-patrol-route.png
             out/editor-views/inventory-item-slots.png
+            out/editor-views/object-dialogue-authoring.png
           if-no-files-found: warn
           retention-days: 7
 

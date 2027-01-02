@@ -387,7 +387,7 @@ internal sealed partial class GraphEditorWindow : Window
             var board=new DialogueBoardWindow(plan=>{
                 if(!ReferenceEquals(original,_draft.Document))throw new InvalidOperationException(T("GraphVariableDropStale"));
                 entry=_draft.InsertDialogue(plan);
-            });
+            },project:_project);
             if(await board.ShowDialog<DialoguePlan?>(this) is null)return;
             _selected=entry;_groupNodes.Clear();Refresh();FocusNode(entry);
         }));

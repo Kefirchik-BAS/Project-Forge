@@ -61,7 +61,12 @@ internal sealed class DialoguePlan
 internal sealed class DialogueBoardWindow : Window
 {
     private DialoguePlan _plan=new();
-    private readonly Action<DialoguePlan> _apply;
+    private readonly Action<DialoguePlan>? _apply;
+    private readonly ForgeProjectManifest? _project;
+    private readonly bool _objectInteraction;
+    private readonly string[] _sharedKeys;
+    private string _assetName="";
+    private bool _libraryBusy;
     private readonly Canvas _board=new();
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
     private readonly WrapPanel _bar=new(){Orientation=Orientation.Horizontal};
@@ -69,17 +74,18 @@ internal sealed class DialogueBoardWindow : Window
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
     /// <summary>Keep editing and file operations separate from graph insertion.</summary>
-    internal DialogueBoardWindow(Action<DialoguePlan> apply, DialoguePlan? source=null)
+    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null)
     {
-        _apply=apply;
-        if(source!=null)_plan=source;
+        _apply=apply;_project=project;_objectInteraction=objectInteraction;
+        _sharedKeys=(sharedKeys??Array.Empty<string>()).Where(GraphSessionState.IsValidKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        if(source!=null)_plan=ProjectDialogueLibrary.Copy(source);
         Title=EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
         _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
         grid.Children.Add(_bar);
         grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
-        _status.Text=L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
+        _status.Text=_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
             "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
         RenderBoard();
     }
@@ -105,20 +111,32 @@ internal sealed class DialogueBoardWindow : Window
     private void RenderBoard()
     {
         _bar.Children.Clear();_board.Children.Clear();
-        _bar.Children.Add(Cmd(L("Открыть","Open"),async()=>await FileAsync(false)));
-        _bar.Children.Add(Cmd(L("Сохранить…","Save as…"),async()=>await FileAsync(true)));
-        _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim().Length==1?s.Trim().ToUpperInvariant():s.Trim()));
-        _bar.Children.Add(new TextBlock{Text=L("Ответы","Replies"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(Field(_plan.ReplyKeys,L("Клавиши ответов по порядку","Reply keys in order"),108,9,s=>_plan.ReplyKeys=s.Trim().ToUpperInvariant()));
+        if(_project!=null)
+        {
+            var open=Cmd(L("Диалоги проекта…","Project dialogues…"),async()=>await ProjectLibraryAsync(false));open.Name="DialogueLibraryOpen";_bar.Children.Add(open);
+            var save=Cmd(L("Сохранить в проект…","Save to project…"),async()=>await ProjectLibraryAsync(true));save.Name="DialogueLibrarySave";_bar.Children.Add(save);
+        }
+        _bar.Children.Add(Cmd(L("Импорт JSON…","Import JSON…"),async()=>await FileAsync(false)));
+        _bar.Children.Add(Cmd(L("Экспорт JSON…","Export JSON…"),async()=>await FileAsync(true)));
+        if(!_objectInteraction)
+        {
+            _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
+            _bar.Children.Add(Field(_plan.Key,L("Клавиша","Key"),70,8,s=>_plan.Key=s.Trim().Length==1?s.Trim().ToUpperInvariant():s.Trim()));
+            _bar.Children.Add(new TextBlock{Text=L("Ответы","Replies"),VerticalAlignment=VerticalAlignment.Center});
+            _bar.Children.Add(Field(_plan.ReplyKeys,L("Клавиши ответов по порядку","Reply keys in order"),108,9,s=>_plan.ReplyKeys=s.Trim().ToUpperInvariant()));
+        }
+        else _bar.Children.Add(new TextBlock{Text=L("Ответы — кнопки HUD","Replies — HUD buttons"),VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,s=>_plan.Condition=s.Trim()));
+        _bar.Children.Add(_objectInteraction?SharedKeyField(_plan.Condition,true,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim()));
         _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
         _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
         _bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
         _bar.Children.Add(Cmd(L("Проверить","Preview"),async()=>await PreviewAsync()));
-        var insert=Cmd(L("Добавить в граф","Insert into graph"),()=>{_plan.Check();_apply(_plan);Close(_plan);});
-        insert.Classes.Add("primary");_bar.Children.Add(insert);
+        if(_apply!=null)
+        {
+            var insert=Cmd(_objectInteraction?L("Создать черновик","Create draft"):L("Добавить в граф","Insert into graph"),()=>{var plan=CheckedPlan();_apply(plan);Close(plan);});
+            insert.Name="DialogueBoardApply";insert.Classes.Add("primary");_bar.Children.Add(insert);
+        }
         foreach(var control in _bar.Children)control.Margin=new Thickness(0,0,6,5);
         var links=new List<(int From,int To,Control Row)>();
         var cards=new List<Border>();
@@ -152,7 +170,7 @@ internal sealed class DialogueBoardWindow : Window
                 foreach(var effect in a.Actions)
                 {
                     var action=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
-                    action.Children.Add(Field(effect.Key,L("Ключ сессии","Session key"),133,48,s=>effect.Key=s.Trim()));
+                    action.Children.Add(_objectInteraction?SharedKeyField(effect.Key,false,133,v=>effect.Key=v):Field(effect.Key,L("Ключ сессии","Session key"),133,48,v=>effect.Key=v.Trim()));
                     string[] ops=["set","add","subtract"];
                     var op=new ComboBox{ItemsSource=new[]{"=","+","−"},SelectedIndex=Array.IndexOf(ops,effect.Operation),Width=58};
                     op.SelectionChanged+=(_,_)=>{if(op.SelectedIndex>=0)effect.Operation=ops[op.SelectedIndex];};
@@ -169,23 +187,80 @@ internal sealed class DialogueBoardWindow : Window
         ArrangeBoard(cards,links);
     }
 
+    private Control SharedKeyField(string current,bool optional,int width,Action<string> edit)
+    {
+        var values=new[]{""}.Concat(_sharedKeys).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>()).ToArray();
+        string[] labels=values.Select(v=>v.Length==0?(optional?L("Всегда","Always"):L("Выберите параметр","Choose a value")):_sharedKeys.Contains(v,StringComparer.Ordinal)?v:v+" · "+L("нет в проекте","missing in project")).ToArray();
+        var select=new ComboBox{Width=width,ItemsSource=labels,SelectedIndex=Array.IndexOf(values,current)};
+        select.SelectionChanged+=(_,_)=>{if(select.SelectedIndex>=0)edit(values[select.SelectedIndex]);};
+        ToolTip.SetTip(select,L("Параметр проекта","Project value"));return select;
+    }
+    private DialoguePlan CheckedPlan()
+    {
+        var copy=ProjectDialogueLibrary.Copy(_plan);
+        if(_objectInteraction)
+        {
+            copy.Key="E";copy.ReplyKeys="123456789";
+            if(copy.Condition.Length>0&&!_sharedKeys.Contains(copy.Condition,StringComparer.Ordinal)||copy.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).Any(e=>!_sharedKeys.Contains(e.Key,StringComparer.Ordinal)))
+                throw new InvalidOperationException(L("Выберите существующие параметры проекта для условия и действий.","Choose existing project values for the condition and effects."));
+        }
+        copy.Check();return copy;
+    }
+    /// <summary>Save and load exact detached named snapshots; no graph or scene is changed.</summary>
+    private async Task ProjectLibraryAsync(bool save)
+    {
+        if(_project is null||_libraryBusy)return;_libraryBusy=true;
+        try
+        {
+            if(save)
+            {
+                var dialog=new Window{Title=L("Сохранить диалог в проект","Save project dialogue"),Width=460,Height=245,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var name=new TextBox{Name="DialogueLibraryName",Text=_assetName,MaxLength=80,PlaceholderText=L("Название диалога","Dialogue name")};
+                var accept=new Button{Name="DialogueLibrarySaveApply",Content=L("Сохранить новую копию","Save new copy")};accept.Classes.Add("primary");
+                accept.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))dialog.Close(name.Text.Trim());};
+                var cancel=new Button{Content=L("Отмена","Cancel")};cancel.Click+=(_,_)=>dialog.Close(null);
+                dialog.Content=new StackPanel{Spacing=10,Margin=new Thickness(16),Children={new TextBlock{Text=L("Диалог сохраняется отдельно. Старые копии и уже созданные графы не изменятся.","The dialogue is saved separately. Older copies and existing graphs will not change."),TextWrapping=TextWrapping.Wrap},name,new WrapPanel{Children={accept,cancel}}}};
+                string? chosen=await dialog.ShowDialog<string?>(this);if(chosen is null)return;
+                var entry=await ProjectDialogueLibrary.SaveNewAsync(_project,chosen,_plan);
+                _assetName=entry.Name;_status.Text=L("Сохранено в проекте: ","Saved in project: ")+entry.Name+" · "+entry.Id.ToString("N")[..8];
+            }
+            else
+            {
+                var listing=await ProjectDialogueLibrary.ReadCatalogAsync(_project);
+                var dialog=new Window{Title=L("Диалоги проекта","Project dialogues"),Width=550,Height=480,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var search=new TextBox{Name="DialogueLibrarySearch",PlaceholderText=L("Название или UUID","Name or UUID")};
+                var list=new ListBox{Name="DialogueLibraryList",ItemsSource=listing.Entries,Height=285};
+                var open=new Button{Name="DialogueLibraryOpenApply",Content=L("Открыть вместо текущего черновика","Replace current draft"),IsEnabled=false};open.Classes.Add("primary");
+                list.SelectionChanged+=(_,_)=>open.IsEnabled=list.SelectedItem is ProjectDialogueLibrary.Entry;
+                search.TextChanged+=(_,_)=>{string q=(search.Text??"").Trim();list.ItemsSource=listing.Entries.Where(r=>r.Name.Contains(q,StringComparison.CurrentCultureIgnoreCase)||r.Id.ToString("N").Contains(q,StringComparison.OrdinalIgnoreCase)).ToArray();list.SelectedItem=null;};
+                open.Click+=(_,_)=>{if(list.SelectedItem is ProjectDialogueLibrary.Entry row)dialog.Close(row);};
+                var cancel=new Button{Content=L("Отмена","Cancel")};cancel.Click+=(_,_)=>dialog.Close(null);
+                dialog.Content=new StackPanel{Margin=new Thickness(16),Spacing=8,Children={search,new TextBlock{Text=L("Найдено: ","Found: ")+listing.Entries.Length+L(" · пропущено: "," · skipped: ")+listing.Skipped+(listing.Incomplete?L(" · список ограничен"," · list limited"):"")},list,new WrapPanel{Children={open,cancel}}}};
+                var selected=await dialog.ShowDialog<ProjectDialogueLibrary.Entry?>(this);if(selected is null)return;
+                var loaded=await ProjectDialogueLibrary.ReadSelectedAsync(_project,selected);
+                _plan=loaded.Plan;_assetName=loaded.Name;RenderBoard();_status.Text=L("Открыта копия: ","Opened a copy: ")+loaded.Name;
+            }
+        }
+        catch(Exception e){_status.Text=e.Message;}
+        finally{_libraryBusy=false;}
+    }
     /// <summary>Walk replies with a private copy of the consequences, without touching the live scene.</summary>
     private async Task PreviewAsync()
     {
         try
         {
-            _plan.Check();
+            var plan=CheckedPlan();
             var dialog=new Window{Title=Title,Width=500,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var panel=new StackPanel{Spacing=10,Margin=new Thickness(18)};
             dialog.Content=new ScrollViewer{Content=panel};
             var state=new Dictionary<string,int>();
-            if(_plan.Condition.Length!=0)state[_plan.Condition]=_plan.Required;
+            if(plan.Condition.Length!=0)state[plan.Condition]=plan.Required;
             void ShowPage(int id)
             {
                 panel.Children.Clear();
                 if(id>0)
                 {
-                    var p=_plan.Pages[id-1];
+                    var p=plan.Pages[id-1];
                     panel.Children.Add(new TextBlock{Text=p.Speaker,Foreground=Brushes.Gold});
                     panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
                     foreach(var answer in p.Answers)
@@ -199,7 +274,7 @@ internal sealed class DialogueBoardWindow : Window
                             state=copy;ShowPage(answer.Next);
                         }));
                 }
-                else panel.Children.Add(Cmd(L("Сначала","Restart"),()=>{state.Clear();if(_plan.Condition.Length!=0)state[_plan.Condition]=_plan.Required;ShowPage(1);}));
+                else panel.Children.Add(Cmd(L("Сначала","Restart"),()=>{state.Clear();if(plan.Condition.Length!=0)state[plan.Condition]=plan.Required;ShowPage(1);}));
                 panel.Children.Add(new TextBlock{Text=L("Пробные значения · остальные равны нулю","Preview values · others start at zero"),Opacity=0.7});
                 foreach(var pair in state)panel.Children.Add(new TextBlock{Text=pair.Key+" = "+pair.Value});
             }
@@ -256,7 +331,7 @@ internal sealed class DialogueBoardWindow : Window
         {
             if(save)
             {
-                _plan.Check(true);
+                ProjectDialogueLibrary.ValidatePlan(_plan);
                 var file=await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions{Title=Title??"",SuggestedFileName="dialogue.forge-dialogue.json"});
                 if(file==null)return;
                 byte[] data=JsonSerializer.SerializeToUtf8Bytes(_plan);
@@ -267,10 +342,8 @@ internal sealed class DialogueBoardWindow : Window
                 var files=await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions{Title=Title??"",AllowMultiple=false});
                 if(files.Count==0)return;
                 await using var stream=await files[0].OpenReadAsync();
-                if(stream.Length>1048576)throw new InvalidOperationException("1 MiB");
-                var loaded=await JsonSerializer.DeserializeAsync<DialoguePlan>(stream,new JsonSerializerOptions{UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow});
-                if(loaded==null)return;
-                loaded.Check(true);_plan=loaded;RenderBoard();
+                var loaded=ProjectDialogueLibrary.ParseLegacy(await ProjectDialogueLibrary.ReadBoundedAsync(stream));
+                _plan=loaded;_assetName="";RenderBoard();
             }
             _status.Text=EditorLocalization.Get("DialogueBoard")+" ✓";
         }
