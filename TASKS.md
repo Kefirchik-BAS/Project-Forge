@@ -15,7 +15,7 @@
 | DIALOGUE-UX-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | DIALOGUE-EDIT-04, DIALOGUE-GATES-01 | Диалоги. Ввести реплику, добавить два ответа на блоке, увидеть последствия, пройти обе ветви и изменить сохранённый текст |
 | HUD-UX-01 | Готово · [#864](https://github.com/Kefirchik-BAS/Project-Forge/pull/864) | HUD-PANEL-COORD-01 | Интерфейс игры. Выбрать экран и элемент, изменить его мышью, понять условия показа и увидеть результат без потери правок |
 | HUD-UX-01-VISIBILITY | Готово · [#866](https://github.com/Kefirchik-BAS/Project-Forge/pull/866) | HUD-UX-01, PLAY-VERIFY-01 | Видеть фактическое условие выбранного элемента и переключатель начального состояния без прокрутки инспектора |
-| RESUME-01 | На проверке · dot/RESUME-01 | QUEST-DEFEAT-01, WORLD-STATE-03, QUEST-JOURNAL-01 | При загрузке старого слота заранее проверять общий лимит ключей NPC и разрушаемых объектов; несовместимый слот не закрывает текущую игру. [Передача](docs/handoffs/RESUME-01.md) |
+| RESUME-01 | Готово · [#877](https://github.com/Kefirchik-BAS/Project-Forge/pull/877) | QUEST-DEFEAT-01, WORLD-STATE-03, QUEST-JOURNAL-01 | При загрузке старого слота заранее проверять общий лимит ключей NPC и разрушаемых объектов; несовместимый слот не закрывает текущую игру. [Передача](docs/handoffs/RESUME-01.md) |
 | PLAY-VERIFY-01 | Готово · [#865](https://github.com/Kefirchik-BAS/Project-Forge/pull/865) | FLOW-01, DIALOGUE-UX-01, HUD-UX-01 | Из объекта открыть разговор, выбрать ответ, проверить последствие в игре и повторно открыть его для правки. Устранить разрывы между окнами |
 | DIALOGUE-CONTACT-DIRECT-01 | Готово · [#867](https://github.com/Kefirchik-BAS/Project-Forge/pull/867) | DIALOGUE-UX-01, PLAY-VERIFY-01 | Редактирование уже настроенного диалога из существующего меню «Логика +» без промежуточного подменю, с сохранением двух вариантов создания и контекста объекта. |
 
@@ -33,6 +33,8 @@
 | EXISTING-SYSTEMS-UX-07 | Готово · [#875](https://github.com/Kefirchik-BAS/Project-Forge/pull/875) | EXISTING-SYSTEMS-UX-06 | Явный запуск текущей или стартовой сцены без потери черновика; при поиске ошибок экспорта восстанавливается точная выбранная ошибка. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-07.md) |
 
 | EXISTING-SYSTEMS-UX-08 | Готово · [#876](https://github.com/Kefirchik-BAS/Project-Forge/pull/876) | EXISTING-SYSTEMS-UX-07 | Мастер объектов не подменяет выбранный спрайт при поиске, сохраняет параметры каждой роли и показывает конкретную ошибку рядом с созданием. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-08.md) |
+
+| EXISTING-SYSTEMS-UX-09 | На проверке · dot/EXISTING-SYSTEMS-UX-09 | EXISTING-SYSTEMS-UX-08, RESUME-01 | Точная выбранная запись ресурсов сохраняется при фильтрации, обновлении и смене панели; существующие параметры условий и последствий диалога показывают понятные имена, не меняя ключей. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-09.md) |
 
 ## Реестр выполненных и ранее начатых задач
 

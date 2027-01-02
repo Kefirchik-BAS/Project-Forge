@@ -4508,6 +4508,7 @@ internal static class EditorLocalization
             ["ResourceCountFormat"] = ("Ресурсов: {0} из {1}", "Resources: {0} of {1}"),
             ["ResourceEmpty"] = ("Нет подходящих ресурсов.", "No matching resources."),
             ["ResourceSelect"] = ("Выберите ресурс для просмотра сведений.", "Select a resource to view its details."),
+            ["ResourceSelectionHidden"] = ("Выбранный ресурс скрыт фильтрами: {0}. Измените фильтры, чтобы вернуть выбор, или выберите другой ресурс.", "Selected resource is hidden by filters: {0}. Adjust the filters to restore it, or select a different resource."),
             ["ResourceBytes"] = ("Размер: {0:N0} байт", "Size: {0:N0} bytes"),
             ["ResourcePreviewUnavailable"] = ("Предпросмотр недоступен.", "Preview unavailable."),
             ["ResourceNoNavigation"] = ("Не найдена соответствующая сцена; файл показан только для диагностики.", "No matching scene; the file is listed for diagnostics only."),

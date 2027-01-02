@@ -84,6 +84,8 @@ internal sealed class DialogueBoardWindow : Window
     private readonly ObjectDialogueEditShape? _existing;
     private readonly string[] _sharedKeys;
     private readonly QuestJournalEntry[] _quests;
+    private readonly Dictionary<string,string> _valueLabels;
+    private readonly bool _namedValues;
     private sealed record ConditionChoice(string Key,string Label,string? Operation=null,int? Threshold=null)
     {public override string ToString()=>Label;}
     private string _assetName="";
@@ -118,11 +120,13 @@ internal sealed class DialogueBoardWindow : Window
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
     /// <summary>Keep editing and file operations separate from graph insertion.</summary>
-    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null,ObjectDialogueEditShape? existing=null,IReadOnlyList<QuestJournalEntry>? quests=null)
+    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null,ObjectDialogueEditShape? existing=null,IReadOnlyList<QuestJournalEntry>? quests=null,IReadOnlyList<ProjectSharedKeyRow>? sharedRows=null)
     {
         _apply=apply;_project=project;_objectInteraction=objectInteraction;_existing=existing;
         _sharedKeys=(sharedKeys??Array.Empty<string>()).Where(GraphSessionState.IsValidKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         _quests=(quests??Array.Empty<QuestJournalEntry>()).Where(q=>_sharedKeys.Contains(q.State,StringComparer.Ordinal)).ToArray();
+        _valueLabels=BuildValueLabels(sharedRows??Array.Empty<ProjectSharedKeyRow>());
+        _namedValues=_quests.Length>0||_valueLabels.Any(p=>p.Key!=p.Value);
         if(source!=null)_plan=ProjectDialogueLibrary.Copy(source);
         Name="DialogueBoardWindow";Title=_existing is not null?L("Редактирование диалога объекта","Edit object dialogue"):_objectInteraction&&_apply is null?EditorLocalization.Get("ProjectDialogueTitle"):EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
@@ -285,7 +289,7 @@ internal sealed class DialogueBoardWindow : Window
                 {
                     var gate=new StackPanel{Spacing=3};
                     gate.Children.Add(new TextBlock{Text=protectedAnswer?L("🔒 Условие ответа, связанного с магазином","🔒 Shop-linked reply condition"):L("Ответ доступен, если…","Reply available if…"),FontSize=11,TextWrapping=TextWrapping.Wrap});
-                    Panel fields=_objectInteraction&&_quests.Length>0?new WrapPanel{Orientation=Orientation.Horizontal,IsEnabled=!protectedAnswer}:
+                    Panel fields=_objectInteraction&&NamedValues?new WrapPanel{Orientation=Orientation.Horizontal,IsEnabled=!protectedAnswer}:
                         new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedAnswer};
                     var comparison=ComparisonPicker("DialogueReplyRequirementOperation"+suffix,requirement.Operation,v=>requirement.Operation=v);
                     var amount=Number(requirement.Value,v=>requirement.Value=v);amount.Name="DialogueReplyRequirementValue"+suffix;
@@ -306,8 +310,11 @@ internal sealed class DialogueBoardWindow : Window
                     bool protectedEffect=_existing?.ProtectedShopEffects?.Any(e=>e.Page==index&&e.Answer==answerIndex&&e.Effect==effectIndex)==true;
                     if(protectedEffect)body.Children.Add(new TextBlock{Text=L("🔒 Сигнал магазина: ","🔒 Shop signal: ")+effect.Key,
                         TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold});
-                    var action=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedEffect};
-                    action.Children.Add(_objectInteraction?SharedKeyField(effect.Key,false,133,v=>effect.Key=v):Field(effect.Key,L("Ключ сессии","Session key"),133,48,v=>effect.Key=v.Trim()));
+                    Panel action=_objectInteraction&&NamedValues?new WrapPanel{Orientation=Orientation.Horizontal,IsEnabled=!protectedEffect}:
+                        new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedEffect};
+                    Control effectKey=_objectInteraction?SharedKeyField(effect.Key,false,133,v=>effect.Key=v):Field(effect.Key,L("Ключ сессии","Session key"),133,48,v=>effect.Key=v.Trim());
+                    effectKey.Name="DialogueReplyEffectKey"+index+"_"+answerIndex+"_"+effectIndex;
+                    action.Children.Add(effectKey);
                     string[] ops=["set","add","subtract"];
                     var op=new ComboBox{ItemsSource=new[]{"=","+","−"},SelectedIndex=Array.IndexOf(ops,effect.Operation),Width=58};
                     op.SelectionChanged+=(_,_)=>{if(op.SelectedIndex>=0)effect.Operation=ops[op.SelectedIndex];};
@@ -324,46 +331,83 @@ internal sealed class DialogueBoardWindow : Window
         ArrangeBoard(cards,links);
     }
 
+    /// <summary>Reuse the project catalogue's exact titles; never guess a title for an unnamed key.</summary>
+    private Dictionary<string,string> BuildValueLabels(IReadOnlyList<ProjectSharedKeyRow> rows)
+    {
+        var named=rows.Where(r=>_sharedKeys.Contains(r.Key,StringComparer.Ordinal)).ToDictionary(r=>r.Key,StringComparer.Ordinal);
+        var items=(_project is {} p?ProjectItems.List(p):[]).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
+        var labels=_sharedKeys.ToDictionary(k=>k,k=>named.GetValueOrDefault(k)?.FriendlyCaption??
+            items.GetValueOrDefault(k)??k,StringComparer.Ordinal);
+        // Prefer a distinct scene name for duplicate object captions; use the exact key only if still ambiguous.
+        foreach(var group in labels.GroupBy(pair=>pair.Value,StringComparer.CurrentCultureIgnoreCase).Where(g=>g.Count()>1).ToArray())
+        foreach(var pair in group)
+        {
+            if(named.GetValueOrDefault(pair.Key) is {} row&&row.ItemName is null&&row.FriendlyCaption is string title)
+            {
+                var scenes=row.References.Where(r=>r.Usage.Caption==title).Select(r=>r.SceneName)
+                    .Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
+                if(scenes.Length==1)labels[pair.Key]=pair.Value+" · "+scenes[0];
+            }
+        }
+        foreach(var group in labels.GroupBy(pair=>pair.Value,StringComparer.CurrentCultureIgnoreCase).Where(g=>g.Count()>1).ToArray())
+        foreach(var pair in group)
+            if(pair.Value!=pair.Key)labels[pair.Key]=pair.Value+" · "+pair.Key;
+        return labels;
+    }
+
+    private string QuestName(QuestJournalEntry entry)
+    {
+        string label=entry.Title+" · "+entry.SceneName;
+        if(_quests.Count(q=>string.Equals(q.Title,entry.Title,StringComparison.CurrentCultureIgnoreCase)&&
+            string.Equals(q.SceneName,entry.SceneName,StringComparison.CurrentCultureIgnoreCase))>1)
+            label+=" · "+entry.Entry.ToString("N")[..8];
+        return label;
+    }
+
+    private string ValueName(string key)
+    {
+        var quest=_quests.SingleOrDefault(q=>q.State==key);
+        return quest is not null?L("Этап задания: ","Quest stage: ")+QuestName(quest):_valueLabels.GetValueOrDefault(key)??key;
+    }
+
+    private string ConditionName(string key,string operation,int value)
+    {
+        var quest=_quests.SingleOrDefault(q=>q.State==key);
+        if(quest is not null&&value==quest.Goals.Length+1&&operation is "eq" or "ne")
+            return (operation=="eq"?L("Задание завершено: ","Quest complete: "):L("Задание не завершено: ","Quest not complete: "))+QuestName(quest);
+        return ValueName(key)+" "+DialoguePlan.ComparisonSymbol(operation)+" "+value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private IEnumerable<string> OrderedKeys(string current)=>_sharedKeys.OrderBy(ValueName,StringComparer.CurrentCultureIgnoreCase)
+        .ThenBy(k=>k,StringComparer.Ordinal).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>());
+    private string SelectionLabel(string key)=>ValueName(key)+(_sharedKeys.Contains(key,StringComparer.Ordinal)?"":
+        " · "+L("нет в проекте","missing in project"));
+    private bool NamedValues=>_namedValues;
+
     /// <summary>Use an existing quest's real terminal state without asking the author for its internal value.</summary>
     private Control ConditionKeyField(string current,string operation,int threshold,bool optional,int width,Action<string> edit,ComboBox comparison,NumericUpDown amount)
     {
         if(_quests.Length==0)return SharedKeyField(current,optional,width,edit);
-        string NameOf(QuestJournalEntry entry)
-        {
-            string label=entry.Title+" · "+entry.SceneName;
-            if(_quests.Count(q=>string.Equals(q.Title,entry.Title,StringComparison.CurrentCultureIgnoreCase)&&
-                string.Equals(q.SceneName,entry.SceneName,StringComparison.CurrentCultureIgnoreCase))>1)
-                label+=" · "+entry.Entry.ToString("N")[..8];
-            return label;
-        }
-        var values=new[]{""}.Concat(_sharedKeys).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>()).ToArray();
-        var items=(_project is {} p?ProjectItems.List(p):[]).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
+        var values=OrderedKeys(current);
         var choices=new List<ConditionChoice>{new("",optional?L("Всегда","Always"):L("Выберите параметр","Choose a value"))};
         foreach(var quest in _quests)
         {
-            choices.Add(new(quest.State,L("Задание завершено: ","Quest complete: ")+NameOf(quest),"eq",quest.Goals.Length+1));
-            choices.Add(new(quest.State,L("Задание не завершено: ","Quest not complete: ")+NameOf(quest),"ne",quest.Goals.Length+1));
+            choices.Add(new(quest.State,L("Задание завершено: ","Quest complete: ")+QuestName(quest),"eq",quest.Goals.Length+1));
+            choices.Add(new(quest.State,L("Задание не завершено: ","Quest not complete: ")+QuestName(quest),"ne",quest.Goals.Length+1));
         }
-        foreach(string value in values.Skip(1))
-        {
-            var quest=_quests.SingleOrDefault(q=>q.State==value);
-            string label=quest is not null?L("Этап задания: ","Quest stage: ")+NameOf(quest):
-                items.TryGetValue(value,out var name)?name+" · "+value:value;
-            if(!_sharedKeys.Contains(value,StringComparer.Ordinal))label+=" · "+L("нет в проекте","missing in project");
-            choices.Add(new(value,label));
-        }
+        foreach(string value in values)choices.Add(new(value,SelectionLabel(value)));
         var selected=choices.FirstOrDefault(c=>c.Key==current&&c.Operation==operation&&c.Threshold==threshold)??
             choices.Single(c=>c.Key==current&&c.Operation is null);
         var select=new ComboBox{Width=width<150?352:260,ItemsSource=choices.ToArray(),SelectedItem=selected,MaxDropDownHeight=420};
         select.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<ConditionChoice>((choice,_)=>{
             if(choice is null)return null;
-            var text=new TextBlock{Text=choice.Label,TextWrapping=TextWrapping.Wrap};ToolTip.SetTip(text,choice.Label);return text;
+            var text=new TextBlock{Text=choice.Label,TextWrapping=TextWrapping.Wrap};ToolTip.SetTip(text,ChoiceDetail(choice));return text;
         });
         void Show(ConditionChoice choice,bool explicitSelection)
         {
             bool preset=choice.Operation is not null;
             comparison.IsEnabled=amount.IsEnabled=!preset;
-            ToolTip.SetTip(select,choice.Label);
+            ToolTip.SetTip(select,ChoiceDetail(choice));
             if(!explicitSelection)return;
             edit(choice.Key);
             if(preset)
@@ -377,15 +421,23 @@ internal sealed class DialogueBoardWindow : Window
         return select;
     }
 
+    private static string ChoiceDetail(ConditionChoice choice)=>choice.Key.Length==0||choice.Key==choice.Label?
+        choice.Label:choice.Label+"\n"+choice.Key;
+
     private Control SharedKeyField(string current,bool optional,int width,Action<string> edit)
     {
-        var values=new[]{""}.Concat(_sharedKeys).Concat(current.Length>0&&!_sharedKeys.Contains(current,StringComparer.Ordinal)?new[]{current}:Array.Empty<string>()).ToArray();
-        var items=(_project is {} p?ProjectItems.List(p):[]).ToDictionary(i=>i.QuantityKey,i=>i.Name,StringComparer.Ordinal);
-        string[] labels=values.Select(v=>v.Length==0?(optional?L("Всегда","Always"):L("Выберите параметр","Choose a value")):_sharedKeys.Contains(v,StringComparer.Ordinal)?
-            (items.TryGetValue(v,out var name)?name+" · "+v:v):v+" · "+L("нет в проекте","missing in project")).ToArray();
-        var select=new ComboBox{Width=width,ItemsSource=labels,SelectedIndex=Array.IndexOf(values,current)};
-        select.SelectionChanged+=(_,_)=>{if(select.SelectedIndex>=0)edit(values[select.SelectedIndex]);};
-        ToolTip.SetTip(select,L("Параметр проекта","Project value"));return select;
+        var choices=new[]{new ConditionChoice("",optional?L("Всегда","Always"):L("Выберите параметр","Choose a value"))}
+            .Concat(OrderedKeys(current).Select(key=>new ConditionChoice(key,SelectionLabel(key)))).ToArray();
+        var selected=choices.Single(c=>c.Key==current);
+        var select=new ComboBox{Width=NamedValues?(width<150?352:260):width,ItemsSource=choices,SelectedItem=selected,MaxDropDownHeight=420};
+        select.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<ConditionChoice>((choice,_)=>{
+            if(choice is null)return null;
+            var text=new TextBlock{Text=choice.Label,TextWrapping=TextWrapping.Wrap};ToolTip.SetTip(text,ChoiceDetail(choice));return text;
+        });
+        ToolTip.SetTip(select,ChoiceDetail(selected));
+        select.SelectionChanged+=(_,_)=>{if(select.SelectedItem is ConditionChoice choice)
+            {ToolTip.SetTip(select,ChoiceDetail(choice));edit(choice.Key);}};
+        return select;
     }
     private DialoguePlan CheckedPlan()
     {
@@ -471,6 +523,10 @@ internal sealed class DialogueBoardWindow : Window
             bool StartAllowed()=>plan.Condition.Length==0||DialoguePlan.Evaluate(plan.Comparison,state.Read(plan.Condition),plan.Required);
             int current=StartAllowed()?1:-1;
             var keyChoice=new ComboBox{Name="DialoguePreviewKey",ItemsSource=keys,SelectedIndex=keys.Length>0?0:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+            keyChoice.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<string>((key,_)=>{
+                if(key is null)return null;
+                var text=new TextBlock{Text=ValueName(key),TextWrapping=TextWrapping.Wrap};ToolTip.SetTip(text,key);return text;
+            });
             var sample=Number(0,_=>{});sample.Name="DialoguePreviewValue";
             Button ActionButton(string name,string label,Action action)
             {
@@ -493,7 +549,7 @@ internal sealed class DialogueBoardWindow : Window
                 if(current<0)
                 {
                     bool allowed=StartAllowed();
-                    panel.Children.Add(new TextBlock{Text=(allowed?L("Начало доступно: ","Start available: "):L("Начало заблокировано: ","Start blocked: "))+plan.Condition+" "+DialoguePlan.ComparisonSymbol(plan.Comparison)+" "+plan.Required+L(" · сейчас "," · current ")+state.Read(plan.Condition),TextWrapping=TextWrapping.Wrap});
+                    panel.Children.Add(new TextBlock{Text=(allowed?L("Начало доступно: ","Start available: "):L("Начало заблокировано: ","Start blocked: "))+ConditionName(plan.Condition,plan.Comparison,plan.Required)+L(" · сейчас "," · current ")+state.Read(plan.Condition),TextWrapping=TextWrapping.Wrap});
                     var start=ActionButton("DialoguePreviewStart",L("Начать диалог","Start dialogue"),()=>{if(StartAllowed()){current=1;Render();}});start.IsEnabled=allowed;panel.Children.Add(start);
                 }
                 else if(current>0)
@@ -504,7 +560,7 @@ internal sealed class DialogueBoardWindow : Window
                         var answer=p.Answers[i];var req=answer.Requirement;
                         bool allowed=req is null||DialoguePlan.Evaluate(req.Operation,state.Read(req.Key),req.Value);
                         var reply=ActionButton("DialoguePreviewReply"+i.ToString(CultureInfo.InvariantCulture),DialoguePlan.AnswerLabel(answer),()=>{
-                            if(answer.Requirement is {} gate&&!DialoguePlan.Evaluate(gate.Operation,state.Read(gate.Key),gate.Value)){status.Text="Требуется / Requires: "+gate.Caption;return;}
+                            if(answer.Requirement is {} gate&&!DialoguePlan.Evaluate(gate.Operation,state.Read(gate.Key),gate.Value)){status.Text="Требуется / Requires: "+ConditionName(gate.Key,gate.Operation,gate.Value);return;}
                             var proposed=state.Clone();
                             foreach(var effect in answer.Actions)
                             {
@@ -515,7 +571,7 @@ internal sealed class DialogueBoardWindow : Window
                         });
                         // This is an author rehearsal: disclose the exact route and prescribed operations, without changing game data.
                         var destination=Destination(plan,answer.Next);
-                        string effects=string.Join("; ",answer.Actions.Select(effect=>effect.Key+" · "+(effect.Operation switch
+                        string effects=string.Join("; ",answer.Actions.Select(effect=>ValueName(effect.Key)+" · "+(effect.Operation switch
                         {
                             "set"=>L("установить","set"),"add"=>L("прибавить","add"),"subtract"=>L("вычесть","subtract"),_=>effect.Operation
                         })+" "+effect.Amount.ToString(CultureInfo.InvariantCulture)));
@@ -526,12 +582,12 @@ internal sealed class DialogueBoardWindow : Window
                                 (effects.Length>0?"\n"+effects:""),FontSize=12,Opacity=.8,TextWrapping=TextWrapping.Wrap}}};
                         ToolTip.SetTip(reply,destination.Detail+(effects.Length>0?"\n"+effects:""));
                         panel.Children.Add(reply);
-                        if(req is not null)panel.Children.Add(new TextBlock{Text=(allowed?L("✓ Условие выполнено: ","✓ Requirement met: "):"Требуется / Requires: ")+req.Caption+L(" · сейчас "," · current ")+state.Read(req.Key),TextWrapping=TextWrapping.Wrap,Foreground=allowed?Brushes.MediumAquamarine:Brushes.Gold});
+                        if(req is not null)panel.Children.Add(new TextBlock{Text=(allowed?L("✓ Условие выполнено: ","✓ Requirement met: "):"Требуется / Requires: ")+ConditionName(req.Key,req.Operation,req.Value)+L(" · сейчас "," · current ")+state.Read(req.Key),TextWrapping=TextWrapping.Wrap,Foreground=allowed?Brushes.MediumAquamarine:Brushes.Gold});
                     }
                 }
                 else panel.Children.Add(new TextBlock{Text=L("Диалог завершён.","Dialogue ended.")});
                 panel.Children.Add(new TextBlock{Text=L("Пробные значения: начальные параметры проекта, остальные — 0. Измените любое значение выше.","Sample values: project initial values, others start at 0. Change any value above."),Opacity=.7,TextWrapping=TextWrapping.Wrap});
-                foreach(var pair in state.Inspect().Where(pair=>keys.Contains(pair.Key,StringComparer.Ordinal)).Take(20))panel.Children.Add(new TextBlock{Text=pair.Key+" = "+pair.Value.ToString(CultureInfo.InvariantCulture)});
+                foreach(var pair in state.Inspect().Where(pair=>keys.Contains(pair.Key,StringComparer.Ordinal)).Take(20))panel.Children.Add(new TextBlock{Text=ValueName(pair.Key)+" = "+pair.Value.ToString(CultureInfo.InvariantCulture)});
             }
             Render();await dialog.ShowDialog(this);
         }

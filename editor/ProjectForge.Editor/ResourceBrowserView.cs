@@ -12,7 +12,8 @@ using Avalonia.VisualTree;
 namespace ProjectForge.Editor;
 
 /// <summary>Only transient UI state travels between the bottom panel and a separate window.</summary>
-internal sealed record ResourceViewState(ProjectResourceKind? Kind, string Query, bool Starred, bool SceneOnly, string? Path);
+internal sealed record ResourceViewState(ProjectResourceKind? Kind, string Query, bool Starred, bool SceneOnly, string? Path,
+    ProjectResourceKind? SelectionKind = null, Guid? SelectionIdentity = null);
 
 /// <summary>One metadata browser shared by the dock, modal picker and floating window.</summary>
 internal sealed class ResourceBrowserView : UserControl
@@ -58,7 +59,14 @@ internal sealed class ResourceBrowserView : UserControl
     private readonly Button _more = new() { Name = "ResourceMore", IsVisible = false, IsEnabled = false };
     private readonly bool _compact;
     private readonly Button[] _secondaryActions;
+    private sealed record SelectionKey(ProjectResourceKind Kind, string Path, Guid? Identity)
+    {
+        internal static SelectionKey From(ProjectResourceEntry entry) => new(entry.Kind, entry.RelativePath, entry.Identity);
+        internal bool Matches(ProjectResourceEntry entry) => Kind == entry.Kind && Path == entry.RelativePath && Identity == entry.Identity;
+    }
+    private SelectionKey? _rememberedSelection;
     private string? _requestedPath;
+    private ProjectResourceKind? _requestedKind;
     internal Action<ProjectResourceEntry>? ActivateEntry { get; set; }
     internal Action? CategoryChanged { get; set; }
     internal Action? CloseView { get; set; }
@@ -74,7 +82,10 @@ internal sealed class ResourceBrowserView : UserControl
     internal Image Preview => _image;
     internal ProjectResourceEntry? Selected => _closed || _busy ? null : _list.SelectedItem as ProjectResourceEntry;
     internal ResourceViewState State => new((_category.SelectedItem as Category)?.Kind,
-        _search.Text ?? "", _starred.IsChecked == true, _sceneOnly.IsChecked == true, _requestedPath ?? (_list.SelectedItem as ProjectResourceEntry)?.RelativePath);
+        _search.Text ?? "", _starred.IsChecked == true, _sceneOnly.IsChecked == true,
+        _requestedPath ?? _rememberedSelection?.Path,
+        _requestedPath is null ? _rememberedSelection?.Kind : null,
+        _requestedPath is null ? _rememberedSelection?.Identity : null);
 
     /// <summary>Build both presentations from the same inventory, filters and keyboard commands.</summary>
     internal ResourceBrowserView(Func<Task<ProjectResourceSnapshot>> load, Func<ProjectResourceEntry, Bitmap?> preview,
@@ -97,7 +108,13 @@ internal sealed class ResourceBrowserView : UserControl
         _sceneOnly.Content = T("DockSceneOnly");
         _sceneOnly.IsChecked = initial?.SceneOnly ?? false;
         Describe(_sceneOnly, T("DockSceneHelp"));
-        _requestedPath = initial?.Path;
+        if (initial is { Path: { } path, SelectionKind: { } selectedKind })
+            _rememberedSelection = new(selectedKind, path, initial.SelectionIdentity);
+        else
+        {
+            _requestedPath = initial?.Path;
+            _requestedKind = initial?.Kind;
+        }
         _refresh.FontSize = 17;
         Describe(_refresh, T("DockRefresh"));
         Describe(_category, T("ResourceCategory"));
@@ -217,7 +234,13 @@ internal sealed class ResourceBrowserView : UserControl
         _more.Click += (_,_) => OpenSecondaryMenu();
         _category.SelectionChanged += (_, _) => { ApplyFilter(); CategoryChanged?.Invoke(); };
         _search.TextChanged += (_, _) => ApplyFilter();
-        _list.SelectionChanged += (_, _) => { if (!_filtering) ShowSelection(); };
+        _list.SelectionChanged += (_, _) =>
+        {
+            if (_filtering || _busy) return;
+            _requestedPath = null; _requestedKind = null;
+            _rememberedSelection = _list.SelectedItem is ProjectResourceEntry entry ? SelectionKey.From(entry) : null;
+            ShowSelection();
+        };
         _refresh.Click += async (_, _) => await RefreshAsync();
         _open.Click += (_, _) => Accept();
         _assign.Click += async (_, _) => { if (_assign.IsEnabled && Selected is { } entry && AssignResource is { } assign) await assign(entry); };
@@ -348,7 +371,9 @@ internal sealed class ResourceBrowserView : UserControl
         _search.Text = "";
         _starred.IsChecked = false;
         _sceneOnly.IsChecked = false;
+        _rememberedSelection = null;
         _requestedPath = path;
+        _requestedKind = kind;
         if (!_busy) await RefreshAsync();
     }
 
@@ -357,7 +382,9 @@ internal sealed class ResourceBrowserView : UserControl
     {
         if (_busy || _closed) return;
         _busy = true; _more.ContextMenu?.Close();
-        _refresh.IsEnabled = _open.IsEnabled = _star.IsEnabled = _place.IsEnabled = _uses.IsEnabled = _rename.IsEnabled = _copy.IsEnabled = _swap.IsEnabled = _more.IsEnabled = false;
+        _refresh.IsEnabled = _list.IsEnabled = false;
+        // An old preview and its actions are not actionable while metadata is being refreshed.
+        ShowSelection();
         _count.Text = EditorLocalization.Get("ResourceLoading");
         try { _snapshot = await _load(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -365,7 +392,7 @@ internal sealed class ResourceBrowserView : UserControl
         finally
         {
             _busy = false;
-            if (!_closed) { ClearPreview(); _refresh.IsEnabled = true; ApplyFilter(); }
+            if (!_closed) { ClearPreview(); _refresh.IsEnabled = _list.IsEnabled = true; ApplyFilter(); }
         }
     }
 
@@ -373,26 +400,34 @@ internal sealed class ResourceBrowserView : UserControl
     private void ApplyFilter(bool refreshUsageRows=false)
     {
         if (_closed) return;
-        var selected = _list.SelectedItem as ProjectResourceEntry;
         var matches = ProjectResourceCatalog.Filter(_snapshot.Entries, (_category.SelectedItem as Category)?.Kind, _search.Text);
         if (_starred.IsChecked == true) matches = matches.Where(_favorites.Contains).ToArray();
         if (_sceneOnly.IsChecked == true) matches = matches.Where(e => _usage.ContainsKey(e.RelativePath)).ToArray();
-        string? target = _busy ? null : _requestedPath;
+        string? target = _busy ? null : _requestedPath ?? _rememberedSelection?.Path;
+        ProjectResourceEntry? exact = null;
+        if (!_busy && target is not null)
+        {
+            // Search the full snapshot first. A filter must never erase the identity of an existing resource.
+            exact = _snapshot.Entries.FirstOrDefault(e => _requestedPath is not null
+                ? e.RelativePath == _requestedPath && (_requestedKind is null || e.Kind == _requestedKind)
+                : _rememberedSelection!.Matches(e));
+            if (exact is not null) _rememberedSelection = SelectionKey.From(exact);
+            else if (!_snapshot.Incomplete) _rememberedSelection = null;
+        }
         _filtering = true;
         try
         {
             // Existing row templates contain count text, not a binding. Force fresh visuals only if usage counts changed.
             if(refreshUsageRows)_list.ItemsSource=Array.Empty<ProjectResourceEntry>();
             _list.ItemsSource = matches;
-            _list.SelectedItem = matches.FirstOrDefault(e => target is not null ? e.RelativePath == target :
-                selected is not null && e.Kind == selected.Kind && e.RelativePath == selected.RelativePath && e.Identity == selected.Identity);
+            _list.SelectedItem = exact is null ? null : matches.FirstOrDefault(e => e == exact);
         }
         finally { _filtering = false; }
         if (!_busy)
         {
-            _requestedPath = null;
+            _requestedPath = null; _requestedKind = null;
             var count = EditorLocalization.Format("ResourceCountFormat", matches.Length, _snapshot.Entries.Length);
-            if (target is not null && _list.SelectedIndex < 0) count = EditorLocalization.Get("ResourceUnavailable");
+            if (target is not null && exact is null) count = EditorLocalization.Get("ResourceUnavailable");
             else if (matches.Length == 0) count = EditorLocalization.Get("ResourceEmpty");
             if (_snapshot.Incomplete) count = "⚠ " + count + " · " + EditorLocalization.Get("ResourceIncomplete");
             if(_sceneOnly.IsChecked==true&&_usageError)count="⚠ "+EditorLocalization.Get("DockUsageUnavailable");
@@ -449,7 +484,14 @@ internal sealed class ResourceBrowserView : UserControl
         _batch.IsEnabled = _batch.IsVisible && entry is not null && _canOpen(entry);
         _more.IsVisible=_compact&&_secondaryActions.Any(button=>button.IsVisible);
         _more.IsEnabled=_more.IsVisible&&_secondaryActions.Any(button=>button.IsVisible&&button.IsEnabled);
-        if (entry is null) { _details.Text = EditorLocalization.Get("ResourceSelect"); return; }
+        if (entry is null)
+        {
+            if (_busy) _details.Text = EditorLocalization.Get("ResourceLoading");
+            else if (_rememberedSelection is { } remembered && _snapshot.Entries.Any(remembered.Matches))
+                _details.Text = EditorLocalization.Format("ResourceSelectionHidden", remembered.Path);
+            else _details.Text = EditorLocalization.Get("ResourceSelect");
+            return;
+        }
         _details.Text = (_compact ? "" : Label(entry.Kind) + "\n") + entry.Name + "\n" + entry.RelativePath;
         if (entry.Bytes is long bytes) _details.Text += "\n" + EditorLocalization.Format("ResourceBytes", bytes);
         if (entry.Kind == ProjectResourceKind.Sprite)
