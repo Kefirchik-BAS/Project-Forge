@@ -104,3 +104,30 @@ internal sealed partial class SceneGraphDraft
         Change(next.Document);return entry;
     }
 }
+
+internal sealed partial class SceneGraphDraft
+{
+    /// <summary>Change reviewed literals in one Undo; all graph UUIDs and links are retained.</summary>
+    internal void UpdateWeather(ForgeSceneManifest scene,WeatherEditShape shape,WeatherSettings settings)
+    {
+        if(!ReferenceEquals(shape.Source,Document)||!shape.Accepts(settings)||WeatherEdit.Recognize(shape.UpdateScene(scene,shape.Initial),Document) is not {} actual||actual.Entry!=shape.Entry)
+            throw WeatherAuthoring.Unavailable();
+        var next=CreateIsolatedDraft();var nodes=Document.Nodes.ToDictionary(n=>n.Id);
+        for(int i=0;i<settings.States.Length;i++)
+        {
+            foreach(Guid id in actual.VisualNodes[i])
+            {
+                Guid target=ReadId(nodes[id],"entity_id")??throw WeatherAuthoring.Unavailable();
+                next.SetProperties(id,"",target,0,visible:settings.States[i].Visible.Contains(target));
+            }
+            Guid caption=actual.CaptionNodes[i];
+            next.SetProperties(caption,WeatherEditShape.NameText(ReadValue(nodes[caption],"text")??"",settings.States[i].Name),actual.Caption,0);
+        }
+        if(actual.Timer is Guid timer&&settings.CycleSeconds is int seconds)
+            next.SetProperties(timer,"",null,seconds*60,repeat:true);
+        _=next.Compile();
+        if(WeatherEdit.Recognize(scene,next.Document) is not {} updated||updated.Entry!=actual.Entry||!WeatherEditShape.Same(updated.Initial,settings))
+            throw WeatherAuthoring.Unavailable();
+        Change(next.Document);
+    }
+}

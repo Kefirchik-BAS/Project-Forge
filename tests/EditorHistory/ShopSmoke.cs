@@ -105,10 +105,17 @@ public partial class MainWindow
             ObjectDialogueEdit.Recognize(plan.Scene,updated,owner)?.Initial.Pages[0].Line!=edited.Pages[0].Line)
             throw new Exception("Linked dialogue edit lost identities or recognition.");
         ShopAuthoring.RequireActions(updated,plan,prepared);
+        var shopShape=ShopEdit.Recognize(plan.Scene,updated,owner,[settings.Offers[0].Item])??throw new Exception("Dialogue shop edit unavailable.");
+        var editedShop=settings with{Offers=[settings.Offers[0] with{Price=6,Amount=2,SellPrice=4}]};
+        var shopEdit=ShopEdit.Apply(shopShape,editedShop,[plan.Scene],[settings.Offers[0].Item]);
+        if(!shopEdit.Expected.Nodes.Select(n=>n.Id).SequenceEqual(updated.Nodes.Select(n=>n.Id))||
+            !shopEdit.Expected.Connections.SequenceEqual(updated.Connections)||
+            ObjectDialogueEdit.Recognize(shopEdit.Plan.Scene,shopEdit.Expected,owner)?.ShopSignalKey!=signal)
+            throw new Exception("Dialogue shop edit damaged UUIDs or terminal signal.");
         var state=GraphSessionState.FromValues([new(signal,7),new(settings.CurrencyKey,12),new(settings.Offers[0].StockKey!,2)]);
         var spatial=new ShopDistanceReader(owner,ScenePlayer.Read(zone).Id!.Value);
         var context=new GraphGameSnapshot(100,0,0){TransformReader=spatial};
-        var program=prepared.Draft.Compile();var runtime=program.Instantiate(session:state);_=runtime.Start(context);
+        var program=shopEdit.Draft.Compile();var runtime=program.Instantiate(session:state);_=runtime.Start(context);
         GraphGameCommand[] Tick()
         {
             var commands=new List<GraphGameCommand>();
@@ -123,10 +130,10 @@ public partial class MainWindow
         if(state.Read(signal)!=8||state.Read("Shop.Other")!=2||!Shown(opened,plan.Close,true)||!Shown(opened,talkPrompt,false))
             throw new Exception("Terminal reply did not open shop or hide dialogue invitation.");
         _=Click(plan.Offers[0].Buy);
-        if(state.Read(settings.CurrencyKey)!=7||state.Read(settings.Offers[0].Item.QuantityKey)!=1)throw new Exception("Dialogue shop buy failed.");
+        if(state.Read(settings.CurrencyKey)!=6||state.Read(settings.Offers[0].Item.QuantityKey)!=2)throw new Exception("Dialogue shop buy failed.");
         spatial.Distance=200;
         _=Click(plan.Offers[0].Buy);_=Click(plan.Offers[0].Sell!.Value);
-        if(state.Read(settings.CurrencyKey)!=7||state.Read(settings.Offers[0].Item.QuantityKey)!=1)throw new Exception("Far dialogue shop accepted a stale click.");
+        if(state.Read(settings.CurrencyKey)!=6||state.Read(settings.Offers[0].Item.QuantityKey)!=2)throw new Exception("Far dialogue shop accepted a stale click.");
         _=runtime.Exit(owner,game:context);
         var closing=Enumerable.Range(0,6).SelectMany(_=>Tick()).ToArray();
         if(!Shown(closing,plan.Close,false)||Shown(closing,talkPrompt,true))throw new Exception("Leaving did not hide shop or incorrectly restored dialogue prompt.");
@@ -136,6 +143,7 @@ public partial class MainWindow
         if(!Shown(closed.Commands,talkPrompt,true)||!Shown(closed.Commands,plan.Close,false))throw new Exception("Manual close did not restore idle dialogue invitation.");
         runtime=program.Instantiate(session:state.Clone());_=runtime.Start(context);
         if(Shown(Tick(),plan.Close,true))throw new Exception("Saved repeated result opened shop on load.");
+        shopEdit.Draft.Undo(false);if(!ReferenceEquals(shopEdit.Draft.Document,updated))throw new Exception("Dialogue shop terms were not one Undo.");
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,result))throw new Exception("Linked dialogue edit was not one Undo.");
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Dialogue shop was not one Undo.");
     }
@@ -170,6 +178,30 @@ public partial class MainWindow
         var restoredState=state.Clone();var restored=draft.Compile().Instantiate(session:restoredState);_=restored.Start();
         _=restored.ClickUi(sell,GraphCompiler.MaxExecutionSteps);
         if(!restoredState.Inspect().SequenceEqual(state.Inspect()))throw new Exception("Restored closed shop accepted sale.");
+        var definitions=settings.Offers.Select(o=>o.Item).ToArray();
+        var shape=ShopEdit.Recognize(plan.Scene,draft.Document,owner,definitions)??throw new Exception("Normal shop edit unavailable.");
+        var changed=settings with{Offers=[offer with{Price=6,Amount=2,SellPrice=4,Requirement=new("Shop.Level",3)},settings.Offers[1]]};
+        var edit=ShopEdit.Apply(shape,changed,[plan.Scene],definitions);
+        if(!shape.Source.Nodes.Select(n=>n.Id).SequenceEqual(edit.Expected.Nodes.Select(n=>n.Id))||
+            !shape.Source.Connections.SequenceEqual(edit.Expected.Connections))throw new Exception("Normal shop edit changed graph IDs.");
+        var retained=GraphSessionState.FromValues([new(settings.CurrencyKey,10),new(offer.Item.QuantityKey,2),new(offer.StockKey!,4),new("Shop.Level",2)]);
+        var current=edit.Draft.Compile().Instantiate(session:retained);_=current.Start();_=current.Enter(owner);_=current.ClickUi(plan.Prompt,GraphCompiler.MaxExecutionSteps);
+        void Trade(Guid button)=>current.ClickUi(button,GraphCompiler.MaxExecutionSteps);
+        Trade(plan.Offers[0].Buy);if(retained.Read(settings.CurrencyKey)!=10||retained.Read(offer.StockKey!)!=4)throw new Exception("Edited threshold not enforced.");
+        retained.TryWrite("Shop.Level",3);Trade(plan.Offers[0].Buy);
+        if(retained.Read(settings.CurrencyKey)!=4||retained.Read(offer.Item.QuantityKey)!=4||retained.Read(offer.StockKey!)!=2)
+            throw new Exception("Edited buy price/amount/stock incorrect.");
+        retained.TryWrite(offer.StockKey!,int.MaxValue-1);Trade(sell);
+        if(retained.Read(settings.CurrencyKey)!=4||retained.Read(offer.Item.QuantityKey)!=4)throw new Exception("Edited sale overflow guard weakened.");
+        retained.TryWrite(offer.StockKey!,2);Trade(sell);
+        if(retained.Read(settings.CurrencyKey)!=8||retained.Read(offer.Item.QuantityKey)!=2||retained.Read(offer.StockKey!)!=4)
+            throw new Exception("Edited sale price/amount/stock incorrect.");
+        var bad=shape.Source.Nodes.Single(n=>n.Id==shape.Rows[0].Buy.PriceCheck);
+        var customized=shape.Source with{Nodes=shape.Source.Nodes.Select(n=>n.Id==bad.Id?n with{
+            Properties=new(n.Properties){["value"]=System.Text.Json.JsonSerializer.SerializeToElement(1)}}:n).ToArray()};
+        if(ShopEdit.Recognize(plan.Scene,customized,owner,definitions) is not null)throw new Exception("Mismatched wallet guard accepted.");
+        edit.Draft.Undo(false);if(!ReferenceEquals(edit.Draft.Document,shape.Source))throw new Exception("Normal shop edit was not one Undo.");
+
     }
     /// <summary>One actual merchant path from the selected object to a saved graph and exact persistent item keys.</summary>
     private async Task VerifyShopAsync(DirectoryInfo root)
@@ -263,11 +295,34 @@ public partial class MainWindow
         if(published is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==merchant.Id)) is null||
             SceneHud.Read(reopened).Buttons.Length!=11||!_history.CanUndo)
             throw new Exception("Merchant HUD, zone or graph not saved.");
+        var beforeEdit=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Existing shop graph unavailable.");
+        var oldHud=SceneHud.Elements(reopened).Select(e=>e.Id).ToArray();byte[] beforeScene=File.ReadAllBytes(reopened.SceneFilePath);
+        await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(merchant.Id);
+        StartShop();await Until(()=>OwnedWindows.OfType<ShopWindow>().Any(w=>w.IsVisible),"Existing shop edit form not opened.");
+        window=OwnedWindows.OfType<ShopWindow>().Single(w=>w.IsVisible);
+        if(Pick<ComboBox>(window,"ShopItem0").IsEnabled||Pick<ComboBox>(window,"ShopCurrency").IsEnabled||
+            Pick<ComboBox>(window,"ShopOfferCount").IsEnabled||Pick<CheckBox>(window,"ShopSaleEnabled0").IsEnabled)
+            throw new Exception("Existing shop identities not locked.");
+        Pick<TextBox>(window,"ShopPrice0").Text="6";Pick<TextBox>(window,"ShopAmount0").Text="2";Pick<TextBox>(window,"ShopSalePrice0").Text="7";
+        var update=Pick<Button>(window,"ShopCreate");await Until(()=>!update.IsEnabled,"Illegal edited sale above buy accepted.");
+        Pick<TextBox>(window,"ShopSalePrice0").Text="4";await Until(()=>update.IsEnabled,"Existing shop terms not accepted.");
+        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"merchant-edit");
+        Press(update);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Existing shop edit draft missing.");
+        graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!beforeScene.SequenceEqual(File.ReadAllBytes(reopened.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,reopened))?.Digest!=beforeEdit.Digest)
+            throw new Exception("Existing shop edit wrote before explicit Save.");
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Existing shop edit Save Together failed.");
+        reopened=await _projectService.LoadMainSceneAsync(project);published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Edited shop graph missing.");
+        var afterEdit=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Edited shop source missing.");
+        if(!oldHud.SequenceEqual(SceneHud.Elements(reopened).Select(e=>e.Id))||
+            !beforeEdit.Document.Nodes.Select(n=>n.Id).SequenceEqual(afterEdit.Document.Nodes.Select(n=>n.Id))||
+            !beforeEdit.Document.Connections.SequenceEqual(afterEdit.Document.Connections))throw new Exception("Shop edit changed authored IDs.");
         // Actual native HUD, transaction, exit and checkpoint reload use the authored graph, not the wizard model.
         var hud=SceneHud.Read(reopened);
         Guid prompt=hud.Buttons.Single(b=>b.Text.StartsWith(ShopAuthoring.L("Торговля: ","Trade: "),StringComparison.Ordinal)).Id;
-        Guid purchase=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Купить ","Buy ")+"1 / 5").Id;
-        Guid sale=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Продать ","Sell ")+"1 / 3").Id;
+        Guid purchase=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Купить ","Buy ")+"2 / 6").Id;
+        Guid sale=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Продать ","Sell ")+"2 / 4").Id;
         string saveDirectory=Path.Combine(root.FullName,"MerchantCheckpointSaves");
         var saveStore=new ProjectForge.Gameplay.CheckpointSaveStore(saveDirectory,project.ProjectId);
         using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),
@@ -281,7 +336,7 @@ public partial class MainWindow
             if(hud.Buttons.Count(b=>world.IsHudVisible(b.Id))!=10)throw new Exception("Native eight-offer shop did not reveal every offer.");
             if(!world.IsHudVisible(purchase)||!world.QueueHudClick(purchase))throw new Exception("Native buy button inaccessible.");
             world.Step();
-            if(world.SessionState.Read(cash)!=7||world.SessionState.Read(first)!=5||world.SessionState.Read(stock)!=1)
+            if(world.SessionState.Read(cash)!=6||world.SessionState.Read(first)!=6||world.SessionState.Read(stock)!=0)
                 throw new Exception("Native merchant purchase was not atomic.");
             if(!world.IsHudVisible(sale)||!world.QueueHudClick(sale))throw new Exception("Native sell button inaccessible.");
             world.Step();

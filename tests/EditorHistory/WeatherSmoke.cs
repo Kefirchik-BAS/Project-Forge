@@ -40,10 +40,31 @@ public partial class MainWindow
         var plan=WeatherAuthoring.Create(scene,settings);var prepared=WeatherAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Weather was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Weather redo changed identities.");
+        var edit=WeatherEdit.Recognize(plan.Scene,authored)??throw new Exception("Existing weather was not recognized.");
+        var edited=settings with{CycleSeconds=2,States=[new("Clear evening",[fog.Id]),new("Rain",[rain.Id]),new("Fog",[])]};
+        if(!edit.Accepts(edited)||(edit.Accepts(edited with{RandomOrder=true})))throw new Exception("Weather edit identity constraints invalid.");
+        var editedScene=edit.UpdateScene(plan.Scene,edited);
+        prepared.Draft.UpdateWeather(editedScene,edit,edited);
+        if(!authored.Nodes.Select(n=>n.Id).SequenceEqual(prepared.Draft.Document.Nodes.Select(n=>n.Id))||
+            !authored.Connections.SequenceEqual(prepared.Draft.Document.Connections)||
+            WeatherEdit.Recognize(editedScene,prepared.Draft.Document) is not {} revised||!WeatherEditShape.Same(edited,revised.Initial))
+            throw new Exception("Weather edit changed identities or failed to reopen.");
+        var editedState=GraphSessionState.FromValues([new(key,0),new(day,0)]);
+        var editedRuntime=prepared.Draft.Compile().Instantiate(session:editedState);
+        var initial=editedRuntime.Start();
+        if(!initial.Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==plan.Caption&&c.HudText==WeatherAuthoring.Caption("Clear evening")))
+            throw new Exception("Edited initial weather caption missing.");
+        for(int tick=0;tick<119;tick++)foreach(Guid timer in editedRuntime.AdvanceTimerTick())_=editedRuntime.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
+        if(editedState.Read(key)!=0)throw new Exception("Edited weather advanced early.");
+        foreach(Guid timer in editedRuntime.AdvanceTimerTick())_=editedRuntime.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
+        if(editedState.Read(key)!=1)throw new Exception("Edited weather duration did not apply.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Weather edit was not one Undo.");
         var varied=settings with{States=[..states,new("Cloud",[cloud.Id]),new("Wet fog",[rain.Id,fog.Id]),new("Cloud fog",[cloud.Id,fog.Id])],RandomOrder=true};
         if(!varied.IsValid||(varied with{CycleSeconds=null}).IsValid)throw new Exception("Random weather settings invalid.");
         var randomPlan=WeatherAuthoring.Create(scene,varied);
-        var randomGraph=WeatherAuthoring.Prepare(randomPlan,[scene],source).Draft.Compile();
+        var randomDraft=WeatherAuthoring.Prepare(randomPlan,[scene],source).Draft;
+        if(WeatherEdit.Recognize(randomPlan.Scene,randomDraft.Document) is not {} randomShape||!randomShape.Initial.RandomOrder)throw new Exception("Random weather edit recognition failed.");
+        var randomGraph=randomDraft.Compile();
         var randomState=GraphSessionState.FromValues([new(key,0),new(day,0)]);
         var randomRuntime=randomGraph.Instantiate(session:randomState);_=randomRuntime.Start();
         void TickRandom(int ticks){for(int i=0;i<ticks;i++)foreach(var due in randomRuntime.AdvanceTimerTick())_=randomRuntime.FireTimer(due,GraphCompiler.MaxExecutionSteps);}
@@ -90,7 +111,31 @@ public partial class MainWindow
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Weather was saved before explicit save.");
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Weather Save Together failed.");
-        var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Weather missing.");
+        var reopened=await _projectService.LoadMainSceneAsync(project);
+        var beforeWeather=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Weather missing.");
+        var originalHud=SceneHud.Elements(reopened).Select(e=>e.Id).ToArray();
+        await ShowProjectAsync(project);scene=_currentScene!;
+        Open();await Until(()=>OwnedWindows.OfType<WeatherWindow>().Any(w=>w.IsVisible),"Existing weather edit did not open.");
+        window=OwnedWindows.OfType<WeatherWindow>().Single(w=>w.IsVisible);
+        if(Pick<ComboBox>(window,"WeatherCount").IsEnabled||!Pick<TextBox>(window,"WeatherKey").IsReadOnly||
+            Pick<CheckBox>(window,"WeatherAutomatic").IsEnabled||Pick<TextBox>(window,"WeatherName0").Text!=states[0].Name)
+            throw new Exception("Existing weather form did not lock exact shape.");
+        Pick<TextBox>(window,"WeatherName0").Text="Clear updated";
+        var update=Pick<Button>(window,"WeatherCreate");await Until(()=>update.IsEnabled,"Weather edit rejected valid name.");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"weather-edit-authoring");
+        Press(update);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Weather edit draft missing.");
+        graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,reopened))?.Digest!=beforeWeather.Digest)
+            throw new Exception("Weather edit wrote before explicit save.");
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Weather edit Save Together failed.");
+        reopened=await _projectService.LoadMainSceneAsync(project);
+        var updatedWeather=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Edited weather missing.");
+        if(!originalHud.SequenceEqual(SceneHud.Elements(reopened).Select(e=>e.Id))||
+            !beforeWeather.Document.Nodes.Select(n=>n.Id).SequenceEqual(updatedWeather.Document.Nodes.Select(n=>n.Id))||
+            !beforeWeather.Document.Connections.SequenceEqual(updatedWeather.Document.Connections))
+            throw new Exception("Published weather edit changed identities.");
+        states[0]=new("Clear updated",[]);
+        var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Weather missing.");
         var hud=SceneHud.Read(reopened);Guid caption=hud.Texts.Single(t=>t.Screen==WeatherAuthoring.Screen(key)).Id;
         string saves=Path.Combine(root.FullName,"WeatherCheckpointSaves");var store=new CheckpointSaveStore(saves,project.ProjectId);
         using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
