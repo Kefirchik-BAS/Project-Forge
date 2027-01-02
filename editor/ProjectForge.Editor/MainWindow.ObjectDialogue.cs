@@ -46,6 +46,17 @@ public partial class MainWindow
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             if(!Current())return;
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
+            if(source is not null&&ObjectDialogueEdit.Recognize(acquired,source.Document,entity.Id) is {} existing)
+            {
+                await EditObjectDialogueAsync(project,scene,acquired,source,catalog,report,existing,Current);
+                return;
+            }
+            if(SceneHud.Elements(acquired).Any(h=>h.Screen=="Dialogue "+entity.Id.ToString("N")))
+            {
+                SetStatus(ProjectItems.L("Структура этого диалога изменена вручную. Откройте его граф через игровые системы.",
+                    "This dialogue structure has manual changes. Open its graph from Game Systems."));
+                return;
+            }
             var zoneScene=ObjectDialogueAuthoring.ZoneScene(acquired,entity.Id,source?.Document,width,height);
             var initial=new DialoguePlan();initial.Pages[0].Speaker=entity.Name.Length>64?entity.Name[..64]:entity.Name;
             initial.Pages[0].Answers[0].Text=EditorLocalization.Get("ScriptMultiDialogueContinue");
@@ -97,5 +108,35 @@ public partial class MainWindow
         }
         catch(Exception error){ReportError(EditorLocalization.Get("ObjectDialogueTitle"),error);}
         finally{_confirming=false;}
+    }
+    /// <summary>Edit a recognized existing dialogue through the board, keeping all graph and HUD identities and unsaved scene changes.</summary>
+    private async Task EditObjectDialogueAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,
+        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ObjectDialogueEditShape shape,Func<bool> current)
+    {
+        SceneGraphDraft? edited=null;
+        var board=new DialogueBoardWindow(plan=>{
+            if(!current()||!ObjectDialogueAuthoring.KeysAvailable(plan,report)||!shape.Accepts(plan))throw ObjectDialogueAuthoring.Unavailable();
+            var colliders=ProjectService.GraphColliderTargets(acquired);var targets=ProjectService.GraphSceneTargets(acquired,catalog);
+            var animation=ProjectService.GraphAnimationTargets(acquired);
+            var next=new SceneGraphDraft(source.Document,colliders.Triggers,targets,ProjectService.GraphEntities(acquired),
+                ProjectService.GraphButtons(acquired),ProjectService.GraphHudElements(acquired),animation.Animations,animation.Clips,
+                colliders.Dynamic,colliders.Solid,colliders.Angular,ProjectService.GraphTransformTargets(acquired),ProjectService.GraphLights(acquired),
+                ProjectService.GraphEmitters(acquired),ProjectService.GraphObjects3D(acquired),ProjectService.GraphDynamicBodies3D(acquired),
+                ProjectService.GraphPhysicalBodies3D(acquired),ProjectService.GraphPositionTargets3D(acquired),animation.Markers,
+                ProjectService.GraphHudTexts(acquired),ProjectService.GraphBehaviourKinds(acquired),nativeSensors:colliders.NativeSensors);
+            next.UpdateObjectDialogue(acquired,shape,plan);SceneHud.ValidateBindings(acquired,next.Document);edited=next;
+        },shape.Initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),existing:shape);
+        var chosen=await board.ShowDialog<DialoguePlan?>(this);
+        if(chosen is null||edited is null||!current())return;
+        await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+        var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+        var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
+        if(!current()||latest?.Digest!=source.Digest||!ObjectDialogueAuthoring.KeysAvailable(chosen,currentReport))
+        {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
+        session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,edited,source.Document,shape.Entry);
+        var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
+        if(await graph.ShowDialog<bool>(this))SetStatus(EditorLocalization.Get("ObjectDialogueSaved"));
+        RefreshOwnedParameters();
     }
 }

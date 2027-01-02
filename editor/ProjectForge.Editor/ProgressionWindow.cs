@@ -36,6 +36,10 @@ internal sealed class ProgressionWindow:Window
         var keys=defaultKeys.Select((k,i)=>Entry("ProgressionAttribute"+i,"Progress."+k)).ToArray();
         var costs=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>Entry("ProgressionCost"+i,"1",2)).ToArray();
         var caps=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>Entry("ProgressionCap"+i,"10",2)).ToArray();
+        var minimumLevels=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>Entry("ProgressionMinLevel"+i,"0",3)).ToArray();
+        var requiredRanks=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>new ComboBox
+            {Name="ProgressionRequiredRank"+i,HorizontalAlignment=HorizontalAlignment.Stretch,ItemsSource=new[]{L("Нет","None")},SelectedIndex=0}).ToArray();
+        var rankThresholds=Enumerable.Range(0,ProgressionSettings.MaximumAttributes).Select(i=>Entry("ProgressionRankThreshold"+i,"1",2)).ToArray();
         var cards=new List<Control>();
         var status=Text("");status.Name="ProgressionStatus";var preview=Text("");preview.Name="ProgressionPreview";
         var apply=new Button{Name="ProgressionCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -53,7 +57,10 @@ internal sealed class ProgressionWindow:Window
             pair.Children.Add(Field(L("Стоимость, 1–50","Cost, 1–50"),costs[i]));
             var maximum=Field(L("Предел, 1–50","Cap, 1–50"),caps[i]);Grid.SetColumn(maximum,1);pair.Children.Add(maximum);
             var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={new TextBlock{Text=L("Характеристика ","Attribute ")+(i+1),FontWeight=FontWeight.SemiBold},
-                Field(L("Название","Name"),names[i]),Field(L("Общий ключ ранга","Shared rank key"),keys[i]),pair}});
+                Field(L("Название","Name"),names[i]),Field(L("Общий ключ ранга","Shared rank key"),keys[i]),pair,
+                Field(L("Минимальный уровень (0 = без требования)","Minimum level (0 = none)"),minimumLevels[i]),
+                Field(L("Требуемая предыдущая характеристика","Required earlier attribute"),requiredRanks[i]),
+                Field(L("Минимальный ранг (если выбрана характеристика)","Minimum rank (if selected)"),rankThresholds[i])}});
             cards.Add(card);right.Children.Add(card);
         }
         right.Children.Add(StudioAssetCatalog.Surface(preview));right.Children.Add(Text(L("Ранги доступны как условия готовых действий и визуальной логики. Сами по себе они не заменяют здоровье, физику или экипировку.",
@@ -63,22 +70,48 @@ internal sealed class ProgressionWindow:Window
         {
             var s=new ProgressionSettings(xp.Text?.Trim()??"",level.Text?.Trim()??"",points.Text?.Trim()??"",Number(threshold),Number(max),
                 Number(perLevel),toggle.SelectedItem as string??"",Enumerable.Range(0,Count()).Select(i=>new ProgressionAttribute(names[i].Text?.Trim()??"",
-                    keys[i].Text?.Trim()??"",Number(costs[i]),Number(caps[i]))).ToArray());
+                    keys[i].Text?.Trim()??"",Number(costs[i]),Number(caps[i]),Number(minimumLevels[i]),
+                    requiredRanks[i].SelectedIndex>0?keys[requiredRanks[i].SelectedIndex-1].Text?.Trim()??"":null,
+                    requiredRanks[i].SelectedIndex>0?Number(rankThresholds[i]):0)).ToArray());
             return s.IsValid&&s.SourcesAvailable(scene,source,report)?s:null;
         }
+        bool refreshing=false;
         void Refresh()
         {
-            for(int i=0;i<cards.Count;i++)cards[i].IsVisible=i<Count();
-            var s=Settings();apply.IsEnabled=s is not null;
-            if(s is null){preview.Text=L("Проверьте значения и неповторяющиеся ключи.","Check values and distinct keys.");status.Text=ProgressionAuthoring.Unavailable().Message;return;}
-            int next=Math.Min(s.MaxLevel,2),maximum=(s.MaxLevel-1)*s.PointsPerLevel;
-            preview.Text=L("Пример: ","Example: ")+s.XpPerLevel+" XP → "+L("уровень ","level ")+next+" · "+s.PointsPerLevel+" "+L("очк.","points")+
-                "\n"+L("Максимум очков до покупки улучшений: ","Total points before upgrades: ")+maximum+
-                "\n"+string.Join("\n",s.Attributes.Select(a=>a.Name+" · "+L("цена ","cost ")+a.Cost+" · "+L("предел ","cap ")+a.Maximum));
-            status.Text=L("Каждое улучшение оплачивается один раз; после загрузки очки пересчитываются без повторной выдачи.",
-                "Each upgrade spends points once; reloading recalculates without duplicate awards.");
+            if(refreshing)return;
+            refreshing=true;
+            try
+            {
+                for(int i=0;i<cards.Count;i++)
+                {
+                    cards[i].IsVisible=i<Count();
+                    int prior=requiredRanks[i].SelectedIndex;
+                    var choices=Enumerable.Range(0,i).Select(j=>(j+1)+". "+(names[j].Text?.Trim()??""))
+                        .Prepend(L("Нет","None")).ToArray();
+                    if(requiredRanks[i].ItemsSource is not string[] old||!old.SequenceEqual(choices))
+                    {
+                        requiredRanks[i].ItemsSource=choices;
+                        requiredRanks[i].SelectedIndex=prior>=0&&prior<choices.Length?prior:0;
+                    }
+                    rankThresholds[i].IsEnabled=requiredRanks[i].SelectedIndex>0;
+                }
+                var s=Settings();apply.IsEnabled=s is not null;
+                if(s is null){preview.Text=L("Проверьте значения, неповторяющиеся ключи и требования: уровень не выше максимума, ранг не выше предела выбранной характеристики.",
+                    "Check values, distinct keys and requirements: level must not exceed the maximum, and rank must not exceed the selected attribute cap.");status.Text=ProgressionAuthoring.Unavailable().Message;return;}
+                int next=Math.Min(s.MaxLevel,2),maximum=(s.MaxLevel-1)*s.PointsPerLevel;
+                preview.Text=L("Пример: ","Example: ")+s.XpPerLevel+" XP → "+L("уровень ","level ")+next+" · "+s.PointsPerLevel+" "+L("очк.","points")+
+                    "\n"+L("Максимум очков до покупки улучшений: ","Total points before upgrades: ")+maximum+
+                    "\n"+string.Join("\n",s.Attributes.Select(a=>a.Name+" · "+L("цена ","cost ")+a.Cost+" · "+L("предел ","cap ")+a.Maximum+
+                        (a.HasPrerequisite?"\n  "+string.Join("; ",new[]{s.LevelRequirement(a),s.RankRequirement(a)}.OfType<string>()):"")))+
+                    (s.Attributes.Any(a=>a.HasPrerequisite)?"\n"+L("* В игре: при недостаточном уровне или ранге выводится точная причина отказа.",
+                        "* In game: an unmet level or rank shows the exact reason for refusal."):"");
+                status.Text=L("Каждое улучшение оплачивается один раз; после загрузки очки пересчитываются без повторной выдачи.",
+                    "Each upgrade spends points once; reloading recalculates without duplicate awards.");
+            }
+            finally{refreshing=false;}
         }
-        foreach(var field in new[]{xp,level,points,threshold,max,perLevel}.Concat(names).Concat(keys).Concat(costs).Concat(caps))field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
+        foreach(var field in new[]{xp,level,points,threshold,max,perLevel}.Concat(names).Concat(keys).Concat(costs).Concat(caps).Concat(minimumLevels).Concat(rankThresholds))field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Refresh();};
+        foreach(var picker in requiredRanks)picker.SelectionChanged+=(_,_)=>Refresh();
         toggle.SelectionChanged+=(_,_)=>Refresh();count.SelectionChanged+=(_,_)=>Refresh();
         apply.Click+=(_,_)=>{try{if(Settings() is {} s){validate(s);Close(s);}}catch(Exception error){status.Text=error.Message;}};
         var grid=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};grid.Children.Add(new ScrollViewer{Content=left});

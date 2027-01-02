@@ -64,6 +64,7 @@ internal sealed class DialogueBoardWindow : Window
     private readonly Action<DialoguePlan>? _apply;
     private readonly ForgeProjectManifest? _project;
     private readonly bool _objectInteraction;
+    private readonly ObjectDialogueEditShape? _existing;
     private readonly string[] _sharedKeys;
     private string _assetName="";
     private ProjectDialogueLibrary.Entry? _selectedAsset;
@@ -76,18 +77,18 @@ internal sealed class DialogueBoardWindow : Window
     private static string L(string ru,string en)=>EditorLocalization.Get("DialogueBoard")=="Dialogues…"?en:ru;
 
     /// <summary>Keep editing and file operations separate from graph insertion.</summary>
-    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null)
+    internal DialogueBoardWindow(Action<DialoguePlan>? apply, DialoguePlan? source=null, ForgeProjectManifest? project=null, bool objectInteraction=false, IReadOnlyList<string>? sharedKeys=null,ObjectDialogueEditShape? existing=null)
     {
-        _apply=apply;_project=project;_objectInteraction=objectInteraction;
+        _apply=apply;_project=project;_objectInteraction=objectInteraction;_existing=existing;
         _sharedKeys=(sharedKeys??Array.Empty<string>()).Where(GraphSessionState.IsValidKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         if(source!=null)_plan=ProjectDialogueLibrary.Copy(source);
-        Name="DialogueBoardWindow";Title=_objectInteraction&&_apply is null?EditorLocalization.Get("ProjectDialogueTitle"):EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
+        Name="DialogueBoardWindow";Title=_existing is not null?L("Редактирование диалога объекта","Edit object dialogue"):_objectInteraction&&_apply is null?EditorLocalization.Get("ProjectDialogueTitle"):EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
         _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
         grid.Children.Add(_bar);
         grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
-        _status.Text=_objectInteraction&&_apply is null?L("Создайте реплики и ответы, затем сохраните диалог в проект. Его можно открыть из редактора любого персонажа. Сцена и граф не изменятся.","Create lines and replies, then save the dialogue to the project. Open it later from any character editor. The scene and graph stay unchanged."):_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
+        _status.Text=_existing is not null?L("Измените реплики, ответы, переходы и существующие действия. Количество блоков и элементов сохраняется, все UUID остаются прежними. Изменения попадут в черновик графа.","Edit lines, replies, destinations and existing effects. Keep the existing block/control counts and all UUIDs. Edits go to the graph draft."):_objectInteraction&&_apply is null?L("Создайте реплики и ответы, затем сохраните диалог в проект. Его можно открыть из редактора любого персонажа. Сцена и граф не изменятся.","Create lines and replies, then save the dialogue to the project. Open it later from any character editor. The scene and graph stay unchanged."):_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
             "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
         RenderBoard();
     }
@@ -113,13 +114,16 @@ internal sealed class DialogueBoardWindow : Window
     private void RenderBoard()
     {
         _bar.Children.Clear();_board.Children.Clear();
-        if(_project!=null)
+        if(_project!=null&&_existing is null)
         {
             var open=Cmd(L("Диалоги проекта…","Project dialogues…"),async()=>await ProjectLibraryAsync(false));open.Name="DialogueLibraryOpen";_bar.Children.Add(open);
             var save=Cmd(L("Сохранить в проект…","Save to project…"),async()=>await ProjectLibraryAsync(true));save.Name="DialogueLibrarySave";_bar.Children.Add(save);
         }
-        _bar.Children.Add(Cmd(L("Импорт JSON…","Import JSON…"),async()=>await FileAsync(false)));
-        _bar.Children.Add(Cmd(L("Экспорт JSON…","Export JSON…"),async()=>await FileAsync(true)));
+        if(_existing is null)
+        {
+            _bar.Children.Add(Cmd(L("Импорт JSON…","Import JSON…"),async()=>await FileAsync(false)));
+            _bar.Children.Add(Cmd(L("Экспорт JSON…","Export JSON…"),async()=>await FileAsync(true)));
+        }
         if(!_objectInteraction)
         {
             _bar.Children.Add(new TextBlock{Text=L("Старт","Start"),VerticalAlignment=VerticalAlignment.Center});
@@ -128,15 +132,19 @@ internal sealed class DialogueBoardWindow : Window
             _bar.Children.Add(Field(_plan.ReplyKeys,L("Клавиши ответов по порядку","Reply keys in order"),108,9,s=>_plan.ReplyKeys=s.Trim().ToUpperInvariant()));
         }
         else _bar.Children.Add(new TextBlock{Text=L("Ответы — кнопки HUD","Replies — HUD buttons"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(_objectInteraction?SharedKeyField(_plan.Condition,true,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim()));
-        _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
-        _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
-        _bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
+        if(_existing is null||_existing.Condition.HasValue)
+        {
+            _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
+            _bar.Children.Add(_objectInteraction?SharedKeyField(_plan.Condition,_existing is null,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim()));
+            _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
+            _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
+        }
+        else _bar.Children.Add(new TextBlock{Text=L("Без условия начала","No start condition"),VerticalAlignment=VerticalAlignment.Center});
+        if(_existing is null)_bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
         _bar.Children.Add(Cmd(L("Проверить","Preview"),async()=>await PreviewAsync()));
         if(_apply!=null)
         {
-            var insert=Cmd(_objectInteraction?L("Создать черновик","Create draft"):L("Добавить в граф","Insert into graph"),()=>{var plan=CheckedPlan();_apply(plan);Close(plan);});
+            var insert=Cmd(_existing is not null?L("Изменить черновик","Update draft"):_objectInteraction?L("Создать черновик","Create draft"):L("Добавить в граф","Insert into graph"),()=>{var plan=CheckedPlan();_apply(plan);Close(plan);});
             insert.Name="DialogueBoardApply";insert.Classes.Add("primary");_bar.Children.Add(insert);
         }
         foreach(var control in _bar.Children)control.Margin=new Thickness(0,0,6,5);
@@ -149,7 +157,7 @@ internal sealed class DialogueBoardWindow : Window
             var header=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
             header.Children.Add(new TextBlock{Text="◆ "+(index+1),Foreground=Brushes.Gold,VerticalAlignment=VerticalAlignment.Center});
             header.Children.Add(Field(p.Speaker,L("Кто говорит","Speaker"),245,64,s=>p.Speaker=s));
-            if(index>0)header.Children.Add(Cmd("×",()=>{
+            if(index>0&&_existing is null)header.Children.Add(Cmd("×",()=>{
                 if(_plan.Pages.SelectMany(x=>x.Answers).Any(a=>a.Next==index+1))
                 {_status.Text=L("Сначала перенаправьте входящие ответы.","Redirect incoming answers first.");return;}
                 _plan.Pages.RemoveAt(index);foreach(var a in _plan.Pages.SelectMany(x=>x.Answers))if(a.Next>index+1)a.Next--;RenderBoard();
@@ -162,12 +170,18 @@ internal sealed class DialogueBoardWindow : Window
                 var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
                 row.Children.Add(new TextBlock{Text=(p.Answers.IndexOf(a)+1)+".",Foreground=Brushes.MediumAquamarine,VerticalAlignment=VerticalAlignment.Center});
                 row.Children.Add(Field(a.Text,L("Ответ","Reply"),158,120,s=>a.Text=s));
-                var target=new ComboBox{Width=92,ItemsSource=new[]{L("Конец","End")}.Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray(),SelectedIndex=a.Next};
+                bool canEnd=_existing is null||_existing.Close.HasValue;
+                int offset=canEnd?0:1;
+                var destinations=(canEnd?new[]{L("Конец","End")}:Array.Empty<string>()).Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray();
+                var target=new ComboBox{Width=92,ItemsSource=destinations,SelectedIndex=a.Next-offset};
                 ToolTip.SetTip(target,L("Куда перейти после ответа","Destination after this reply"));
-                target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex){a.Next=target.SelectedIndex;RenderBoard();}};
+                target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex+offset){a.Next=target.SelectedIndex+offset;RenderBoard();}};
                 row.Children.Add(target);
-                var add=Cmd("+ ↗",()=>Append(a));ToolTip.SetTip(add,L("Новая связанная реплика","New linked line"));row.Children.Add(add);
-                if(p.Answers.Count>1)row.Children.Add(Cmd("×",()=>{p.Answers.Remove(a);RenderBoard();}));
+                if(_existing is null)
+                {
+                    var add=Cmd("+ ↗",()=>Append(a));ToolTip.SetTip(add,L("Новая связанная реплика","New linked line"));row.Children.Add(add);
+                    if(p.Answers.Count>1)row.Children.Add(Cmd("×",()=>{p.Answers.Remove(a);RenderBoard();}));
+                }
                 body.Children.Add(row);if(a.Next>0)links.Add((index,a.Next-1,row));
                 foreach(var effect in a.Actions)
                 {
@@ -177,11 +191,11 @@ internal sealed class DialogueBoardWindow : Window
                     var op=new ComboBox{ItemsSource=new[]{"=","+","−"},SelectedIndex=Array.IndexOf(ops,effect.Operation),Width=58};
                     op.SelectionChanged+=(_,_)=>{if(op.SelectedIndex>=0)effect.Operation=ops[op.SelectedIndex];};
                     action.Children.Add(op);action.Children.Add(Number(effect.Amount,v=>effect.Amount=v));
-                    action.Children.Add(Cmd("×",()=>{a.Actions.Remove(effect);RenderBoard();}));body.Children.Add(action);
+                    if(_existing is null)action.Children.Add(Cmd("×",()=>{a.Actions.Remove(effect);RenderBoard();}));body.Children.Add(action);
                 }
-                if(a.Actions.Count<6)body.Children.Add(Cmd(L("+ Действие","+ Action"),()=>{a.Actions.Add(new());RenderBoard();}));
+                if(_existing is null&&a.Actions.Count<6)body.Children.Add(Cmd(L("+ Действие","+ Action"),()=>{a.Actions.Add(new());RenderBoard();}));
             }
-            if(p.Answers.Count<9)body.Children.Add(Cmd(L("+ Ответ","+ Reply"),()=>{p.Answers.Add(new());RenderBoard();}));
+            if(_existing is null&&p.Answers.Count<9)body.Children.Add(Cmd(L("+ Ответ","+ Reply"),()=>{p.Answers.Add(new());RenderBoard();}));
             var card=new Border{Child=body,Padding=new Thickness(10),Width=398,Background=Brush.Parse("#222936"),
                 BorderBrush=Brush.Parse(p.Answers.Count>1?"#56CFA7":"#E5AE54"),BorderThickness=new Thickness(2),CornerRadius=new CornerRadius(8)};
             cards.Add(card);_board.Children.Add(card);
@@ -208,7 +222,9 @@ internal sealed class DialogueBoardWindow : Window
             if(copy.Condition.Length>0&&!_sharedKeys.Contains(copy.Condition,StringComparer.Ordinal)||copy.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).Any(e=>!_sharedKeys.Contains(e.Key,StringComparer.Ordinal)))
                 throw new InvalidOperationException(L("Выберите существующие параметры проекта для условия и действий.","Choose existing project values for the condition and effects."));
         }
-        copy.Check();return copy;
+        copy.Check();
+        if(_existing is not null&&!_existing.Accepts(copy))throw new InvalidOperationException(L("Сохраните существующие блоки, число ответов, действий и условие завершения.","Keep the existing blocks, reply/effect counts and ending condition."));
+        return copy;
     }
     /// <summary>Save and load exact detached named snapshots; no graph or scene is changed.</summary>
     private async Task ProjectLibraryAsync(bool save)

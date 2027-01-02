@@ -216,6 +216,23 @@ public partial class MainWindow
             _=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Hidden reply was accepted.");
             _=live.Exit(npc.Id);_=Click(plan.Replies[0]);if(state.Read(key)!=7)throw new Exception("Exit failed to reset dialogue.");
             _=live.Enter(npc.Id);if(plan.Prompt is Guid p)_=Click(p);_=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Second branch changed stock.");
+            var recognized=ObjectDialogueEdit.Recognize(plan.Scene,authored,npc.Id)??throw new Exception("Generated dialogue was not recognized for editing.");
+            if(recognized.Initial.Pages[0].Speaker!="NPC"||recognized.Initial.Pages[0].Answers[0].Next!=2||recognized.Initial.Pages[0].Answers[0].Actions[0].Amount!=4)
+                throw new Exception("Dialogue reconstruction lost the exact text, branch or effect.");
+            var changed=ProjectDialogueLibrary.Copy(recognized.Initial);changed.Pages[0].Line="Revised line";changed.Pages[0].Answers[0].Actions[0].Amount=6;
+            changed.Pages[0].Answers[1].Next=2;
+            prepared.Draft.UpdateObjectDialogue(plan.Scene,recognized,changed);var revised=prepared.Draft.Document;
+            if(!revised.Nodes.Select(n=>n.Id).SequenceEqual(authored.Nodes.Select(n=>n.Id))||
+                !revised.Connections.Select(e=>e.Id).SequenceEqual(authored.Connections.Select(e=>e.Id))||
+                ObjectDialogueEdit.Recognize(plan.Scene,revised,npc.Id)?.Initial.Pages[0].Answers[1].Next!=2)
+                throw new Exception("Dialogue edit changed graph identities or did not preserve the new branch.");
+            var editedState=GraphSessionState.FromValues([new(key,3)]);var edited=prepared.Draft.Compile().Instantiate(session:editedState);_=edited.Start();
+            var revisedEnter=edited.Enter(npc.Id);var revisedOpen=plan.Prompt is Guid startPrompt?edited.ClickUi(startPrompt,GraphCompiler.MaxNodes):revisedEnter;
+            if(!Shows(revisedOpen,"NPC · Revised line")||!Shows(edited.ClickUi(plan.Replies[0],GraphCompiler.MaxNodes),"Thank you")||editedState.Read(key)!=9)
+                throw new Exception("Edited dialogue did not execute its new text and effect.");
+            prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Dialogue edit was not one Undo.");
+            var unsafeGraph=authored with{Connections=authored.Connections.Where(e=>e.Id!=recognized.Rows[0].Answers[0].DestinationEdge).ToArray()};
+            if(ObjectDialogueEdit.Recognize(plan.Scene,unsafeGraph,npc.Id) is not null)throw new Exception("Manually changed dialogue was misrecognized.");
         }
         var item=await ProjectDialogueLibrary.SaveNewAsync(project,"NPC conversation",dialogue);
         var listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);if(listing.Entries.Single().Id!=item.Id)throw new Exception("Saved dialogue not discoverable.");
@@ -251,6 +268,29 @@ public partial class MainWindow
         ClickButton(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Object dialogue Save Together failed.");
         var reopened=await _projectService.LoadMainSceneAsync(project);var graphAsset=await ProjectService.LoadSceneGraphAsync(project,reopened);
         if(graphAsset is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==npc.Id)) is null||SceneHud.Read(reopened).Buttons.Length!=3||!_history.CanUndo)throw new Exception("Object dialogue scene or graph did not persist.");
+        // The inspector now opens the editable board of the existing NPC instead of another creation wizard.
+        var existingScene=_currentScene!;var existingSource=await ProjectService.ReadSceneGraphSourceAsync(project,existingScene)??throw new Exception("Saved dialogue source missing.");
+        RefreshHierarchy(npc.Id);var existingTarget=existingScene.Entities.Single(e=>e.Id==npc.Id);
+        var editMenu=InspectorLogicChoices(existingScene,existingTarget).Single(m=>m.Name=="InspectorLogicDialogue");
+        var editAction=editMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit");
+        editAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Existing dialogue board did not open.");
+        var editBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
+        if(Pick<TextBox>(editBoard,"DialogueLine0").Text!="Which route?")throw new Exception("Existing board did not load authored text.");
+        Pick<TextBox>(editBoard,"DialogueLine0").Text="Changed in editor";
+        editBoard.UpdateLayout();await Task.Delay(130);CaptureTestWindow(editBoard,"object-dialogue-editing");
+        ClickButton(Pick<Button>(editBoard,"DialogueBoardApply"));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Edited dialogue graph draft missing.");
+        var editGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,existingScene))?.Digest!=existingSource.Digest)
+            throw new Exception("Dialogue edited disk before graph save.");
+        ClickButton(Pick<Button>(editGraph,"GraphSaveButton"));
+        await Until(()=>!editGraph.IsVisible&&!_confirming,"Edited dialogue Save failed.");
+        var finalScene=await _projectService.LoadMainSceneAsync(project);var finalSource=await ProjectService.ReadSceneGraphSourceAsync(project,finalScene);
+        if(ObjectDialogueEdit.Recognize(finalScene,finalSource?.Document,npc.Id)?.Initial.Pages[0].Line!="Changed in editor"||
+            !SceneHud.Read(finalScene).Buttons.Select(b=>b.Id).SequenceEqual(SceneHud.Read(reopened).Buttons.Select(b=>b.Id))||
+            !finalSource!.Document.Nodes.Select(n=>n.Id).SequenceEqual(existingSource.Document.Nodes.Select(n=>n.Id)))
+            throw new Exception("Edited dialogue was not restored with original identities.");
     }
 
     /// <summary>Open the real authoring wizard, verify explicit scene+graph save, then use the authored slots in the actual native world.</summary>

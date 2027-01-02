@@ -70,6 +70,8 @@ public partial class MainWindow
             return targets.Select(e=>{
                 if(!loot)
                 {
+                    if(!shop&&hud.Any(h=>h.Screen=="Dialogue "+e.Id.ToString("N"))&&ObjectDialogueEdit.Recognize(scene,graph,e.Id) is not null)
+                        return Make(e.Id,Label(e),L("Редактировать реплики, ответы и действия существующего диалога.","Edit existing dialogue lines, replies and effects."),!report.Incomplete);
                     if(Existing(e,s=>s==(shop?ShopAuthoring.Screen(e.Id):"Dialogue "+e.Id.ToString("N"))) is {} existing)return existing;
                     if(!hasPlayer)return Make(e.Id,Label(e),MissingPlayer,false);
                     if(report.Incomplete)return Make(e.Id,Label(e),MissingData,false);
