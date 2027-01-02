@@ -68,6 +68,7 @@ internal sealed partial class EngineRuntimeService
             ConfigureTriggers(selected.Id, box.Shape, offset);
             RestoreCheckpoint(checkpoint);
             StartLogic();
+            RestoreWorldObjects();
             RefreshSeparateTriggerZones();
             ObserveTriggers(offset, offset);
             ControlledName = selected.Name;

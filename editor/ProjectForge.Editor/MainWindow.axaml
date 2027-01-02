@@ -989,6 +989,10 @@
                      AutomationProperties.Name="{DynamicResource LabelRotation}" ToolTip.Tip="{DynamicResource InspectorNumericExpressionHelp}" Text="0" IsEnabled="False"/>
             <Button x:Name="ApplyTransformButton" Grid.Row="2" Grid.Column="2" HorizontalAlignment="Stretch" Padding="4,3" FontSize="11" Content="{DynamicResource ForgeApplyShort}" ToolTip.Tip="{DynamicResource ButtonApplyTransform}" IsEnabled="False" Click="OnApplyTransformClick"/>
           </Grid>
+          <CheckBox x:Name="PersistWorldCheck" IsEnabled="False" IsVisible="False" Click="OnPersistWorldClick">
+            <TextBlock x:Name="PersistWorldLabel" TextWrapping="Wrap" FontSize="11"/>
+          </CheckBox>
+          <TextBlock x:Name="PersistWorldHint" IsVisible="False" TextWrapping="Wrap" FontSize="10" Foreground="#B3BAC9"/>
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="3">
             <Button x:Name="TransformCopyButton" MinWidth="0" FontSize="11" Padding="3,4" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorTransformCopy}" ToolTip.Tip="{DynamicResource InspectorTransformCopyHelp}" IsEnabled="False" Click="OnCopyInspectorTransformClick"/>
             <Button x:Name="TransformPasteButton" Grid.Column="1" MinWidth="0" FontSize="11" Padding="3,4" HorizontalAlignment="Stretch" Content="{DynamicResource InspectorTransformPaste}" ToolTip.Tip="{DynamicResource InspectorTransformPasteHelp}" IsEnabled="False" Click="OnPasteInspectorTransformClick"/>

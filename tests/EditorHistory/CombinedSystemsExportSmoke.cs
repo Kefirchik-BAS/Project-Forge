@@ -39,7 +39,8 @@ public partial class MainWindow
         var loot=SceneBox2D.Write(ForgeSceneSprite2D.Write(Entity("Loot",90),asset),new SceneBox2D(20,24,IsTrigger:true));
         var checkpoint=SceneBox2D.Write(Entity("Checkpoint",420),new SceneBox2D(20,24,IsTrigger:true,TriggerAction:6));
         var decor=ForgeSceneSprite2D.Write(Entity("Weather decoration",300,55),asset);
-        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,merchant,loot,checkpoint,decor]});
+        var persistent=ForgeSceneTransform2D.WritePersistWorld(ForgeSceneSprite2D.Write(Entity("Remembered sprite",300,-90),asset),true);
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,merchant,loot,checkpoint,decor,persistent]});
         var speedHud=new HudText{Id=Guid.NewGuid(),Text=speedPrefix,Binding=new HudBinding{Source=HudValueSource.PlayerSpeedPercent},
             Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=8,Width=240,Height=34,FontSize=18,Color="#FFFFFF"};
         scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[speedHud]});
@@ -187,7 +188,7 @@ public partial class MainWindow
         SelectSystem(GameSystemsWindow.SystemKind.Shop,merchant.Id);
         // Recognized stores route to the editable wizard instead of sending the user into the raw graph.
         // Require the exact generated graph and owner, and exercise the real dashboard command.
-        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:null,Available:true} merchantTarget||
+        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:null,Available:true,ExistingWizard:true} merchantTarget||
             merchantTarget.Entity!=merchant.Id||ShopEdit.Recognize(scene,composed.Document,merchant.Id,items) is not {} existingShop||
             !existingShop.Nodes.Any(id=>composed.Document.Nodes.Any(n=>n.Id==id&&
                 SceneGraphDraft.ReadId(n,"element_id") is Guid element&&shop.Elements.Contains(element))))
@@ -205,9 +206,21 @@ public partial class MainWindow
         dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
         rows=Find<ListBox>(dashboard,"GameSystemsRows");targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
         SelectSystem(GameSystemsWindow.SystemKind.Loot,loot.Id);
-        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:Guid lootNode}||
-            !composed.Document.Nodes.Any(n=>n.Id==lootNode&&n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==loot.Id))
-            throw new Exception("Dashboard didn't resolve exact loot trigger.");
+        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:null,Available:true,ExistingWizard:true} lootTarget||
+            lootTarget.Entity!=loot.Id||LootEdit.Recognize(scene,composed.Document,loot.Id,items) is not {} existingLoot||
+            !composed.Document.Nodes.Any(n=>n.Id==existingLoot.Entry&&n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==loot.Id))
+            throw new Exception("Dashboard didn't resolve exact editable loot trigger.");
+        Find<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<LootWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen the actual loot editor.");
+        OwnedWindows.OfType<LootWindow>().Single(w=>w.IsVisible).Close();
+        await Until(()=>!_confirming&&!OwnedWindows.Any(w=>w.IsVisible&&w.IsDialog),"Dashboard cancelled loot wizard did not finish.");
+        if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
+            !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
+            throw new Exception("Dashboard loot cancellation changed authoring files.");
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen after loot cancellation.");
+        dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        rows=Find<ListBox>(dashboard,"GameSystemsRows");targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
         SelectSystem(GameSystemsWindow.SystemKind.Dialogue,decor.Id);
         var open=Find<Button>(dashboard,"GameSystemsOpen");
         if(!open.IsEnabled)throw new Exception("Dashboard failed to offer a new interaction.");
@@ -394,6 +407,9 @@ public partial class MainWindow
             await Until(()=>store.Exists(),"Combined checkpoint slot not published.");
             captured=store.Load();
             int Saved(string key)=>captured.Session.SingleOrDefault(p=>p.Key==key)?.Value??0;
+            if(captured.Version!=CheckpointSaveCodec.WorldVersion||captured.WorldObjects?.SingleOrDefault() is not {} savedObject||
+                savedObject.SceneId!=scene.SceneId||savedObject.EntityId!=persistent.Id||savedObject.X!=300||savedObject.Y!=-90||!savedObject.Visible)
+                throw new Exception("Combined checkpoint omitted exact marked world object.");
             if(captured.ZoneId!=checkpoint.Id||Saved(cash)!=7||Saved(stock)!=1||Saved(bootKey)!=1||
                 Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
                 Saved(CollectibleScriptSettings.FlagKey(loot.Id))!=1||Saved(dayKey) is <0 or >3||Saved(weatherKey) is <0 or >1)

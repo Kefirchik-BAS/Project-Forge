@@ -41,8 +41,8 @@ public partial class MainWindow
         var repeatedNames=scene.Entities.GroupBy(e=>e.Name,StringComparer.CurrentCultureIgnoreCase)
             .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         string Label(ForgeSceneEntity e)=>repeatedNames.Contains(e.Name)?e.Name+" · "+e.Id.ToString("D"):e.Name;
-        GameSystemsWindow.Target Make(Guid? id,string label,string detail,bool available,Guid? node=null,bool openHud=false)=>new(id,label,detail,available,node,openHud);
-        GameSystemsWindow.Target[] One(string detail,bool available=true)=>[Make(null,"",detail,available)];
+        GameSystemsWindow.Target Make(Guid? id,string label,string detail,bool available,Guid? node=null,bool openHud=false,bool edit=false)=>new(id,label,detail,available,node,openHud,ExistingWizard:edit);
+        GameSystemsWindow.Target[] One(string detail,bool available=true,bool edit=false)=>[Make(null,"",detail,available,edit:edit)];
         GameSystemsWindow.Target? Existing(ForgeSceneEntity? e,Func<string?,bool> screen)
         {
             var ids=hud.Where(h=>screen(h.Screen)).Select(h=>h.Id).ToHashSet();
@@ -71,9 +71,9 @@ public partial class MainWindow
                 if(!loot)
                 {
                     if(shop&&hud.Any(h=>h.Screen==ShopAuthoring.Screen(e.Id))&&ShopEdit.Recognize(scene,graph,e.Id,items) is {} existingShop)
-                        return Make(e.Id,Label(e),L("Изменить цены, количество и требования существующего магазина.","Edit existing shop prices, amounts and requirements."),ShopEdit.SourcesAvailable(existingShop,report,items));
+                        return Make(e.Id,Label(e),L("Изменить цены, количество и требования существующего магазина.","Edit existing shop prices, amounts and requirements."),ShopEdit.SourcesAvailable(existingShop,report,items),edit:true);
                     if(!shop&&hud.Any(h=>h.Screen=="Dialogue "+e.Id.ToString("N"))&&ObjectDialogueEdit.Recognize(scene,graph,e.Id) is not null)
-                        return Make(e.Id,Label(e),L("Редактировать реплики, ответы и действия существующего диалога.","Edit existing dialogue lines, replies and effects."),!report.Incomplete);
+                        return Make(e.Id,Label(e),L("Редактировать реплики, ответы и действия существующего диалога.","Edit existing dialogue lines, replies and effects."),!report.Incomplete,edit:true);
                     if(Existing(e,s=>s==(shop?ShopAuthoring.Screen(e.Id):"Dialogue "+e.Id.ToString("N"))) is {} existing)return existing;
                     if(!hasPlayer)return Make(e.Id,Label(e),MissingPlayer,false);
                     if(report.Incomplete)return Make(e.Id,Label(e),MissingData,false);
@@ -86,6 +86,8 @@ public partial class MainWindow
                         available?Ready:L("Зона уже занята, объект несовместим или входит в связанный шаблон.","Interaction zone occupied, object incompatible or linked prefab.");
                     return Make(e.Id,Label(e),hint,available);
                 }
+                if(LootEdit.Recognize(scene,graph,e.Id,items) is {} existingLoot)
+                    return Make(e.Id,Label(e),L("Редактировать количество и шансы существующей добычи.","Edit existing loot amounts and chances."),LootEdit.SourcesAvailable(existingLoot,report,items),edit:true);
                 var enter=graph?.Nodes.FirstOrDefault(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==e.Id);
                 if(enter is not null&&graph!.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&SceneGraphDraft.ReadValue(n,"key")==CollectibleScriptSettings.FlagKey(e.Id)))
                     return Make(e.Id,Label(e),L("Найдена логика однократного подбора. Откройте точное событие.","One-time pickup logic found. Open its exact event."),true,enter.Id);
@@ -107,9 +109,9 @@ public partial class MainWindow
         GameSystemsWindow.Target[] EnvironmentRows(string screen)
         {
             if(screen==WeatherAuthoring.Screen("")&&WeatherEdit.Recognize(scene,graph) is {} weather)
-                return One(L("Изменить состояния, декорации и длительность существующей погоды.","Edit existing weather states, scenery and duration."),weather.SourcesAvailable(scene,report));
+                return One(L("Изменить состояния, декорации и длительность существующей погоды.","Edit existing weather states, scenery and duration."),weather.SourcesAvailable(scene,report),edit:true);
             if(screen==DayCycleAuthoring.Screen&&DayCycleEdit.Recognize(scene,graph) is not null)
-                return One(L("Изменить длительность и освещение существующих фаз.","Edit duration and lighting of existing phases."),!report.Incomplete);
+                return One(L("Изменить длительность и освещение существующих фаз.","Edit duration and lighting of existing phases."),!report.Incomplete,edit:true);
             var existing=Existing(null,s=>s==screen);
             return existing is not null?[existing]:One(report.Incomplete?MissingData:Ready,!report.Incomplete);
         }
@@ -124,7 +126,7 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
         Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),hasPlayer&&actor is not null&&Selectable(actor)&&GearEdit.Recognize(scene,graph,items) is {} gear
-                ?[Make(actor.Id,Label(actor),L("Изменить эффекты скорости существующей экипировки.","Edit existing equipment speed effects."),GearEdit.SourcesAvailable(gear,report,items))]
+                ?[Make(actor.Id,Label(actor),L("Изменить эффекты скорости существующей экипировки.","Edit existing equipment speed effects."),GearEdit.SourcesAvailable(gear,report,items),edit:true)]
                 :PlayerRows(s=>s==GearAuthoring.Screen));
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
@@ -133,7 +135,7 @@ public partial class MainWindow
             var shape=ProjectQuestEdit.Recognize(scene,graph,screen,items);
             if(shape is not null&&actor is not null&&Selectable(actor))
                 return new GameSystemsWindow.Target(actor.Id,shape.Title.Length>0?shape.Title:shape.State,
-                    L("Изменить цели, пороги и награды без сброса прогресса.","Edit objectives, thresholds and rewards without resetting progress."),true,QuestScreen:screen);
+                    L("Изменить цели, пороги и награды без сброса прогресса.","Edit objectives, thresholds and rewards without resetting progress."),true,QuestScreen:screen,ExistingWizard:true);
             return Existing(actor,s=>s==screen) is {} prior?prior with{Label=screen[6..]}:Make(actor?.Id,screen[6..],L("Откройте граф задания.","Open the quest graph."),false);
         }).ToArray();
         Add(GameSystemsWindow.SystemKind.QuestEdit,playerGroup,L("Готовые задания","Existing quests"),L("Выберите конкретное задание для настройки.","Select a specific quest to edit."),
@@ -166,7 +168,7 @@ public partial class MainWindow
             string? reason=SceneBreakable2D.UnavailableReason(scene,e);
             if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");
             var existing=SceneBreakable2D.Read(e);
-            return Make(e.Id,Label(e),reason??(existing is {} value?L("Прочность: ","Durability: ")+value.Durability:Ready),reason is null||existing.HasValue);
+            return Make(e.Id,Label(e),reason??(existing is {} value?L("Прочность: ","Durability: ")+value.Durability:Ready),reason is null||existing.HasValue,edit:existing.HasValue);
         }).ToArray();
         Add(GameSystemsWindow.SystemKind.Breakable,world,L("Разрушаемые объекты","Breakable objects"),
             L("Прочность, накопленный урон, отключение реальной коллизии и сохранение состояния.","Durability, damage, removal of actual collision and saved destruction state."),

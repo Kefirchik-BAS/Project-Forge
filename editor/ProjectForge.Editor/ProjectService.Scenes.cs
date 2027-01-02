@@ -239,6 +239,7 @@ public sealed partial class ProjectService
     internal static void ValidateSceneTransitions(IEnumerable<ForgeSceneManifest> scenes)
     {
         var all = scenes.ToArray();
+        SceneWorldPersistence.ValidateCatalog(all);
         var ids = all.Select(scene => scene.SceneId).ToHashSet();
         foreach (var scene in all)
         foreach (var entity in scene.Entities.Where(entity => entity.Enabled))

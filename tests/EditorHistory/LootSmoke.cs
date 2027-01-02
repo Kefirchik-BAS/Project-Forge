@@ -58,6 +58,27 @@ public partial class MainWindow
             var restoredState=state.Clone();var restore=runtime.Instantiate(session:restoredState);
             if(!Hidden(restore.Start())||restoredState.Read(a)!=oldA||restoredState.Read(b)!=oldB||restoredState.Read(flag)!=1)throw new Exception("Loot rerolled or failed to hide on restore.");
         }
+        // Change an existing non-empty table, preserving its exact private roll and collected flag.
+        var shape=LootEdit.Recognize(scene,authored,pickup.Id,[one,two])??throw new Exception("Existing loot table not recognized.");
+        var changed=new LootSettings([new(one,1,20),new(two,4,80)]);
+        var edit=LootEdit.Apply(shape,changed,[scene],[one,two]);
+        if(!edit.Expected.Nodes.Select(n=>n.Id).SequenceEqual(authored.Nodes.Select(n=>n.Id))||
+            !edit.Expected.Connections.SequenceEqual(authored.Connections)||LootEdit.Recognize(scene,edit.Expected,pickup.Id,[one,two])?.Settings.EmptyWeight!=0)
+            throw new Exception("Loot edit changed graph identity or added an empty outcome.");
+        var restoredLoot=GraphSessionState.FromValues([new(a,2),new(b,0),new(flag,1)]);
+        var restoredEdit=edit.Draft.Compile().Instantiate(session:restoredLoot);
+        if(!Hidden(restoredEdit.Start())||Hidden(restoredEdit.Enter(pickup.Id))||restoredLoot.Read(a)!=2||restoredLoot.Read(b)!=0)
+            throw new Exception("Editing duplicated an already collected reward.");
+        var blockedEdit=GraphSessionState.FromValues([new(a,0),new(b,2)]);
+        var liveEdit=edit.Draft.Compile().Instantiate(session:blockedEdit);_=liveEdit.Start();
+        if(Hidden(liveEdit.Enter(pickup.Id))||blockedEdit.Read(flag)!=0||blockedEdit.Read(b)!=2)
+            throw new Exception("Edited amount failed all-candidate capacity guard.");
+        var bad=authored.Nodes.Single(n=>n.Id==shape.Rows[0].Room);
+        var customized=authored with{Nodes=authored.Nodes.Select(n=>n.Id==bad.Id?n with{
+            Properties=new(n.Properties){["value"]=System.Text.Json.JsonSerializer.SerializeToElement(0)}}:n).ToArray()};
+        if(LootEdit.Recognize(scene,customized,pickup.Id,[one,two]) is not null||shape.Accepts(changed with{EmptyWeight=1}))
+            throw new Exception("Loot edit accepted custom guard or new outcome shape.");
+        edit.Draft.Undo(false);if(!ReferenceEquals(edit.Draft.Document,authored))throw new Exception("Loot edit was not one Undo.");
         var expanded=new LootSettings([new(one,2,70),new(two,3,30),..extras.Select(e=>new LootOffer(e,1,10))],40);
         if(!expanded.IsValid||expanded.TotalWeight!=200||(expanded with{EmptyWeight=-1}).IsValid)
             throw new Exception("Expanded weighted loot limits failed.");
@@ -108,7 +129,39 @@ public partial class MainWindow
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Loot published before explicit save.");
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Loot Save Together failed.");
-        var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Loot graph not saved.");
+        var reopened=await _projectService.LoadMainSceneAsync(project);
+        var beforeEdit=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Existing loot graph unavailable.");
+        byte[] beforeScene=File.ReadAllBytes(reopened.SceneFilePath);
+        await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(pickup.Id);
+        StartLoot();await Until(()=>OwnedWindows.OfType<LootWindow>().Any(w=>w.IsVisible),"Existing loot table edit form missing.");
+        window=OwnedWindows.OfType<LootWindow>().Single(w=>w.IsVisible);
+        if(Pick<ComboBox>(window,"LootCount").IsEnabled||Pick<ComboBox>(window,"LootItem0").IsEnabled||
+            Pick<CheckBox>(window,"LootAllowEmpty").IsEnabled||Pick<TextBox>(window,"LootEmptyWeight").Text!="40")
+            throw new Exception("Existing loot edit did not lock table shape.");
+        Pick<TextBox>(window,"LootAmount0").Text="7";var update=Pick<Button>(window,"LootCreate");
+        await Until(()=>!update.IsEnabled,"Loot edit exceeded item capacity.");
+        Pick<TextBox>(window,"LootAmount0").Text="1";Pick<TextBox>(window,"LootAmount1").Text="4";
+        Pick<TextBox>(window,"LootWeight0").Text="30";Pick<TextBox>(window,"LootWeight1").Text="50";
+        Pick<TextBox>(window,"LootEmptyWeight").Text="60";
+        await Until(()=>update.IsEnabled,"Existing loot terms not accepted.");
+        if(!(Pick<TextBlock>(window,"LootSummary0").Text??"").Contains("15%")||!(Pick<TextBlock>(window,"LootEmptySummary").Text??"").Contains("30%"))
+            throw new Exception("Loot edit probability preview inaccurate.");
+        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"loot-edit");
+        Press(update);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Existing loot edit draft missing.");
+        graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!beforeScene.SequenceEqual(File.ReadAllBytes(reopened.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,reopened))?.Digest!=beforeEdit.Digest)
+            throw new Exception("Loot edit wrote before explicit Save.");
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Existing loot edit Save failed.");
+        reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Edited loot graph not saved.");
+        var afterEdit=await ProjectService.ReadSceneGraphSourceAsync(project,reopened)??throw new Exception("Edited loot graph unavailable.");
+        if(!beforeScene.SequenceEqual(File.ReadAllBytes(reopened.SceneFilePath))||
+            !beforeEdit.Document.Nodes.Select(n=>n.Id).SequenceEqual(afterEdit.Document.Nodes.Select(n=>n.Id))||
+            !beforeEdit.Document.Connections.SequenceEqual(afterEdit.Document.Connections))throw new Exception("Loot edit changed scene or existing graph IDs.");
+        expanded=new LootSettings([new(one,1,30),new(two,4,50),..extras.Select(e=>new LootOffer(e,1,10))],60);
+        var currentShape=LootEdit.Recognize(reopened,afterEdit.Document,pickup.Id,[one,two,..extras])??throw new Exception("Saved loot edit did not reopen.");
+        if(!currentShape.Settings.Offers.SequenceEqual(expanded.Offers)||currentShape.Settings.EmptyWeight!=60)
+            throw new Exception("Saved loot edit did not preserve actual weights.");
         using var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
             graph:published.Compiled,session:ForgeSessionDefaults.CreateSession(project));
         world.SetPreviewFocus(true);world.SetPaused(true);world.SetMovementKey(3,true);for(int i=0;i<180&&world.SessionState.Read(flag)==0;i++)world.Step();world.SetMovementKey(3,false);

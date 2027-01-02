@@ -36,6 +36,17 @@ public partial class MainWindow
         TransformResetButton.IsEnabled = single && writable;
         TransformPasteButton.IsEnabled = single && writable && _inspectorTransformClipboard is { } copied &&
             _currentProject?.ProjectId == copied.Project;
+        var selected=single?_currentScene!.Entities.Single(e=>e.Id==_selectedEntityId):null;
+        bool marked=selected is not null&&ForgeSceneTransform2D.PersistWorld(selected);
+        bool eligible=selected is not null&&SceneWorldPersistence.Eligible(_currentScene!.Entities,ScenePlayer.Read(_currentScene).Id,selected);
+        bool capacity=marked||_currentScene?.Entities.Count(ForgeSceneTransform2D.PersistWorld)<ProjectForge.Gameplay.CheckpointSaveCodec.MaxWorldObjects;
+        PersistWorldLabel.Text=ProjectItems.L("Сохранять позицию и видимость в игре","Remember position and visibility in game");
+        PersistWorldCheck.IsChecked=marked;
+        PersistWorldCheck.IsVisible=PersistWorldHint.IsVisible=eligible||marked;
+        PersistWorldCheck.IsEnabled=single&&writable&&(eligible&&capacity||marked);
+        PersistWorldHint.Text=eligible?ProjectItems.L("Между уровнями и в точке сохранения; новые игры начинают заново. Только X/Y и видимость, не поворот и масштаб.","Across levels and checkpoints; new games start fresh. X/Y and visibility only, not rotation or scale."):
+            ProjectItems.L("Объект несовместим. Снимите отметку, чтобы запустить игру.","Object is incompatible. Clear this option before playing.");
+        ToolTip.SetTip(PersistWorldCheck,PersistWorldHint.Text);
     }
 
     /// <summary>Resolve the current authored object only while the scene is stable; never use a stale input selection.</summary>
@@ -50,6 +61,25 @@ public partial class MainWindow
         if (writable && ProtectedSelection()) return false;
         scene = current; entity = selected; identity = key;
         return true;
+    }
+
+    /// <summary>Toggle the bounded checkpoint opt-in as one authored scene edit.</summary>
+    private void OnPersistWorldClick(object? sender,RoutedEventArgs args)
+    {
+        if(!TryInspectorTransformTarget(true,out var scene,out var entity,out _)){RefreshInspectorTransformActions(false);return;}
+        bool value=PersistWorldCheck.IsChecked==true;
+        if(value==ForgeSceneTransform2D.PersistWorld(entity))return;
+        if(value&&(!SceneWorldPersistence.Eligible(scene.Entities,ScenePlayer.Read(scene).Id,entity)||
+            scene.Entities.Count(ForgeSceneTransform2D.PersistWorld)>=ProjectForge.Gameplay.CheckpointSaveCodec.MaxWorldObjects))
+        {
+            RefreshInspectorTransformActions(true);
+            SetStatus(ProjectItems.L("Этот объект нельзя включить в сохранение.","This object cannot be included in the save."));
+            return;
+        }
+        var replacement=ForgeSceneTransform2D.WritePersistWorld(entity,value);
+        RememberScene();
+        _currentScene=scene with {Entities=scene.Entities.Select(e=>e.Id==entity.Id?replacement:e).ToArray()};
+        RefreshHierarchy(entity.Id);
     }
 
     /// <summary>Copy full-precision values from the actual transform, not partially edited inspector text.</summary>

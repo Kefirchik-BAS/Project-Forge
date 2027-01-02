@@ -5,6 +5,7 @@ using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text.Json;
 using ProjectForge.VisualLogic;
+using ProjectForge.Gameplay;
 using ProjectForge.GameUI;
 using Avalonia;
 using Avalonia.Controls;
@@ -135,6 +136,34 @@ public partial class MainWindow
             if(!ready()) throw new Exception(error);
         }
 
+        // A real inspector opt-in; independent sprite does not change any collision or graph fixture.
+        Guid rememberedId=Guid.NewGuid();
+        string rememberedAsset=main.Entities.Select(ForgeSceneSprite2D.ReadAssetPath).First(a=>a is not null)!;
+        var remembered=ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=rememberedId,Name="Remembered sprite"},
+            new ForgeTransform2D(210,55,0,1,1)),rememberedAsset);
+        RememberScene();_currentScene=main with{Entities=main.Entities.Append(remembered).ToArray()};
+        RefreshHierarchy(rememberedId);
+        if(!PersistWorldCheck.IsVisible||!PersistWorldCheck.IsEnabled)throw new Exception("World persistence inspector opt-in unavailable.");
+        PersistWorldCheck.IsChecked=true;OnPersistWorldClick(this,new RoutedEventArgs());
+        if(!ForgeSceneTransform2D.PersistWorld(_currentScene!.Entities.Single(e=>e.Id==rememberedId)))throw new Exception("World object marker not applied.");
+        MoveHistory(false);
+        if(ForgeSceneTransform2D.PersistWorld(_currentScene!.Entities.Single(e=>e.Id==rememberedId)))throw new Exception("World marker undo failed.");
+        MoveHistory(true);
+        if(!ForgeSceneTransform2D.PersistWorld(_currentScene!.Entities.Single(e=>e.Id==rememberedId)))throw new Exception("World marker redo failed.");
+        CaptureTestWindow(this,"adventure-edited-world-object");
+        if(!await SaveCurrentAsync())throw new Exception("World marker save failed.");
+        main=_currentScene! with{SourceRevision=_savedSceneRevision};catalog=await _projectService.LoadSceneCatalogAsync(project);
+        if(!ForgeSceneTransform2D.PersistWorld(catalog.Single(s=>s.SceneId==main.SceneId).Entities.Single(e=>e.Id==rememberedId)))
+            throw new Exception("World marker roundtrip failed.");
+        static void ChangeRemembered(EngineRuntimeService runtime,Guid id)
+        {
+            if(!runtime.TryReadPreviewTrialPose(id,out var before)||
+                !runtime.TryApplyPreviewTrialPose(id,before,before with{PositionX=218,PositionY=71}))
+                throw new Exception("Cannot move marked object in live world.");
+            runtime.SetPreviewVisibility(id,false);
+        }
+        bool RememberedState(SavedWorldObject[]? state)=>state?.Any(v=>v.SceneId==main.SceneId&&v.EntityId==rememberedId&&v.X==218&&v.Y==71&&!v.Visible)==true;
+
         // Edit the portal's shared integer using the same node search and property editor as the user.
         var source=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Adventure source graph");
         var node=source.Document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.SetInt &&
@@ -156,7 +185,7 @@ public partial class MainWindow
             if(!Displays(graphDialog,EditorLocalization.Get("GraphValid"))) throw new Exception("Edited portal graph invalid");
             Find(graphDialog,"SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(graphOpened,Task.Delay(5000))!=graphOpened || !await graphOpened)
-                throw new Exception("Edited adventure graph did not save");
+                throw new Exception("Edited adventure graph did not save: "+string.Join(" | ",graphDialog.GetVisualDescendants().OfType<TextBlock>().Where(b=>b.IsVisible&&!string.IsNullOrWhiteSpace(b.Text)).Select(b=>b.Text).TakeLast(20)));
         }
         finally { if(graphDialog.IsVisible) graphDialog.Close(false); }
         var modified=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Edited graph missing");
@@ -212,21 +241,23 @@ public partial class MainWindow
             if(runtime.SessionState.Read(initialKey)!=7||runtime.SessionState.Read("test.StartStock")!=-2||
                 runtime.ReadHudValue(startingBinding)!=7||!runtime.SessionState.TryWrite(initialKey,10))
                 throw new Exception("F5 did not initialize the exact public values before HUD/graph execution.");
+            ChangeRemembered(runtime,rememberedId);
             runtime.SetPreviewFocus(true); runtime.SetMovementKey(3,true);
             for(int tick=0;tick<240 && _runtimeScene?.SceneId!=storage.SceneId;tick++) OnStepRuntimeClick(this,new RoutedEventArgs());
             if (_runtimeScene?.SceneId == storage.SceneId) OnStepRuntimeClick(this, new RoutedEventArgs());
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
                 _runtimeService?.SessionState.Read(initialKey)!=10 ||
+                _runtimeService is not {} destinationRuntime || !RememberedState(destinationRuntime.CaptureWorldObjects()) ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
                 !Displays(_runtimePreview,storageObjective) || Displays(_runtimePreview,labObjective) ||
-                _runtimeService.TileMap.Cells.Count!=4 ||
-                _runtimeService.ParticleCount < 1 ||
-                _runtimeService.AmbientLight != 35 || _runtimeService.CaptureLights(_runtimeService.CaptureSnapshot()).Length != 1 ||
+                destinationRuntime.TileMap.Cells.Count!=4 ||
+                destinationRuntime.ParticleCount < 1 ||
+                destinationRuntime.AmbientLight != 35 || destinationRuntime.CaptureLights(destinationRuntime.CaptureSnapshot()).Length != 1 ||
                 !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")) ||
                 !_runtimePreview.GetVisualDescendants().OfType<ParticleCanvas>().Any(c => c.Count > 0) ||
-                _runtimeService.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
-                !_runtimeService.CaptureSnapshot().Single(e=>e.Id==animationAtlasEntity).Region.HasValue ||
+                destinationRuntime.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
+                !destinationRuntime.CaptureSnapshot().Single(e=>e.Id==animationAtlasEntity).Region.HasValue ||
                 !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap) ||
                 !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
@@ -330,8 +361,9 @@ public partial class MainWindow
             var prior=game.GameCheckpointForTest??throw new Exception("Exported reached snapshot unavailable.");
             if(!refresh.IsVisible||!refresh.IsEnabled||prior.SharedState?.Read(initialKey)!=10||
                 !game.GameSessionStateForTest.TryWrite(initialKey,11))throw new Exception("Exported refresh unavailable or initial snapshot wrong.");
+            ChangeRemembered(game.GameRuntimeForTest,rememberedId);
             refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(prior.SharedState?.Read(initialKey)!=10||game.GameCheckpointForTest?.SharedState?.Read(initialKey)!=11||slot.Exists())
+            if(prior.SharedState?.Read(initialKey)!=10||game.GameCheckpointForTest?.SharedState?.Read(initialKey)!=11||!RememberedState(game.GameCheckpointForTest?.WorldObjects)||slot.Exists())
                 throw new Exception("Manual refresh mutated prior snapshot or wrote a slot without Save.");
             // Move outside the zone before saving. Later live changes must not replace the reached snapshot.
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
@@ -344,7 +376,7 @@ public partial class MainWindow
             refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(game.GameCheckpointForTest?.SharedState?.Read(initialKey)!=11)throw new Exception("Outside refresh changed the snapshot.");
             save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId || !slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11))
+            if(!slot.Exists() || slot.Load().SceneId!=main.SceneId || !slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11)||!RememberedState(slot.Load().WorldObjects))
                 throw new Exception("Exported checkpoint omitted refreshed stock or replaced it outside the zone.");
             if(!game.GameSessionStateForTest.TryWrite(initialKey,11))throw new Exception("Cannot restore expected live stock.");
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
@@ -357,6 +389,7 @@ public partial class MainWindow
                 "Exported game edited HUD and portal behavior");
             if(!game.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap))
                 throw new Exception("Exported game static atlas region missing");
+            if(!RememberedState(game.GameRuntimeForTest.CaptureWorldObjects()))throw new Exception("Exported portal lost world object state.");
             CaptureTestWindow(game,"adventure-edited-game");
             Move(false);
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
@@ -366,6 +399,13 @@ public partial class MainWindow
                 Displays(game,labObjective) && !Displays(game,storageObjective),"Exported game restored checkpoint");
             if(!Displays(game,SceneHud.Read(main).Texts[0].Text) || game.GetVisualDescendants().OfType<TileMapCanvas>().Any() || game.GetVisualDescendants().OfType<ParticleCanvas>().Any() || game.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay"))) throw new Exception("Restored main HUD or effect isolation missing");
             if(game.GameSessionStateForTest.Read(initialKey)!=11)throw new Exception("Load reapplied the seed rather than the refreshed checkpoint.");
+            var liveRemembered=game.GameRuntimeForTest.CaptureSnapshot().Single(e=>e.Id==rememberedId);
+            if(liveRemembered.Transform.PositionX!=218||liveRemembered.Transform.PositionY!=71||liveRemembered.Visible)
+                throw new Exception("Loaded world object position or visibility wrong.");
+            var stale=levels.Select(l=>l.SceneId==main.SceneId?l with{Entities=l.Entities.Where(e=>e.Id!=rememberedId).ToArray()}:l).ToArray();
+            try{_=GameCheckpointPersistence.Restore(exported.ProjectId,stale,slot.Load());throw new Exception("Removed marked object accepted.");}
+            catch(InvalidDataException){}
+
             game.RaiseEvent(new KeyEventArgs { RoutedEvent=KeyDownEvent,Key=Key.Escape });
             Find(game,"GameNewSession").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>game.OwnedWindows.Any(w=>w.IsVisible&&w.Title==EditorLocalization.Get("GameNewSessionTitle")),"New game confirmation");
@@ -374,6 +414,10 @@ public partial class MainWindow
             await Until(()=>game.GameSessionStateForTest.Read(initialKey)==7,"Explicit new game did not recreate the seed.");
             if(!slot.Load().Session.Any(v=>v.Key==initialKey&&v.Value==11))
                 throw new Exception("New game rewrote a saved checkpoint.");
+            var freshRemembered=game.GameRuntimeForTest.CaptureSnapshot().Single(e=>e.Id==rememberedId);
+            if(freshRemembered.Transform.PositionX!=210||freshRemembered.Transform.PositionY!=55||!freshRemembered.Visible)
+                throw new Exception("New game reused a previously saved object.");
+
         }
         finally { game.Close(); }
         if(originals.Any(pair=>!pair.Value.SequenceEqual(File.ReadAllBytes(pair.Key))) ||

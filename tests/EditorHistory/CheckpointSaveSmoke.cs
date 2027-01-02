@@ -42,6 +42,19 @@ internal static class CheckpointSaveSmoke
         Reject(() => CheckpointSaveCodec.Encode(save with { Session = [new SavedSessionValue { Key = "../x", Value = 1 }] }, project));
         Reject(() => CheckpointSaveCodec.Decode(new byte[CheckpointSaveCodec.MaxBytes + 1], project));
         var json = Encoding.UTF8.GetString(bytes);
+        var marker=new SavedWorldObject{SceneId=save.SceneId,EntityId=Guid.NewGuid(),X=-2.25,Y=30,Visible=false};
+        var v3=injured with{Version=CheckpointSaveCodec.WorldVersion,WorldObjects=[marker]};
+        var restoredWorld=CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(v3,project),project);
+        if(restoredWorld.WorldObjects?.Single()!=marker||restoredWorld.Health!=83||decoded.WorldObjects is not null||json.Contains("world_objects",StringComparison.Ordinal))
+            throw new Exception("World state v3/legacy roundtrip");
+        Reject(()=>CheckpointSaveCodec.Encode(save with{WorldObjects=[marker]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker,marker]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker with{X=10001}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker with{SceneId=Guid.Empty}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[marker with{EntityId=save.PlayerId}]},project));
+        Reject(()=>CheckpointSaveCodec.Encode(v3 with{WorldObjects=[]},project));
+        Reject(()=>CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1]+",\"world_objects\":null}"),project));
+
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1]+",\"health\":null}"),project));
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"version\":1", "\"version\":1,\"version\":1")), project));
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1] + ",\"unknown\":true}"), project));
