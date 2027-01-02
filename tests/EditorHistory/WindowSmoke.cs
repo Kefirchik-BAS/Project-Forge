@@ -18001,6 +18001,7 @@ public partial class MainWindow
         await TraceSmokeStageAsync(nameof(VerifyCompositeGateRecipeAsync), () => VerifyCompositeGateRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingCompositeGateEditAsync), () => VerifyExistingCompositeGateEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyConsumableRecipeAsync), () => VerifyConsumableRecipeAsync(root));
+        await TraceSmokeStageAsync(nameof(VerifyInventorySlotsAsync), () => VerifyInventorySlotsAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyExistingMissionHudEditAsync), () => VerifyExistingMissionHudEditAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyMissionHudRecipeAsync), () => VerifyMissionHudRecipeAsync(root));
         await TraceSmokeStageAsync(nameof(VerifyStateIndicatorRecipeAsync), () => VerifyStateIndicatorRecipeAsync(root));
@@ -25375,6 +25376,8 @@ public partial class MainWindow
                     await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync),()=>VerifyCollectibleRecipeAsync(root,guidedOnly:true));
                     await TraceSmokeStageAsync(nameof(VerifyHudReuseAsync),()=>VerifyHudReuseAsync(root));
                 }
+                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_INVENTORY")=="true")
+                    await TraceSmokeStageAsync(nameof(VerifyInventorySlotsAsync),()=>VerifyInventorySlotsAsync(root));
                 if(Environment.GetEnvironmentVariable("FORGE_STUDIO_NPC")=="true")
                 {
                     await TraceSmokeStageAsync(nameof(VerifyEncounterCopyAndRuntimeAsync),()=>VerifyEncounterCopyAndRuntimeAsync(root));

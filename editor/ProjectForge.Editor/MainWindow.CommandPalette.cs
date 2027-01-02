@@ -33,7 +33,7 @@ public partial class MainWindow
         "ButtonImport" or "DockToggle" or "DockLocate" or "ObjectSourcesTitle" or "ResourceBrowser" or "ResourceBrowserFloating" or
         "PrototypeGalleryTitle" or "MaterialAudit" or "DependencyTitle" or "MaterialsTitle" or "AnimationReuseTitle" or "NewAnimationClipTitle"
             =>"PaletteCategoryAssets",
-        "MechanicsTitle" or "GraphEditor" or "ControlMapTitle" or "CodeTitle" or "HudEditor"
+        "MechanicsTitle" or "GraphEditor" or "ControlMapTitle" or "CodeTitle" or "HudEditor" or "InventorySlotsTitle"
             =>"PaletteCategoryLogic",
         _ when key.Contains("Prefab",StringComparison.Ordinal)=>"PaletteCategoryAssets",
         _ when key.StartsWith("Hierarchy",StringComparison.Ordinal)||key.StartsWith("Group",StringComparison.Ordinal)||
@@ -92,6 +92,7 @@ public partial class MainWindow
         if (_layoutOpen) yield return Tool("ControlMapTitle", "управление игрок клавиши HUD controls input map keyboard", OnSceneControlMapClick);
         yield return Bound("CodeTitle", keys.Script, "код скрипты code scripts c#", OnCodeEditorClick);
         yield return Bound("HudEditor", keys.Hud, "интерфейс игры hud ui", OnSceneHudClick);
+        if(includeUnavailable||CanOpenInventorySlots())yield return Tool("InventorySlotsTitle","инвентарь слоты предметы аптечка ресурсы использование inventory item slots medkit use",OnInventorySlotsClick,CanOpenInventorySlots(),"InventorySlotsNeedsPlayer");
         yield return Tool("ResourceBrowser", "ресурсы файлы assets resources browser", OnResourceBrowserClick);
         if(CanCreatePrototypeShape()&&_currentProject is {} prototypeProject&&_currentScene is {} prototypeScene)
         {

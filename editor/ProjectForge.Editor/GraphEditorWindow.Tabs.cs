@@ -31,6 +31,7 @@ internal sealed partial class GraphEditorWindow
 
     private bool _closePromptPending;
     private TextBlock? _activeTabLabel;
+    private bool CompoundSceneAlreadyWritten()=>_pendingScene is {Written:true,ValidateBeforeSave:not null};
 
     /// <summary>Compare exact authored content on close, not undo availability or the original file's formatting.</summary>
     private bool HasGraphChanges()
@@ -56,7 +57,7 @@ internal sealed partial class GraphEditorWindow
         if (_saving || _closePromptPending) { args.Cancel = true; return; }
         if (args.IsProgrammatic && args.CloseReason is not
             (WindowCloseReason.OwnerWindowClosing or WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)) return;
-        if (!HasGraphChanges()) return;
+        if (!HasGraphChanges() && !CompoundSceneAlreadyWritten()) return;
         args.Cancel = true;
         RequestGraphClose();
     }
@@ -65,7 +66,7 @@ internal sealed partial class GraphEditorWindow
     private void RequestGraphClose()
     {
         if (_saving || _closePromptPending || !IsVisible) return;
-        if (!HasGraphChanges()) { Close(false); return; }
+        if (!HasGraphChanges() && !CompoundSceneAlreadyWritten()) { Close(false); return; }
         _closePromptPending = true;
         Dispatcher.UIThread.Post(async () =>
         {
@@ -89,7 +90,7 @@ internal sealed partial class GraphEditorWindow
         var body = new Grid { Margin = new Thickness(16), RowDefinitions = new("*,Auto"), RowSpacing = 10 };
         var text = new StackPanel { Spacing = 8 };
         text.Children.Add(new TextBlock { Text = _scene.Name, TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.SemiBold });
-        text.Children.Add(new TextBlock { Text = T("GraphUnsavedHelp"), TextWrapping = TextWrapping.Wrap });
+        text.Children.Add(new TextBlock { Text = T(CompoundSceneAlreadyWritten()?"GraphCompoundPartialClose":"GraphUnsavedHelp"), TextWrapping = TextWrapping.Wrap });
         body.Children.Add(new ScrollViewer { Content = text });
         var keep = new Button { Name = "GraphKeepEditing", Content = T("GraphKeepEditing"), IsDefault = true, IsCancel = true };
         keep.Click += (_, _) => dialog.Close(false);
