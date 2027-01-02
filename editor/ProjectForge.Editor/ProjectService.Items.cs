@@ -28,6 +28,29 @@ internal static class ProjectItems
 {
     internal const int Maximum=64;
     internal static string NewKey(Guid id)=>"Item."+id.ToString("N");
+    /// <summary>A detached definition copy, never a copy of the player's saved quantity or graph writers.</summary>
+    internal static ForgeItemDefinition CopyDefinition(ForgeItemDefinition source,IReadOnlyCollection<ForgeItemDefinition> draft,
+        IEnumerable<string> reservedKeys)
+    {
+        if(!source.Valid||draft.Count>=Maximum||!draft.Contains(source))
+            throw new InvalidOperationException(EditorLocalization.Get("ProjectItemsInvalid"));
+        var reserved=reservedKeys.Concat(draft.Select(i=>i.QuantityKey)).ToHashSet(StringComparer.Ordinal);
+        Guid id;string key;
+        do{id=Guid.NewGuid();key=NewKey(id);}while(draft.Any(i=>i.Id==id)||reserved.Contains(key));
+        string suffix=L(" (копия)"," (copy)"),label="";
+        for(int i=1;i<=Maximum+1;i++)
+        {
+            string ending=i==1?suffix:suffix+" "+i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string stem=source.Name[..Math.Min(source.Name.Length,40-ending.Length)].TrimEnd();
+            // The input limit is UTF-16; never split a surrogate pair at the copied name boundary.
+            if(stem.Length>0&&char.IsHighSurrogate(stem[^1]))stem=stem[..^1].TrimEnd();
+            label=stem+ending;
+            if(!draft.Any(d=>string.Equals(d.Name,label,StringComparison.OrdinalIgnoreCase)))break;
+        }
+        var copy=source with{Id=id,QuantityKey=key,Name=label};
+        if(!copy.Valid)throw new InvalidOperationException(EditorLocalization.Get("ProjectItemsInvalid"));
+        return copy;
+    }
     internal static void Validate(ForgeItemDefinition[]? rows)
     {
         if(rows is null)return;

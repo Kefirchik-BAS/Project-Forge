@@ -97,6 +97,21 @@ public partial class MainWindow
         initialGraph.Instantiate(session:negative).Start();
         if(negative.Read(levelKey)!=1||negative.Read(pointsKey)!=0||negative.Read(masteryKey)!=11)
             throw new Exception("Progression corrupted invalid persisted values.");
+        // XP-only quests share the existing progression key and never require or mutate an item.
+        var xpOnlySettings=new ProjectQuestSettings("Quest.XpOnly",[new("Explore",cash,0)],null,0,xpKey,100);
+        if(!xpOnlySettings.SourcesAvailable(scene,source.Document,await Report(),items))
+            throw new Exception("XP-only quest source unavailable.");
+        var xpOnly=ProjectQuestAuthoring.Create(scene,xpOnlySettings);
+        var xpOnlyGraph=ProjectQuestAuthoring.Prepare(xpOnly,[scene],source).Draft.Compile();
+        var xpState=GraphSessionState.FromValues([new(cash,0),new(xpKey,0),new(gemKey,1)]);
+        xpOnlyGraph.Instantiate(session:xpState).Start();
+        xpOnlyGraph.Instantiate(session:xpState).Start();
+        if(xpState.Read(xpOnlySettings.StateKey)!=2||xpState.Read(xpKey)!=100||xpState.Read(gemKey)!=1)
+            throw new Exception("XP-only quest failed or rewarded twice.");
+        var fullXp=GraphSessionState.FromValues([new(cash,0),new(xpKey,int.MaxValue)]);
+        xpOnlyGraph.Instantiate(session:fullXp).Start();
+        if(fullXp.Read(xpOnlySettings.StateKey)!=1||fullXp.Read(xpKey)!=int.MaxValue)
+            throw new Exception("XP-only quest overflowed instead of keeping pending state.");
         // Actual authoring cores append to the same prospective scene and exact previous draft snapshot.
         var shopSettings=new ShopSettings(cash,"Coins",[new(boots,5,1,stock),new(gem,7,1,null,new SharedValueRequirement(levelKey,3))]);
         if(!shopSettings.SourcesAvailable(await Report(),items))throw new Exception("Combined shop source unavailable.");

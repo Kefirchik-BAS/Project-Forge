@@ -43,7 +43,7 @@ internal sealed class ProjectQuestWindow:Window
             new Placement(4,L("Слева · посередине","Left · middle")),new Placement(5,L("Слева · снизу","Left · bottom"))}
             .Where(p=>ProjectQuestAuthoring.PositionAvailable(scene,p.Id)).ToArray();
         var position=Pick("QuestHudPosition",placements,0);
-        var count=Pick("QuestGoalCount",Enumerable.Range(2,ProjectQuestSettings.MaximumGoals-1).Cast<object>().ToArray(),0);var reward=Pick("QuestReward",choices,Math.Max(0,choices.Length-1));
+        var count=Pick("QuestGoalCount",Enumerable.Range(1,ProjectQuestSettings.MaximumGoals).Cast<object>().ToArray(),1);var reward=Pick("QuestReward",new object[]{L("Без предмета","No item")}.Concat(choices).ToArray(),choices.Length);
         var rewardAmount=new TextBox{Name="QuestRewardAmount",Text="1",MaxLength=7};
         string? experienceKey=ProgressionAuthoring.ExperienceKey(scene,source);
         if(experienceKey is not null&&items.Any(i=>i.QuantityKey==experienceKey))experienceKey=null;
@@ -57,7 +57,7 @@ internal sealed class ProjectQuestWindow:Window
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var title=new TextBox{Name="QuestGoalTitle"+suffix,Text=L("Цель ","Objective ")+(i+1),MaxLength=80};
-            var kind=Pick("QuestGoalKind"+suffix,[L("Результат действия или диалога","Action or dialogue result"),L("Иметь предметы","Own items"),L("Войти в зону","Enter zone")],keys.Length>0?0:1);
+            var kind=Pick("QuestGoalKind"+suffix,[L("Результат действия или диалога","Action or dialogue result"),L("Иметь предметы","Own items"),L("Войти в зону","Enter zone")],keys.Length>0?0:choices.Length>0?1:2);
             var key=Pick("QuestGoalKey"+suffix,keys,Math.Min(i,Math.Max(0,keys.Length-1)));
             var item=Pick("QuestGoalItem"+suffix,choices,Math.Min(i,Math.Max(0,choices.Length-1)));
             var zone=Pick("QuestGoalZone"+suffix,zones,Math.Min(i,Math.Max(0,zones.Length-1)));
@@ -74,7 +74,7 @@ internal sealed class ProjectQuestWindow:Window
         }
         ProjectQuestSettings? Settings()
         {
-            if(position.SelectedItem is not Placement placement||count.SelectedItem is not int n||reward.SelectedItem is not ItemChoice selected||Number(rewardAmount)<1)return null;
+            if(position.SelectedItem is not Placement placement||count.SelectedItem is not int n||reward.SelectedItem is null||reward.SelectedItem is ItemChoice&&Number(rewardAmount)<1)return null;
             var goals=new List<QuestGoal>();
             foreach(var r in rows.Take(n))
             {
@@ -90,7 +90,7 @@ internal sealed class ProjectQuestWindow:Window
             }
             int xp=Number(xpAmount);if(xp<0||xp>0&&experienceKey is null)return null;
             var questTitle=titleInput.Text?.Trim();
-            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),selected.Item,Number(rewardAmount),xp>0?experienceKey:null,xp,
+            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),(reward.SelectedItem as ItemChoice)?.Item,reward.SelectedItem is ItemChoice?Number(rewardAmount):0,xp>0?experienceKey:null,xp,
                 string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id);
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
         }
@@ -111,8 +111,11 @@ internal sealed class ProjectQuestWindow:Window
                 };
                 r.Summary.Text=(i+1)+". "+r.Title.Text+"\n"+detail;
             }
-            rewardPreview.Text=reward.SelectedItem is ItemChoice choice?L("Награда: ","Reward: ")+choice.Item.Name+" × "+rewardAmount.Text:"";
-            if(Number(xpAmount)>0)rewardPreview.Text+=" + "+xpAmount.Text+" XP";
+            rewardAmount.IsEnabled=reward.SelectedItem is ItemChoice;
+            string itemReward=reward.SelectedItem is ItemChoice choice?choice.Item.Name+" × "+rewardAmount.Text:"";
+            string xpReward=Number(xpAmount)>0?xpAmount.Text+" XP":"";
+            string[] rewards=new[]{itemReward,xpReward}.Where(x=>x.Length>0).ToArray();
+            rewardPreview.Text=rewards.Length>0?L("Награда: ","Reward: ")+string.Join(" + ",rewards):L("Без награды · завершение автоматически","No reward · completes automatically");
             var settings=Settings();apply.IsEnabled=settings is not null;
             status.Text=placements.Length==0?L("Все места заданий заняты. Переместите существующее задание в редакторе интерфейса.","All quest positions are occupied. Move an existing quest in the UI editor."):settings is not null?L("Готово. Цепочка выполняется по порядку, награда один раз.","Ready. Objectives advance in order, reward once."):
                 L("Проверьте цели, неповторяющиеся зоны, отдельный ключ состояния и награду.","Review objectives, distinct zones, separate state key and reward.");
@@ -124,7 +127,7 @@ internal sealed class ProjectQuestWindow:Window
         cancel.Click+=(_,_)=>Close(null);
         var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),Field(L("Число целей","Number of objectives"),count),cards}};
         var right=new StackPanel{Spacing=9,Children={new TextBlock{Text=L("Отображение и награда","Display and reward"),FontWeight=FontWeight.Bold},Field(L("Положение задания на экране","Quest HUD position"),position),
-            Text(L("Занятые другими заданиями места исключены. Остальные элементы HUD можно переставить в редакторе интерфейса.","Positions occupied by other quests are excluded. Other HUD elements can be moved in the UI editor.")),Field(L("Предмет награды","Reward item"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),
+            Text(L("Занятые другими заданиями места исключены. Остальные элементы HUD можно переставить в редакторе интерфейса.","Positions occupied by other quests are excluded. Other HUD elements can be moved in the UI editor.")),Field(L("Предмет награды (необязательно)","Reward item (optional)"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),
             Field(experienceKey is null?L("Опыт (сначала настройте развитие)","XP (configure progression first)"):L("Дополнительный опыт · ","Bonus XP · ")+experienceKey,xpAmount),rewardPreview,
             new Expander{Header=L("Дополнительно · ключ прогресса","Advanced · progression key"),Content=Field(L("Ключ сохранения прогресса","Saved progression key"),state),IsExpanded=false},
             new TextBlock{Text=L("План задания","Quest plan"),FontWeight=FontWeight.Bold},preview,

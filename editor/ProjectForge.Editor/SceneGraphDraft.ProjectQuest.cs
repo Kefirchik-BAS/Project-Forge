@@ -63,9 +63,9 @@ internal sealed partial class SceneGraphDraft
             row+=260;
         }
         Guid pending=Branch(settings.StateKey,"eq",settings.Pending,1);Link(prior,port,pending);
-        Link(pending,"true",Display(ProjectQuestAuthoring.Waiting,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),true));row+=260;
+        Link(pending,"true",Display(ProjectQuestAuthoring.Waiting(settings),ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),true));row+=260;
         Guid done=Branch(settings.StateKey,"eq",settings.Done,1);Link(pending,"false",done);
-        Link(done,"true",Display(ProjectQuestAuthoring.Completed,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),false));row+=260;
+        Link(done,"true",Display(ProjectQuestAuthoring.Completed(settings),ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),false));row+=260;
         Link(done,"false",Display(ProjectQuestAuthoring.Unknown,(settings.Title is null?"":settings.Title+" · ")+L("Цели: ?","Goals: ?"),false));row+=260;
 
         // Shared-value event progression. Already satisfied consecutive conditions can advance in one dispatch.
@@ -83,23 +83,26 @@ internal sealed partial class SceneGraphDraft
         }
         // Award only from exact pending state. Capacity failure leaves pending intact for explicit retry.
         Guid ready=Branch(settings.StateKey,"eq",settings.Pending,1);
-        Guid nonnegative=Branch(settings.Reward.QuantityKey,"ge",0,2);
-        Guid room=Branch(settings.Reward.QuantityKey,"le",settings.Capacity-settings.RewardAmount,3);
-        Guid award=Shared(GraphNodeTypes.CommandSessionInt,settings.Reward.QuantityKey,"add",settings.RewardAmount,4);
-        Guid finish=State(settings.Done,5);
         Guid display=Call(render.Function,7);Chain(display,evaluate.Return);
-        Link(ready,"true",nonnegative);Link(ready,"false",display);
-        Link(nonnegative,"true",room);Link(nonnegative,"false",display);
-        Link(room,"false",display);
-        if(settings.ExperienceKey is string xp)
+        Link(ready,"false",display);
+        // All selected reward bounds are checked before any write, even if only experience is granted.
+        Guid checkTail=ready;string checkPort="true";
+        var rewards=new List<(string Key,int Amount)>();
+        void Reward(string key,int capacity,int amount,int col)
         {
-            // Item and experience reward commit together only when both values are safe.
-            Guid xpValid=Branch(xp,"ge",0,4),xpRoom=Branch(xp,"le",int.MaxValue-settings.ExperienceAmount,5),
-                grantXp=Shared(GraphNodeTypes.CommandSessionInt,xp,"add",settings.ExperienceAmount,6);
-            Link(room,"true",xpValid);Link(xpValid,"false",display);Link(xpValid,"true",xpRoom);
-            Link(xpRoom,"false",display);Link(xpRoom,"true",award);Chain(award,grantXp,finish,display);
+            Guid nonnegative=Branch(key,"ge",0,col),room=Branch(key,"le",capacity-amount,col+1);
+            Link(checkTail,checkPort,nonnegative);Link(nonnegative,"false",display);
+            Link(nonnegative,"true",room);Link(room,"false",display);
+            checkTail=room;checkPort="true";
+            rewards.Add((key,amount));
         }
-        else {Link(room,"true",award);Chain(award,finish,display);}
+        if(settings.Reward is {} item)Reward(item.QuantityKey,settings.Capacity,settings.RewardAmount,2);
+        if(settings.ExperienceKey is string xp)Reward(xp,int.MaxValue,settings.ExperienceAmount,4);
+        row+=260;
+        var grants=rewards.Select((reward,index)=>Shared(GraphNodeTypes.CommandSessionInt,reward.Key,"add",reward.Amount,2+index)).ToArray();
+        Guid finish=State(settings.Done,5);
+        var completion=grants.Append(finish).Append(display).ToArray();
+        Link(checkTail,checkPort,completion[0]);Chain(completion);
         Chain(evaluate.Entry,route.Count>0?route[0].Match:ready);
         for(int i=0;i<route.Count;i++)
         {

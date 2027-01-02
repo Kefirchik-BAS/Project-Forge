@@ -22,7 +22,6 @@ public partial class MainWindow
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             var items=ProjectItems.List(project);
             if(!Current())return;
-            if(items.Length==0)throw new InvalidOperationException(ProjectItems.L("Сначала создайте предмет награды в библиотеке предметов проекта.","First create a reward item in the project item library."));
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
             ProjectQuestPlan? plan=null;ProjectQuestAuthoring.Prepared? prepared=null;
             var creator=new ProjectQuestWindow(acquired,source?.Document,report,items,settings=>{

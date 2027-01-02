@@ -170,8 +170,10 @@ jobs:
             out/editor-views/loot-authoring.png
             out/editor-views/equipment-authoring.png
             out/editor-views/quest-chain-authoring.png
+            out/editor-views/quest-simple-no-reward.png
             out/editor-views/day-cycle-authoring.png
             out/editor-views/weather-authoring.png
+            out/editor-views/weather-random-authoring.png
           if-no-files-found: warn
           retention-days: 7
 

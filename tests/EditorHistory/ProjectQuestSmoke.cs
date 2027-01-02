@@ -35,6 +35,15 @@ public partial class MainWindow
             (settings with{Reward=item}).IsValid||
             (settings with{Goals=[new("Reach",null,0,TriggerId:zone.Id),new("Again",null,0,TriggerId:zone.Id)]}).IsValid)
             throw new Exception("Quest accepted aliased state/reward or duplicate trigger.");
+        // A single objective with no reward needs neither an item definition nor a free stack.
+        var simple=settings with{StateKey="Quest.Simple",Goals=[new("Talk",resultKey,1,Exact:true)],Reward=null,RewardAmount=0};
+        if(!simple.SourcesAvailable(scene,prior,report,[])||(simple with{RewardAmount=1}).IsValid||
+            !(simple with{Goals=[new("Reach",null,0,TriggerId:zone.Id)]}).IsValid)throw new Exception("Optional reward or one objective rejected.");
+        var noRewardPlan=ProjectQuestAuthoring.Create(scene,simple);
+        var noRewardGraph=ProjectQuestAuthoring.Prepare(noRewardPlan,[scene],source).Draft.Compile();
+        var simpleState=GraphSessionState.FromValues([new(resultKey,1),new(rewardKey,2)]);
+        noRewardGraph.Instantiate(session:simpleState).Start();
+        if(simpleState.Read(simple.StateKey)!=2||simpleState.Read(rewardKey)!=2)throw new Exception("Unrewarded quest failed to finish automatically.");
         // Six distinct named HUD placements may coexist; occupied coordinates are rejected
         // without changing existing HUD UUIDs or the current graph.
         var layoutScene=scene;
@@ -62,6 +71,10 @@ public partial class MainWindow
         void StartQuest()=>InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==player.Id)).Single(m=>m.Name=="InspectorLogicQuest").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not open.");
         var window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);
+        Pick<ComboBox>(window,"QuestGoalCount").SelectedItem=1;
+        Pick<ComboBox>(window,"QuestReward").SelectedIndex=0;
+        if(!Pick<Button>(window,"QuestCreate").IsEnabled||Pick<TextBox>(window,"QuestRewardAmount").IsEnabled)throw new Exception("Single-goal no-reward authoring is unavailable.");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"quest-simple-no-reward");
         Press(Pick<Button>(window,"QuestCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Quest cancel did not finish.");
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Quest cancel changed source.");
@@ -117,13 +130,13 @@ public partial class MainWindow
                     world.Hud.Texts.Single(t=>t.Id==progress).Text!=ProjectQuestAuthoring.Progress(stage+1,8,"Supply run"))
                     throw new Exception("Expanded quest skipped a goal or lost its named progress.");
             }
-            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2||Caption()!=ProjectQuestAuthoring.Waiting||!world.IsHudVisible(claim))
+            if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2||Caption()!=ProjectQuestAuthoring.Waiting(settings)||!world.IsHudVisible(claim))
                 throw new Exception("Quest did not preserve pending reward when full.");
             if(!world.QueueHudClick(claim))throw new Exception("Pending reward button inaccessible.");world.Step();
             if(world.SessionState.Read(stateKey)!=8||world.SessionState.Read(rewardKey)!=2)throw new Exception("Full reward incorrectly granted.");
             world.SessionState.TryWrite(rewardKey,0);world.Step();
             if(!world.QueueHudClick(claim))throw new Exception("Pending reward button disappeared.");world.Step();
-            if(world.SessionState.Read(stateKey)!=9||world.SessionState.Read(rewardKey)!=1||Caption()!=ProjectQuestAuthoring.Completed||world.IsHudVisible(claim)||world.QueueHudClick(claim))
+            if(world.SessionState.Read(stateKey)!=9||world.SessionState.Read(rewardKey)!=1||Caption()!=ProjectQuestAuthoring.Completed(settings)||world.IsHudVisible(claim)||world.QueueHudClick(claim))
                 throw new Exception("Reward was not granted exactly once.");
             world.SetMovementKey(3,true);for(int i=0;i<240&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(3,false);
             var reached=world.CaptureCheckpoint()??throw new Exception("Quest checkpoint unreachable.");
@@ -137,7 +150,7 @@ public partial class MainWindow
             graph:asset.Compiled,hud:SceneHud.Read(restored.Scene),session:ForgeSessionDefaults.CreateSession(fresh));
         loaded.SetPreviewFocus(true);loaded.SetPaused(true);
         if(loaded.SessionState.Read(stateKey)!=9||loaded.SessionState.Read(rewardKey)!=1||loaded.SessionState.Read(itemKey)!=2||loaded.IsHudVisible(claim)||
-            loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=ProjectQuestAuthoring.Completed)
+            loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=ProjectQuestAuthoring.Completed(settings))
             throw new Exception("Restored quest incorrectly repeated reward or lost progress.");
     }
 }
