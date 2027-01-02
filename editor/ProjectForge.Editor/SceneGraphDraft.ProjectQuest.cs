@@ -59,14 +59,14 @@ internal sealed partial class SceneGraphDraft
         for(int i=0;i<settings.Goals.Length;i++)
         {
             Guid match=Branch(settings.StateKey,"eq",i,1);Link(prior,port,match);prior=match;port="false";
-            Link(match,"true",Display(ProjectQuestAuthoring.GoalCaption(settings.Goals[i]),ProjectQuestAuthoring.Progress(i,settings.Goals.Length),false));
+            Link(match,"true",Display(ProjectQuestAuthoring.GoalCaption(settings.Goals[i]),ProjectQuestAuthoring.Progress(i,settings.Goals.Length,settings.Title),false));
             row+=260;
         }
         Guid pending=Branch(settings.StateKey,"eq",settings.Pending,1);Link(prior,port,pending);
-        Link(pending,"true",Display(ProjectQuestAuthoring.Waiting,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending),true));row+=260;
+        Link(pending,"true",Display(ProjectQuestAuthoring.Waiting,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),true));row+=260;
         Guid done=Branch(settings.StateKey,"eq",settings.Done,1);Link(pending,"false",done);
-        Link(done,"true",Display(ProjectQuestAuthoring.Completed,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending),false));row+=260;
-        Link(done,"false",Display(ProjectQuestAuthoring.Unknown,L("Цели: ?","Goals: ?"),false));row+=260;
+        Link(done,"true",Display(ProjectQuestAuthoring.Completed,ProjectQuestAuthoring.Progress(settings.Pending,settings.Pending,settings.Title),false));row+=260;
+        Link(done,"false",Display(ProjectQuestAuthoring.Unknown,(settings.Title is null?"":settings.Title+" · ")+L("Цели: ?","Goals: ?"),false));row+=260;
 
         // Shared-value event progression. Already satisfied consecutive conditions can advance in one dispatch.
         // Trigger objectives are never evaluated retrospectively: only a real entry at their active stage advances them.

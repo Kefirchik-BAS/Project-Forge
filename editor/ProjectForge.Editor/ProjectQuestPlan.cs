@@ -12,13 +12,16 @@ internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItem
             GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
                 Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
 }
-internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0)
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0)
 {
+    internal const int MaximumGoals=8;
+    internal const int PositionCount=6;
     internal int Pending=>Goals.Length;
     internal int Done=>Goals.Length+1;
     internal int Capacity=>Reward.Capacity??int.MaxValue;
     internal string[] GoalKeys=>Goals.Select(g=>g.Key).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=2 and <=4}&&Goals.All(g=>g is {IsValid:true})&&
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=2 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
+        (Title is null||Title is {Length:>0 and <=40}&&Title==Title.Trim()&&!Title.Any(char.IsControl))&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
         Reward is {Valid:true}&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey&&
         Goals.All(g=>g.Key!=StateKey&&g.Key!=Reward.QuantityKey)&&
@@ -57,7 +60,23 @@ internal static class ProjectQuestAuthoring
     internal static string Waiting=>L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward.");
     internal static string Completed=>L("Задание завершено. Награда получена.","Quest complete. Reward received.");
     internal static string Unknown=>L("Неизвестный этап задания. Награда заблокирована.","Unknown quest state. Reward blocked.");
-    internal static string Progress(int done,int total)=>L("Цели: ","Goals: ")+done+"/"+total;
+    internal static string Progress(int done,int total,string? title=null)=>
+        (title is null?"":title+" · ")+L("Цели: ","Goals: ")+done+"/"+total;
+    /// <summary>Six nonoverlapping positions at the reference resolution, preserving the original top-right default.</summary>
+    internal static (HudAnchor Anchor,int Offset) Position(int position)=>
+        position is >=0 and <ProjectQuestSettings.PositionCount
+            ?(position<3?HudAnchor.TopRight:HudAnchor.TopLeft,18+(position%3)*174)
+            :throw Unavailable();
+    /// <summary>Do not silently cover the HUD of another already authored quest, including moved panels.</summary>
+    internal static bool PositionAvailable(ForgeSceneManifest scene,int position)
+    {
+        if(position is <0 or >=ProjectQuestSettings.PositionCount)return false;
+        var (anchor,offset)=Position(position);
+        double x=anchor==HudAnchor.TopRight?HudLayout.ReferenceWidth-420-18:18;
+        return HudLayout.Arrange(SceneHud.Read(scene),HudLayout.ReferenceWidth,HudLayout.ReferenceHeight)
+            .Where(p=>p.Element.Screen?.StartsWith("Quest ",StringComparison.Ordinal)==true)
+            .All(p=>p.X+p.Width<=x||p.X>=x+420||p.Y+p.Height<=offset||p.Y>=offset+136);
+    }
     internal static string GoalCaption(QuestGoal goal)=>goal.Item is {} item?goal.Title+" · "+item.Name+" × "+goal.Required:goal.Title;
     internal static InvalidOperationException Unavailable()=>new(L("Задание недоступно: проверьте свободный ключ состояния, цели, награду и зоны.",
         "Quest unavailable: check the unused state key, objectives, reward and zones."));
@@ -66,14 +85,15 @@ internal static class ProjectQuestAuthoring
         if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||!settings.TriggersAvailable(scene,null))
             throw Unavailable();
         var hud=SceneHud.Read(scene);string screen=Screen(settings.StateKey);
-        if(SceneHud.Elements(scene).Any(e=>e.Screen==screen)||hud.Texts.Length+2>HudLayout.MaxTexts||
+        if(!PositionAvailable(scene,settings.HudPosition)||SceneHud.Elements(scene).Any(e=>e.Screen==screen)||hud.Texts.Length+2>HudLayout.MaxTexts||
             hud.Buttons.Length+1>HudLayout.MaxButtons)throw Unavailable();
-        var caption=new HudText{Id=Guid.NewGuid(),Text=GoalCaption(settings.Goals[0]),Anchor=HudAnchor.TopRight,
-            OffsetX=18,OffsetY=18,Width=420,Height=54,FontSize=18,Color="#FFFFFF",Screen=screen};
-        var progress=new HudText{Id=Guid.NewGuid(),Text=Progress(0,settings.Goals.Length),Anchor=HudAnchor.TopRight,
-            OffsetX=18,OffsetY=76,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen};
-        var claim=new HudButton{Id=Guid.NewGuid(),Text=L("Получить награду","Claim reward"),Anchor=HudAnchor.TopRight,
-            OffsetX=18,OffsetY=112,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+        var (anchor,offset)=Position(settings.HudPosition);
+        var caption=new HudText{Id=Guid.NewGuid(),Text=GoalCaption(settings.Goals[0]),Anchor=anchor,
+            OffsetX=18,OffsetY=offset,Width=420,Height=54,FontSize=18,Color="#FFFFFF",Screen=screen};
+        var progress=new HudText{Id=Guid.NewGuid(),Text=Progress(0,settings.Goals.Length,settings.Title),Anchor=anchor,
+            OffsetX=18,OffsetY=offset+58,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen};
+        var claim=new HudButton{Id=Guid.NewGuid(),Text=L("Получить награду","Claim reward"),Anchor=anchor,
+            OffsetX=18,OffsetY=offset+94,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
         var next=hud with{Texts=hud.Texts.Concat([caption,progress]).ToArray(),Buttons=hud.Buttons.Append(claim).ToArray()};
         HudLayout.Validate(next);
         return new(SceneHud.Write(scene,next),settings,caption.Id,progress.Id,claim.Id);

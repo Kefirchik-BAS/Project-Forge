@@ -37,7 +37,7 @@ public partial class MainWindow
                 var candidate=ShopAuthoring.Create(zoneScene,entity.Id,settings);
                 var draft=ShopAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=draft;
-            });
+            },settings=>ShopAuthoring.Create(zoneScene,entity.Id,settings));
             var result=await creator.ShowDialog<ShopWindow.Result?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
