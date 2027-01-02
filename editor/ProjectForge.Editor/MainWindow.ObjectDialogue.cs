@@ -114,6 +114,11 @@ public partial class MainWindow
         SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ObjectDialogueEditShape shape,Func<bool> current)
     {
         SceneGraphDraft? edited=null;
+        bool SignalAvailable(ProjectSharedKeyReport keys,GraphDocument document)=>shape.ShopSignalKey is not string signal||
+            ShopAuthoring.AvailableDialogueSignals(acquired,shape.Owner,document,keys).Contains(signal,StringComparer.Ordinal);
+        if(!SignalAvailable(report,source.Document))throw new InvalidOperationException(ProjectItems.L(
+            "Общий сигнал магазина получил другие источники записи. Проверьте проектные параметры перед редактированием.",
+            "The shop signal has other writers. Review project values before editing."));
         var board=new DialogueBoardWindow(plan=>{
             if(!current()||!ObjectDialogueAuthoring.KeysAvailable(plan,report)||!shape.Accepts(plan))throw ObjectDialogueAuthoring.Unavailable();
             var colliders=ProjectService.GraphColliderTargets(acquired);var targets=ProjectService.GraphSceneTargets(acquired,catalog);
@@ -131,7 +136,8 @@ public partial class MainWindow
         await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
         var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
         var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
-        if(!current()||latest?.Digest!=source.Digest||!ObjectDialogueAuthoring.KeysAvailable(chosen,currentReport))
+        if(!current()||latest?.Digest!=source.Digest||!ObjectDialogueAuthoring.KeysAvailable(chosen,currentReport)||
+            latest is null||!SignalAvailable(currentReport,latest.Document))
         {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
         var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
         session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,edited,source.Document,shape.Entry);
