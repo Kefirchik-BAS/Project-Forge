@@ -25,6 +25,13 @@ public partial class MainWindow
             if(!Current())return;
             if(items.Length==0)throw new InvalidOperationException(L("Сначала создайте предметы в библиотеке предметов проекта.","First create items in the project item library."));
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
+            if(source is not null&&source.Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.TriggerEnter&&SceneGraphDraft.ReadId(n,"entity_id")==entity.Id))
+            {
+                if(LootEdit.Recognize(acquired,source.Document,entity.Id,items) is not {} existing||!LootEdit.SourcesAvailable(existing,report,items))
+                    throw LootEdit.Unavailable();
+                await EditObjectLootAsync(project,scene,acquired,entity,source,catalog,report,items,existing,Current);
+                return;
+            }
             if(!CollectibleScriptSettings.SupportsEntity(entity,true)||SceneTriggerZone2D.Read(entity).HasValue||entity.PrefabInstance is not null||
                 ScenePlayer.Read(acquired).Id is not Guid player||player==entity.Id||
                 acquired.Entities.SingleOrDefault(e=>e.Id==player&&e.Enabled) is not {} actor||SceneBox2D.Read(actor) is not {IsTrigger:false} body)
@@ -86,5 +93,48 @@ public partial class MainWindow
         }
         catch(Exception error){ReportError(L("Настроить добычу","Set up loot"),error);}
         finally{_confirming=false;}
+    }
+
+    /// <summary>Open the existing exact table; no collider, scene item, or collected flag is changed.</summary>
+    private async Task EditObjectLootAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,ForgeSceneEntity entity,
+        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ForgeItemDefinition[] items,
+        LootEditShape shape,Func<bool> current)
+    {
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        LootEditResult? edited=null;
+        var creator=new LootWindow(entity.Name,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),settings=>{
+            if(!current()||!LootEdit.SourcesAvailable(shape,report,items))throw LootEdit.Unavailable();
+            edited=LootEdit.Apply(shape,settings,catalog,items);
+        },existing:shape.Settings);
+        var result=await creator.ShowDialog<LootSettings?>(this);
+        if(result is null||edited is null||!current())return;
+        if(result.EmptyWeight==shape.Settings.EmptyWeight&&result.Offers.SequenceEqual(shape.Settings.Offers))
+        {SetStatus(ProjectItems.L("Таблица не изменена.","Table unchanged."));return;}
+        var chosen=edited;
+        async Task<bool> ExactAsync()
+        {
+            if(!current())return false;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            if(!current()||latest is null||latest.Digest!=source.Digest)return false;
+            catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            var keys=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest.Document,catalog);
+            return current()&&LootEdit.SourcesAvailable(shape,keys,ProjectItems.List(project));
+        }
+        if(!await ExactAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        // No scene changes are introduced by this operation. Preserve an unrelated dirty scene with
+        // the ordinary Save Together contract; on an already-saved scene use the usual graph-only Save.
+        var existingPending=PendingGraphScene(project,scene,acquired);
+        GraphEditorWindow.PendingSceneSave? pending=null;
+        if(existingPending is not null)
+            pending=new GraphEditorWindow.PendingSceneSave(existingPending.Scene,async()=>{
+                if(!await ExactAsync())throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+                return await existingPending.Save();
+            }){ValidateBeforeSave=document=>LootEdit.RequireActions(document,chosen,ProjectItems.List(project))};
+        var session=new GraphEditorWindow.GraphSession{Pending=pending};
+        session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,chosen.Draft,chosen.Baseline,chosen.Entry);
+        var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
+        if(await graph.ShowDialog<bool>(this))SetStatus(ProjectItems.L("Таблица добычи изменена.","Loot table updated."));
+        RefreshOwnedParameters();
     }
 }

@@ -11,14 +11,14 @@ public partial class MainWindow
     private DirectoryInfo? _gpuCheckFolder;
 
     /// <summary>Starts the regular runtime or a modal hardware check through the same rendering path.</summary>
-    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null, bool diagnostic3D = false, RuntimePreviewPlacement? placement = null)
+    private void StartPreview(string projectDirectory, ForgeSceneEntity[] entities, bool diagnostic, PreviewCheckpoint? checkpoint = null, ForgeSceneManifest? runtimeScene = null, GraphSessionState? session = null, bool diagnostic3D = false, RuntimePreviewPlacement? placement = null, ProjectForge.Gameplay.SavedWorldObject[]? worldObjects=null)
     {
         var level = runtimeScene ?? _currentScene;
         var player = ScenePlayer.Read(level);
         var controlled = diagnostic ? entities[1] :
             entities.FirstOrDefault(entity => entity.Id == (player.Id ?? (level?.SceneId == _currentScene?.SceneId ? _selectedEntityId : null)));
         // Selection-based fallback must not override a decoration's authored behaviour.
-        if (!diagnostic && player.Id is null && controlled is not null && SceneDecorBehaviour.Read(controlled).HasValue)
+        if (!diagnostic && player.Id is null && controlled is not null && (SceneDecorBehaviour.Read(controlled).HasValue||ForgeSceneTransform2D.PersistWorld(controlled)))
             controlled = null;
         _runtimeService = EngineRuntimeService.StartScene(projectDirectory, entities, controlled,
             diagnostic ? ScenePlayer.DefaultSpeed : player.Speed,
@@ -27,7 +27,7 @@ public partial class MainWindow
             diagnostic ? null : SceneHud.Read(level), session, diagnostic ? null : SceneTileMap.Read(level), !diagnostic && SceneDepthSort.Read(level), diagnostic ? 100 : SceneLighting2D.Ambient(level),
             diagnostic || level is null ? null : ScenePrimitives3D.Read(level),
             diagnostic || level is null ? null : SceneCamera3D.Read(level),
-            diagnostic ? null : _currentProject?.Materials);
+            diagnostic ? null : _currentProject?.Materials,sceneId:diagnostic?null:level?.SceneId,worldObjects:worldObjects);
         _runtimePreview = new RuntimePreviewWindow(projectDirectory, _runtimeService,
             diagnostic ? SceneCamera.Default : SceneCamera.Read(level));
         // The native ABI still owns one live world at a time; restore only transient window geometry

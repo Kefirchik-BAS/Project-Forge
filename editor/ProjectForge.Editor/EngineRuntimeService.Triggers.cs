@@ -39,7 +39,7 @@ internal sealed partial class EngineRuntimeService
     /// <summary>Copies the checkpoint for persistence; the caller cannot mutate the live retry snapshot.</summary>
     internal PreviewCheckpoint? CaptureCheckpoint() => _checkpoint is { } saved
         ? saved with { Collected = saved.Collected.ToArray(), UsedHealing = saved.UsedHealing.ToArray(),
-            SharedState = saved.SharedState?.Clone() } : null;
+            SharedState = saved.SharedState?.Clone(), WorldObjects=saved.WorldObjects?.ToArray() } : null;
     /// <summary>A manual snapshot refresh is only possible while genuinely overlapping the reached zone.
     /// A swept contact, restored boundary touch, loss or portal transition does not qualify.</summary>
     internal bool CheckpointRefreshAvailable=>TryCheckpointRefreshPosition(out _,out _);
@@ -62,9 +62,9 @@ internal sealed partial class EngineRuntimeService
     internal bool TryRefreshCheckpoint()
     {
         if(!_behaviourPaused||!TryCheckpointRefreshPosition(out var position,out var zone)||zone is null||
-            PlayerHealth is <1 or >100)return false;
+            PlayerHealth is <1 or >100||!TryCaptureWorldObjects(out var worldState))return false;
         _checkpoint=new(_controlledId,zone.Id,position,_collected.ToArray(),_consumedHealing.ToArray(),SessionState.Clone(),
-            zone.PreserveHealth?PlayerHealth:null);
+            zone.PreserveHealth?PlayerHealth:null,worldState);
         return true;
     }
 
@@ -184,8 +184,11 @@ internal sealed partial class EngineRuntimeService
                         PlayerHealth = Math.Min(100, PlayerHealth + zone.Amount);
                     break;
                 case 6:
-                    _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), zone.PreserveHealth ? PlayerHealth : null);
-                    CheckpointRevision++;
+                    if(TryCaptureWorldObjects(out var persistentState))
+                    {
+                        _checkpoint = new(_controlledId, other, position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), zone.PreserveHealth ? PlayerHealth : null,persistentState);
+                        CheckpointRevision++;
+                    }
                     break;
                 case 7:
                     PendingScene = zone.TargetScene;

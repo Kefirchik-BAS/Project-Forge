@@ -10,7 +10,7 @@ namespace ProjectForge.Editor;
 internal sealed class GameSystemsWindow : Window
 {
     internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit }
-    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null)
+    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false)
     {
         public override string ToString()=>Label;
     }
@@ -29,8 +29,8 @@ internal sealed class GameSystemsWindow : Window
         Grid.SetColumnSpan(heading,2);root.Children.Add(heading);
         ListBoxItem RowItem(SystemRow row)
         {
-            bool available=row.Targets.Any(t=>t.Available),linked=row.Targets.Any(t=>t.Node is not null||t.OpenHud||t.QuestScreen is not null);
-            string state=linked?L("есть связи","linked"):available?L("доступно","available"):L("нужна настройка","needs setup");
+            bool available=row.Targets.Any(t=>t.Available),linked=row.Targets.Any(t=>t.Node is not null||t.OpenHud||t.QuestScreen is not null||t.ExistingWizard);
+            string state=row.Targets.Any(t=>t.ExistingWizard&&t.Available)?L("настроено","configured"):linked?L("есть связи","linked"):available?L("доступно","available"):L("нужна настройка","needs setup");
             var stateColor=Brush.Parse(linked?"#91D4A8":available?"#B4C1D3":"#FFC070");
             return new ListBoxItem{Tag=row,Content=new StackPanel{Spacing=2,Children={
                 new TextBlock{Text=row.Title,FontWeight=FontWeight.SemiBold},
@@ -60,7 +60,7 @@ internal sealed class GameSystemsWindow : Window
             detail.Foreground=Brush.Parse(t?.Available==true?"#D9E3F1":"#FFC070");
             open.IsEnabled=t?.Available==true;
             open.Content=t?.Node is not null?L("Открыть связанный узел","Open linked node"):
-                t?.OpenHud==true?L("Открыть HUD","Open HUD"):t?.QuestScreen is not null?L("Настроить задание","Edit quest"):L("Открыть","Open");
+                t?.OpenHud==true?L("Открыть HUD","Open HUD"):t?.QuestScreen is not null?L("Настроить задание","Edit quest"):t?.ExistingWizard==true?L("Редактировать","Edit"):L("Открыть","Open");
         }
         void UpdateRow()
         {

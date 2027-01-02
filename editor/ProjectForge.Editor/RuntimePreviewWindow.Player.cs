@@ -15,6 +15,7 @@ internal sealed partial class RuntimePreviewWindow
     internal PreviewCheckpoint? GameCheckpointForTest=>_runtimeService.CaptureCheckpoint();
     internal bool GameCheckpointRefreshAvailableForTest=>_runtimeService.CheckpointRefreshAvailable;
     internal GraphSessionState GameSessionStateForTest=>_runtimeService.SessionState;
+    internal EngineRuntimeService GameRuntimeForTest=>_runtimeService;
 #endif
     private bool _boundGamePreview, _hasUserBehaviour;
     private bool _hasSaveSlot, _gameSaveFailed, _saveStorageAvailable, _newSessionConfirming, _overwriteConfirming, _slotReviewAvailable;
@@ -107,13 +108,13 @@ internal sealed partial class RuntimePreviewWindow
             : GameCheckpointPersistence.Restore(project.ProjectId,catalog,initialSave);
 
         // Create a fresh world for each run. Never write simulation changes back to the project.
-        EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session,int masterVolume)
+        EngineRuntimeService StartWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session,int masterVolume,SavedWorldObject[]? worldObjects=null)
         {
             var player = ScenePlayer.Read(level);
             var world = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials, deferBehaviourSignals: attach is not null && level.Entities.Any(e => SceneCSharpBehaviour.Read(e) is { GraphBridge: true }),masterAudioVolume:masterVolume);
-            try { world.ConfigureGameInputLabels(level,graphs.GetValueOrDefault(level.SceneId)?.Document);attach?.Invoke(level, world); world.CompleteBehaviourAttachment(); return world; }
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials, deferBehaviourSignals: attach is not null && level.Entities.Any(e => SceneCSharpBehaviour.Read(e) is { GraphBridge: true }),masterAudioVolume:masterVolume,sceneId:level.SceneId,worldObjects:worldObjects);
+            try { world.ConfigureGameInputLabels(level,graphs.GetValueOrDefault(level.SceneId)?.Document);attach?.Invoke(level, world); world.CompleteBehaviourAttachment(); world.RestoreWorldObjects(); return world; }
             catch { world.Dispose(); throw; }
         }
 
@@ -154,7 +155,7 @@ internal sealed partial class RuntimePreviewWindow
 
     /// <summary>Use the shared runtime without editor tools, grid or debug controls.</summary>
     private void EnableGameMode(ForgeProjectManifest project, ForgeSceneManifest current, ForgeSceneManifest launchScene, ForgeSceneManifest[] catalog,
-        Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?,int, EngineRuntimeService> startWorld, string? saveRoot)
+        Func<ForgeSceneManifest, PreviewCheckpoint?, GraphSessionState?,int,SavedWorldObject[]?, EngineRuntimeService> startWorld, string? saveRoot)
     {
         // A standalone game uses a fixed local application-data slot, not its exported Data directory.
         var appData = saveRoot ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -201,7 +202,7 @@ internal sealed partial class RuntimePreviewWindow
         var timer = new PreviewFrameClock(this);
         _gameTimer = timer;
         bool failed = false,menuEnded=false;
-        void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session)
+        void ReplaceWorld(ForgeSceneManifest level, PreviewCheckpoint? checkpoint, GraphSessionState? session,SavedWorldObject[]? worldObjects=null)
         {
 #if FORGE_EDITOR_TEST
             GameSceneIdForTest=null;
@@ -213,7 +214,7 @@ internal sealed partial class RuntimePreviewWindow
                 // Same-level retry/checkpoint keeps its already decoded sources.
                 if (current.SceneId != level.SceneId) ReleaseSceneTextures();
                 _runtimeService.Dispose();
-                _runtimeService = startWorld(level, checkpoint, session,RequestedGameMasterVolume);
+                _runtimeService = startWorld(level, checkpoint, session,RequestedGameMasterVolume,worldObjects);
                 current = level;
                 SetAuthoredGameEnding(level);
                 menuEnded=false;
@@ -277,7 +278,16 @@ internal sealed partial class RuntimePreviewWindow
             }
             if (_runtimeService.PendingScene is Guid destination)
             {
-                ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState);
+                try
+                {
+                    ReplaceWorld(catalog.Single(level => level.SceneId == destination), null, _runtimeService.SessionState,_runtimeService.CaptureWorldObjects());
+                }
+                catch(InvalidDataException error)
+                {
+                    failed=true;_gameSaveFailed=true;timer.Stop();
+                    _autoSaveStatus.Text=EditorLocalization.Format("GameAutosaveFailed",error.Message);
+                    _autoSaveStatus.IsVisible=true;RefreshGameSaveControls();
+                }
                 return;
             }
             long viewStart = Stopwatch.GetTimestamp();
@@ -375,7 +385,7 @@ internal sealed partial class RuntimePreviewWindow
             if (_runtimeService.GameWon)
                 StartNewSession();
             else
-                ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession());
+                ReplaceWorld(current, _runtimeService.RetryCheckpoint, _runtimeService.RetryEntrySession(),_runtimeService.RetryEntryWorldObjects());
         };
     }
 }

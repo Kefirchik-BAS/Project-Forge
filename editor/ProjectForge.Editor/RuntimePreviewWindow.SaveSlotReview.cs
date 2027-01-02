@@ -22,14 +22,17 @@ internal sealed partial class RuntimePreviewWindow
         EditorLocalization.Format("GameCheckpointData",pickups,healing,shared,health is int hp?
             hp.ToString(System.Globalization.CultureInfo.InvariantCulture):EditorLocalization.Get("GameCheckpointFullHealth"));
     private static string DescribeSnapshot(CheckpointSave saved)=>
-        DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.Session.Length,saved.Health);
+        DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.Session.Length,saved.Health)+DescribeWorldObjects(saved.WorldObjects);
+
+    private static string DescribeWorldObjects(SavedWorldObject[]? objects)=>objects is {Length:>0}?
+        "\n"+ProjectItems.L("Сохранённые объекты: ","Saved objects: ")+objects.Length:"";
 
     private string DescribeCurrentCheckpointProgress()
     {
         if(_runtimeService.CaptureCheckpoint() is not {} saved)return "";
         var live=_runtimeService.CheckpointLiveProgress();
         string snapshot=EditorLocalization.Format("GameCheckpointSnapshot",
-            DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.SharedState?.Count??0,saved.Health));
+            DescribeSnapshot(saved.Collected.Length,saved.UsedHealing.Length,saved.SharedState?.Count??0,saved.Health)+DescribeWorldObjects(saved.WorldObjects));
         string current=EditorLocalization.Format("GameCheckpointLive",DescribeSnapshot(live.Pickups,live.Healing,live.Shared,live.Health));
         string differences=EditorLocalization.Format("GameCheckpointChanged",live.ChangedKeys,
             EditorLocalization.Get(live.PickupsChanged||live.HealingChanged?"GameCheckpointChangedYes":"GameCheckpointChangedNo"));

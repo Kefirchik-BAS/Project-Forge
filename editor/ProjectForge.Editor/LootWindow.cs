@@ -12,14 +12,14 @@ internal sealed class LootWindow:Window
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
     private sealed record Row(Border Card,ComboBox Item,TextBox Amount,TextBox Weight,Image Icon,TextBlock Summary);
     internal LootWindow(string name,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
-        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<LootSettings> validate)
+        Func<string,Task<InventorySlotIconReview?>> iconReader,Action<LootSettings> validate,LootSettings? existing=null)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
         static StackPanel Field(string title,Control control)=>new(){Spacing=3,Children={Text(title),control}};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.None,
             System.Globalization.CultureInfo.InvariantCulture,out int value)?value:0;
-        Title=L("Случайная добыча","Random loot")+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
+        Title=(existing is null?L("Случайная добыча","Random loot"):L("Изменить таблицу добычи","Edit loot table"))+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
         var count=new ComboBox{Name="LootCount",ItemsSource=Enumerable.Range(1,Math.Min(LootSettings.MaximumOffers,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -28,7 +28,7 @@ internal sealed class LootWindow:Window
         var emptySummary=Text("");emptySummary.Name="LootEmptySummary";
         var rows=new List<Row>();var cards=new StackPanel{Spacing=8};
         var status=Text("");status.Name="LootStatus";
-        var apply=new Button{Name="LootCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var apply=new Button{Name="LootCreate",Content=existing is null?L("Создать черновик","Create draft"):L("Изменить черновик","Update draft")};apply.Classes.Add("primary");
         var cancel=new Button{Name="LootCancel",Content=L("Отмена","Cancel")};
         var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);
         var gate=new SemaphoreSlim(1);long generation=0;bool closed=false;
@@ -63,8 +63,31 @@ internal sealed class LootWindow:Window
             inner.Children.Add(picture);var values=new StackPanel{Spacing=5,Children={fields,summary}};Grid.SetColumn(values,1);inner.Children.Add(values);
             var card=StudioAssetCatalog.Surface(inner);cards.Children.Add(card);rows.Add(new(card,pick,amount,weight,picture,summary));
         }
+        if(existing is not null)
+        {
+            count.SelectedItem=existing.Offers.Length;count.IsEnabled=false;
+            empty.IsChecked=existing.EmptyWeight>0;empty.IsEnabled=false;
+            emptyWeight.Text=existing.EmptyWeight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            for(int i=0;i<rows.Count;i++)
+            {
+                var row=rows[i];row.Item.IsEnabled=false;
+                if(i>=existing.Offers.Length)continue;
+                var offer=existing.Offers[i];
+                row.Item.SelectedItem=choices.SingleOrDefault(c=>c.Item.Id==offer.Item.Id);
+                row.Amount.Text=offer.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.Weight.Text=offer.Weight.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
         LootSettings? Settings()
         {
+            if(existing is not null)
+            {
+                int emptyValue=existing.EmptyWeight>0?Number(emptyWeight):0;
+                if(existing.EmptyWeight>0&&emptyValue<=0)return null;
+                var changed=existing with{Offers=existing.Offers.Select((o,i)=>o with{Amount=Number(rows[i].Amount),Weight=Number(rows[i].Weight)}).ToArray(),
+                    EmptyWeight=emptyValue};
+                return changed.IsValid&&changed.SourcesAvailable(report,items)?changed:null;
+            }
             if(count.SelectedItem is not int n)return null;
             var offers=new List<LootOffer>();
             foreach(var r in rows.Take(n))
@@ -101,11 +124,18 @@ internal sealed class LootWindow:Window
                 if(icon is not null)rows[i].Icon.Source=icon.Preview;
             }
             if(closed||request!=generation)return;
-            status.Text=settings.EmptyWeight>0?L("Готово: один результат, включая пустой, только один раз.","Ready: one result, including empty, once only."):L("Готово: будет выдан один из вариантов, только один раз.","Ready: one outcome is granted, once only.");apply.IsEnabled=true;
+            status.Text=settings.EmptyWeight>0?L("Готово: один результат, включая пустой, только один раз.","Ready: one result, including empty, once only."):L("Готово: будет выдан один из вариантов, только один раз.","Ready: one outcome is granted, once only.");
+            if(existing is not null)status.Text+="\n"+L("Предметы и факт ранее полученной добычи сохраняются.","Item identities and the previously collected flag are unchanged.");
+            apply.IsEnabled=true;
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
-        count.SelectionChanged+=Changed;empty.IsCheckedChanged+=Changed;emptyWeight.TextChanged+=Changed;
-        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Amount.TextChanged+=Changed;r.Weight.TextChanged+=Changed;}
+        count.SelectionChanged+=Changed;empty.IsCheckedChanged+=Changed;
+        emptyWeight.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)_=Refresh();};
+        foreach(var r in rows)
+        {
+            r.Item.SelectionChanged+=Changed;
+            foreach(var field in new[]{r.Amount,r.Weight})field.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)_=Refresh();};
+        }
         apply.Click+=(_,_)=>{
             try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}
             catch(Exception e){status.Text=e.Message;}
@@ -113,7 +143,9 @@ internal sealed class LootWindow:Window
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
         var body=new StackPanel{Spacing=10,Children={
-            Text(L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%.")),
+            Text(existing is null?L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%."):
+                L("Измените вес и количество существующих вариантов. Уже полученная добыча повторно не разыгрывается.",
+                    "Edit the weight and amount of existing outcomes. Previously collected loot will not be drawn again.")),
             Field(L("Число вариантов предметов","Number of item outcomes"),count),empty,Field(L("Вес пустого результата","Empty result weight"),emptyWeight),emptySummary,cards,
             Text(L("Для честного розыгрыша необходимо свободное место для каждого возможного результата. Если места нет, объект останется и награда не будет потрачена. После успешного подбора объект скрывается, факт подбора сохраняется контрольной точкой.","Every possible outcome must fit before the draw. If there is no space, the pickup remains and no reward is consumed. After success the pickup is hidden and the checkpoint preserves its collected flag."))
         }};

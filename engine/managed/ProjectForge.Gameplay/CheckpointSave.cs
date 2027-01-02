@@ -20,6 +20,18 @@ public sealed record CheckpointSave
     public required SavedSessionValue[] Session { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Health { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SavedWorldObject[]? WorldObjects {get;init;}
+}
+
+/// <summary>One opt-in sprite state, uniquely identified by scene and entity UUID.</summary>
+public sealed record SavedWorldObject
+{
+    public required Guid SceneId {get;init;}
+    public required Guid EntityId {get;init;}
+    public required double X {get;init;}
+    public required double Y {get;init;}
+    public required bool Visible {get;init;}
 }
 
 /// <summary>One committed Int32 slot, with no executable or filesystem payload.</summary>
@@ -35,6 +47,7 @@ public static class CheckpointSaveCodec
     public const string Format = "forge-checkpoint";
     public const int Version = 1; // Legacy full-health checkpoints remain byte compatible.
     public const int HealthVersion = 2;
+    public const int WorldVersion = 3, MaxWorldObjects = 128;
     public const int MaxBytes = 512 * 1024;
     public const int MaxPickups = 4096;
     private static readonly JsonSerializerOptions Options = new()
@@ -50,7 +63,9 @@ public static class CheckpointSaveCodec
         ArgumentNullException.ThrowIfNull(save);
         static bool ValidIds(Guid[]? ids) => ids is { Length: <= MaxPickups } &&
             ids.All(id => id != Guid.Empty) && ids.Distinct().Count() == ids.Length;
-        if (save.Format != Format || !(save.Version == Version && save.Health is null || save.Version == HealthVersion && save.Health is >= 1 and <= 100) || project == Guid.Empty || save.ProjectId != project ||
+        if (save.Format != Format || !(save.Version == Version && save.Health is null && save.WorldObjects is null ||
+               save.Version == HealthVersion && save.Health is >=1 and <=100 && save.WorldObjects is null ||
+               save.Version == WorldVersion && (save.Health is null or >=1 and <=100) && save.WorldObjects is { Length: >0 and <=MaxWorldObjects }) || project == Guid.Empty || save.ProjectId != project ||
             save.SceneId == Guid.Empty || save.PlayerId == Guid.Empty || save.ZoneId == Guid.Empty ||
             save.PlayerId == save.ZoneId || !double.IsFinite(save.X) || !double.IsFinite(save.Y) ||
             Math.Abs(save.X) > 10000 || Math.Abs(save.Y) > 10000 ||
@@ -60,7 +75,11 @@ public static class CheckpointSaveCodec
             save.UsedHealing.Contains(save.PlayerId) || save.UsedHealing.Contains(save.ZoneId) ||
             save.Session is null || save.Session.Length > GraphSessionState.MaxKeys ||
             save.Session.Any(value => value is null || !GraphSessionState.IsValidKey(value.Key)) ||
-            save.Session.Select(value => value.Key).Distinct(StringComparer.Ordinal).Count() != save.Session.Length)
+            save.Session.Select(value => value.Key).Distinct(StringComparer.Ordinal).Count() != save.Session.Length ||
+            save.WorldObjects is {} objects && (objects.Any(o=>o is null || o.SceneId==Guid.Empty || o.EntityId==Guid.Empty ||
+                o.SceneId==save.SceneId&&(o.EntityId==save.PlayerId||o.EntityId==save.ZoneId||save.Collected.Contains(o.EntityId)||save.UsedHealing.Contains(o.EntityId)) ||
+                !double.IsFinite(o.X)||!double.IsFinite(o.Y)||Math.Abs(o.X)>10000||Math.Abs(o.Y)>10000)||
+                objects.Select(o=>(o.SceneId,o.EntityId)).Distinct().Count()!=objects.Length))
             throw new InvalidDataException("Invalid checkpoint save.");
     }
 
@@ -93,6 +112,8 @@ public static class CheckpointSaveCodec
             Validate(save, project);
             if(save.Version==Version && json.RootElement.TryGetProperty("health",out _))
                 throw new InvalidDataException("Legacy checkpoint does not contain health.");
+            if(save.Version!=WorldVersion&&json.RootElement.TryGetProperty("world_objects",out _))
+                throw new InvalidDataException("Legacy checkpoint does not contain world objects.");
             return save;
         }
         catch (JsonException error) { throw new InvalidDataException("Invalid checkpoint JSON.", error); }

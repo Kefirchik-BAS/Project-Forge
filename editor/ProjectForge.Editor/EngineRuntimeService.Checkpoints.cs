@@ -1,3 +1,4 @@
+using ProjectForge.Gameplay;
 using Avalonia;
 using ProjectForge.VisualLogic;
 using ProjectForge.GameUI;
@@ -5,7 +6,7 @@ using ProjectForge.GameUI;
 namespace ProjectForge.Editor;
 
 /// <summary>In-memory progress at a checkpoint; never written to project files.</summary>
-internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing, GraphSessionState? SharedState = null, int? Health = null);
+internal sealed record PreviewCheckpoint(Guid Player, Guid Zone, Vector Position, Guid[] Collected, Guid[] UsedHealing, GraphSessionState? SharedState = null, int? Health = null, SavedWorldObject[]? WorldObjects=null);
 
 internal sealed partial class EngineRuntimeService
 {
@@ -19,7 +20,7 @@ internal sealed partial class EngineRuntimeService
 
     /// <summary>Builds a fresh world and optionally restores a valid checkpoint from the same scene.</summary>
     internal static EngineRuntimeService StartScene(string directory, ForgeSceneEntity[] entities,
-        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null, ForgeMaterial[]? materials = null, bool deferBehaviourSignals = false,int masterAudioVolume=100)
+        ForgeSceneEntity? player, double speed, string keys, PreviewCheckpoint? checkpoint = null, CompiledGraph? graph = null, HudDocument? hud = null, GraphSessionState? session = null, SceneTileMap? tileMap = null, bool depthSort = false, int ambientLight = 100, ScenePrimitive3D[]? scene3D = null, SceneCamera3D? camera3D = null, ForgeMaterial[]? materials = null, bool deferBehaviourSignals = false,int masterAudioVolume=100,Guid? sceneId=null,SavedWorldObject[]? worldObjects=null)
     {
         if (ambientLight is < 0 or > 100) throw new ArgumentOutOfRangeException(nameof(ambientLight));
         if(masterAudioVolume is <0 or >100)throw new ArgumentOutOfRangeException(nameof(masterAudioVolume));
@@ -52,6 +53,7 @@ internal sealed partial class EngineRuntimeService
             // Start/OnCreate must see the final live 3D world, not a later rendering-side replacement.
             if (scene3D is not null) world.ConfigureScene3D(scene3D, keys, camera3D);
             if (player is not null) world._graphTransformTargets.Remove(player.Id);
+            world.InitializeWorldObjects(sceneId,entities,player?.Id,checkpoint?.WorldObjects??worldObjects);
             world.InitializeBreakables(entities, player?.Id, graph);
             world.InitializeLogic(graph);
             world.InitializeHud(hud);
@@ -59,6 +61,7 @@ internal sealed partial class EngineRuntimeService
             world.ConfigureMovement(player, speed, keys, checkpoint);
             // No controlled player is also a valid graph scene. Start remains idempotent.
             world.StartLogic();
+            world.RestoreWorldObjects();
             world.InitializeDecorBehaviours(entities, player?.Id, deferBehaviourSignals, graph?.SessionWriteKeys);
             world.SyncBreakables();
             return world;
@@ -85,6 +88,6 @@ internal sealed partial class EngineRuntimeService
         _insideTriggers.Add(saved.Zone);
         _restoredCheckpointZone = saved.Zone;
         PlayerHealth = saved.Health ?? 100;
-        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), saved.Health);
+        _checkpoint = new(saved.Player, saved.Zone, saved.Position, _collected.ToArray(), _consumedHealing.ToArray(), SessionState.Clone(), saved.Health,saved.WorldObjects?.ToArray());
     }
 }

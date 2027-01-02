@@ -48,11 +48,12 @@ public partial class MainWindow : Window
         var target = newRun ? launchScene : level;
         var checkpoint = _runtimeService.RetryCheckpoint;
         var entrySession = _runtimeService.RetryEntrySession();
+        var entryObjects=newRun?null:_runtimeService.RetryEntryWorldObjects();
         var graphs = _runtimeGraphs;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
         try { StartRuntimeLevel(target, catalog, checkpoint, graphs,
-            newRun ? ForgeSessionDefaults.CreateSession(_currentProject!) : entrySession, placement, launchScene); }
+            newRun ? ForgeSessionDefaults.CreateSession(_currentProject!) : entrySession, placement, launchScene,entryObjects); }
         catch (Exception error) { StopRuntime(); ReportError("Could not restart runtime preview", error); }
     }
 
@@ -656,7 +657,7 @@ public partial class MainWindow : Window
 
     /// <summary>Opens a runtime-only scene without switching or modifying the editor's active scene.</summary>
     private void StartRuntimeLevel(ForgeSceneManifest level, ForgeSceneManifest[] catalog, PreviewCheckpoint? checkpoint,
-        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null, RuntimePreviewPlacement? placement = null, ForgeSceneManifest? launchScene = null)
+        Dictionary<Guid, SceneGraphAsset>? graphs, ProjectForge.VisualLogic.GraphSessionState? session = null, RuntimePreviewPlacement? placement = null, ForgeSceneManifest? launchScene = null,ProjectForge.Gameplay.SavedWorldObject[]? worldObjects=null)
     {
         if (SceneCSharpBehaviour.HasBindings(catalog)) throw new InvalidOperationException(EditorLocalization.Get("BoundCheckpointUnsupported"));
         var directory = Path.GetDirectoryName(_currentProject!.ProjectFilePath)!;
@@ -664,7 +665,7 @@ public partial class MainWindow : Window
         _runtimeGraphs = graphs;
         _runtimeScene = level;
         _runtimeLaunchScene = launchScene ?? level;
-        StartPreview(directory, level.Entities, false, checkpoint, level, session, placement: placement);
+        StartPreview(directory, level.Entities, false, checkpoint, level, session, placement: placement,worldObjects:worldObjects);
         if (_runtimePreview is not null)
         {
             _runtimePreview.RetryRequested += RestartGame;
@@ -682,10 +683,11 @@ public partial class MainWindow : Window
         bool paused = _runtimePaused;
         var graphs = _runtimeGraphs;
         var session = runtime.SessionState;
+        var worldObjects=runtime.CaptureWorldObjects();
         var launchScene = _runtimeLaunchScene ?? _runtimeScene ?? level;
         var placement = CaptureRuntimePreviewPlacement();
         StopRuntime();
-        StartRuntimeLevel(level, catalog, null, graphs, session, placement, launchScene);
+        StartRuntimeLevel(level, catalog, null, graphs, session, placement, launchScene,worldObjects);
         if (paused) OnPauseRuntimeClick(null, new RoutedEventArgs());
         return true;
     }

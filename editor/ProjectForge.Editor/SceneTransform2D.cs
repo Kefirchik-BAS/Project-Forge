@@ -47,6 +47,22 @@ public static class ForgeSceneTransform2D
             ReadNumber(component.Data, "scale_y", 1));
     }
 
+    /// <summary>Whether this free sprite keeps its live position and visibility in the session.</summary>
+    public static bool PersistWorld(ForgeSceneEntity entity)
+    {
+        var c=entity.Components.SingleOrDefault(x=>x.TypeId==ComponentTypeId);
+        if(c is null||!c.Data.TryGetValue("persist_world",out var v))return false;
+        return v switch { bool b=>b, JsonElement j when j.ValueKind==JsonValueKind.True=>true,
+            JsonElement j when j.ValueKind==JsonValueKind.False=>false, _=>throw new InvalidDataException("Invalid world persistence flag.") };
+    }
+    public static ForgeSceneEntity WritePersistWorld(ForgeSceneEntity entity,bool enabled)
+    {
+        entity=Write(entity,Read(entity));
+        var transform=entity.Components.Single(c=>c.TypeId==ComponentTypeId);
+        if(enabled)transform.Data["persist_world"]=true; else transform.Data.Remove("persist_world");
+        return entity;
+    }
+
     /// <summary>
     /// Replaces the object's transform component while preserving all unrelated components.
     /// </summary>
@@ -77,6 +93,7 @@ public static class ForgeSceneTransform2D
             }
         };
 
+        if(PersistWorld(entity))transformComponent.Data["persist_world"]=true;
         return entity with
         {
             Components = entity.Components

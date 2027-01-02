@@ -10,7 +10,8 @@ internal static class GameCheckpointPersistence
     /// <summary>Copies the reached checkpoint, not the current partially simulated world.</summary>
     internal static CheckpointSave Capture(Guid project, Guid scene, PreviewCheckpoint checkpoint) => new()
     {
-        Format = CheckpointSaveCodec.Format, Version = checkpoint.Health.HasValue ? CheckpointSaveCodec.HealthVersion : CheckpointSaveCodec.Version,
+        Format = CheckpointSaveCodec.Format, Version = checkpoint.WorldObjects is {Length:>0} ? CheckpointSaveCodec.WorldVersion : checkpoint.Health.HasValue ? CheckpointSaveCodec.HealthVersion : CheckpointSaveCodec.Version,
+        WorldObjects = checkpoint.WorldObjects is {Length:>0} objects ? objects.ToArray() : null,
         Health = checkpoint.Health,
         ProjectId = project, SceneId = scene, PlayerId = checkpoint.Player, ZoneId = checkpoint.Zone,
         X = checkpoint.Position.X, Y = checkpoint.Position.Y,
@@ -44,9 +45,16 @@ internal static class GameCheckpointPersistence
         // in any orientation, without rejecting legitimate swept boundary captures.
         if (ImpossibleCheckpointContact(save, player, playerShape, checkpoint, checkpointShape))
             throw new InvalidDataException(EditorLocalization.Get("GameCheckpointPositionIncompatible"));
+        foreach(var value in save.WorldObjects??[])
+        {
+            var level=catalog.SingleOrDefault(s=>s.SceneId==value.SceneId);
+            var target=level?.Entities.SingleOrDefault(e=>e.Id==value.EntityId);
+            if(level is null||target is null||!ForgeSceneTransform2D.PersistWorld(target)||!SceneWorldPersistence.Eligible(level.Entities,ScenePlayer.Read(level).Id,target))
+                throw new InvalidDataException(ProjectItems.L("Сохраняемый объект изменился или отсутствует.","Saved world object changed or is missing."));
+        }
         var session = GraphSessionState.FromValues(save.Session.Select(value => new KeyValuePair<string, int>(value.Key, value.Value)));
         return (scene, new(save.PlayerId, save.ZoneId, new Vector(save.X, save.Y),
-            save.Collected.ToArray(), save.UsedHealing.ToArray(), session, save.Health));
+            save.Collected.ToArray(), save.UsedHealing.ToArray(), session, save.Health,save.WorldObjects?.ToArray()));
     }
 
     /// <summary>Conservative full-collider envelopes reject a stale pose only if contact is impossible.</summary>
