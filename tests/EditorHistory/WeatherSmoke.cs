@@ -74,7 +74,7 @@ public partial class MainWindow
         Pick<CheckBox>(window,"WeatherVisual1"+rain.Id.ToString("N")).IsChecked=true;
         Pick<CheckBox>(window,"WeatherVisual2"+fog.Id.ToString("N")).IsChecked=true;
         var apply=Pick<Button>(window,"WeatherCreate");await Until(()=>apply.IsEnabled,"Weather authoring invalid.");
-        Pick<ComboBox>(window,"WeatherCount").SelectedItem=6;Pick<CheckBox>(window,"WeatherRandom").IsChecked=true;
+        Pick<ComboBox>(window,"WeatherCount").SelectedItem=6;window.UpdateLayout();await Until(()=>window.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="WeatherVisual5"+fog.Id.ToString("N")),"Expanded weather cards did not appear.");window.UpdateLayout();Pick<CheckBox>(window,"WeatherRandom").IsChecked=true;
         Pick<CheckBox>(window,"WeatherVisual3"+cloud.Id.ToString("N")).IsChecked=true;
         Pick<CheckBox>(window,"WeatherVisual4"+rain.Id.ToString("N")).IsChecked=true;
         Pick<CheckBox>(window,"WeatherVisual4"+fog.Id.ToString("N")).IsChecked=true;
