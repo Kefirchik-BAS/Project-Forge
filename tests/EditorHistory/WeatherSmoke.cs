@@ -1,0 +1,106 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using ProjectForge.VisualLogic;
+using ProjectForge.Gameplay;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Weather and day cycle coexist; real emitter visibility, particle aging, decor and checkpoint restoration.</summary>
+    private async Task VerifyWeatherAsync(DirectoryInfo root)
+    {
+        const string key="Environment.Weather",day="Environment.DayPhase";
+        var project=await _projectService.CreateAsync(root.FullName,"Weather authoring");
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,0),new(day,0)]);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
+        var player=SceneBox2D.Write(Entity("Player",0),new SceneBox2D(20,20));
+        var rain=SceneParticleEmitter.Write(Entity("Rain",55),new ParticleEmitterSettings(60,12,60,90,10,0,4,0xA1B8FF));
+        var fog=ForgeSceneSprite2D.Write(Entity("Fog decoration",110),InventoryTestAsset);
+        var checkpoint=SceneBox2D.Write(Entity("Checkpoint",24),new SceneBox2D(18,30,IsTrigger:true,TriggerAction:6));
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,rain,fog,checkpoint]});
+        var dayPlan=DayCycleAuthoring.Create(scene,new DayCycleSettings(day,[new(65,1,50),new(100,1,0),new(48,1,75),new(18,1,100)],[]));
+        var dayDraft=DayCycleAuthoring.Prepare(dayPlan,[scene],null);
+        await _projectService.SaveSceneAsync(project,dayPlan.Scene);scene=await _projectService.LoadMainSceneAsync(project);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,dayDraft.Draft.Document,null);
+        var source=new SceneGraphSource(saved.Document,saved.Bytes);
+        WeatherState[] states=[new("Clear",[]),new("Rain",[rain.Id]),new("Fog",[fog.Id])];
+        var settings=new WeatherSettings(key,states,1);
+        var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,source.Document,[scene]);
+        if(!settings.SourcesAvailable(scene,source.Document,report)||WeatherSettings.AvailableObjects(scene,source.Document).Select(e=>e.Id).ToHashSet().SetEquals([rain.Id,fog.Id])==false||
+            (settings with{States=[new("A",[]),new("B",[])]}).IsValid||
+            (settings with{StateKey=day}).SourcesAvailable(scene,source.Document,report))
+            throw new Exception("Weather eligibility or shared write conflict invalid.");
+        var plan=WeatherAuthoring.Create(scene,settings);var prepared=WeatherAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Weather was not one Undo.");
+        prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Weather redo changed identities.");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
+        await ShowProjectAsync(project);scene=_currentScene!;
+        static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x=>x.Name==name)??throw new Exception("Missing "+name+"; available: "+string.Join(",",parent.GetVisualDescendants().OfType<T>().Select(x=>x.Name)));
+        static void Press(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        void Open()=>OnWeatherClick(this,new RoutedEventArgs());
+        Open();await Until(()=>OwnedWindows.OfType<WeatherWindow>().Any(w=>w.IsVisible),"Weather authoring did not open.");
+        var window=OwnedWindows.OfType<WeatherWindow>().Single(w=>w.IsVisible);
+        Press(Pick<Button>(window,"WeatherCancel"));await Until(()=>!window.IsVisible&&!_confirming,"Weather cancel did not finish.");
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
+            throw new Exception("Weather cancel changed source.");
+        Open();await Until(()=>OwnedWindows.OfType<WeatherWindow>().Any(w=>w.IsVisible),"Weather authoring did not reopen.");
+        window=OwnedWindows.OfType<WeatherWindow>().Single(w=>w.IsVisible);
+        Pick<ComboBox>(window,"WeatherCount").SelectedItem=3;window.UpdateLayout();await Task.Delay(80);window.UpdateLayout();Pick<TextBox>(window,"WeatherSeconds").Text="1";
+        for(int i=0;i<3;i++)Pick<TextBox>(window,"WeatherName"+i).Text=states[i].Name;
+        Pick<CheckBox>(window,"WeatherVisual1"+rain.Id.ToString("N")).IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual2"+fog.Id.ToString("N")).IsChecked=true;
+        var apply=Pick<Button>(window,"WeatherCreate");await Until(()=>apply.IsEnabled,"Weather authoring invalid.");
+        window.UpdateLayout();await Task.Delay(120);window.UpdateLayout();CaptureTestWindow(window,"weather-authoring");
+        Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Weather draft missing.");
+        var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
+            throw new Exception("Weather was saved before explicit save.");
+        Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Weather Save Together failed.");
+        var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Weather missing.");
+        var hud=SceneHud.Read(reopened);Guid caption=hud.Texts.Single(t=>t.Screen==WeatherAuthoring.Screen(key)).Id;
+        string saves=Path.Combine(root.FullName,"WeatherCheckpointSaves");var store=new CheckpointSaveStore(saves,project.ProjectId);
+        using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
+            graph:published.Compiled,hud:hud,ambientLight:77,session:ForgeSessionDefaults.CreateSession(project)))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);
+            bool Visible(Guid id)=>world.CaptureSnapshot().Single(e=>e.Id==id).Visible;
+            void Check(int state,bool expectedFog)
+            {
+                if(world.SessionState.Read(key)!=state||Visible(fog.Id)!=expectedFog||world.Hud.Texts.Single(t=>t.Id==caption).Text!=WeatherAuthoring.Caption(states[state].Name))
+                    throw new Exception($"Weather state {state} did not apply exact decor and caption.");
+            }
+            void Steps(int number){for(int i=0;i<number;i++)world.Step();}
+            Check(0,false);Steps(59);Check(0,false);
+            if(world.CaptureParticles().Any(p=>p.Emitter==rain.Id))throw new Exception("Hidden rain emitted particles.");
+            Steps(1);Check(1,false);Steps(20);
+            if(!world.CaptureParticles().Any(p=>p.Emitter==rain.Id)||world.AmbientLight!=100)throw new Exception("Rain or independent day cycle did not run.");
+            Steps(40);Check(2,true);Steps(15);
+            if(world.CaptureParticles().Any(p=>p.Emitter==rain.Id)||world.AmbientLight!=48)throw new Exception("Hidden particles failed to age or day cycle stopped.");
+            world.SetMovementKey(3,true);for(int i=0;i<60&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(3,false);
+            var reached=world.CaptureCheckpoint()??throw new Exception("Weather checkpoint unreachable.");
+            if(reached.Zone!=checkpoint.Id||reached.SharedState is null)throw new Exception("Weather state omitted from checkpoint.");
+            store.Save(GameCheckpointPersistence.Capture(project.ProjectId,reopened.SceneId,reached));
+            world.SessionState.TryWrite(key,99);Steps(2);
+            if(world.SessionState.Read(key)!=99||Visible(fog.Id)||world.Hud.Texts.Single(t=>t.Id==caption).Text!=WeatherAuthoring.Unknown)
+                throw new Exception("Unknown weather did not hide controlled decor.");
+            Steps(120);if(world.SessionState.Read(key)!=99||world.CaptureParticles().Any(p=>p.Emitter==rain.Id))throw new Exception("Invalid weather continued cycle.");
+        }
+        var fresh=await _projectService.OpenAsync(project.ProjectFilePath);var reload=await _projectService.LoadMainSceneAsync(fresh);
+        var restored=GameCheckpointPersistence.Restore(fresh.ProjectId,[reload],store.Load());
+        var asset=await ProjectService.LoadSceneGraphAsync(fresh,restored.Scene)??throw new Exception("Weather graph missing after reload.");
+        using var loaded=EngineRuntimeService.StartScene(directory,restored.Scene.Entities,restored.Scene.Entities.Single(e=>e.Id==player.Id),80,"WASD",restored.Checkpoint,
+            graph:asset.Compiled,hud:SceneHud.Read(restored.Scene),ambientLight:77,session:ForgeSessionDefaults.CreateSession(fresh));
+        loaded.SetPreviewFocus(true);loaded.SetPaused(true);
+        int state=loaded.SessionState.Read(key);
+        if(state is <0 or >2||loaded.CaptureSnapshot().Single(e=>e.Id==fog.Id).Visible!=(state==2)||loaded.Hud.Texts.Single(t=>t.Id==caption).Text!=WeatherAuthoring.Caption(states[state].Name))
+            throw new Exception("Restored weather did not apply actual scenery.");
+        for(int i=0;i<60;i++)loaded.Step();if(loaded.SessionState.Read(key)!=(state+1)%3)throw new Exception("Restored weather did not advance.");
+    }
+}
