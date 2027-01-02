@@ -146,7 +146,32 @@ public partial class MainWindow
             await Until(()=>preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,a.Id)&&x.IsVisible)&&
                 preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,b.Id)&&!x.IsVisible),"HUD launch preview ignored actual condition defaults.");
             initial.IsChecked=false;
-            CaptureTestWindow(editor,"hud-screen-conditions");
+            editor.UpdateLayout();
+            CaptureTestWindow(editor,"studio-graph-hud-screen-conditions");
+            // Exercise a single real gesture in the selected screen in this targeted profile.
+            var beforeDrag=layer.Document!();
+            var placement=HudLayout.Arrange(beforeDrag,layer.Bounds.Width,layer.Bounds.Height).Single(x=>x.Element.Id==a.Id);
+            var from=new Point(placement.X+placement.Width/2,placement.Y+placement.Height/2);
+            var to=from+new Vector(12,9);var pointer=new Pointer(85,PointerType.Mouse,true);
+            Point At(Point point)=>layer.TranslatePoint(point,editor)??throw new Exception("HUD screen gesture position.");
+            layer.RaiseEvent(new PointerPressedEventArgs(layer,pointer,editor,At(from),1,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.LeftButtonPressed),KeyModifiers.None,1));
+            if(pointer.Captured!=layer)throw new Exception("HUD screen gesture did not capture the pointer.");
+            layer.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent,layer,pointer,editor,At(to),2,
+                new PointerPointProperties(RawInputModifiers.LeftMouseButton,PointerUpdateKind.Other),KeyModifiers.None));
+            layer.RaiseEvent(new PointerReleasedEventArgs(layer,pointer,editor,At(to),3,
+                new PointerPointProperties(RawInputModifiers.None,PointerUpdateKind.LeftButtonReleased),KeyModifiers.None,MouseButton.Left));
+            var moved=layer.Document!();var undo=Find<Button>(editor,"HudGroupLayoutUndo");var redo=Find<Button>(editor,"HudGroupLayoutRedo");
+            if(ReferenceEquals(moved,beforeDrag)||!undo.IsEnabled||moved.Texts.Single(x=>x.Id==b.Id)!=b)
+                throw new Exception("HUD screen gesture did not change just the chosen element.");
+            Click(undo);
+            await Until(()=>ReferenceEquals(layer.Document!(),beforeDrag)&&redo.IsEnabled&&layer.Selected?.Invoke()==a.Id,
+                "HUD screen gesture did not restore the exact draft and selection.");
+            Click(redo);
+            await Until(()=>ReferenceEquals(layer.Document!(),moved)&&undo.IsEnabled&&layer.Selected?.Invoke()==a.Id,
+                "HUD screen gesture redo did not restore the exact draft and selection.");
+            Click(undo);
+            await Until(()=>ReferenceEquals(layer.Document!(),beforeDrag),"HUD screen gesture could not be undone before saving.");
             void Save(Window w)=>Click(w.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("SaveNow"))));
             Save(editor);
             await Until(()=>!managerWindow.IsVisible&&!editor.IsVisible,"HUD screen did not return to parent draft.");
