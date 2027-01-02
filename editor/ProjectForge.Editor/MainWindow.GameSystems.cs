@@ -113,10 +113,18 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
         Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
-        Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и две настраиваемые характеристики.","XP, levels, points and two configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
+        Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Задания","Quests"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),PlayerRows(s=>s?.StartsWith("Quest ",StringComparison.Ordinal)==true,false));
         Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
             One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&CanCreatePrototypeShape()));
+        var contactTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
+            var existing=EncounterContactSettings.Existing(graph).FirstOrDefault(c=>c.Npc==e.Id);
+            if(existing.Entry!=Guid.Empty)return Make(e.Id,Label(e),L("Открыть настроенное событие контакта.","Open the configured contact event."),true,existing.Entry);
+            var reason=EncounterContactSettings.Reason(scene,e,graph);
+            return Make(e.Id,Label(e),reason??Ready,reason is null);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.NpcContact,world,L("Игровой контакт NPC","NPC gameplay contact"),L("Настройте расстояние, интервал и уменьшение здоровья игрока при близости.","Configure proximity, interval and player health reduction."),
+            contactTargets.Length>0?contactTargets:One(L("Сначала создайте персонажа NPC.","Create an NPC character first."),false));
         Add(GameSystemsWindow.SystemKind.DialogueLibrary,world,L("Диалоги проекта","Project dialogues"),L("Создавайте и сохраняйте реплики и ветвления отдельно от сцены, затем назначайте персонажам.","Create and save dialogue branches independently of scenes, then assign to characters."),
             One(L("Не требуется выбирать персонажа, создавать игрока или сохранять сцену.","No character selection, player, or scene save required.")));
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
@@ -157,6 +165,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Npc: await ShowGameObjectWizardAsync(project,scene,GameObjectRole.Npc);break;
+            case GameSystemsWindow.SystemKind.NpcContact when e is not null: await OpenEncounterContactAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.DialogueLibrary: OnProjectDialogueClick(this,click);break;
             case GameSystemsWindow.SystemKind.Dialogue when e is not null: await OpenObjectDialogueAsync(scene,e,true);break;
             case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;

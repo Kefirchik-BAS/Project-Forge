@@ -27,8 +27,8 @@ internal sealed partial class SceneGraphDraft
                 (!joint||(_solidBodies.Contains(first)&&_solidBodies.Contains(second)&&(_dynamicBodies.Contains(first)||_dynamicBodies.Contains(second))));
             var first=ReadId(node,"entity_id");var second=ReadId(node,"other_entity_id");
             var slots=new List<ObjectTargetSlot>();
-            if(second is Guid b&&Pair(entity,b))slots.Add(new("entity_id",T(joint?"GraphJointOwner":"GraphRayFrom"),first));
-            if(first is Guid a&&Pair(a,entity))slots.Add(new("other_entity_id",T(joint?"JointTargetLabel":"GraphRayTo"),second));
+            if(second is Guid b&&Pair(entity,b))slots.Add(new("entity_id",T(joint?"GraphJointOwner":type==GraphNodeTypes.BranchDistance2D?"GraphDistanceFirst":"GraphRayFrom"),first));
+            if(first is Guid a&&Pair(a,entity))slots.Add(new("other_entity_id",T(joint?"JointTargetLabel":type==GraphNodeTypes.BranchDistance2D?"GraphDistanceSecond":"GraphRayTo"),second));
             return slots.ToArray();
         }
         bool compatible=type switch

@@ -886,6 +886,22 @@ public sealed class GraphInstance
                         index=steps>=0?instruction.Next:instruction.FalseNext;
                         continue;
                     }
+                    case Op.BranchDistance2D:
+                    {
+                        bool near=false;
+                        if(game?.TransformReader is {} reader&&
+                            reader.TryReadTransform(instruction.Target,out var first)&&
+                            reader.TryReadTransform(instruction.SecondaryTarget,out var second)&&
+                            double.IsFinite(first.X)&&double.IsFinite(first.Y)&&double.IsFinite(second.X)&&double.IsFinite(second.Y))
+                        {
+                            double dx=first.X-second.X,dy=first.Y-second.Y;
+                            double radius=instruction.Value;
+                            // Reject large or overflowing differences before squaring.
+                            near=Math.Abs(dx)<=radius&&Math.Abs(dy)<=radius&&dx*dx+dy*dy<=radius*radius;
+                        }
+                        index=near?instruction.Next:instruction.FalseNext;
+                        continue;
+                    }
                     case Op.BranchRay:
                     {
                         var query = new GraphRayQuery(instruction.Target, instruction.SecondaryTarget,

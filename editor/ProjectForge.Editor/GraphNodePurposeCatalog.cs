@@ -35,6 +35,7 @@ internal static class GraphNodePurposeCatalog
         GraphNodeTypes.BranchIntNe=>"GraphPurposeBranchIntNe",
         GraphNodeTypes.BranchTileRoute2D=>"GraphPurposeBranchTileRoute2D",
         GraphNodeTypes.ReadTileRouteLength2D=>"GraphPurposeReadTileRouteLength2D",
+        GraphNodeTypes.BranchDistance2D=>"GraphPurposeBranchDistance2D",
         GraphNodeTypes.BranchRay2D=>"GraphPurposeBranchRay2D",
         GraphNodeTypes.BranchRay3D=>"GraphPurposeBranchRay3D",
         GraphNodeTypes.BranchLastContact3D=>"GraphPurposeBranchLastContact3D",

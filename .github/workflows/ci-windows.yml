@@ -163,6 +163,7 @@ jobs:
             out/editor-views/breakable-authoring.png
             out/editor-views/breakable-reaction.png
             out/editor-views/npc-patrol-route.png
+            out/editor-views/npc-contact-authoring.png
             out/editor-views/inventory-item-slots.png
             out/editor-views/inventory-shared-effect.png
             out/editor-views/crafting-item-library.png

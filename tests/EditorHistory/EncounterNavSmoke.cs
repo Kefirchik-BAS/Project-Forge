@@ -86,5 +86,37 @@ public partial class MainWindow
             if(pose.PositionX!=-64||pose.PositionY!=0||world.DrainBehaviourDiagnostics().Length!=0)
                 throw new Exception("NPC fell back to unsafe straight movement when no path existed.");
         }
+        // A non-physical NPC uses actual committed positions, with both activation and state guards.
+        var contactMovement=settings with{NavigateTiles=false,ApproachSpeed=1,ActivationKey="Npc.ContactOn"};
+        var near=contactMovement.Write(ForgeSceneTransform2D.Write(npc,new ForgeTransform2D(48,0,12,1.5,1)));
+        var far=contactMovement.Write(ForgeSceneTransform2D.Write(npc,new ForgeTransform2D(-36,0,12,1.5,1)));
+        var contactScene=SceneTileMap.Empty.Write(scene with{Entities=[player,near]});
+        var options=new EncounterContactSettings(npc.Id,player.Id,22,12,10,"Npc.ContactOn","Npc.State");
+        var prepared=EncounterContactAuthoring.Prepare(contactScene,[contactScene],null,options);
+        if(EncounterContactSettings.Existing(prepared.Draft.Document).Single()!=(prepared.Entry,npc.Id)||
+            EncounterContactSettings.Reason(contactScene,near,prepared.Draft.Document) is null)
+            throw new Exception("NPC contact route identification failed.");
+        var contactWindow=new EncounterContactWindow(contactScene,near,null,_=>{});
+        var dialog=contactWindow.ShowDialog<EncounterContactSettings?>(this);
+        await Task.Delay(150);contactWindow.UpdateLayout();CaptureTestWindow(contactWindow,"npc-contact-authoring");
+        contactWindow.Close(null);await dialog;
+        using(var world=EngineRuntimeService.StartScene(directory,contactScene.Entities,player,180,"WASD",
+            graph:prepared.Draft.Compile(),session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty))
+        {
+            world.SetPaused(true);
+            void Steps(int count){for(int i=0;i<count;i++)world.Step();}
+            Steps(11);if(world.PlayerHealth!=100)throw new Exception("Contact timer fired early.");
+            Steps(2);if(world.PlayerHealth!=90)throw new Exception("Near NPC did not apply contact.");
+            world.SessionState.TryWrite("Npc.ContactOn",0);
+            Steps(12);if(world.PlayerHealth!=90)throw new Exception("Inactive NPC applied contact.");
+            world.SessionState.TryWrite("Npc.ContactOn",1);
+            Steps(12);if(world.PlayerHealth!=80)throw new Exception("Contact did not resume.");
+        }
+        using(var world=EngineRuntimeService.StartScene(directory,[player,far],player,180,"WASD",
+            graph:prepared.Draft.Compile(),session:GraphSessionState.FromValues([new("Npc.ContactOn",1)]),tileMap:SceneTileMap.Empty))
+        {
+            world.SetPaused(true);for(int i=0;i<36;i++)world.Step();
+            if(world.PlayerHealth!=100)throw new Exception("Far NPC applied contact.");
+        }
     }
 }

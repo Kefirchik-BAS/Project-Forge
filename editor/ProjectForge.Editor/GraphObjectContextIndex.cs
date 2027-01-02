@@ -32,7 +32,7 @@ internal sealed class GraphObjectContextIndex
         SceneGraphDraft.IsTrigger(type)||SceneGraphDraft.IsContactEvent(type)||
         GraphNodeTypes.IsTileRoute2D(type)||GraphNodeTypes.IsPhysics2DCommand(type)||GraphNodeTypes.IsTransformCommand(type)||
         type is GraphNodeTypes.PlayMaterialAudio or GraphNodeTypes.ReadTransform2D or GraphNodeTypes.ReadAnimationState
-        or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BranchRay2D
+        or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BranchDistance2D or GraphNodeTypes.BranchRay2D
         or GraphNodeTypes.BranchArea2D or GraphNodeTypes.CreateJoint2D or GraphNodeTypes.BranchBodySpeed2D
         or GraphNodeTypes.BranchJointLength2D or GraphNodeTypes.BreakJoint2D or GraphNodeTypes.SelectAnimation
         or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.BranchAnimationClip or GraphNodeTypes.AnimationMarker
@@ -40,7 +40,7 @@ internal sealed class GraphObjectContextIndex
         or GraphNodeTypes.SetTint or GraphNodeTypes.ParticleBurst or GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightCone
         or GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or GraphNodeTypes.FollowCamera;
     internal static bool HasSecondary2D(string type) => SceneGraphDraft.IsContactEvent(type)||
-        GraphNodeTypes.IsTileRoute2D(type)||type is GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D;
+        GraphNodeTypes.IsTileRoute2D(type)||type is GraphNodeTypes.BranchDistance2D or GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D;
 
     /// <summary>Read only known typed object fields, declared parameter owners and paths to actual event entries.
     /// A shared node retains every explicitly declared owner and also reports unowned event paths.</summary>

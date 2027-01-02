@@ -336,7 +336,7 @@ public sealed partial class ProjectService
                         {
                             ["object_3d_id"] = JsonSerializer.SerializeToElement(ids3D[node.Properties["object_3d_id"].GetGuid()])
                         }
-                    } : SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId is GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D or GraphNodeTypes.BranchTileRoute2D or GraphNodeTypes.ReadTileRouteLength2D
+                    } : SceneGraphDraft.IsContactEvent(node.NodeTypeId) || node.NodeTypeId is GraphNodeTypes.BranchDistance2D or GraphNodeTypes.BranchRay2D or GraphNodeTypes.CreateJoint2D or GraphNodeTypes.BranchTileRoute2D or GraphNodeTypes.ReadTileRouteLength2D
                     ? node with
                     {
                         Properties = new(node.Properties)
