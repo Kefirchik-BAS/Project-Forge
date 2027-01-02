@@ -12,21 +12,21 @@ internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItem
             GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
                 Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
 }
-internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0)
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition? Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0,string? Title=null,int HudPosition=0)
 {
     internal const int MaximumGoals=8;
     internal const int PositionCount=6;
     internal int Pending=>Goals.Length;
     internal int Done=>Goals.Length+1;
-    internal int Capacity=>Reward.Capacity??int.MaxValue;
+    internal int Capacity=>Reward?.Capacity??int.MaxValue;
     internal string[] GoalKeys=>Goals.Select(g=>g.Key).OfType<string>().Distinct(StringComparer.Ordinal).ToArray();
-    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=2 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=1 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
         (Title is null||Title is {Length:>0 and <=40}&&Title==Title.Trim()&&!Title.Any(char.IsControl))&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
-        Reward is {Valid:true}&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey&&
-        Goals.All(g=>g.Key!=StateKey&&g.Key!=Reward.QuantityKey)&&
+        (Reward is null?RewardAmount==0:Reward.Valid&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey)&&
+        Goals.All(g=>g.Key!=StateKey&&(Reward is null||g.Key!=Reward.QuantityKey))&&
         (ExperienceKey is null?ExperienceAmount==0:CollectibleScriptSettings.IsCounterKey(ExperienceKey)&&
-            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ExperienceKey!=Reward.QuantityKey&&!GoalKeys.Contains(ExperienceKey));
+            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ExperienceKey!=Reward?.QuantityKey&&!GoalKeys.Contains(ExperienceKey));
     internal static bool ConflictingGraph(GraphDocument? source,string state)=>source?.Nodes.Any(n=>
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==state)==true;
     internal bool TriggersAvailable(ForgeSceneManifest scene,GraphDocument? source)=>Goals.Where(g=>g.TriggerId.HasValue).All(g=>
@@ -37,9 +37,10 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ConflictingGraph(source,StateKey)||
-            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||!items.Contains(Reward)||
+            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||Reward is {} reward&&!items.Contains(reward)||
             Goals.Any(g=>g.Item is {} item&&!items.Contains(item))||
-            !GoalKeys.Append(Reward.QuantityKey).All(key=>report.Rows.Any(row=>row.Key==key))||
+            !GoalKeys.All(key=>report.Rows.Any(row=>row.Key==key))||
+            Reward is {} rewardItem&&!report.Rows.Any(row=>row.Key==rewardItem.QuantityKey)||
             ExperienceKey is not null&&(ProgressionAuthoring.ExperienceKey(scene,source)!=ExperienceKey||items.Any(i=>i.QuantityKey==ExperienceKey)||
                 !report.Rows.Any(r=>r.Key==ExperienceKey)))return false;
         var state=report.Rows.SingleOrDefault(r=>r.Key==StateKey);
@@ -57,8 +58,11 @@ internal static class ProjectQuestAuthoring
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
     internal static string L(string ru,string en)=>ProjectItems.L(ru,en);
     internal static string Screen(string state)=>"Quest "+state;
-    internal static string Waiting=>L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward.");
-    internal static string Completed=>L("Задание завершено. Награда получена.","Quest complete. Reward received.");
+    internal static string Waiting(ProjectQuestSettings settings)=>settings.Reward is not null?
+        L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward."):
+        L("Цели выполнены. Проверьте доступность награды опыта.","Objectives complete. Check that XP can be awarded.");
+    internal static string Completed(ProjectQuestSettings settings)=>settings.Reward is not null||settings.ExperienceKey is not null?
+        L("Задание завершено. Награда получена.","Quest complete. Reward received."):L("Задание завершено.","Quest complete.");
     internal static string Unknown=>L("Неизвестный этап задания. Награда заблокирована.","Unknown quest state. Reward blocked.");
     internal static string Progress(int done,int total,string? title=null)=>
         (title is null?"":title+" · ")+L("Цели: ","Goals: ")+done+"/"+total;
@@ -137,7 +141,7 @@ internal static class ProjectQuestAuthoring
                 SceneGraphDraft.ReadId(n,"entity_id")==id&&Executable(n)))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==plan.Claim&&Executable(n))||
             !new[]{plan.Caption,plan.Progress}.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==id))||
-            !Visible(true)||!Visible(false)||!Command(settings.Reward.QuantityKey,"add",settings.RewardAmount)||
+            !Visible(true)||!Visible(false)||settings.Reward is {} reward&&!Command(reward.QuantityKey,"add",settings.RewardAmount)||
             !Enumerable.Range(1,settings.Done).All(stage=>Command(settings.StateKey,"set",stage))||
             settings.ExperienceKey is string xp&&!Command(xp,"add",settings.ExperienceAmount))throw Unavailable();
     }

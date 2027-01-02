@@ -259,7 +259,9 @@ internal sealed class HudPreviewCanvas : Canvas
                     Tag = button.Id, Content = button.Text, FontSize = Math.Max(1, placement.FontSize),
                     Foreground = new SolidColorBrush(Color.Parse(button.Color)), Background = new SolidColorBrush(Color.Parse(button.Background)),
                     Width = placement.Width, Height = placement.Height, ClipToBounds = true,
-                    Padding = new Thickness(3), HorizontalContentAlignment = HorizontalAlignment.Center,
+                    // Authored HUD can be scaled down to a small preview; theme minimums and fixed padding must not clip its caption.
+                    MinWidth = 0, MinHeight = 0, Padding = new Thickness(Math.Min(3, placement.Height / 10)),
+                    BorderThickness = new Thickness(Math.Min(1, placement.Height / 20)), HorizontalContentAlignment = HorizontalAlignment.Center,
                     VerticalContentAlignment = VerticalAlignment.Center, IsHitTestVisible = Activated is not null
                 };
                 control.Click += (_, _) => Activated?.Invoke(button.Id);

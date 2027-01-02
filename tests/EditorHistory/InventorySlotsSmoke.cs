@@ -225,7 +225,7 @@ public partial class MainWindow
         void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup)
         {
             var key=Pick<ComboBox>(library,"ItemLibraryKeyChoice");
-            if(quantity is not null)key.SelectedItem=key.Items.Cast<object>().Single(o=>o.ToString()==quantity);
+            if(quantity is not null)key.SelectedItem=key.Items.OfType<ProjectItemsWindow.KeyChoice>().Single(o=>o.Value==quantity);
             Pick<TextBox>(library,"ItemLibraryName").Text=name;
             Pick<ComboBox>(library,"ItemLibraryIcon").SelectedIndex=0;
             Pick<TextBox>(library,"ItemLibraryPickup").Text=pickup.ToString();
@@ -241,6 +241,19 @@ public partial class MainWindow
         FillItem("Coin",InventoryTestCoins,1,1,0,1);
         Click(Pick<Button>(library,"ItemLibraryNew"));
         FillItem("Gem",null,0,0,0,1);
+        var libraryList=Pick<ListBox>(library,"ItemLibraryList");
+        Pick<ComboBox>(library,"ItemLibraryUseFilter").SelectedIndex=3;
+        Pick<ComboBox>(library,"ItemLibraryCapacityFilter").SelectedIndex=1;
+        var selectedMedkit=libraryList.Items.OfType<ForgeItemDefinition>().Single();
+        libraryList.SelectedItem=selectedMedkit;
+        Click(Pick<Button>(library,"ItemLibraryDuplicate"));
+        if(libraryList.SelectedItem is not ForgeItemDefinition copy||copy.Id==selectedMedkit.Id||
+            copy.QuantityKey!=ProjectItems.NewKey(copy.Id)||(copy with{Id=selectedMedkit.Id,QuantityKey=selectedMedkit.QuantityKey,Name=selectedMedkit.Name})!=selectedMedkit||
+            libraryList.Items.OfType<ForgeItemDefinition>().Count()!=4)
+            throw new Exception("Item duplicate did not preserve settings with fresh independent identity.");
+        Pick<TextBox>(library,"ItemLibrarySearch").Text=copy.Id.ToString("D");
+        if(libraryList.Items.OfType<ForgeItemDefinition>().Single().Id!=copy.Id)throw new Exception("Exact UUID search failed.");
+        Pick<TextBox>(library,"ItemLibrarySearch").Text="";
         if(!manifestBefore.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item form persisted before explicit save.");
         library.UpdateLayout();await Task.Delay(130);library.UpdateLayout();CaptureTestWindow(library,"project-item-library");
         Click(Pick<Button>(library,"ItemLibrarySave"));
@@ -253,6 +266,7 @@ public partial class MainWindow
         if(medkit.Slot()!=InventoryFixtureSettings().Slots[0]||coin.Slot()!=InventoryFixtureSettings().Slots[1]||
             medkit.Pickup().Amount!=2||gem.QuantityKey!=ProjectItems.NewKey(gem.Id)||
             !report.Rows.Any(row=>row.Key==gem.QuantityKey&&row.ItemName=="Gem"&&row.InitialValue is null)||
+            !definitions.Contains(copy)||!report.Rows.Any(row=>row.Key==copy.QuantityKey&&row.InitialValue is null)||
             reopenedItems.SessionDefaults is not {Length:2}||!ReferenceEquals(scene,_currentScene))
             throw new Exception("Item library lost the user-authored key, effect, generated key or scene.");
         bool immutable=false;byte[] publishedManifest=File.ReadAllBytes(project.ProjectFilePath);
