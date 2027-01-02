@@ -126,6 +126,25 @@ public partial class MainWindow
             };
             items.Add(item);
         }
+        // The user selects an interaction source before opening the existing dialogue editor; no raw HUD bindings.
+        if(scene.Entities.Any(e=>e.Id==ScenePlayer.Read(scene).Id)&&entity.Id!=ScenePlayer.Read(scene).Id&&entity.Enabled&&
+            entity.PrefabInstance is null&&!_fixedObjects.Contains(entity.Id)&&!_hiddenObjects.Contains(entity.Id)&&ScenePrimitives3D.Read(scene).Length==0)
+        {
+            var dialogue=new MenuItem{Name="InspectorLogicDialogue",Header=EditorLocalization.Get("ObjectDialogueTitle")};
+            void StartDialogue(string name,string label,bool click)
+            {
+                var item=new MenuItem{Name=name,Header=EditorLocalization.Get(label)};
+                item.Click+=async(_,_)=>{
+                    if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                        !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                    await OpenObjectDialogueAsync(scene,entity,click);
+                };
+                dialogue.Items.Add(item);
+            }
+            StartDialogue("InspectorDialogueClick","ObjectDialogueClick",true);
+            StartDialogue("InspectorDialogueEnter","ObjectDialogueEnter",false);
+            items.Add(dialogue);
+        }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
         Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);

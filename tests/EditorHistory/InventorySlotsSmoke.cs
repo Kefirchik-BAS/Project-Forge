@@ -81,9 +81,76 @@ public partial class MainWindow
 
     }
 
+    /// <summary>Exercise the object-first entry, exact HUD graph commands, one Undo and reusable dialogue snapshots.</summary>
+    private async Task VerifyObjectDialogueAsync(DirectoryInfo root)
+    {
+        const string key="Inventory.Coins";
+        var project=await _projectService.CreateAsync(root.FullName,"Object dialogue authoring");
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,3)]);
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
+        var player=Entity("Player",0);var npc=Entity("NPC",200);
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,npc]});
+        await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
+        var original=MessageGraph("Prior logic");var saved=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
+        var source=new SceneGraphSource(saved.Document,saved.Bytes);
+        var dialogue=new DialoguePlan{Pages=[new(){Speaker="NPC",Line="Which route?",Answers=[new(){Text="Help",Next=2,Actions=[new(){Key=key,Operation="add",Amount=4}]},new(){Text="Leave",Next=0}]},new(){Line="Thank you",Answers=[new(){Text="Finish",Next=0}]}]};
+        var zone=ObjectDialogueAuthoring.ZoneScene(scene,npc.Id,source.Document,32,32);
+        if(SceneTriggerZone2D.Read(scene.Entities.Single(e=>e.Id==npc.Id)) is not null||SceneTriggerZone2D.Read(zone.Entities.Single(e=>e.Id==npc.Id)) is null||SceneBox2D.Read(npc)!=SceneBox2D.Read(zone.Entities.Single(e=>e.Id==npc.Id)))
+            throw new Exception("Object dialogue zone changed the solid collider or original scene.");
+        foreach(bool clickToStart in new[]{true,false})
+        {
+            var plan=ObjectDialogueAuthoring.Create(zone,npc.Id,dialogue,clickToStart);
+            var prepared=ObjectDialogueAuthoring.Prepare(plan,[plan.Scene],source);var authored=prepared.Draft.Document;
+            if(!original.Events.All(e=>authored.Events.Contains(e))||!SceneGraphDraft.ObjectRuleOwners(authored).Values.Contains(npc.Id)||SceneHud.Read(plan.Scene).Buttons.Any(b=>!b.HiddenAtStart))throw new Exception("Object dialogue lost source or exact ownership.");
+            ObjectDialogueAuthoring.RequireActions(authored,plan);prepared.Draft.Undo(false);bool rejected=false;
+            try{ObjectDialogueAuthoring.RequireActions(prepared.Draft.Document,plan);}catch(InvalidOperationException){rejected=true;}
+            if(!rejected||!ReferenceEquals(prepared.Baseline,prepared.Draft.Document))throw new Exception("Object dialogue Undo or save guard failed.");
+            prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Object dialogue redo changed IDs.");
+            var state=GraphSessionState.FromValues([new(key,3)]);var live=prepared.Draft.Compile().Instantiate(session:state);_=live.Start();
+            bool Shows(GraphDispatchResult result,string line)=>result.Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==plan.Caption&&c.HudText==line);
+            GraphDispatchResult Click(Guid id)=>live.ClickUi(id,GraphCompiler.MaxNodes);
+            _=Click(plan.Replies[0]);if(state.Read(key)!=3)throw new Exception("An outside dialogue reply changed stock.");
+            var enter=live.Enter(npc.Id);var opening=plan.Prompt is Guid prompt?Click(prompt):enter;
+            if(!Shows(opening,"NPC · Which route?")||!Shows(Click(plan.Replies[0]),"Thank you")||state.Read(key)!=7)throw new Exception("Object dialogue did not follow exact branch and effect.");
+            _=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Hidden reply was accepted.");
+            _=live.Exit(npc.Id);_=Click(plan.Replies[0]);if(state.Read(key)!=7)throw new Exception("Exit failed to reset dialogue.");
+            _=live.Enter(npc.Id);if(plan.Prompt is Guid p)_=Click(p);_=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Second branch changed stock.");
+        }
+        var item=await ProjectDialogueLibrary.SaveNewAsync(project,"NPC conversation",dialogue);
+        var listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);if(listing.Entries.Single().Id!=item.Id)throw new Exception("Saved dialogue not discoverable.");
+        var copy=await ProjectDialogueLibrary.ReadSelectedAsync(project,item);copy.Plan.Pages[0].Line="Detached";
+        if((await ProjectDialogueLibrary.ReadSelectedAsync(project,item)).Plan.Pages[0].Line!="Which route?")throw new Exception("Dialogue source was not detached.");
+        byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
+        await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(npc.Id);
+        static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void ClickButton(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        var target=scene.Entities.Single(e=>e.Id==npc.Id);
+        var menu=InspectorLogicChoices(scene,target).Single(m=>m.Name=="InspectorLogicDialogue");
+        var start=menu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueClick");
+        start.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Object dialogue entry did not open the board.");
+        var board=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
+        ClickButton(Pick<Button>(board,"DialogueLibraryOpen"));
+        await Until(()=>board.OwnedWindows.Any(w=>w.IsVisible),"Project dialogue picker did not open.");
+        var picker=board.OwnedWindows.Single(w=>w.IsVisible);
+        Pick<ListBox>(picker,"DialogueLibraryList").SelectedIndex=0;ClickButton(Pick<Button>(picker,"DialogueLibraryOpenApply"));
+        await Until(()=>!picker.IsVisible&&board.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Text=="Which route?"),"Saved dialogue was not loaded into board.");
+        CaptureTestWindow(board,"object-dialogue-authoring");
+        ClickButton(Pick<Button>(board,"DialogueBoardApply"));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Object dialogue graph draft missing.");
+        var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!ReferenceEquals(scene,_currentScene)||!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)throw new Exception("Board applied to disk before explicit save.");
+        ClickButton(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Object dialogue Save Together failed.");
+        var reopened=await _projectService.LoadMainSceneAsync(project);var graphAsset=await ProjectService.LoadSceneGraphAsync(project,reopened);
+        if(graphAsset is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==npc.Id)) is null||SceneHud.Read(reopened).Buttons.Length!=3||!_history.CanUndo)throw new Exception("Object dialogue scene or graph did not persist.");
+    }
+
     /// <summary>Open the real authoring wizard, verify explicit scene+graph save, then use the authored slots in the actual native world.</summary>
     private async Task VerifyInventorySlotsAsync(DirectoryInfo root)
     {
+        await VerifyObjectDialogueAsync(root);
         VerifyInventorySlotsCoreForSmoke();
         var project=await _projectService.CreateAsync(root.FullName,"Item slots inventory");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(InventoryTestMedkits,2),new(InventoryTestCoins,1)]);
