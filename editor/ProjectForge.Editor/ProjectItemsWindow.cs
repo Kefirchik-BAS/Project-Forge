@@ -100,6 +100,12 @@ internal sealed class ProjectItemsWindow:Window
         DockPanel.SetDock(((DockPanel)footer.Children[1]).Children[0],Dock.Left);
         Grid.SetRow(footer,1);Grid.SetColumnSpan(footer,3);grid.Children.Add(footer);Content=grid;
         bool loading=false,pending=false;Guid editingId=Guid.NewGuid();ForgeItemDefinition? editing=null;
+        // A new card can be started by choosing its icon, quantity or action before typing a name.
+        // Track the whole raw form so filters and navigation cannot discard a partially entered card.
+        (string? Name,string? Key,string? Icon,string? Pickup,string? Capacity,int Mode,string? Cost,string? Heal,string? Target,string? Increase) Form()=>
+            (name.Text,key.Text,(icon.SelectedItem as IconChoice)?.Path,add.Text,capacity.Text,mode.SelectedIndex,cost.Text,heal.Text,
+                (target.SelectedItem as KeyChoice)?.Value,increase.Text);
+        var pristine=Form();
         ForgeItemDefinition? Read()
         {
             string? modeValue=mode.SelectedIndex switch{0=>"none",1=>"consume",2=>"heal",3=>"grant_shared",_=>null};
@@ -113,16 +119,19 @@ internal sealed class ProjectItemsWindow:Window
         void Review(bool edit=true)
         {
             if(loading)return;
-            var value=Read();if(edit)pending=editing is null?!string.IsNullOrWhiteSpace(name.Text):value!=editing;
+            var value=Read();if(edit)pending=editing is null?Form()!=pristine:value!=editing;
             cost.IsEnabled=mode.SelectedIndex>0;heal.IsEnabled=mode.SelectedIndex==2;sharedFields.IsVisible=mode.SelectedIndex==3;
             set.IsEnabled=value is not null&&(editing is null||value!=editing);revert.IsEnabled=pending;
-            save.IsEnabled=!pending;create.IsEnabled=!pending&&draft.Count<ProjectItems.Maximum;
-            remove.IsEnabled=editing is not null&&!pending;duplicate.IsEnabled=remove.IsEnabled&&draft.Count<ProjectItems.Maximum;
+            // Save is the user's explicit commit. A valid current card doesn't require a redundant Apply click.
+            save.IsEnabled=!pending||value is not null;create.IsEnabled=!pending&&draft.Count<ProjectItems.Maximum;
+            bool hidden=editing is not null&&list.SelectedItem is not ForgeItemDefinition;
+            remove.IsEnabled=editing is not null&&!pending&&!hidden;duplicate.IsEnabled=remove.IsEnabled&&draft.Count<ProjectItems.Maximum;
             list.IsEnabled=!pending;search.IsEnabled=!pending;useFilter.IsEnabled=capacityFilter.IsEnabled=usageFilter.IsEnabled=!pending;
             var usage=report.Rows.FirstOrDefault(r=>r.Key==key.Text);
             references.Text=L("Сцен с привязками: ","Scenes using key: ")+(usage?.References.Length??0)+
                 " · "+L("Начальный запас: ","Initial stock: ")+(usage?.InitialValue??0);
-            status.Text=pending?(value is null?EditorLocalization.Get("ProjectItemsInvalid"):L("Примените карточку перед сохранением или сменой предмета.","Apply the definition before saving or changing items.")):
+            status.Text=pending?(value is null?EditorLocalization.Get("ProjectItemsInvalid"):L("Сохраните библиотеку или примените карточку для выбора другого предмета.","Save the library, or apply the definition to select another item.")):
+                hidden?L("Выбранный предмет скрыт фильтрами: ","Selected item is hidden by the filters: ")+editing!.Name:
                 draft.Count+" / "+ProjectItems.Maximum+" · "+L("Количество сохраняется по постоянному ключу.","Quantity is saved under the stable key.");
         }
         void Load(ForgeItemDefinition? item)
@@ -144,7 +153,7 @@ internal sealed class ProjectItemsWindow:Window
             increase.Text=(item?.EffectAmount??1).ToString(CultureInfo.InvariantCulture);
             mode.SelectedIndex=item?.UseMode switch{"consume"=>1,"heal"=>2,"grant_shared"=>3,_=>0};cost.Text=(item?.Cost??1).ToString(CultureInfo.InvariantCulture);
             heal.Text=(item?.Healing??25).ToString(CultureInfo.InvariantCulture);
-            loading=false;pending=false;Review(false);
+            pristine=Form();loading=false;pending=false;Review(false);
         }
         void Refresh(Guid? selected)
         {
@@ -161,7 +170,9 @@ internal sealed class ProjectItemsWindow:Window
             }
             var visible=draft.Where(Match).OrderBy(r=>r.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(r=>r.Id).ToArray();
             shown.Text=visible.Length+" / "+draft.Count+(report.Incomplete?" · "+L("Привязки проверены не полностью","Reference scan incomplete"):"");
-            list.ItemsSource=visible;list.SelectedItem=visible.FirstOrDefault(i=>i.Id==selected);loading=false;Load(list.SelectedItem as ForgeItemDefinition);
+            list.ItemsSource=visible;list.SelectedItem=visible.FirstOrDefault(i=>i.Id==selected);loading=false;
+            // Keep the already chosen card in the editor even when a temporary filter hides its row.
+            Load(selected.HasValue?draft.FirstOrDefault(i=>i.Id==selected):null);
         }
         // Discard only the uncommitted form; the explicit catalogue save is independent.
         revert.Click+=(_,_)=>Load(editing);
@@ -183,11 +194,24 @@ internal sealed class ProjectItemsWindow:Window
         keyChoices.SelectionChanged+=(_,_)=>{if(!loading&&editing is null&&keyChoices.SelectedItem is KeyChoice choice){key.Text=choice.Value;Review();}};
         foreach(var f in new[]{name,add,capacity,cost,heal,increase})f.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)Review();};
         icon.SelectionChanged+=(_,_)=>{Review();RefreshIcon();};mode.SelectionChanged+=(_,_)=>Review();target.SelectionChanged+=(_,_)=>Review();
-        set.Click+=(_,_)=>{if(Read() is not {} row)return;int ix=draft.FindIndex(i=>i.Id==row.Id);if(ix<0)draft.Add(row);else draft[ix]=row;
+        void Commit(ForgeItemDefinition row)
+        {
+            int ix=draft.FindIndex(i=>i.Id==row.Id);
+            if(ix<0)draft.Add(row);else draft[ix]=row;
+        }
+        set.Click+=(_,_)=>{if(!set.IsEnabled||Read() is not {} row)return;Commit(row);
             pending=false;Reveal(row.Id);};
-        remove.Click+=(_,_)=>{if(editing is not {} item||pending)return;draft.Remove(item);Refresh(null);
+        remove.Click+=(_,_)=>{if(!remove.IsEnabled||editing is not {} item||pending)return;draft.Remove(item);Refresh(null);
             status.Text=L("Убрана только карточка. Количество, графы и сохранения остались прежними.","Only the definition was removed. Quantity, graphs and saves remain unchanged.");};
-        save.Click+=(_,_)=>{if(pending)return;var rows=draft.ToArray();ProjectItems.Validate(rows);Close(rows);};
+        save.Click+=(_,_)=>{
+            if(!save.IsEnabled)return;
+            if(pending)
+            {
+                if(Read() is not {} row)return;
+                Commit(row);
+            }
+            var rows=draft.ToArray();ProjectItems.Validate(rows);Close(rows);
+        };
         cancel.Click+=(_,_)=>Close(null);Refresh(original.FirstOrDefault()?.Id);
     }
 }

@@ -27,7 +27,13 @@ public partial class MainWindow
             var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             if(!Current())return;
-            if(source is not null&&NpcRelationshipSettings.Existing(source.Document,npc) is Guid entry){existing=entry;digest=source.Digest;return;}
+            if(source is not null&&NpcRelationshipSettings.Existing(source.Document,npc) is Guid entry)
+            {
+                if(NpcRelationshipEdit.Recognize(acquired,source.Document,npc) is {} edit&&NpcRelationshipEdit.SourcesAvailable(edit,report))
+                    await EditNpcRelationshipAsync(project,scene,acquired,npc,source,catalog,report,edit,Current);
+                else{existing=entry;digest=source.Digest;}
+                return;
+            }
             if(NpcRelationshipSettings.Reason(acquired,npc,source?.Document,report) is string reason){SetStatus(reason);return;}
             NpcRelationshipPlan? plan=null;NpcRelationshipAuthoring.Prepared? prepared=null;
             var wizard=new NpcRelationshipWindow(acquired,npc,source?.Document,report,settings=>{
@@ -76,5 +82,32 @@ public partial class MainWindow
             if(existing is Guid node&&digest is not null&&ReferenceEquals(project,_currentProject)&&_selectedEntityId==npc.Id)
                 await ShowSceneGraphAsync(initialNode:node,expectedDigest:digest);
         }
+    }
+    /// <summary>Edit an existing verified relationship without rewriting the NPC or its activation reference.</summary>
+    private async Task EditNpcRelationshipAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,
+        ForgeSceneEntity npc,SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,NpcRelationshipEditShape shape,Func<bool> current)
+    {
+        NpcRelationshipAuthoring.Prepared? prepared=null;
+        var wizard=new NpcRelationshipWindow(acquired,npc,source.Document,report,settings=>{
+            if(!current()||!shape.Accepts(settings)||settings==shape.Settings||!NpcRelationshipEdit.SourcesAvailable(shape,report))
+                throw NpcRelationshipEdit.Unavailable();
+            prepared=NpcRelationshipEdit.Apply(shape,settings,catalog);
+        },shape);
+        var chosen=await wizard.ShowDialog<NpcRelationshipSettings?>(this);
+        if(chosen is null||prepared is null||!current())return;
+        await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+        var actual=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+        if(!current()||actual is null||actual.Digest!=source.Digest)
+        {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+        var now=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,actual.Document,catalog);
+        if(!current()||NpcRelationshipEdit.Recognize(acquired,actual.Document,npc) is not {} refreshed||
+            refreshed.Entry!=shape.Entry||refreshed.Settings!=shape.Settings||!refreshed.Accepts(chosen)||!NpcRelationshipEdit.SourcesAvailable(refreshed,now))
+        {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
+        session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,prepared.Draft,prepared.Baseline,prepared.Entry);
+        var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
+        if(await graph.ShowDialog<bool>(this))SetStatus(ProjectItems.L("Отношение NPC сохранено.","NPC relationship saved."));
+        RefreshOwnedParameters();
     }
 }
