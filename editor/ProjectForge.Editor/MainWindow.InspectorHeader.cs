@@ -184,6 +184,16 @@ public partial class MainWindow
             items.Add(quest);
 
         }
+        if (SceneBreakable2D.Read(entity).HasValue || SceneBox2D.Read(entity) is { IsTrigger:false, Dynamic:false, Moving:false, OneWay:false })
+        {
+            var breakable=new MenuItem{Name="InspectorLogicBreakable",Header=ProjectItems.L("Разрушаемый объект…","Breakable object…")};
+            breakable.Click+=async(_,_)=>{
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenObjectBreakableAsync(scene,entity);
+            };
+            items.Add(breakable);
+        }
         Add("InspectorLogicCreate","InspectorLogicCreate",GraphEditorWindow.ObjectScriptStart.Rule);
         Add("InspectorLogicReadyRules","InspectorLogicReadyRules",GraphEditorWindow.ObjectScriptStart.Recipes);
         Add("InspectorLogicMechanics","InspectorLogicMechanics",GraphEditorWindow.ObjectScriptStart.Mechanics);

@@ -10,7 +10,7 @@ internal sealed record CollectibleScriptSettings(string CounterKey, int Amount, 
     internal const string FlagPrefix = "ForgePickup.";
     internal static CollectibleScriptSettings Default => new("Items.Collected", 1, EditorLocalization.Get("ScriptCollectibleMessage"));
     internal static bool IsCounterKey(string? key) => GraphSessionState.IsValidKey(key) &&
-        !key!.StartsWith(FlagPrefix, StringComparison.OrdinalIgnoreCase);
+        !key!.StartsWith(FlagPrefix, StringComparison.OrdinalIgnoreCase) && !SceneBreakable2D.IsLatchKey(key);
     internal bool IsValid => IsCounterKey(CounterKey) && Amount is >= 1 and <= 100 &&
         Prefix is not null && Prefix.Length <= 160 && !string.IsNullOrWhiteSpace(Prefix)&&
         (Capacity is null||Capacity is int cap&&cap is >=1 and <=1_000_000&&cap>=Amount);
@@ -29,16 +29,18 @@ internal sealed record CollectibleScriptSettings(string CounterKey, int Amount, 
     /// <summary>Only exact generated UUID keys follow copied entities; ordinary shared counter names remain shared.</summary>
     internal static string? RemapFlag(string? key, IReadOnlyDictionary<Guid, Guid> ids)
     {
-        if (key is null || !key.StartsWith(FlagPrefix, StringComparison.Ordinal) ||
-            !Guid.TryParseExact(key[FlagPrefix.Length..], "N", out var original) || key != FlagKey(original) ||
-            !ids.TryGetValue(original, out var copy)) return key;
-        return FlagKey(copy);
+        if (key is null) return null;
+        foreach (string prefix in new[] { FlagPrefix, SceneBreakable2D.DamagePrefix, SceneBreakable2D.LatchPrefix })
+            if (key.StartsWith(prefix, StringComparison.Ordinal) &&
+                Guid.TryParseExact(key[prefix.Length..], "N", out var original) && key == prefix + original.ToString("N") &&
+                ids.TryGetValue(original, out var copy)) return prefix + copy.ToString("N");
+        return key;
     }
 
     /// <summary>Remap authored graph references to reserved item flags, including reads outside the generated recipe.</summary>
     internal static GraphNode RemapFlagNode(GraphNode node, IReadOnlyDictionary<Guid, Guid> ids)
     {
-        if (!GraphNodeTypes.IsSession(node.NodeTypeId) && !GraphNodeTypes.IsSessionDirect(node.NodeTypeId)) return node;
+        if (!GraphNodeTypes.IsSession(node.NodeTypeId) && !GraphNodeTypes.IsSessionDirect(node.NodeTypeId) && node.NodeTypeId != GraphNodeTypes.SessionIntChanged) return node;
         if (!node.Properties.TryGetValue("key", out var value) || value.ValueKind != JsonValueKind.String) return node;
         string? before = value.GetString(), after = RemapFlag(before, ids);
         return before == after ? node : node with { Properties = new(node.Properties) { ["key"] = JsonSerializer.SerializeToElement(after) } };

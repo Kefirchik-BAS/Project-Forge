@@ -43,13 +43,13 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     internal void SetPreviewVisibility(Guid id, bool visible)
     {
         if (!_entityHandles.Any(entity => entity.Key == id)) return;
-        if (visible) _hiddenVisuals.Remove(id); else _hiddenVisuals.Add(id);
+        if (visible && !_brokenIds.Contains(id)) _hiddenVisuals.Remove(id); else _hiddenVisuals.Add(id);
     }
 
     /// <summary>Reveal preview visuals without exposing internal tile bodies.</summary>
     internal void RevealPreviewObjects()
     {
-        foreach (var id in _entityHandles.Select(entity => entity.Key)) _hiddenVisuals.Remove(id);
+        foreach (var id in _entityHandles.Select(entity => entity.Key)) if (!_brokenIds.Contains(id)) _hiddenVisuals.Remove(id);
     }
 
     private int _logicBudget = GraphCompiler.MaxExecutionSteps;
@@ -359,6 +359,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
             }
             foreach (var pair in _graphContactPairs)
             {
+                if (_brokenIds.Contains(pair.First) || _brokenIds.Contains(pair.Second)) continue;
                 if (pair.Sensor && _separateTriggerZones.TryGetValue(pair.First,out var zone))
                 {
                     if (!_boxes.TryGetValue(pair.Second,out var visitor) ||
@@ -494,6 +495,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
             ObserveLatestNodeValues(result,eventType);
         }
         if (result.Message is not null) _logicMessage = result.Message;
+        SyncBreakables();
         // Only a successful event publishes commands. The first terminal outcome wins.
         foreach (var command in result.Commands)
         {
@@ -661,7 +663,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
                     break;
                 case GraphGameCommandKind.SetVisible when command.EntityId is Guid entityId:
                     // Rendering only: ECS identity, camera target, physics and trigger state are unchanged.
-                    if (command.Visible) _hiddenVisuals.Remove(entityId);
+                    if (command.Visible && !_brokenIds.Contains(entityId)) _hiddenVisuals.Remove(entityId);
                     else _hiddenVisuals.Add(entityId);
                     break;
             }

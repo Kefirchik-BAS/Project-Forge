@@ -44,7 +44,8 @@ public static class GraphNodeTypes
     public static bool IsSessionWatchDirection(int direction) => direction is 0 or 1 or -1 or 3 or -3;
     public static bool IsSessionWatchCrossing(int direction) => direction is 3 or -3;
     public static bool IsSessionWatchKey(string? key) => GraphSessionState.IsValidKey(key) &&
-        !key!.StartsWith("ForgePickup.",StringComparison.OrdinalIgnoreCase);
+        !key!.StartsWith("ForgePickup.",StringComparison.OrdinalIgnoreCase) && !IsPrivateDestructionKey(key);
+    internal static bool IsPrivateDestructionKey(string? key) => key?.StartsWith("ForgeBreak.",StringComparison.OrdinalIgnoreCase)==true;
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
     public const string UiClick = "forge.event.ui_click";
@@ -1014,7 +1015,8 @@ public static class GraphCompiler
                 var key = node.Properties["key"];
                 var operation = node.Properties["operation"];
                 if (key.ValueKind != JsonValueKind.String || !GraphSessionState.IsValidKey(key.GetString()) ||
-                    operation.ValueKind != JsonValueKind.String || !GraphNodeTypes.IsSessionOperation(node.NodeTypeId,operation.GetString()))
+                    operation.ValueKind != JsonValueKind.String || !GraphNodeTypes.IsSessionOperation(node.NodeTypeId,operation.GetString()) ||
+                    (op == Op.CommandSessionInt && GraphNodeTypes.IsPrivateDestructionKey(key.GetString())))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid session key or operation.");
                 message = key.GetString();
                 // The operation is compiled to a small fixed integer, never interpreted as executable text.
@@ -1036,7 +1038,8 @@ public static class GraphCompiler
                 if (!slots.TryGetValue(Identity(node, "variable_id"), out slot))
                     throw Error("GRAPH_REFERENCE", node.Id, "Session local variable does not exist.");
                 var key = node.Properties["key"];
-                if (key.ValueKind != JsonValueKind.String || !GraphSessionState.IsValidKey(key.GetString()))
+                if (key.ValueKind != JsonValueKind.String || !GraphSessionState.IsValidKey(key.GetString()) ||
+                    (op == Op.StoreSessionInt && GraphNodeTypes.IsPrivateDestructionKey(key.GetString())))
                     throw Error("GRAPH_TYPE", node.Id, "Invalid session key.");
                 message = key.GetString();
             }

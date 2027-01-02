@@ -297,6 +297,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         {
             StructSize = (uint)Marshal.SizeOf<ForgeUpdateResult>()
         };
+        SyncBreakables();
         FlushMovementKeys();
         DriveBody();
         DrivePlatforms();
@@ -319,6 +320,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         if (dispatch)
         {
             DispatchBehaviourSteps(result.StepsExecuted);
+            if (result.StepsExecuted != 0) SyncBreakables();
             AdvanceParticles(result.StepsExecuted);
         }
         return result;
@@ -615,7 +617,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
 
                 var pose = new ForgeTransform2D(transform.PositionX, transform.PositionY,
                     transform.RotationDegrees, transform.ScaleX, transform.ScaleY);
-                bool visible = !_hiddenVisuals.Contains(pair.Key);
+                bool visible = !_hiddenVisuals.Contains(pair.Key) && !_brokenIds.Contains(pair.Key);
                 SceneSpritePresentation? presentation = _presentations.TryGetValue(pair.Key, out var authored) ? authored : null;
                 TileSourceRect? region = _spriteAnimations.TryGetValue(pair.Value, out var cursor) ? cursor.CurrentRegion :
                     _spriteRegions.TryGetValue(pair.Key, out var staticRegion) ? staticRegion : null;
@@ -732,6 +734,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         BeginLogicBreakpointAdvance();
         bool dispatch = !GameEnded && PendingScene is null;
         ResetLogicBudget();
+        SyncBreakables();
         FlushMovementKeys();
         DriveBody();
         DrivePlatforms();
@@ -752,6 +755,7 @@ internal sealed partial class EngineRuntimeService : IDisposable
         if (dispatch)
         {
             DispatchBehaviourSteps(1);
+            SyncBreakables();
             AdvanceParticles(1);
         }
     }

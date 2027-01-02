@@ -75,7 +75,7 @@ internal sealed class SessionDefaultsWindow : Window
             var references=known.GetValueOrDefault(key)?.References??[];
             detail.Text=references.Length==0?L("SessionDefaultsNoReferences"):
                 string.Join("\n\n",references.Select(r=>PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+
-                    EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)));
+                    EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.DisplayCaption,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)));
         }
         void Refresh(string? select)
         {

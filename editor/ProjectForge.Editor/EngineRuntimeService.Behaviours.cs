@@ -120,7 +120,7 @@ internal sealed partial class EngineRuntimeService
 
         /// <summary>Publish a trusted C# callback's value to the same serial session used by graphs, HUD and checkpoints.</summary>
         public bool TryWriteSessionInt(string key,int value)=>
-            !owner._disposed&&owner._world!=0&&owner.SessionState.TryWrite(key,value);
+            !owner._disposed&&owner._world!=0&&!SceneBreakable2D.IsLatchKey(key)&&owner.SessionState.TryWrite(key,value);
 
         /// <summary>Reads the same four native action flags used by player movement; focus loss yields neutral input.</summary>
         public bool TryReadMovement(out MovementInput input)

@@ -159,6 +159,7 @@ public sealed partial class ProjectService
             scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
             throw new InvalidDataException("The scene is invalid.");
         ValidateSceneEntities(scene.Entities);
+        SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
@@ -380,6 +381,7 @@ public sealed partial class ProjectService
         if (verifySource is not null) VerifySceneCopyDestination(project, fileName);
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
+        SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
@@ -498,6 +500,7 @@ public sealed partial class ProjectService
         if (scene.Format != "forge-scene" || scene.SchemaVersion != 1 || scene.SceneId == Guid.Empty || string.IsNullOrWhiteSpace(scene.Name))
             throw new InvalidDataException("The scene format is invalid.");
         ValidateSceneEntities(scene.Entities);
+        SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);

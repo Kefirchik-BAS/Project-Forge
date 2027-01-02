@@ -466,7 +466,7 @@ internal sealed partial class HudEditorWindow : Window
         _studioHudSession.IsVisible = _sessionKey.IsEnabled;
         _sessionSuggestions.IsVisible=_sessionKey.IsEnabled;
         if(_sessionKey.IsEnabled)
-            _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities),_reuseContext?.Project.SessionDefaults));
+            _sessionSuggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_sessionGraph,_draft,_sessionEntities),_reuseContext?.Project.SessionDefaults,_reuseContext is {} context?ProjectItems.List(context.Project):null));
         else _sessionSuggestions.IsEnabled=false;
     }
 

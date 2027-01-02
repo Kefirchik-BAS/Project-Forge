@@ -38,7 +38,7 @@
     <Compile Remove="ProjectQuestSmoke.cs" />
     <Compile Remove="DayCycleSmoke.cs" />
     <Compile Remove="WeatherSmoke.cs" />
-    <Compile Remove="CombinedSystemsExportSmoke.cs;EncounterNavSmoke.cs" />
+    <Compile Remove="CombinedSystemsExportSmoke.cs;EncounterNavSmoke.cs;BreakableSmoke.cs" />
     <Compile Remove="InventorySlotsEditSmoke.cs" />
     <Compile Remove="MissionHudRecipeSmoke.cs" />
     <Compile Remove="QuestTurnInSmoke.cs" />

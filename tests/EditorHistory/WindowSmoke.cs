@@ -25396,6 +25396,8 @@ public partial class MainWindow
                     await TraceSmokeStageAsync(nameof(VerifyCollectibleRecipeAsync),()=>VerifyCollectibleRecipeAsync(root,guidedOnly:true));
                     await TraceSmokeStageAsync(nameof(VerifyHudReuseAsync),()=>VerifyHudReuseAsync(root));
                 }
+                if(Environment.GetEnvironmentVariable("FORGE_STUDIO_BREAKABLE")=="true")
+                    await TraceSmokeStageAsync(nameof(VerifyBreakableAsync),()=>VerifyBreakableAsync(root));
                 if(Environment.GetEnvironmentVariable("FORGE_STUDIO_INVENTORY")=="true")
                     await TraceSmokeStageAsync(nameof(VerifyInventorySlotsAsync),()=>VerifyInventorySlotsAsync(root));
                 if(Environment.GetEnvironmentVariable("FORGE_STUDIO_NPC")=="true")
