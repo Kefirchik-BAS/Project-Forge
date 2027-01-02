@@ -20,8 +20,8 @@ internal sealed partial class SceneGraphDraft
     {
         bool linked=Document.Connections.Any(e=>e.FromNodeId==source&&e.FromPortId==port);
         return Document.Functions.Length+package.Functions.Length<=GraphFunction.MaxFunctions&&
-            Document.Nodes.Length+package.Nodes.Length+1<=GraphCompiler.MaxNodes&&
-            Document.Connections.Length+package.Connections.Length+1<=GraphCompiler.MaxNodes*2&&
+            Document.Nodes.Length+package.Nodes.Length+1<=GraphCompiler.MaxGraphNodes&&
+            Document.Connections.Length+package.Connections.Length+1<=GraphCompiler.MaxGraphConnections&&
             (linked?CanInsertOnConnection(source,port,GraphNodeTypes.CallFunction):CanAppendOnOutput(source,port,GraphNodeTypes.CallFunction));
     }
 

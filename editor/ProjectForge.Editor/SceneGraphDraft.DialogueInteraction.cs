@@ -27,7 +27,7 @@ internal sealed partial class SceneGraphDraft
             if(t.ZoneEnter is not Guid enter||t.OutsideDisableLeft is not Guid close)
                 throw new InvalidOperationException(EditorLocalization.Get("DialogueInteractionInvalid"));
             double y=Document.Nodes.Length==0?50:Document.Nodes.Max(n=>n.Position.Y)+380;
-            if(y>99400||Document.Nodes.Length+5>GraphCompiler.MaxNodes||Document.Connections.Length+6>GraphCompiler.MaxNodes*2)
+            if(y>99400||Document.Nodes.Length+5>GraphCompiler.MaxGraphNodes||Document.Connections.Length+6>GraphCompiler.MaxGraphConnections)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
             // -1 outside, -2 nearby waiting for an explicit input; already-authored 0–4 remain unchanged.
             // No new variable, no new HUD button, no extra state writer outside this recognized machine.

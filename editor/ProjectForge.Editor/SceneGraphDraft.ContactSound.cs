@@ -16,7 +16,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
             _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
         double y=Document.Nodes.Length==0?50:Document.Nodes.Max(n=>n.Position.Y)+360;
-        if(y>99400||Document.Connections.Length+2>GraphCompiler.MaxNodes*2)
+        if(y>99400||Document.Connections.Length+2>GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var contact=next.AddNode(GraphNodeTypes.ContactEnter,40,y);
         next.SetProperties(contact,"",options.DynamicBody,0,otherEntity:options.OtherBody);

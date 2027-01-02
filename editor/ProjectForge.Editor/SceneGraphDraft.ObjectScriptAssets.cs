@@ -232,7 +232,7 @@ internal sealed partial class SceneGraphDraft
         if(missing!=GraphObjectScriptPackageFile.Components.None)
             return EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing));
         if(profile.EventTypes.Any(type=>!IsContactEvent(type)&&!ObjectEventAvailable(target,type))||
-            Document.Events.Length+profile.EventCount>64||Document.Nodes.Length+profile.NodeCount>GraphCompiler.MaxNodes)
+            Document.Events.Length+profile.EventCount>64||Document.Nodes.Length+profile.NodeCount>GraphCompiler.MaxGraphNodes)
             return EditorLocalization.Get("ObjScriptLibraryEventsUnavailable");
         if(!ObjectScriptRequirements.HasDistinctAssignments(profile.PairSlots.Select(slot=>ObjectPairBindingChoices(target,slot)).ToArray()))
             return EditorLocalization.Get("ObjPairBindingInvalid");
@@ -257,7 +257,7 @@ internal sealed partial class SceneGraphDraft
             throw new InvalidOperationException(EditorLocalization.Format("ObjScriptMissingComponents",GraphObjectScriptPackageFile.ComponentNames(missing)));
         var evt=package.Events[0];
         if(package.Events.Any(e=>!IsContactEvent(e.EventTypeId)&&!ObjectEventAvailable(target,e.EventTypeId))||Document.Events.Length+package.Events.Length>64||target==GraphObjectScriptPackageFile.Self||
-            Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxNodes||GraphNodeNotes.Read(Document) is not {} notes)
+            Document.Nodes.Length+package.Nodes.Length>GraphCompiler.MaxGraphNodes||GraphNodeNotes.Read(Document) is not {} notes)
             throw GraphObjectScriptPackageFile.Invalid();
         if(IsKeyEvent(evt.EventTypeId))
         {
@@ -872,7 +872,7 @@ internal sealed partial class SceneGraphDraft
                 },notes);
                 if(edit.AddedEvents is {} addedEvents)
                     next=WithObjectRuleOwners(next,addedEvents.Values.Select(e=>new KeyValuePair<Guid,Guid>(e.EntryNodeId,link.Owner)));
-                if (next.Nodes.Length>GraphCompiler.MaxNodes) throw GraphObjectScriptPackageFile.Invalid();
+                if (next.Nodes.Length>GraphCompiler.MaxGraphNodes) throw GraphObjectScriptPackageFile.Invalid();
             }
             var retained=next.Connections.Where(c=>!members.Contains(c.FromNodeId)).ToArray();
             var mapped=review.Package.Connections.Select(c=>c with {

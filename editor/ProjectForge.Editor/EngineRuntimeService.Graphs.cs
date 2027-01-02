@@ -52,7 +52,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
         foreach (var id in _entityHandles.Select(entity => entity.Key)) _hiddenVisuals.Remove(id);
     }
 
-    private int _logicBudget = GraphCompiler.MaxNodes;
+    private int _logicBudget = GraphCompiler.MaxExecutionSteps;
     private string? _logicMessage, _logicFault;
     private bool _logicHasHealth;
     private GraphDispatchResult? _logicLast;
@@ -308,7 +308,7 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     }
 
     /// <summary>Resets a shared budget once per managed update or explicit F6 step.</summary>
-    private void ResetLogicBudget() => _logicBudget = GraphCompiler.MaxNodes;
+    private void ResetLogicBudget() => _logicBudget = GraphCompiler.MaxExecutionSteps;
 
     /// <summary>Dispatches a trigger event without exposing any native or editor authority to the graph.</summary>
     private void ObserveLogicTrigger(Guid other, bool entered)

@@ -2172,6 +2172,7 @@ internal static class EditorLocalization
             ["StudioProjectDiscardAndClose"] = ("Закрыть без сохранения", "Close without saving"),
             ["SessionDefaultsCategory"] = ("Игровое состояние", "Game state"),
             ["SessionDefaultsTitle"] = ("Начальные ресурсы и состояние игры", "Initial resources and game state"),
+            ["GameSystemsTitle"] = ("Игровые системы", "Game systems"),
             ["ProjectItemsTitle"] = ("Библиотека предметов", "Item library"),
             ["ProjectItemsInvalid"] = ("Проверьте название, уникальный ключ, спрайт, количество и действие предмета.", "Check the name, unique key, sprite, quantity and item action."),
             ["ProjectItemsSaved"] = ("Библиотека предметов сохранена. Старые графы и сохранения не изменены.", "Item library saved. Existing graphs and saved games were not changed."),

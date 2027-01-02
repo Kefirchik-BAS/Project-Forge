@@ -23,7 +23,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters,
             _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds);
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 360;
-        if (y > 99700 || Document.Connections.Length + 7 > GraphCompiler.MaxNodes * 2)
+        if (y > 99700 || Document.Connections.Length + 7 > GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var entry = next.AddNode(GraphNodeTypes.TriggerEnter, 40, y);
         next.SetProperties(entry, "", trigger, 0);

@@ -169,8 +169,75 @@ internal static class VisualLogicSmoke
         }
     }
 
+
+    /// <summary>Large authored graphs can compile and round-trip; no dispatch or failed transaction gains extra steps.</summary>
+    internal static void VerifySeparatedGraphCapacity()
+    {
+        if(GraphCompiler.MaxGraphNodes!=1024||GraphCompiler.MaxGraphConnections!=2048||
+            GraphCompiler.MaxExecutionSteps!=256||GraphCompiler.MaxNodes!=GraphCompiler.MaxExecutionSteps)
+            throw new Exception("Graph and execution quotas not separated.");
+        Guid variable=Guid.NewGuid();
+        GraphNode Node(string type,params(string Key,object Value)[] props)=>new()
+        {Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Position=new(){X=0,Y=0},
+            Properties=props.ToDictionary(p=>p.Key,p=>JsonSerializer.SerializeToElement(p.Value)),Ports=GraphNodeTypes.Ports(type)};
+        GraphEvent Entry(GraphNode n)=>new(){Id=Guid.NewGuid(),EventTypeId=n.NodeTypeId,EntryNodeId=n.Id,Name=n.NodeTypeId,PayloadParameters=[]};
+        GraphConnection Link(GraphNode from,GraphNode to)=>new(){Id=Guid.NewGuid(),FromNodeId=from.Id,FromPortId="out",ToNodeId=to.Id,ToPortId="in"};
+        GraphDocument Build(params int[] sizes)
+        {
+            var nodes=new List<GraphNode>();var edges=new List<GraphConnection>();var events=new List<GraphEvent>();
+            for(int i=0;i<sizes.Length;i++)
+            {
+                var entry=i==0?Node(GraphNodeTypes.Start):Node(GraphNodeTypes.KeyDown,("key",i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                events.Add(Entry(entry));nodes.Add(entry);var previous=entry;
+                for(int n=1;n<sizes[i]-1;n++)
+                {
+                    var current=n==1?Node(GraphNodeTypes.SetInt,("variable_id",variable),("value",9)):
+                        n==2?Node(GraphNodeTypes.CommandSessionInt,("key","Capacity.State"),("operation","set"),("value",9)):
+                        Node(GraphNodeTypes.Message,("text","x"));
+                    edges.Add(Link(previous,current));nodes.Add(current);previous=current;
+                }
+                var end=Node(GraphNodeTypes.End);nodes.Add(end);edges.Add(Link(previous,end));
+            }
+            return new(){Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name="Separated graph quota",
+                Variables=[new(){Id=variable,Name="Local",DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(2)}],
+                Functions=[],ExposedParameters=[],Events=events.ToArray(),Nodes=nodes.ToArray(),Connections=edges.ToArray()};
+        }
+        static void Reject(Action operation,string code)
+        {
+            try{operation();throw new Exception("Capacity test accepted "+code);}
+            catch(GraphDiagnosticException e) when(e.Code==code){}
+        }
+        var maximum=Build(256,256,256,256);
+        byte[] bytes=GraphJson.Serialize(maximum);
+        var roundTrip=GraphJson.Parse(bytes);
+        var compiled=GraphCompiler.Compile(roundTrip);
+        var state=GraphSessionState.FromValues([new("Capacity.State",7)]);
+        var vm=compiled.Instantiate(session:state);
+        if(vm.Start().Trace.Length!=256||vm.KeyChanged("1",true,GraphCompiler.MaxExecutionSteps).Trace.Length!=256||
+            vm.ReadInt(variable)!=9||state.Read("Capacity.State")!=9)
+            throw new Exception("Independent bounded events in a full-size authoring graph failed.");
+        try{_=compiled.Instantiate(maxSteps:257);throw new Exception("Dispatch gained an extra step.");}
+        catch(ArgumentOutOfRangeException){}
+        try{_=vm.KeyChanged("2",true,257);throw new Exception("Caller over-budget accepted.");}
+        catch(ArgumentOutOfRangeException){}
+        Reject(()=>GraphCompiler.Compile(Build(257,256,256,256)),"GRAPH_FORMAT");
+        var longPath=Build(257);var longProgram=GraphCompiler.Compile(longPath);
+        var isolated=GraphSessionState.FromValues([new("Capacity.State",7)]);
+        var bounded=longProgram.Instantiate(session:isolated);
+        Reject(()=>bounded.Start(),"GRAPH_BUDGET");
+        if(bounded.ReadInt(variable)!=2||isolated.Read("Capacity.State")!=7)
+            throw new Exception("Over-budget large authored path partially committed local/shared state.");
+        // Compiler cycle rejection remains exact on a deeper-than-execution-budget authored chain.
+        var tail=longPath.Connections[^1];
+        var cyclic=longPath with{Connections=longPath.Connections.Select(e=>e.Id==tail.Id?
+            e with{ToNodeId=longPath.Nodes[1].Id}:e).ToArray()};
+        Reject(()=>GraphCompiler.Compile(cyclic),"GRAPH_CYCLE");
+        Console.WriteLine("Graph capacity: 1024 authored nodes, "+bytes.Length+" bytes, 256 dispatch steps; rollback and deep cycle PASS.");
+    }
+
     internal static void Run()
     {
+        VerifySeparatedGraphCapacity();
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
         GraphNode Node(string type, params (string Key, object Value)[] props) => new()
         {

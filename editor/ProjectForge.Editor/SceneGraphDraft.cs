@@ -75,10 +75,10 @@ internal sealed partial class SceneGraphDraft
     internal SceneGraphDraft(GraphDocument document, HashSet<Guid> triggers, HashSet<Guid>? sceneTargets = null, HashSet<Guid>? sceneEntities = null, HashSet<Guid>? sceneButtons = null, HashSet<Guid>? hudElements = null, HashSet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, HashSet<Guid>? dynamicBodies = null, HashSet<Guid>? solidBodies = null, HashSet<Guid>? angularBodies = null, HashSet<Guid>? transformTargets = null, HashSet<Guid>? sceneLights = null, HashSet<Guid>? sceneEmitters = null, HashSet<Guid>? sceneObjects3D = null, HashSet<Guid>? dynamicBodies3D = null, HashSet<Guid>? physicalBodies3D = null, HashSet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, HashSet<Guid>? hudTexts = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, HashSet<Guid>? nativeSensors = null)
     {
         if (document.Format != "forge-graph" || document.SchemaVersion != 1 || document.GraphId == Guid.Empty ||
-            document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxNodes ||
+            document.Nodes is null || document.Nodes.Length > GraphCompiler.MaxGraphNodes ||
             document.Variables is null || document.Variables.Length > 32 ||
             document.Events is null || document.Events.Length > 64 ||
-            document.Connections is null || document.Connections.Length > GraphCompiler.MaxNodes * 2 ||
+            document.Connections is null || document.Connections.Length > GraphCompiler.MaxGraphConnections ||
             !SupportedFunctions(document.Functions) || document.ExposedParameters is not { Length: 0 } ||
             document.Nodes.Any(n => n is null || n.NodeVersion != 1 || !Types.Contains(n.NodeTypeId) ||
                 n.Id == Guid.Empty || n.Position is null || !double.IsFinite(n.Position.X) || !double.IsFinite(n.Position.Y) ||
@@ -139,7 +139,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid AddFunction(string name,double x,double y,double returnX)
     {
         name=FunctionName(name);
-        if(Document.Functions.Length>=GraphFunction.MaxFunctions || Document.Nodes.Length>GraphCompiler.MaxNodes-2)
+        if(Document.Functions.Length>=GraphFunction.MaxFunctions || Document.Nodes.Length>GraphCompiler.MaxGraphNodes-2)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         GraphNode CreateNode(string type,double left)=>new() { Id=Guid.NewGuid(), NodeVersion=1,
             NodeTypeId=type, Position=Position(left,y), Properties=new(), Ports=GraphNodeTypes.Ports(type) };
@@ -315,7 +315,7 @@ internal sealed partial class SceneGraphDraft
     {
         if(eventOwner is Guid selectedInputOwner&&(!_sceneEntities.Contains(selectedInputOwner)||!IsKeyEvent(type)&&!IsMovementEvent(type)))
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
-        if (functionId.HasValue && type != GraphNodeTypes.CallFunction || !Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
+        if (functionId.HasValue && type != GraphNodeTypes.CallFunction || !Types.Contains(type) || type == GraphNodeTypes.FunctionEntry || Document.Nodes.Length >= GraphCompiler.MaxGraphNodes ||
             (IsEvent(type) && Document.Events.Length >= 64) ||
             (type == GraphNodeTypes.Start && Document.Nodes.Any(n => n.NodeTypeId == type))||
             (IsMovementEvent(type)&&!InputEventAvailable(eventOwner,type)))
@@ -756,8 +756,8 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
     internal bool CanAppendOnOutput(Guid source,string port,string type)
     {
-        if(!Types.Contains(type)||Document.Nodes.Length>=GraphCompiler.MaxNodes||
-            Document.Connections.Length>=GraphCompiler.MaxNodes*2||Find(source) is not { } origin||
+        if(!Types.Contains(type)||Document.Nodes.Length>=GraphCompiler.MaxGraphNodes||
+            Document.Connections.Length>=GraphCompiler.MaxGraphConnections||Find(source) is not { } origin||
             Document.Connections.Any(edge=>edge.FromNodeId==source&&edge.FromPortId==port)||
             !GraphNodeTypes.Ports(origin.NodeTypeId).Any(p=>p.Id==port&&p.Direction=="output"&&p.DataType=="Flow")||
             !GraphNodeTypes.Ports(type).Any(p=>p is {Id:"in",Direction:"input",DataType:"Flow"}))return false;
@@ -781,8 +781,8 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Only a single Flow input and single Flow output can preserve an existing route.</summary>
     internal bool CanInsertOnConnection(Guid source, string port, string type)
     {
-        if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxNodes ||
-            Document.Connections.Length >= GraphCompiler.MaxNodes * 2) return false;
+        if (!Types.Contains(type) || Document.Nodes.Length >= GraphCompiler.MaxGraphNodes ||
+            Document.Connections.Length >= GraphCompiler.MaxGraphConnections) return false;
         var ports = GraphNodeTypes.Ports(type);
         if (ports.Length != 2 || !ports.Any(p => p is { Id: "in", Direction: "input", DataType: "Flow" }) ||
             !ports.Any(p => p is { Id: "out", Direction: "output", DataType: "Flow" })) return false;
@@ -1401,7 +1401,7 @@ internal sealed partial class SceneGraphDraft
     internal Guid AddCameraZone(Guid trigger)
     {
         if (!CanAddCameraZone(trigger)) throw new InvalidOperationException(EditorLocalization.Get("GraphZoneUnavailable"));
-        if (Document.Connections.Length + 4 > GraphCompiler.MaxNodes * 2)
+        if (Document.Connections.Length + 4 > GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var next = CreateIsolatedDraft();
         double y = 50;
@@ -1426,7 +1426,7 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Only ordinary nodes can be cloned; unique event registrations and their links are never copied.</summary>
-    internal bool CanDuplicate(Guid id) => Document.Nodes.Length < GraphCompiler.MaxNodes &&
+    internal bool CanDuplicate(Guid id) => Document.Nodes.Length < GraphCompiler.MaxGraphNodes &&
         Find(id) is { } node && !IsEvent(node.NodeTypeId) && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
 
     internal bool CanRemove(Guid id) => Find(id) is { } node && node.NodeTypeId!=GraphNodeTypes.FunctionEntry;
@@ -1462,11 +1462,11 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Validate the entire induced subgraph before cloning, including port identity, capacity and notes.</summary>
     internal bool CanDuplicateGroup(IReadOnlyCollection<Guid> selected)
     {
-        if (selected.Count is < 2 or > MaxGroupNodes || Document.Nodes.Length + selected.Count > GraphCompiler.MaxNodes ||
+        if (selected.Count is < 2 or > MaxGroupNodes || Document.Nodes.Length + selected.Count > GraphCompiler.MaxGraphNodes ||
             Notes() is null || selected.Distinct().Count() != selected.Count || !selected.All(CanGroupSelect)) return false;
         var ids = selected.ToHashSet();
         var edges = Document.Connections.Where(e => ids.Contains(e.FromNodeId) && ids.Contains(e.ToNodeId)).ToArray();
-        return Document.Connections.Length + edges.Length <= GraphCompiler.MaxNodes * 2 &&
+        return Document.Connections.Length + edges.Length <= GraphCompiler.MaxGraphConnections &&
             edges.All(e => e.Id != Guid.Empty &&
                 GraphNodeTypes.Ports(Find(e.FromNodeId)!.NodeTypeId).Any(p => p.Id == e.FromPortId && p.Direction == "output" && p.DataType == "Flow") &&
                 GraphNodeTypes.Ports(Find(e.ToNodeId)!.NodeTypeId).Any(p => p.Id == e.ToPortId && p.Direction == "input" && p.DataType == "Flow")) &&
@@ -1686,7 +1686,7 @@ internal sealed partial class SceneGraphDraft
             throw new InvalidOperationException(EditorLocalization.Get("GraphRecipeInvalid"));
         var next = CreateIsolatedDraft();
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 190;
-        if (y > 99800 || Document.Connections.Length + 5 > GraphCompiler.MaxNodes * 2)
+        if (y > 99800 || Document.Connections.Length + 5 > GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var entry = next.AddNode(recipe == 1 ? GraphNodeTypes.Timer : GraphNodeTypes.KeyDown, 40, y);
         if (recipe != 2)
@@ -1723,7 +1723,7 @@ internal sealed partial class SceneGraphDraft
         if (!_triggers.Contains(trigger)) throw new InvalidOperationException(EditorLocalization.Get("ScriptHelp"));
         var existing = Document.Nodes.FirstOrDefault(n => n.NodeTypeId == GraphNodeTypes.TriggerEnter && ReadId(n, "entity_id") == trigger);
         if (existing is not null) return existing.Id;
-        if (Document.Connections.Length + 2 > GraphCompiler.MaxNodes * 2)
+        if (Document.Connections.Length + 2 > GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         var next = CreateIsolatedDraft();
         double y = Document.Nodes.Length == 0 ? 50 : Document.Nodes.Max(n => n.Position.Y) + 180;
@@ -1770,7 +1770,7 @@ internal sealed partial class SceneGraphDraft
             var options = interaction ?? InteractionScriptSettings.Default;
             if (!options.IsValid) throw new InvalidOperationException(EditorLocalization.Get("ScriptInteractionInvalid"));
             // Each authored trigger owns independent state and counts; no reuse of another script's variable.
-            if (y > 99640 || Document.Connections.Length + 9 > GraphCompiler.MaxNodes * 2)
+            if (y > 99640 || Document.Connections.Length + 9 > GraphCompiler.MaxGraphConnections)
                 throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
             Guid Local(string label)
             {

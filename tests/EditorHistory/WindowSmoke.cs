@@ -25485,6 +25485,15 @@ public partial class MainWindow
                 result = 0;
                 return;
             }
+            if(Environment.GetEnvironmentVariable("FORGE_TEST_COMBINED_EXPORT_ONLY")=="1")
+            {
+                if(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT"))||
+                    string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("FORGE_TEST_COMBINED_EXPORT_PARENT")))
+                    throw new InvalidOperationException("Packaged combined export requires both runtime and destination.");
+                await TraceSmokeStageAsync(nameof(VerifyCombinedSystemsExportAsync),()=>VerifyCombinedSystemsExportAsync(root));
+                result=0;
+                return;
+            }
             if(Environment.GetEnvironmentVariable("FORGE_TEST_EDIT_EXPORT_ONLY")=="1")
             {
                 string? package=Environment.GetEnvironmentVariable("FORGE_TEST_PACKAGED_ROOT");

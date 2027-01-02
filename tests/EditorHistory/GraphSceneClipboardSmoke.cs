@@ -55,7 +55,7 @@ public partial class MainWindow
         if (!ReferenceEquals(targetDraft.Document,other.Document) || targetDraft.CanUndo) throw new Exception("Refused paste changed target");
         // Saturated source may still copy cards; limits belong to destination paste.
         var full = new SceneGraphDraft(source.Document,[]);
-        while(full.Document.Nodes.Length<GraphCompiler.MaxNodes) full.AddNode(GraphNodeTypes.Message,1000,1000);
+        while(full.Document.Nodes.Length<GraphCompiler.MaxGraphNodes) full.AddNode(GraphNodeTypes.Message,1000,1000);
         if (!full.CaptureNodeClipboard([message,shared]).IsScenePortable()) throw new Exception("Source capacity blocked copy");
         var fullBefore = full.Document;
         try { full.PasteNodeClipboard(full.CaptureNodeClipboard([message,shared]),20,20); throw new Exception("Full target pasted"); }

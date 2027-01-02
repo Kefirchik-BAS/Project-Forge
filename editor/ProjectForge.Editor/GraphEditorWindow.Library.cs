@@ -172,8 +172,8 @@ internal sealed partial class GraphEditorWindow
             var package=GraphFunctionPackage.Capture(document,id);captured[id]=(document,package);return package;
         }
         bool Fits(GraphFunctionPackage package,bool call=false)=>_draft.Document.Functions.Length+package.Functions.Length<=GraphFunction.MaxFunctions&&
-            _draft.Document.Nodes.Length+package.Nodes.Length+(call?1:0)<=GraphCompiler.MaxNodes&&
-            _draft.Document.Connections.Length+package.Connections.Length<=GraphCompiler.MaxNodes*2;
+            _draft.Document.Nodes.Length+package.Nodes.Length+(call?1:0)<=GraphCompiler.MaxGraphNodes&&
+            _draft.Document.Connections.Length+package.Connections.Length<=GraphCompiler.MaxGraphConnections;
         bool Signature(int count,int index)=>index switch{1=>count==0,2=>count==1,3=>count>=2,_=>true};
         bool MeetsFilters(GraphDocument document,GraphFunction function)
         {
@@ -230,8 +230,8 @@ internal sealed partial class GraphEditorWindow
                 bool fits=Fits(selected),fitsCall=Fits(selected,true);
                 quota.Text=EditorLocalization.Format("GraphFunctionLibraryQuota",
                     _draft.Document.Functions.Length,selected.Functions.Length,GraphFunction.MaxFunctions,
-                    _draft.Document.Nodes.Length,selected.Nodes.Length,GraphCompiler.MaxNodes,
-                    _draft.Document.Connections.Length,selected.Connections.Length,GraphCompiler.MaxNodes*2)+"\n"+
+                    _draft.Document.Nodes.Length,selected.Nodes.Length,GraphCompiler.MaxGraphNodes,
+                    _draft.Document.Connections.Length,selected.Connections.Length,GraphCompiler.MaxGraphConnections)+"\n"+
                     T(fitsCall?"GraphFunctionLibraryQuotaCallFits":fits?"GraphFunctionLibraryQuotaOnlyFunction":"GraphFunctionLibraryQuotaDoesNotFit");
                 quota.Foreground=Brush.Parse(fits?"#A4D7B3":"#FFA78F");quotaSurface.IsVisible=true;
                 import.IsEnabled=fits;test.IsEnabled=true;saveFile.IsEnabled=!loading&&dialog.StorageProvider.CanSave;

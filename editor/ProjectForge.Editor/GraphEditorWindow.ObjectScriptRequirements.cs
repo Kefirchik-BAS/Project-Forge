@@ -95,8 +95,8 @@ internal sealed partial class GraphEditorWindow
         if(entity is not null)
         {
             int events=_draft.Document.Events.Length+profile.EventCount,nodes=_draft.Document.Nodes.Length+profile.NodeCount;
-            Row("ObjectScriptRequirementQuota",EditorLocalization.Format("ObjScriptRequirementQuota",events,64,nodes,GraphCompiler.MaxNodes),
-                events<=64&&nodes<=GraphCompiler.MaxNodes);
+            Row("ObjectScriptRequirementQuota",EditorLocalization.Format("ObjScriptRequirementQuota",events,64,nodes,GraphCompiler.MaxGraphNodes),
+                events<=64&&nodes<=GraphCompiler.MaxGraphNodes);
         }
     }
 }

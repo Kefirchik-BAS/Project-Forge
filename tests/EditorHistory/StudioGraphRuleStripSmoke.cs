@@ -783,8 +783,8 @@ public partial class MainWindow
                 var existing=window.ObjectScriptDocumentForSmoke;
                 string expectedQuota=EditorLocalization.Format("GraphFunctionLibraryQuota",
                     existing.Functions.Length,captured.Functions.Length,GraphFunction.MaxFunctions,
-                    existing.Nodes.Length,captured.Nodes.Length,GraphCompiler.MaxNodes,
-                    existing.Connections.Length,captured.Connections.Length,GraphCompiler.MaxNodes*2);
+                    existing.Nodes.Length,captured.Nodes.Length,GraphCompiler.MaxGraphNodes,
+                    existing.Connections.Length,captured.Connections.Length,GraphCompiler.MaxGraphConnections);
                 await UntilFunction(()=>functionList.ItemCount==1&&functionImport.IsEnabled&&
                     Find<TextBlock>(functionCatalog,"GraphFunctionLibraryQuota").Text?.Contains(expectedQuota)==true&&
                     Find<TextBlock>(functionCatalog,"GraphFunctionLibraryQuota").IsEffectivelyVisible&&

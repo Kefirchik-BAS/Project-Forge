@@ -64,6 +64,7 @@ public partial class MainWindow
             new(6,"SceneArchive","scenes сцены архив",OnSceneArchiveClick,SceneArchiveButton),
             new(6,"SceneMapManageLevels","links transitions levels create startup сцены уровни создать старт переходы связи",OnSceneConnectionsClick,SceneConnectionsButton),
             new(6,"SceneEvents","events события триггеры",OnSceneEventsClick),
+            new(7,"GameSystemsTitle","игровые системы магазин добыча задания экипировка диалог время weather systems quest shop loot dialogue",OnGameSystemsClick),
             new(7,"ProjectItemsTitle","предметы каталог библиотека инвентарь item library loot inventory",OnProjectItemsClick),
             new(7,"SessionDefaultsTitle","inventory currency startup resources parameters quest defaults инвентарь валюта старт ресурсы параметры задания",OnSessionDefaultsClick)
         ];

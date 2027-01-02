@@ -127,8 +127,8 @@ internal sealed partial class SceneGraphDraft
     internal GraphVariableClipboardPlan PrepareVariableClipboard(GraphNodeClipboard clip)
     {
         if (clip.GraphId == Document.GraphId || !clip.TryPortableVariables(out var source) ||
-            Document.Variables.Length + source.Length > 32 || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxNodes ||
-            Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxNodes * 2 || Notes() is null)
+            Document.Variables.Length + source.Length > 32 || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxGraphNodes ||
+            Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxGraphConnections || Notes() is null)
             throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardVariableDenied"));
         var names = Document.Variables.Select(v => v.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var copies = new List<(GraphVariable Source, GraphVariable Copy)>();
@@ -174,8 +174,8 @@ internal sealed partial class SceneGraphDraft
     /// <summary>One atomic graph history entry for the copied cards, links, notes and optional reviewed declarations.</summary>
     private Guid[] PasteClipboardCore(GraphNodeClipboard clip, double dx, double dy, GraphVariable[] variables)
     {
-        if (clip.Nodes.Length is < 1 or > MaxGroupNodes || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxNodes ||
-            Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxNodes * 2 || Notes() is not { } original)
+        if (clip.Nodes.Length is < 1 or > MaxGroupNodes || Document.Nodes.Length + clip.Nodes.Length > GraphCompiler.MaxGraphNodes ||
+            Document.Connections.Length + clip.Links.Length > GraphCompiler.MaxGraphConnections || Notes() is not { } original)
             throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
         if (!double.IsFinite(dx) || !double.IsFinite(dy) || clip.Nodes.Any(n =>
             !double.IsFinite(n.Position.X + dx) || !double.IsFinite(n.Position.Y + dy) ||

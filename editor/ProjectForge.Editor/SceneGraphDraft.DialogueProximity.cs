@@ -17,7 +17,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
             _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
         double y=Document.Nodes.Length==0?50:Document.Nodes.Max(n=>n.Position.Y)+380;
-        if(y>99000||Document.Nodes.Length+14>GraphCompiler.MaxNodes||Document.Connections.Length+18>GraphCompiler.MaxNodes*2)
+        if(y>99000||Document.Nodes.Length+14>GraphCompiler.MaxGraphNodes||Document.Connections.Length+18>GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         Guid Node(string type,double x,double py,Guid? target=null,int value=0,string text="",bool flag=true)
         {

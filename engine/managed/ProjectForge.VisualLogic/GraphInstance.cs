@@ -367,7 +367,7 @@ public sealed class GraphInstance
 
     internal GraphInstance(CompiledGraph graph, int maxSteps, GraphSessionState? session)
     {
-        if (maxSteps is < 1 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(maxSteps));
+        if (maxSteps is < 1 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(maxSteps));
         _graph = graph;
         _session = session ?? new GraphSessionState();
         _maxSteps = maxSteps;
@@ -389,7 +389,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches an authored trigger entry; absent event bindings perform no work.</summary>
     public GraphDispatchResult Enter(Guid triggerId, int? remainingBudget = null, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerEntries.TryGetValue(triggerId, out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps), game) : new(null, []);
     }
@@ -397,7 +397,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches a recorded trigger exit, with the same shared tick budget as entry.</summary>
     public GraphDispatchResult Exit(Guid triggerId, int? remainingBudget = null, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.TriggerExits.TryGetValue(triggerId, out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget ?? _maxSteps), game) : new(null, []);
     }
@@ -405,7 +405,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches a host-observed solid-contact or sensor transition with the same shared tick budget.</summary>
     public GraphDispatchResult ContactChanged(GraphContactPair pair, bool entered, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = entered ? _graph.ContactEntries : _graph.ContactExits;
         return entries.TryGetValue(GraphContactPair.Create(pair.First, pair.Second, pair.Sensor), out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
@@ -418,7 +418,7 @@ public sealed class GraphInstance
     /// <summary>Dispatch a solver-observed 3D begin/end transition, using the shared event budget.</summary>
     public GraphDispatchResult ContactChanged3D(GraphContactPair pair,bool entered,int remainingBudget,GraphGameSnapshot? game=null)
     {
-        if(remainingBudget is <0 or >GraphCompiler.MaxNodes)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if(remainingBudget is <0 or >GraphCompiler.MaxExecutionSteps)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries=entered?_graph.ContactEntries3D:_graph.ContactExits3D;
         return entries.TryGetValue(GraphContactPair.Create3D(pair.First,pair.Second,pair.Sensor),out int index)
             ?Dispatch(index,Math.Min(_maxSteps,remainingBudget),game):new(null,[]);
@@ -431,7 +431,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches a host-coalesced physical key transition at the simulation boundary.</summary>
     public GraphDispatchResult KeyChanged(string key, bool pressed, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         var entries = pressed ? _graph.KeyDownEntries : _graph.KeyUpEntries;
         return entries.TryGetValue(key, out var listeners) ? DispatchInputs(listeners,Math.Min(_maxSteps,remainingBudget),game) : new(null, []);
     }
@@ -439,7 +439,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches a genuine host-observed movement edge, sharing the current simulation budget.</summary>
     public GraphDispatchResult MovementChanged(bool moving, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return DispatchInputs(moving ? _graph.MovementStart : _graph.MovementStop,Math.Min(_maxSteps,remainingBudget),game);
     }
 
@@ -449,7 +449,7 @@ public sealed class GraphInstance
     /// <summary>Dispatch a host-observed completed one-shot clip under the shared fixed-tick budget.</summary>
     public GraphDispatchResult AnimationCompleted(Guid entity, Guid clip, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.AnimationCompletionEntries.TryGetValue((entity, clip), out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
@@ -460,7 +460,7 @@ public sealed class GraphInstance
     /// <summary>Dispatch a host-observed frame visit with the shared fixed-tick execution budget.</summary>
     public GraphDispatchResult AnimationMarker(Guid entity, Guid marker, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.AnimationMarkerEntries.TryGetValue((entity, marker), out int index)
             ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
@@ -474,7 +474,7 @@ public sealed class GraphInstance
     /// <summary>Dispatch a committed C# callback event with its payload inside the graph transaction.</summary>
     public GraphDispatchResult BehaviourEvent(Guid entity,string name,int value,int remainingBudget,GraphGameSnapshot? game=null)
     {
-        if(remainingBudget is <0 or >GraphCompiler.MaxNodes)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if(remainingBudget is <0 or >GraphCompiler.MaxExecutionSteps)throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return HasBehaviourEvent(entity,name)&&_graph.BehaviourEventEntries.TryGetValue((entity,name),out int index)?
             Dispatch(index,Math.Min(_maxSteps,remainingBudget),game,value):new(null,[]);
     }
@@ -482,7 +482,7 @@ public sealed class GraphInstance
     /// <summary>Dispatches a single user activation, with the shared execution budget.</summary>
     public GraphDispatchResult ClickUi(Guid id, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         return _graph.UiClickEntries.TryGetValue(id, out int index) ? Dispatch(index, Math.Min(_maxSteps, remainingBudget), game) : new(null, []);
     }
 
@@ -529,7 +529,7 @@ public sealed class GraphInstance
     /// <summary>Runs a due timer at most once in its current tick, using the same execution budget as other events.</summary>
     public GraphDispatchResult FireTimer(Guid timerNode, int remainingBudget, GraphGameSnapshot? game = null)
     {
-        if (remainingBudget is < 0 or > GraphCompiler.MaxNodes) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
+        if (remainingBudget is < 0 or > GraphCompiler.MaxExecutionSteps) throw new ArgumentOutOfRangeException(nameof(remainingBudget));
         if (_dueTimers is null || !_dueTimers.Remove(timerNode, out int instruction)) return new(null, []);
         return Dispatch(instruction, Math.Min(_maxSteps, remainingBudget), game);
     }
@@ -555,7 +555,7 @@ public sealed class GraphInstance
         .Select(item => new GraphTraceNode(item.Key, item.Value)).ToArray();
 
     /// <summary>Describes only known graph-local trace IDs, preserving the execution order.</summary>
-    public GraphTraceNode[] DescribeTrace(IReadOnlyList<Guid> trace) => trace.Take(GraphCompiler.MaxNodes)
+    public GraphTraceNode[] DescribeTrace(IReadOnlyList<Guid> trace) => trace.Take(GraphCompiler.MaxExecutionSteps)
         .Where(id => _graph.NodeTypes.ContainsKey(id)).Select(id => new GraphTraceNode(id, _graph.NodeTypes[id])).ToArray();
 
     /// <summary>Only operations with a true destination variable, never arbitrary instruction slots.</summary>
