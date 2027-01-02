@@ -159,14 +159,16 @@ public partial class MainWindow
                         !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
                     await OpenObjectDialogueAsync(scene,entity,true);
                 };
-                dialogue.Items.Add(edit);
+                // There is one existing linked dialogue: expose its existing edit command directly.
+                // New dialogue creation still needs a choice of two genuinely different start modes.
+                items.Add(edit);
             }
             else
             {
                 StartDialogue("InspectorDialogueClick","ObjectDialogueClick",true);
                 StartDialogue("InspectorDialogueEnter","ObjectDialogueEnter",false);
+                items.Add(dialogue);
             }
-            items.Add(dialogue);
             var shop=new MenuItem{Name="InspectorLogicShop",Header=ProjectItems.L("Настроить торговца…","Set up shop…")};
             shop.Click+=async(_,_)=>{
                 if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||

@@ -249,10 +249,19 @@ public partial class MainWindow
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static void ClickButton(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
-        var target=scene.Entities.Single(e=>e.Id==npc.Id);
-        var menu=InspectorLogicChoices(scene,target).Single(m=>m.Name=="InspectorLogicDialogue");
+        async Task<ContextMenu> OpenDialogueLogicMenu()
+        {
+            ClickButton(InspectorLogicAdd);
+            await Until(()=>InspectorLogicAdd.ContextMenu is {IsOpen:true},"Selected NPC logic menu did not open.");
+            return InspectorLogicAdd.ContextMenu!;
+        }
+        var creationMenu=await OpenDialogueLogicMenu();
+        var menu=creationMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorLogicDialogue");
+        if(menu.Items.OfType<MenuItem>().Select(m=>m.Name).ToHashSet().SetEquals(new[]{"InspectorDialogueClick","InspectorDialogueEnter"})==false||
+            creationMenu.Items.OfType<MenuItem>().Any(m=>m.Name=="InspectorDialogueEdit"))
+            throw new Exception("New dialogue must retain its two explicit start choices.");
         var start=menu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueClick");
-        start.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        creationMenu.Close();start.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Object dialogue entry did not open the board.");
         var board=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
         ClickButton(Pick<Button>(board,"DialogueLibraryOpen"));
@@ -312,10 +321,11 @@ public partial class MainWindow
         if(_selectedEntityId!=npc.Id||_currentScene?.SceneId!=reopened.SceneId)
             throw new Exception("Stopping F5 lost the authored NPC or scene.");
         var existingScene=_currentScene!;var existingSource=await ProjectService.ReadSceneGraphSourceAsync(project,existingScene)??throw new Exception("Saved dialogue source missing.");
-        var existingTarget=existingScene.Entities.Single(e=>e.Id==npc.Id);
-        var editMenu=InspectorLogicChoices(existingScene,existingTarget).Single(m=>m.Name=="InspectorLogicDialogue");
+        var editMenu=await OpenDialogueLogicMenu();
+        if(editMenu.Items.OfType<MenuItem>().Any(m=>m.Name=="InspectorLogicDialogue"))
+            throw new Exception("Existing dialogue still requires opening a single-command submenu.");
         var editAction=editMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit");
-        editAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        editMenu.Close();editAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Existing dialogue board did not open.");
         var editBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
         if(Pick<TextBox>(editBoard,"DialogueLine0").Text!="Which route?")throw new Exception("Existing board did not load authored text.");
@@ -334,9 +344,9 @@ public partial class MainWindow
             !finalSource!.Document.Nodes.Select(n=>n.Id).SequenceEqual(existingSource.Document.Nodes.Select(n=>n.Id)))
             throw new Exception("Edited dialogue was not restored with original identities.");
         if(_selectedEntityId!=npc.Id)throw new Exception("Saving the edited dialogue lost its authoring context.");
-        var actualTarget=_currentScene!.Entities.Single(e=>e.Id==npc.Id);
-        var reopenMenu=InspectorLogicChoices(_currentScene,actualTarget).Single(m=>m.Name=="InspectorLogicDialogue");
-        reopenMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var reopenMenu=await OpenDialogueLogicMenu();
+        var reopenAction=reopenMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit");
+        reopenMenu.Close();reopenAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Returning to the saved dialogue did not reopen its board.");
         var restoredBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
         if(Pick<TextBox>(restoredBoard,"DialogueLine0").Text!="Changed in editor")throw new Exception("Reopened dialogue board did not restore the edited text.");
