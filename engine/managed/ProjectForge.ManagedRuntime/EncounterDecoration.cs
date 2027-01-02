@@ -3,7 +3,7 @@ using ProjectForge.GameSdk;
 namespace ProjectForge.ManagedRuntime;
 
 /// <summary>Non-physical NPC demonstration-independent movement: patrol, approach, return, pause.
-/// Uses live UUID transforms and optionally routes through solid TileMap cells. It does not resolve other colliders or perform combat.</summary>
+/// Uses live UUID transforms and optionally routes around solid TileMap cells and conservative static collider bounds. It is not a physical body.</summary>
 public sealed class EncounterDecoration:GameBehaviour
 {
     private readonly EntityId _target;
@@ -164,11 +164,11 @@ public sealed class EncounterDecoration:GameBehaviour
                 Math.Max(start.Y,goal.Y)-top+NavigationPadding+1,start,goal);
             if(query.IsValid)
             {
-                bool empty=World.TryFindTilePath2D(query,Span<TileNavigationCell>.Empty,out var info);
+                bool empty=World.TryFindStaticPath2D(query,Span<TileNavigationCell>.Empty,out var info);
                 if(!empty&&info.Status==TileNavigationStatus.Found&&info.CellSize==_navigationCellSize&&info.RequiredCount is >=1 and <=TileNavigationQuery2D.MaxCells)
                 {
                     var path=new TileNavigationCell[info.RequiredCount];
-                    if(World.TryFindTilePath2D(query,path,out info)&&info.CellSize==_navigationCellSize)
+                    if(World.TryFindStaticPath2D(query,path,out info)&&info.CellSize==_navigationCellSize)
                         TileRouteCursor2D.TryCreate(path,info,out _navigation);
                 }
             }

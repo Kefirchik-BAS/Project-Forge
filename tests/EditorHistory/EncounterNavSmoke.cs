@@ -55,6 +55,28 @@ public partial class MainWindow
             for(int i=0;i<480&&!returned;i++){Tick();var p=Pose(npc.Id);returned=world.SessionState.Read("Npc.State")==0&&Math.Abs(p.PositionX+64)<.01&&Math.Abs(p.PositionY)<.01;}
             if(!returned||world.DrainBehaviourDiagnostics().Length!=0)throw new Exception("NPC did not return to exact origin after leaving leash.");
         }
+        // The same opt-in works without a TileMap using the actual static sprite's collider.
+        ForgeSceneEntity Wall(double height)=>SceneBox2D.Write(ForgeSceneSprite2D.Write(ForgeSceneTransform2D.Write(
+            new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Static sprite wall",Enabled=true},
+            new ForgeTransform2D(0,0,0,1,1)),tile),new SceneBox2D(12,height));
+        foreach(bool sealedWall in new[]{false,true})
+        {
+            var wall=Wall(sealedWall?1000:80);
+            using var world=EngineRuntimeService.StartScene(directory,[player,npc,wall],player,180,"WASD",tileMap:SceneTileMap.Empty);
+            world.SetPaused(true);bool detoured=false;
+            for(int i=0;i<240;i++)
+            {
+                world.Step();var pose=world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Transform;
+                if(Math.Abs(pose.PositionX)<=6&&Math.Abs(pose.PositionY)<=(sealedWall?500:40))
+                    throw new Exception("NPC crossed static wall.");
+                detoured|=Math.Abs(pose.PositionY)>40;
+            }
+            var end=world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Transform;
+            if(sealedWall?(end.PositionX!=-64||end.PositionY!=0):
+                (!detoured||Math.Sqrt(Math.Pow(end.PositionX-64,2)+Math.Pow(end.PositionY,2))>16.01))
+                throw new Exception("Static wall path did not detour or wait.");
+            if(world.DrainBehaviourDiagnostics().Length!=0)throw new Exception("Static navigation fault.");
+        }
         // A wall that spans the bounded search never permits direct fallback.
         var sealedMap=new SceneTileMap(32,Enumerable.Range(-20,41).Select(y=>new TileCell(0,y,tile,true,2)));
         using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,180,"WASD",tileMap:sealedMap))

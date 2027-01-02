@@ -79,13 +79,13 @@ internal sealed class DialogueBoardWindow : Window
         _apply=apply;_project=project;_objectInteraction=objectInteraction;
         _sharedKeys=(sharedKeys??Array.Empty<string>()).Where(GraphSessionState.IsValidKey).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         if(source!=null)_plan=ProjectDialogueLibrary.Copy(source);
-        Title=EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
+        Name="DialogueBoardWindow";Title=_objectInteraction&&_apply is null?EditorLocalization.Get("ProjectDialogueTitle"):EditorLocalization.Get("DialogueBoard");Width=1240;Height=740;MinWidth=740;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var grid=new Grid{RowDefinitions=new("Auto,*,Auto"),Margin=new Thickness(10),RowSpacing=8};
         _scroll.Content=_board;Grid.SetRow(_scroll,1);Grid.SetRow(_status,2);
         grid.Children.Add(_bar);
         grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
-        _status.Text=_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
+        _status.Text=_objectInteraction&&_apply is null?L("Создайте реплики и ответы, затем сохраните диалог в проект. Его можно открыть из редактора любого персонажа. Сцена и граф не изменятся.","Create lines and replies, then save the dialogue to the project. Open it later from any character editor. The scene and graph stay unchanged."):_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
             "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
         RenderBoard();
     }
@@ -154,7 +154,7 @@ internal sealed class DialogueBoardWindow : Window
             }));
             body.Children.Add(header);
             var line=Field(p.Line,L("Реплика","Line"),352,300,s=>p.Line=s);
-            line.AcceptsReturn=true;line.TextWrapping=TextWrapping.Wrap;line.Height=76;body.Children.Add(line);
+            line.Name="DialogueLine"+index;line.AcceptsReturn=true;line.TextWrapping=TextWrapping.Wrap;line.Height=76;body.Children.Add(line);
             foreach(var a in p.Answers)
             {
                 var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};

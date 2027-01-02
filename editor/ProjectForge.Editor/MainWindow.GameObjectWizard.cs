@@ -12,7 +12,7 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
-    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, OneWayPlatform, MovingPlatform, Pickup, Finish, Damage, Heal, Checkpoint, Defeat, Portal, Decoration, Dynamic, Trigger, Light, Particles, IndependentZone }
+    internal enum GameObjectRole { Player, Block, WallHorizontal, WallVertical, OneWayPlatform, MovingPlatform, Pickup, Finish, Damage, Heal, Checkpoint, Defeat, Portal, Decoration, Dynamic, Trigger, Light, Particles, IndependentZone, Npc }
     private sealed record GameObjectChoice(GameObjectRole Role,string Caption,PrototypeShape Shape,Size Dimensions,
         string Description,PrototypeObstaclePreset? Obstacle=null,PrototypeGoalPreset? Goal=null,
         PrototypeSpriteGalleryWindow.PlacementKind? Gallery=null)
@@ -21,7 +21,7 @@ public partial class MainWindow
     }
     private sealed record GameObjectArt(string? Path,string Caption,SpriteLibraryImporter.ReviewedSprite? Import=null) { public override string ToString()=>Caption; }
     private sealed record GameObjectPlan(GameObjectChoice Choice,string Name,ForgeTransform2D Pose,Size World,GamePlayerSetup? Player,
-        GamePlatformSetup? Platform,GameTriggerSetup? Trigger,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import,bool ConfigureMechanic=false);
+        GamePlatformSetup? Platform,GameTriggerSetup? Trigger,string? Asset,string? Digest,SpriteLibraryImporter.ReviewedSprite? Import,bool ConfigureMechanic=false,SceneDecorBehaviour? Npc=null);
 
     /// <summary>Actual runtime movement, camera and physical key settings for a newly authored player.</summary>
     private sealed record GamePlayerSetup(bool Platformer,double Speed,double Jump,double Zoom,string Keys)
@@ -162,6 +162,7 @@ public partial class MainWindow
             Zone(GameObjectRole.Checkpoint,PrototypeShape.Ring,new Size(64,64));
             Zone(GameObjectRole.Defeat,PrototypeShape.Square,new Size(64,64));
             Zone(GameObjectRole.Portal,PrototypeShape.Ring,new Size(64,64));
+            options.Add(new(GameObjectRole.Npc,T("GameObjectNpc"),PrototypeShape.Circle,basis,T("GameObjectNpcHelp"),Gallery:PrototypeSpriteGalleryWindow.PlacementKind.Decoration));
         }
         void Gallery(GameObjectRole role,PrototypeShape shape,PrototypeSpriteGalleryWindow.PlacementKind kind,string description)=>
             options.Add(new(role,T("PrototypePlacement"+kind),shape,basis,T(description),Gallery:kind));
@@ -233,6 +234,15 @@ public partial class MainWindow
             Field(T("GameObjectKeysLabel"),keys),jumpField,controlPreview}};
         var platformFields=new StackPanel{Spacing=5,Children={Pair(Field(T("GameObjectTravelXLabel"),deltaX),Field(T("GameObjectTravelYLabel"),deltaY)),
             Field(T("GameObjectTravelSecondsLabel"),seconds),new TextBlock{Text=T("GameObjectRouteExplanation"),TextWrapping=TextWrapping.Wrap,FontSize=12}}};
+        // Reuse the same authored encounter component as the inspector, not a second NPC implementation.
+        TextBox NpcNumber(string id,string value)=>new(){Name=id,Text=value,MaxLength=16};
+        var npcPatrol=NpcNumber("GameObjectNpcPatrol","60");var npcDistance=NpcNumber("GameObjectNpcDistance","120");
+        var npcApproach=NpcNumber("GameObjectNpcApproach","100");var npcRadius=NpcNumber("GameObjectNpcRadius","180");
+        var npcStop=NpcNumber("GameObjectNpcStop","24");
+        var npcNavigation=new CheckBox{Name="GameObjectNpcNavigation",Content=new TextBlock{Text=T("DecorEncounterNavigation"),TextWrapping=TextWrapping.Wrap},IsChecked=true};
+        ToolTip.SetTip(npcNavigation,T("DecorEncounterNavigationHint"));
+        var npcFields=new StackPanel{Spacing=5,Children={Pair(Field(T("GameObjectNpcPatrol"),npcPatrol),Field(T("PresetPatrolDistance"),npcDistance)),
+            Pair(Field(T("DecorEncounterApproach"),npcApproach),Field(T("GameObjectNpcRadius"),npcRadius)),Field(T("DecorEncounterStop"),npcStop),npcNavigation}};
         var preserveHealth=new CheckBox{Name="GameObjectCheckpointHealth",Content=new TextBlock{Text=T("CheckpointPreserveHealth"),TextWrapping=TextWrapping.Wrap}};
         ToolTip.SetTip(preserveHealth,T("CheckpointPreserveHealthHelp"));
         var amountField=Field(T("GameObjectTriggerAmountLabel"),amount);
@@ -260,7 +270,7 @@ public partial class MainWindow
             var spriteBasis=SpritePreviewGeometry.BaseSize(bitmap.PixelSize);
             var pose=new ForgeTransform2D(px,py,0,w/spriteBasis.Width,h/spriteBasis.Height);
             if(!InspectorTransformRules.IsValid(pose))return null;
-            GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;GameTriggerSetup? triggerSetup=null;
+            GamePlayerSetup? playerSetup=null;GamePlatformSetup? platformSetup=null;GameTriggerSetup? triggerSetup=null;SceneDecorBehaviour? npcSetup=null;
             if(choice.Role==GameObjectRole.Player)
             {
                 if(!CanAuthorGamePlayer(scene)||movement.SelectedIndex is not (0 or 1)||!Number(speed,out var value)||
@@ -289,11 +299,18 @@ public partial class MainWindow
                     !destinations.Contains(target)||target.Id==scene.SceneId)return null;
                 triggerSetup=new(7,25,target);
             }
+            if(choice.Role==GameObjectRole.Npc)
+            {
+                if(!CanCreatePrototypeGoal(scene)||!Number(npcPatrol,out var patrol)||!Number(npcDistance,out var distance)||
+                    !Number(npcApproach,out var approach)||!Number(npcRadius,out var radius)||!Number(npcStop,out var stop))return null;
+                npcSetup=new SceneDecorBehaviour("encounter",patrol,distance,ApproachSpeed:approach,DetectionRadius:radius,StopDistance:stop,NavigateTiles:npcNavigation.IsChecked==true);
+                if(!npcSetup.Value.IsValid)return null;
+            }
             if(triggerSetup is not null&&(!triggerSetup.IsValid||!CanCreatePrototypeGoal(scene)))return null;
             if(platformSetup is {IsValid:false}||platformSetup is {OneWay:false} path&&
                 !InspectorTransformRules.IsValid(pose with{PositionX=px+path.DeltaX,PositionY=py+path.DeltaY})||
                 choice.Goal.HasValue&&!CanCreatePrototypeGoal(scene))return null;
-            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSetup,platformSetup,triggerSetup,selectedArt.Path,artDigest,selectedArt.Import);
+            return new(choice,name.Text.Trim(),pose,new Size(w,h),playerSetup,platformSetup,triggerSetup,selectedArt.Path,artDigest,selectedArt.Import,Npc:npcSetup);
         }
         void Review()
         {
@@ -364,6 +381,7 @@ public partial class MainWindow
             playerFields.IsVisible=c.Role==GameObjectRole.Player;
             platformFields.IsVisible=c.Role==GameObjectRole.MovingPlatform;
             preserveHealth.IsVisible=c.Role==GameObjectRole.Checkpoint;
+            npcFields.IsVisible=c.Role==GameObjectRole.Npc;
             amountField.IsVisible=c.Role is GameObjectRole.Damage or GameObjectRole.Heal;
             portalFields.IsVisible=c.Role==GameObjectRole.Portal;
             bool independent=c.Role==GameObjectRole.IndependentZone;
@@ -453,7 +471,8 @@ public partial class MainWindow
         movement.SelectionChanged+=(_,_)=>Review();
         destination.SelectionChanged+=(_,_)=>Review();
         preserveHealth.IsCheckedChanged+=(_,_)=>Review();
-        foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds,amount})
+        npcNavigation.IsCheckedChanged+=(_,_)=>Review();
+        foreach(var field in new[]{name,x,y,width,height,speed,keys,jump,cameraZoom,deltaX,deltaY,seconds,amount,npcPatrol,npcDistance,npcApproach,npcRadius,npcStop})
             field.TextChanged+=(_,_)=>Review();
         apply.Click+=(_,_)=>{if(Read() is {} plan)dialog.Close(plan);else Review();};
         configure.Click+=(_,_)=>{if(Read() is {Choice.Role:GameObjectRole.Trigger or GameObjectRole.IndependentZone} plan)dialog.Close(plan with{ConfigureMechanic=true});else Review();};
@@ -461,7 +480,7 @@ public partial class MainWindow
         var artRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6,Children={art}};
         Grid.SetColumn(openArt,1);artRow.Children.Add(openArt);
         artField=Field(T("GameObjectArt"),new StackPanel{Spacing=3,Children={artSearch,artRow,importNote}});
-        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,amountField,preserveHealth,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
+        var fields=new StackPanel{Spacing=8,Children={description,playerFields,platformFields,npcFields,amountField,preserveHealth,portalFields,new Border{Background=Brush.Parse("#151C25"),Height=130,
             Child=new Grid{Children={image,zonePreview}}},artField,Field(T("GameObjectName"),name),
             Pair(Field("X",x),Field("Y",y)),Pair(Field(T("GameObjectWidth"),width),Field(T("GameObjectHeight"),height)),
             exact,guidance}};
@@ -509,7 +528,7 @@ public partial class MainWindow
             }
             CreatePrototypeShape(c.Shape,project,scene,plan.Pose,firstPlayer:c.Role==GameObjectRole.Player,obstacle:c.Obstacle,goal:c.Goal,
                 galleryKind:c.Gallery,authoringPlayer:c.Role==GameObjectRole.Player,nameOverride:plan.Name,worldOverride:plan.World,
-                existingAsset:asset,existingDigest:plan.Digest,playerSetup:plan.Player,platformSetup:plan.Platform,triggerSetup:plan.Trigger);
+                existingAsset:asset,existingDigest:plan.Digest,playerSetup:plan.Player,platformSetup:plan.Platform,triggerSetup:plan.Trigger,npcSetup:plan.Npc);
             // Only a successful creation and the explicitly requested next step can open a mechanics editor.
             if(plan.ConfigureMechanic&&ReferenceEquals(project,_currentProject)&&_currentScene is {} created&&
                 !ReferenceEquals(scene,created)&&created.Entities.Length==scene.Entities.Length+1&&_selectedEntityId is Guid id&&

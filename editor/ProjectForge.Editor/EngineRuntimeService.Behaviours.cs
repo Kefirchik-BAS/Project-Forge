@@ -65,7 +65,7 @@ internal sealed partial class EngineRuntimeService
     /// This slice has no runtime entity creation/reuse; generation 1 belongs to this unique world only.
     /// Future structural operations must introduce generation changes before reusing UUIDs.
     /// </summary>
-    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter, IWorldSessionIntHost, IWorldGraphIntEventHost
+    private sealed class SceneEntityLifetime(EngineRuntimeService owner) : IEntityLifetime, IEntityResolver, IEntityCatalog, IEntityComponentReader, IEntityComponentWriter, IWorldMovementReader, IWorldTileNavigationReader, IWorldStaticNavigationReader, IEntitySolidContactReader, IEntitySensorOverlapReader, IWorldRaycastReader, ISceneRaycast3DReader, ISceneGroundProbe3DReader, ISceneSphereOverlap3DReader, ISceneLastStepContacts3DReader, ISceneContacts3DReader, ISceneSensorContacts3DReader, ISceneDistanceJoint3DHost, IScenePhysics3DReader, IScenePhysics3DWriter, IWorldAreaReader, IWorldDistanceJointReader, IWorldDistanceJointWriter, IWorldPhysicsBodyWriter, IWorldSessionIntHost, IWorldGraphIntEventHost
     {
         public Guid WorldId { get; } = Guid.NewGuid();
 
@@ -141,6 +141,16 @@ internal sealed partial class EngineRuntimeService
         {
             cells=[];info=default;
             return !owner._disposed&&owner._world!=0&&SceneTileNavigation.TryFind(owner.TileMap,in query,out cells,out info);
+        }
+
+        /// <summary>Static authored collider parts only. A destroyed obstacle disappears with its live _boxes entry;
+        /// controller, moving/dynamic/platform and trigger shapes are not treated as stationary walls.</summary>
+        public bool TryReadStaticPath2D(in TileNavigationQuery2D query,out TileNavigationCell[] cells,out TileNavigationInfo info)
+        {
+            cells=[];info=default;
+            return !owner._disposed&&owner._world!=0&&SceneTileNavigation.TryFind(owner.TileMap,in query,out cells,out info,
+                owner._boxes.Where(p=>p.Key!=owner._controlledId&&p.Value.Shape is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false})
+                    .SelectMany(p=>p.Value.Parts));
         }
 
         /// <summary>Reads the current native solver contact snapshot, resolving only handles in this scene.</summary>

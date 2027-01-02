@@ -33,6 +33,12 @@ public interface IWorld
     bool TryFindTilePath2D(in TileNavigationQuery2D query, Span<TileNavigationCell> destination, out TileNavigationInfo info)
     { info=default; return false; }
 
+    /// <summary>Find a point route with both solid TileMap cells and conservative static object collider
+    /// bounds blocked. Dynamic bodies, moving/one-way platforms, and the controlled player are excluded.
+    /// No route is written if the host does not support this query.</summary>
+    bool TryFindStaticPath2D(in TileNavigationQuery2D query,Span<TileNavigationCell> destination,out TileNavigationInfo info)
+    {info=default;return false;}
+
     /// <summary>
     /// Casts a finite world-space segment against the owning native 2D solver (including paused worlds).
     /// True means the query completed; inspect HasHit to distinguish hit and miss.
