@@ -15,7 +15,7 @@ internal sealed partial class HudEditorWindow : Window
 {
     private HudDocument _draft;
     private readonly ListBox _list = new() { Name = "HudElementList" };
-    private sealed record StudioHudRow(Guid Id,string Glyph,string Color,string Label,string Tip,string Type);
+    private sealed record StudioHudRow(Guid Id,string Glyph,string Color,string Label,string Tip,string Type,string? Screen);
     private Dictionary<string,StudioHudRow> _studioHudRows = new(StringComparer.Ordinal);
     private readonly TextBox _text = new() { MaxLength = 300, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 65 };
     private readonly ComboBox _anchor = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -27,6 +27,7 @@ internal sealed partial class HudEditorWindow : Window
     private readonly TextBox _sessionKey = new() { Name="HudSessionKeyInput", MaxLength = GraphSessionState.MaxKeyLength };
     private readonly SessionKeyPicker _sessionSuggestions;
     private readonly GraphDocument? _sessionGraph;
+    private readonly Func<string,int> _initialSessionValue;
     private readonly ForgeSceneEntity[] _sessionEntities;
     private readonly TextBox _background = new() { MaxLength = 7 };
     private readonly ComboBox _asset = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -53,14 +54,17 @@ internal sealed partial class HudEditorWindow : Window
     private readonly HudPreviewCanvas _preview = new();
     private readonly Button _remove, _apply, _duplicate;
     private bool _refreshing;
+    private int _loadedSelection = -1;
+    private HudDocument? _gestureBefore;
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
-        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false,string? screenGroup=null)
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false,string? screenGroup=null,Func<string,int>? initialSessionValue=null)
     {
         _screenGroup=screenGroup;
         HudLayout.Validate(document);
         _reuseContext = reuseContext;
+        _initialSessionValue = initialSessionValue ?? (key => _reuseContext?.Project.SessionDefaults?.FirstOrDefault(d=>d.Key==key)?.Value??0);
         _sessionGraph=sessionGraph;_sessionEntities=sessionEntities??[];
         _sessionSuggestions=new SessionKeyPicker("HudSessionKeySuggestions",_sessionKey);
         _projectDirectory=projectDirectory;
@@ -108,7 +112,7 @@ internal sealed partial class HudEditorWindow : Window
             if (binding?.Source != HudValueSource.SessionInt && !choices.Any(choice => choice.Binding == binding)) choices.Add(new(binding, T("HudBindingMissing"), null));
         _bindings = choices.ToArray();
         _binding.ItemsSource = _bindings;
-        _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? (_reuseContext?.Project.SessionDefaults?.FirstOrDefault(d=>d.Key==binding.SessionKey)?.Value??0) : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
+        _preview.ReadValue = binding => binding.Source == HudValueSource.SessionInt ? (binding.SessionKey is {} key?_initialSessionValue(key):0) : _bindings.FirstOrDefault(choice => choice.Binding == binding)?.Sample;
         Title = T("HudEditor");
         Width = 1120; Height = 740; MinWidth = 780; MinHeight = 490;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -143,6 +147,8 @@ internal sealed partial class HudEditorWindow : Window
             row.Children.Add(glyph);
             var label=new StackPanel {Spacing=2};
             label.Children.Add(new TextBlock {Text=entry.Label,TextTrimming=TextTrimming.CharacterEllipsis});
+            if(entry.Screen is { Length: >0 } group)
+                label.Children.Add(new TextBlock{Text=group,FontSize=11,Opacity=.75,TextTrimming=TextTrimming.CharacterEllipsis});
             if(parts.Length==2)
                 label.Children.Add(new TextBlock {Text="#"+parts[1][..8],FontSize=11,Foreground=Brush.Parse("#FFC070")});
             Grid.SetColumn(label,1);row.Children.Add(label);
@@ -163,7 +169,9 @@ internal sealed partial class HudEditorWindow : Window
                 var item=elements[i];
                 if(!item.Text.Contains(query,StringComparison.OrdinalIgnoreCase)&&
                    !item.Id.ToString("D").Contains(query,StringComparison.OrdinalIgnoreCase)&&
-                   !item.Id.ToString("N").Contains(query,StringComparison.OrdinalIgnoreCase))continue;
+                   !item.Id.ToString("N").Contains(query,StringComparison.OrdinalIgnoreCase)&&
+                   item.Screen?.Contains(query,StringComparison.OrdinalIgnoreCase)!=true&&
+                   item.ShowKey?.Contains(query,StringComparison.OrdinalIgnoreCase)!=true)continue;
                 _list.SelectedIndex=i;_list.ScrollIntoView(i);
                 return;
             }
@@ -280,15 +288,17 @@ internal sealed partial class HudEditorWindow : Window
         };
         _manipulation.ChangeGroup = changes =>
         {
-            _draft = WithItems(Items.Select(old => changes.GetValueOrDefault(old.Id, old)));
-            _preview.SetAuthoringTranslation(_draft); LoadSelection();
+            ChangeHudPlacement(Items.Select(old => changes.GetValueOrDefault(old.Id, old)));
         };
         _manipulation.Change = item =>
         {
-            _draft = WithItems(Items.Select(old => old.Id == item.Id ? item : old));
-            _preview.SetAuthoringTranslation(_draft); LoadSelection();
+            ChangeHudPlacement(Items.Select(old => old.Id == item.Id ? item : old));
         };
-        _manipulation.SelectionChanged = () => { RefreshGroupLayoutTools(); RefreshHudAspectAvailability(); };
+        _manipulation.SelectionChanged = () =>
+        {
+            if (!_manipulation.GestureActive) _gestureBefore = null;
+            RefreshGroupLayoutTools(); RefreshHudAspectAvailability();
+        };
         _manipulation.SizeChanged += (_, _) => { _manipulation.InvalidateVisual(); RefreshGroupLayoutTools(); };
         var footer = new StackPanel { Spacing = 5 };
         footer.Children.Add(_status);
@@ -304,7 +314,7 @@ internal sealed partial class HudEditorWindow : Window
         footer.Children.Add(actions);
         Grid.SetRow(footer, 2); Grid.SetColumnSpan(footer, 5); grid.Children.Add(footer);
         Content = grid;
-        _list.SelectionChanged += (_, _) => { if (!_refreshing) LoadSelection(); };
+        _list.SelectionChanged += (_, _) => AcceptHudSelection();
         int initialIndex = initialSelection.HasValue ? Array.FindIndex(Items, item => item.Id == initialSelection.Value) : 0;
         Refresh(initialIndex);
     }
@@ -388,7 +398,7 @@ internal sealed partial class HudEditorWindow : Window
             string type=T(role.TypeKey);
             string title=element is HudButton or HudImage or HudMeter?captions[i][2..]:captions[i];
             _studioHudRows.Add(keys[i],new(element.Id,role.Glyph,role.Color,title,
-                type+" · "+element.Text+"\n"+element.Id.ToString("D"),type));
+                type+" · "+element.Text+"\n"+HudVisibilityCaption(element)+"\n"+element.Id.ToString("D"),type,element.Screen));
         }
         _list.ItemsSource=keys;
         _list.SelectedIndex = Items.Length == 0 ? -1 : Math.Clamp(index, 0, Items.Length - 1);
@@ -402,6 +412,7 @@ internal sealed partial class HudEditorWindow : Window
     private void LoadSelection()
     {
         int index = _list.SelectedIndex;
+        _loadedSelection = index;
         bool selected = index >= 0 && index < Items.Length;
         RefreshHudStudioProperties(selected ? Items[index] : null);
         RefreshFocusFields(selected?Items[index]:null);
@@ -472,22 +483,70 @@ internal sealed partial class HudEditorWindow : Window
         else _sessionSuggestions.IsEnabled=false;
     }
 
+    /// <summary>Commit the previous inspector before navigating; an invalid edit stays selected for correction.</summary>
+    private void AcceptHudSelection()
+    {
+        if (_refreshing) return;
+        int target = _list.SelectedIndex;
+        if (_loadedSelection >= 0 && _loadedSelection < Items.Length && target != _loadedSelection)
+        {
+            var before = _draft;
+            if (!CommitHudForm(_loadedSelection))
+            {
+                _refreshing = true;
+                try { _list.SelectedIndex = _loadedSelection; }
+                finally { _refreshing = false; }
+                return;
+            }
+            if (!ReferenceEquals(before, _draft))
+            {
+                Refresh(target);
+                return;
+            }
+        }
+        LoadSelection();
+        _manipulation.InvalidateVisual();
+    }
+
+    /// <summary>One pointer gesture is one reversible draft edit, regardless of pointer event count.</summary>
+    private void ChangeHudPlacement(IEnumerable<HudText> items)
+    {
+        var changed = items.ToArray();
+        if (Items.SequenceEqual(changed)) return;
+        var candidate = WithItems(changed);
+        if (_manipulation.GestureActive)
+        {
+            _gestureBefore ??= _draft;
+            _layoutBefore = _gestureBefore;
+        }
+        else _layoutBefore = _draft;
+        _layoutAfter = candidate;
+        _draft = candidate;
+        _preview.SetAuthoringTranslation(_draft);
+        LoadSelection();
+    }
+
     /// <summary>Validates an entire edit before replacing the selected element or its preview.</summary>
     private bool Apply()
     {
         int index = _list.SelectedIndex;
         if (index < 0) return true;
-        if(!TryReadSelection(index,out var candidate,out var elements))return false;
-        // Preserve the exact draft when the property form has no edits; the last layout can still be undone.
-        if(!Items.SequenceEqual(elements))
+        if (!CommitHudForm(index)) return false;
+        Refresh(index);
+        return true;
+    }
+
+    private bool CommitHudForm(int index)
+    {
+        if (!TryReadSelection(index, out var candidate, out var elements)) return false;
+        // Exact no-op preserves both undo and redo snapshots. Edits remain in the HUD draft until Save.
+        if (!Items.SequenceEqual(elements))
         {
-            var old=Items[index];
-            if(old.FocusPolicy!=elements[index].FocusPolicy||old.Screen!=elements[index].Screen)
-            { _layoutBefore=_draft;_layoutAfter=candidate; }
-            _draft=candidate;
+            _layoutBefore = _draft;
+            _layoutAfter = candidate;
+            _draft = candidate;
         }
         _status.Text = "";
-        Refresh(index);
         return true;
     }
 

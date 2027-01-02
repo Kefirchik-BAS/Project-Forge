@@ -56,6 +56,11 @@ public partial class MainWindow
             var destinationLine=PreviewControl<TextBox>(board,"DialogueLine1");
             if(destination.SelectedIndex!=2||destination.SelectedItem?.ToString()?.Contains("Спасибо")!=true)
                 throw new Exception("Dialogue destination lacks actual authored text.");
+            // The chosen destination occupies its own readable row, not the old narrow combo beside the reply.
+            var targetLabel=destination.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t=>t.Text?.Contains("Спасибо")==true);
+            if(destination.Bounds.Width<220||targetLabel is null||targetLabel.Bounds.Width<1||
+                !targetLabel.IsEffectivelyVisible)
+                throw new Exception("Dialogue destination text is clipped by the reply layout.");
             destinationLine.Text="Новая реплика";
             if(destination.SelectedIndex!=2||destination.SelectedItem?.ToString()?.Contains("Новая реплика")!=true||
                 !ReferenceEquals(destination,PreviewControl<ComboBox>(board,"DialogueReplyDestination0_0")))

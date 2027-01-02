@@ -16,10 +16,13 @@ internal sealed partial class HudEditorWindow
         var dialog=new Window{Name="HudScreenManager",Title=T("HudScreens"),Width=620,Height=550,MinWidth=480,MinHeight=420,
             WindowStartupLocation=WindowStartupLocation.CenterOwner};
         var names=Items.Select(x=>x.Screen).OfType<string>().Distinct().ToArray();
-        var list=new ListBox{ItemsSource=names,Height=120};
+        var list=new ListBox{Name="HudScreenList",ItemsSource=names,Height=120};
         var name=new TextBox{PlaceholderText=L("Имя экрана","Screen name"),MaxLength=60};
         var key=new TextBox{Name="HudScreenKey",PlaceholderText=L("Ключ сессии, пусто — всегда","Session key, blank for always"),MaxLength=48};
-        var value=new TextBox{Text="1",Width=96};
+        var value=new TextBox{Name="HudScreenValue",Text="1",Width=96};
+        bool loadingCondition=false, conditionEdited=false;
+        key.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty&&!loadingCondition)conditionEdited=true;};
+        value.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty&&!loadingCondition)conditionEdited=true;};
         var mode=new ComboBox{Name="HudScreenTemplate",HorizontalAlignment=HorizontalAlignment.Stretch,ItemsSource=new[]{L("Пустой","Empty"),L("Главное меню","Main menu"),L("Инвентарь","Inventory"),L("Игровой HUD","In-game HUD")},SelectedIndex=0};
         var focusBatch=new ComboBox{Name="HudScreenFocusPolicy",ItemsSource=FocusPolicyLabels(),SelectedIndex=-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         var applyFocusBatch=new Button{Name="HudScreenFocusApply",Content=L("Применить режим ко всему экрану","Apply policy to whole screen"),IsEnabled=false};
@@ -32,7 +35,7 @@ internal sealed partial class HudEditorWindow
         }
         ToolTip.SetTip(mode,L("Выберите заготовку для нового экрана","Choose a template for a new screen"));
         ToolTip.SetTip(key,L("Например UI.Open. Измените ключ действием диалога или графа.","For example UI.Open. Change it with a dialogue or graph action."));
-        var note=new TextBlock{Text=L("Для показа из графа или диалога задайте ключ, например UI.Open, и нужное значение.","To show from a graph or dialogue, set a key such as UI.Open and a matching value."),TextWrapping=Avalonia.Media.TextWrapping.Wrap};
+        var note=new TextBlock{Name="HudScreenConditionSummary",Text=L("Для показа из графа или диалога задайте ключ, например UI.Open, и нужное значение.","To show from a graph or dialogue, set a key such as UI.Open and a matching value."),TextWrapping=Avalonia.Media.TextWrapping.Wrap};
         var panel=new StackPanel{Spacing=8,Margin=new Thickness(16)};
         panel.Children.Add(new TextBlock{Text=L("Экраны · выберите для правки или создайте новый","Screens · select to edit or create a new one")});
         panel.Children.Add(list);panel.Children.Add(mode);panel.Children.Add(name);
@@ -46,9 +49,20 @@ internal sealed partial class HudEditorWindow
         dialog.Content=new ScrollViewer{Content=panel};
         list.SelectionChanged+=(_,_)=>{
             if(list.SelectedItem is not string title)return;
-            var first=Items.First(x=>x.Screen==title);
-            name.Text=title;key.Text=first.ShowKey??"";value.Text=first.ShowValue.ToString();
-            note.Text=L("Пункты меню работают как кнопки HUD в графе логики.","Menu items use HUD button events in the graph.");
+            var members=Items.Where(x=>x.Screen==title).ToArray();
+            var rules=members.Select(x=>(x.ShowKey,x.ShowValue)).Distinct().ToArray();
+            name.Text=title;
+            loadingCondition=true;
+            try
+            {
+                key.Text=rules.Length==1?rules[0].ShowKey??"":"";
+                value.Text=rules.Length==1?rules[0].ShowValue.ToString(System.Globalization.CultureInfo.InvariantCulture):"";
+            }
+            finally{loadingCondition=false;conditionEdited=false;}
+            note.Text=rules.Length==1
+                ? $"{members.Length} · "+HudVisibilityCaption(members[0])
+                : L("У элементов разные условия показа. Оставьте поля пустыми, чтобы сохранить их; заполните условие только для явной замены всех.",
+                    "Members have different show conditions. Leave the fields blank to preserve them; enter a condition only to replace all explicitly.");
         };
         mode.SelectionChanged+=(_,_)=>{
             list.SelectedIndex=-1;name.Text=mode.SelectedIndex>0?mode.SelectedItem?.ToString():"";key.Text="";value.Text="1";
@@ -81,10 +95,12 @@ internal sealed partial class HudEditorWindow
             try
             {
                 string title=name.Text?.Trim()??"",condition=key.Text?.Trim()??"";
-                if(title.Length==0||names.Any(n=>n==title&&n!=list.SelectedItem as string)||
-                    condition.Length>0&&!GraphSessionState.IsValidKey(condition)||!int.TryParse(value.Text,out int number))
-                {note.Text=L("Проверьте имя, ключ и целое число.","Check name, key and integer.");return;}
                 var old=list.SelectedItem as string;
+                bool replaceCondition=old is null||conditionEdited;
+                int number=0;
+                if(title.Length==0||names.Any(n=>n==title&&n!=old)||
+                    replaceCondition&&condition.Length>0&&(!GraphSessionState.IsValidKey(condition)||!int.TryParse(value.Text,out number)))
+                {note.Text=L("Проверьте имя, ключ и целое число.","Check name, key and integer.");return;}
                 var subset=Items.Where(x=>old!=null&&x.Screen==old).ToList();
                 if(old is null)
                 {
@@ -97,11 +113,19 @@ internal sealed partial class HudEditorWindow
                             Binding=mode.SelectedIndex==2?new HudBinding{Source=HudValueSource.SessionInt,SessionKey="Inventory.Count"}:new HudBinding{Source=HudValueSource.Health},
                             Anchor=HudAnchor.TopLeft,OffsetX=24,OffsetY=24,Width=280,Height=50,FontSize=21,Color="#FFFFFF"});
                 }
-                var editor=new HudEditorWindow(WithItems(subset.Select(x=>x with{Screen=title})),variables,_projectDirectory,sessionGraph:_sessionGraph,
-                    sessionEntities:_sessionEntities,isolatedScreen:true,screenGroup:title){Title=title};
+                // Keep each existing item's exact rule unless the user explicitly changes the screen condition.
+                var previousRules=subset.Select(x=>(x.ShowKey,x.ShowValue)).Distinct().ToArray();
+                var shared=replaceCondition?(condition.Length==0?null:condition,condition.Length==0?0:number):
+                    previousRules.Length==1?previousRules[0]:(null,0);
+                var existingIds=subset.Select(x=>x.Id).ToHashSet();
+                var initial=WithItems(subset.Select(x=>replaceCondition
+                    ?x with{Screen=title,ShowKey=shared.Item1,ShowValue=shared.Item2}:x with{Screen=title}));
+                var editor=new HudEditorWindow(initial,variables,_projectDirectory,sessionGraph:_sessionGraph,
+                    sessionEntities:_sessionEntities,isolatedScreen:true,screenGroup:title,initialSessionValue:_initialSessionValue){Title=title};
                 if(await editor.ShowDialog<HudDocument?>(dialog) is not {} result)return;
                 var edited=result.Texts.Concat(result.Images).Concat(result.Meters).Concat(result.Buttons)
-                    .Select(x=>x with{Screen=title,ShowKey=condition.Length==0?null:condition,ShowValue=condition.Length==0?0:number}).ToArray();
+                    .Select(x=>replaceCondition||!existingIds.Contains(x.Id)
+                        ?x with{Screen=title,ShowKey=shared.Item1,ShowValue=shared.Item2}:x with{Screen=title}).ToArray();
                 var merged=WithItems(Items.Where(x=>old is null||x.Screen!=old).Concat(edited));
                 HudLayout.Validate(merged);
                 int index=Array.FindIndex(merged.Texts.Concat(merged.Images).Concat(merged.Meters).Concat(merged.Buttons).ToArray(),x=>x.Screen==title);
