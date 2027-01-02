@@ -272,7 +272,19 @@ public partial class MainWindow
         var groupFilter=Find<ComboBox>(dashboard,"GameSystemsGroup");
         var stateFilter=Find<ComboBox>(dashboard,"GameSystemsState");
         query.Text="trade "+merchant.Name;
-        await Until(()=>rows.Items.OfType<ListBoxItem>().Count()==1,"Intent search did not identify one exact system.");
+        // TextChanged filtering is queued by Avalonia. The unfiltered dashboard already contains Shop;
+        // wait for the exact filtered target set, not just for a row that was present before typing.
+        GameSystemsWindow.SystemRow[] BroadRoutes()=>rows.Items.OfType<ListBoxItem>().Select(i=>(GameSystemsWindow.SystemRow)i.Tag!).ToArray();
+        await Until(()=>BroadRoutes() is {Length:>0} filtered&&filtered.SelectMany(r=>r.Targets).All(t=>t.Entity==merchant.Id)&&
+            filtered.Any(r=>r.Kind==GameSystemsWindow.SystemKind.Shop&&r.Targets.Any(t=>t.Available&&t.Entity==merchant.Id)),
+            "Broad trade intent did not resolve only the exact merchant.");
+        var broadRoutes=BroadRoutes();
+        // Trade can now mean a shop OR a repeatable exchange; neither may refer to a different object.
+        if(broadRoutes.SelectMany(r=>r.Targets).Any(t=>t.Entity!=merchant.Id)||
+            !broadRoutes.Single(r=>r.Kind==GameSystemsWindow.SystemKind.Shop).Targets.Any(t=>t.Available&&t.Entity==merchant.Id))
+            throw new Exception("Broad trade intent lost the exact merchant identity.");
+        query.Text="shop "+merchant.Name;
+        await Until(()=>rows.Items.OfType<ListBoxItem>().Count()==1,"Specific shop intent did not identify one exact system.");
         if(rows.Items.OfType<ListBoxItem>().Single().Tag is not GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Shop} searched||
             searched.Targets.Length!=1||searched.Targets[0].Entity!=merchant.Id||targetPicker.SelectedItem is not GameSystemsWindow.Target {Entity:var suggested}||suggested!=merchant.Id)
             throw new Exception("Dashboard search lost exact object or merchant route.");
@@ -307,6 +319,25 @@ public partial class MainWindow
         if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
             !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
             throw new Exception("Dashboard merchant cancellation changed authoring files.");
+        // The dashboard must expose the existing exact inventory directly, even with other panels in the same scene.
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Existing inventory dashboard did not open.");
+        dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        rows=Find<ListBox>(dashboard,"GameSystemsRows");targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
+        SelectSystem(GameSystemsWindow.SystemKind.Inventory);
+        var inventoryTarget=targetPicker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.Entity==player.Id&&t.ExistingWizard&&t.ActionEntry.HasValue);
+        targetPicker.SelectedItem=inventoryTarget;
+        Find<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<InventorySlotsEditWindow>().Any(w=>w.IsVisible),"Dashboard did not open the actual existing inventory editor.");
+        var inventoryEdit=OwnedWindows.OfType<InventorySlotsEditWindow>().Single(w=>w.IsVisible);
+        if(Find<ComboBox>(inventoryEdit,"InventorySlotsEditScreen").Items.Count!=1||
+            !Find<ComboBox>(inventoryEdit,"InventorySlotsEditScreen").SelectedItem!.ToString()!.Contains(inventorySettings.Screen))
+            throw new Exception("Dashboard existing inventory lost its exact screen.");
+        Find<Button>(inventoryEdit,"InventorySlotsEditCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!inventoryEdit.IsVisible&&!_confirming,"Dashboard inventory cancellation did not finish.");
+        if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
+            !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
+            throw new Exception("Dashboard inventory cancellation touched saved authoring.");
         RefreshHierarchy(merchant.Id);
         // ShowProjectAsync reloads the scene. The context command must be built from the same
         // live snapshot and selected entity as the inspector, not the earlier fixture instance.

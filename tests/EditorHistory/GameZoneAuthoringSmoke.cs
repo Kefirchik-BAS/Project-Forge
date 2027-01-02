@@ -24,9 +24,7 @@ public partial class MainWindow
             VerifyIndependentZonePairRuntime(root.FullName);
         var project=await _projectService.CreateAsync(root.FullName,"Game zones");
         var first=await _projectService.CreateSceneAsync(project,"Level A");
-        var second=await _projectService.CreateSceneAsync(project,"Level B");
         await _projectService.SaveSceneAsync(project,first with{Name="Twin"});
-        await _projectService.SaveSceneAsync(project,second with{Name="Twin"});
         await ShowProjectAsync(project);project=_currentProject!;
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         string[] Images()=>Directory.GetFiles(Path.Combine(directory,"Assets","Sprites"),"*.png").Order(StringComparer.Ordinal).ToArray();
@@ -158,10 +156,33 @@ public partial class MainWindow
             !originalImages.SequenceEqual(Images())||
             ForgeSceneTransform2D.Read(independent)!=new ForgeTransform2D(850,880,0,1,1))
             throw new Exception("Invisible trigger zone created a collider, sprite or wrong geometry.");
+        // Existing ready world recipes are reached by their goal and the exact independent area, not a second generator.
+        var guidedBefore=_currentScene!;RefreshHierarchy(independent.Id);OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Guided systems dashboard missing.");
+        var guided=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);var guidedRows=Find<ListBox>(guided,"GameSystemsRows");
+        var guidedSearch=Find<TextBox>(guided,"GameSystemsSearch");guidedSearch.Text="развилка";
+        guidedRows.SelectedItem=guidedRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.ChoicePortal});
+        if(Find<ComboBox>(guided,"GameSystemsTarget").SelectedItem is not GameSystemsWindow.Target {Available:false,Prerequisite:GameSystemsWindow.SystemKind.LevelMap})
+            throw new Exception("Choice portal did not show missing destination prerequisite.");
+        guidedSearch.Text="переключатель";
+        guidedRows.SelectedItem=guidedRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.SharedSwitch});
+        if(Find<ComboBox>(guided,"GameSystemsTarget").SelectedItem is not GameSystemsWindow.Target {Available:true} exact||exact.Entity!=independent.Id)
+            throw new Exception("Shared switch failed to resolve the exact independent zone.");
+        Click(Find<Button>(guided,"GameSystemsOpen"));
+        await Until(()=>OwnedWindows.OfType<TriggerScriptPickerWindow>().Any(w=>w.IsVisible),"Shared switch did not open existing recipe.");
+        var switchWizard=OwnedWindows.OfType<TriggerScriptPickerWindow>().Single(w=>w.IsVisible);
+        var switchRecipe=Find<ComboBox>(switchWizard,"TriggerScriptRecipe");
+        if(switchRecipe.IsEnabled||switchRecipe.SelectedIndex!=9)throw new Exception("Wrong guided switch recipe.");
+        switchWizard.Close();await Until(()=>!switchWizard.IsVisible,"Shared switch cancellation did not finish.");
+        if(!ReferenceEquals(guidedBefore,_currentScene))throw new Exception("Cancelled guided recipe changed scene.");
         MoveHistory(false);
         if(!ReferenceEquals(beforeIndependent,_currentScene))
             throw new Exception("Invisible trigger zone was not a single reversible creation.");
 
+        // Add the second destination only after verifying the missing-destination prerequisite.
+        // Later portal checks deliberately have two distinct scene IDs with equal names.
+        var second=await _projectService.CreateSceneAsync(project,"Level B");
+        await _projectService.SaveSceneAsync(project,second with{Name="Twin"});
         // Add an actual destination player with a fresh UUID and an independent camera, not an implicit cross-level copy.
         second=await _projectService.LoadSceneAsync(project,Path.GetFileName(second.SceneFilePath));
         var visitor=ForgeSceneTransform2D.Write(player with{Id=Guid.NewGuid(),Name="Arrival"},new ForgeTransform2D(0,0,0,.5,.5));

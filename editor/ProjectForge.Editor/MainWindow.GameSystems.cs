@@ -146,7 +146,29 @@ public partial class MainWindow
             One(L("Откроется действительная карта проекта.","Opens the actual project map."),SceneConnectionsButton.IsEnabled));
         Add(GameSystemsWindow.SystemKind.Items,setup,L("Предметы и валюта","Items and currency"),L("Общий каталог для магазина, инвентаря, экипировки и наград.","Shared catalogue for shops, inventory, equipment and rewards."),One(L("Карточек предметов: ","Item cards: ")+items.Length));
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
-        Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots(),prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
+        // Open the existing inventory form directly; do not make a second copy just to change its values.
+        GameSystemsWindow.Target[] InventoryRows()
+        {
+            if(!hasPlayer||actor is null||!Selectable(actor))
+                return One(MissingPlayer,false,prerequisite:GameSystemsWindow.SystemKind.Player);
+            var inventoryRows=new List<GameSystemsWindow.Target>();
+            if(source is not null)
+            {
+                foreach(var shape in InventorySlotsAuthoring.Recognize(scene,catalog,source).OrderBy(s=>s.Screen,StringComparer.CurrentCultureIgnoreCase).ThenBy(s=>s.Entry))
+                {
+                    bool editable=shape.Slots.Any(slot=>slot.Initial.Action!=InventorySlotAction.None);
+                    inventoryRows.Add(new(actor.Id,Label(actor)+" · "+shape.Screen+" · "+shape.Entry.ToString("N")[..8],
+                        L("Слотов: ","Slots: ")+shape.Slots.Length+" · "+(editable?
+                            L("Изменить расход, лечение и эффекты без пересоздания.","Edit cost, healing and effects without rebuilding."):
+                            L("Панель отображает предметы; её вид и логику можно изменить в графе.","This panel displays items; edit its appearance and flow in the graph.")),
+                        true,Node:editable?null:shape.Entry,ExistingWizard:editable,ActionEntry:editable?shape.Entry:null));
+                }
+            }
+            inventoryRows.Add(Make(actor.Id,Label(actor)+" · "+L("Новый инвентарь","New inventory"),Ready,CanOpenInventorySlots()));
+            return inventoryRows.ToArray();
+        }
+        Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),
+            L("Настройте существующие слоты и эффекты или создайте отдельную новую панель.","Configure existing slots and effects or create a separate new panel."),InventoryRows());
         Add(GameSystemsWindow.SystemKind.SharedLoadout,playerGroup,L("Наборы из другой сцены","Sets from another scene"),L("Подключить инвентарь и экипировку из другой сцены без создания новых параметров предметов.","Connect inventory and equipment from another scene without creating new item data."),One(!hasPlayer?MissingPlayer:report.Incomplete?MissingData:report.TotalScenes<2?L("Создайте ещё одну сцену.","Create another scene first."):Ready,hasPlayer&&!report.Incomplete&&report.TotalScenes>1,prerequisite:!hasPlayer?GameSystemsWindow.SystemKind.Player:report.TotalScenes<2?GameSystemsWindow.SystemKind.LevelMap:null));
         var existingGear=hasPlayer&&actor is not null&&Selectable(actor)?GearEdit.Recognize(scene,graph,items):null;
         bool gearEditable=false;
@@ -250,6 +272,32 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.CraftStation,world,L("Мастерская","Workshop"),
             L("Общее окно крафта: 1–4 рецепта, 1–3 материала, вместимость и условия.","Shared crafting panel: 1–4 recipes, 1–3 materials, capacity and requirements."),
             workshops.Length>0?workshops:One(L("Создайте объект мастерской.","Create a workshop object."),false,prerequisite:hasPlayer?GameSystemsWindow.SystemKind.Objects:GameSystemsWindow.SystemKind.Player));
+        // The mature guided trigger recipes are exposed by intent, not duplicated in a second runtime.
+        var guidedKinds=new Dictionary<GameSystemsWindow.SystemKind,string>{
+            [GameSystemsWindow.SystemKind.SharedSwitch]="SharedSwitch",[GameSystemsWindow.SystemKind.ProgressZone]="ProgressZone",
+            [GameSystemsWindow.SystemKind.TimedActivation]="TimedActivation",[GameSystemsWindow.SystemKind.LockedPortal]="LockedPortal",
+            [GameSystemsWindow.SystemKind.ChoicePortal]="ChoicePortal",[GameSystemsWindow.SystemKind.CompositeGate]="CompositeGate",
+            [GameSystemsWindow.SystemKind.RepeatableExchange]="RepeatableExchange"};
+        int otherLevels=catalog.Count(level=>level.SceneId!=scene.SceneId);
+        foreach(var (kind,presetId) in guidedKinds)
+        {
+            var preset=MechanicPreset.All.Single(p=>p.Id==presetId);int requiredLevels=kind==GameSystemsWindow.SystemKind.ChoicePortal?2:kind==GameSystemsWindow.SystemKind.LockedPortal?1:0;
+            var choices=targets.Select(e=>{
+                GameSystemsWindow.SystemKind? prerequisite=null;
+                string? reason=null;
+                if(!hasPlayer){reason=MissingPlayer;prerequisite=GameSystemsWindow.SystemKind.Player;}
+                else if(report.Incomplete)reason=MissingData;
+                else if(otherLevels<requiredLevels){reason=L("Создайте нужные сцены назначения: ","Create the required destination scenes: ")+requiredLevels;prerequisite=GameSystemsWindow.SystemKind.LevelMap;}
+                else if(reservedZones.Contains(e.Id))reason=L("Зона уже связана с логикой. Выберите другую зону или откройте текущий граф.","Zone already has logic. Choose another zone or open its current graph.");
+                else if(!ObjectiveGateSettings.SupportsEntity(e,allowMissingCollider:true)||!ZoneAvailable(e))
+                {reason=L("Нужна свободная совместимая зона; физический коллайдер не заменяется.","An unused compatible zone is required; solid colliders are not replaced.");prerequisite=GameSystemsWindow.SystemKind.TriggerZone;}
+                else if(preset.Unavailable(scene,e,false,false,portalAvailable:otherLevels>=requiredLevels) is string blocked)reason=EditorLocalization.Get(blocked);
+                return Make(e.Id,Label(e),reason??Ready,reason is null,prerequisite:prerequisite);
+            }).ToArray();
+            Add(kind,world,preset.Title,EditorLocalization.Get(preset.DescriptionKey),choices.Length>0?choices:
+                One(hasPlayer?L("Создайте свободный объект или зону.","Create an unused object or zone."):MissingPlayer,false,
+                    prerequisite:hasPlayer?GameSystemsWindow.SystemKind.TriggerZone:GameSystemsWindow.SystemKind.Player));
+        }
         var signalInputs=SceneSignalAuthoring.AvailableInputs(scene,graph);
         var signalReceivers=SceneSignalAuthoring.Receivers(graph);
         bool signalEditable=signalReceivers.Any(e=>SceneSignalAuthoring.Recognize(scene,graph,e.EntryNodeId) is not null);
@@ -298,6 +346,13 @@ public partial class MainWindow
         var e=result.Target.Entity is Guid id?scene.Entities.SingleOrDefault(x=>x.Id==id&&Selectable(x)):null;
         if(result.Target.Entity.HasValue&&e is null)return;
         if(e is not null)RefreshHierarchy(e.Id);
+        if(e is not null&&guidedKinds.TryGetValue(result.Kind,out var guidedId))
+        {
+            var preset=MechanicPreset.All.Single(p=>p.Id==guidedId);
+            try{await ConfigureMechanicScriptAsync(project,scene,e,preset,()=>Current()&&_selectedEntityId==e.Id&&!_fixedObjects.Contains(e.Id)&&
+                !_hiddenObjects.Contains(e.Id)&&SelectedIds().Count()==1&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming);}
+            catch(Exception error){ReportError(preset.Title,error);}return;
+        }
         var click=new RoutedEventArgs();
         switch(result.Kind)
         {
@@ -310,6 +365,8 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
             case GameSystemsWindow.SystemKind.PlayerObjectAction: await OpenPlayerObjectActionAsync();break;
             case GameSystemsWindow.SystemKind.PlayerObjectActionEdit when result.Target.ActionEntry is Guid entry: await OpenPlayerObjectActionEditAsync(entry);break;
+            case GameSystemsWindow.SystemKind.Inventory when result.Target.ActionEntry is Guid inventoryEntry&&source is not null:
+                await OpenExistingInventorySlotsAsync(inventoryEntry,source.Digest);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
             case GameSystemsWindow.SystemKind.SharedLoadout: await OpenSharedLoadoutAsync();break;
             case GameSystemsWindow.SystemKind.SceneSignals: await OpenSceneSignalsAsync();break;

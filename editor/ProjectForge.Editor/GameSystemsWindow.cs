@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 /// <summary>One read-only entry point to existing authoring workflows; the window never creates scene data itself.</summary>
 internal sealed class GameSystemsWindow : Window
 {
-    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction, PlayerObjectActionEdit, Storage, CraftStation, SceneSignals, Objects, TriggerZone, Checkpoint, LevelMap }
+    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction, PlayerObjectActionEdit, Storage, CraftStation, SceneSignals, Objects, TriggerZone, Checkpoint, LevelMap, SharedSwitch, ProgressZone, TimedActivation, LockedPortal, ChoicePortal, CompositeGate, RepeatableExchange }
     internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null,SystemKind? Prerequisite=null,bool LocateOnly=false)
     {
         public override string ToString()=>Label;
@@ -41,10 +41,10 @@ internal sealed class GameSystemsWindow : Window
         var search=new TextBox{Name="GameSystemsSearch",PlaceholderText=L("Что хотите создать? Например: крафт, квест, разговор","What do you want to make? E.g. crafting, quest, dialogue"),MaxLength=120};
         // Workflows are navigation through existing tools, not templates or automatic project changes.
         var paths=new[]{
-            new Category(null,L("Путь: первая игра","Path: first game"),[SystemKind.Player,SystemKind.Objects,SystemKind.TriggerZone,SystemKind.Items,SystemKind.Defaults,SystemKind.Npc,SystemKind.Dialogue,SystemKind.Inventory,SystemKind.Quest,SystemKind.Checkpoint,SystemKind.LevelMap,SystemKind.Hud,SystemKind.Run,SystemKind.Export]),
+            new Category(null,L("Путь: первая игра","Path: first game"),[SystemKind.Player,SystemKind.Objects,SystemKind.TriggerZone,SystemKind.Items,SystemKind.Defaults,SystemKind.Npc,SystemKind.Dialogue,SystemKind.Inventory,SystemKind.Quest,SystemKind.Checkpoint,SystemKind.LevelMap,SystemKind.LockedPortal,SystemKind.Hud,SystemKind.Run,SystemKind.Export]),
             new Category(null,L("Путь: предметы и экономика","Path: items and economy"),[SystemKind.Items,SystemKind.Defaults,SystemKind.Inventory,SystemKind.Gear,SystemKind.Storage,SystemKind.CraftStation,SystemKind.Shop,SystemKind.Loot,SystemKind.SharedLoadout]),
             new Category(null,L("Путь: диалоги и задания","Path: dialogues and quests"),[SystemKind.Npc,SystemKind.NpcRelationship,SystemKind.Dialogue,SystemKind.DialogueLibrary,SystemKind.Quest,SystemKind.QuestEdit,SystemKind.QuestJournal,SystemKind.Run]),
-            new Category(null,L("Путь: интерактивный мир","Path: interactive world"),[SystemKind.Objects,SystemKind.TriggerZone,SystemKind.Npc,SystemKind.NpcHealth,SystemKind.NpcContact,SystemKind.SceneSignals,SystemKind.Breakable,SystemKind.PlayerObjectAction,SystemKind.Loot,SystemKind.Day,SystemKind.Weather,SystemKind.Run])
+            new Category(null,L("Путь: интерактивный мир","Path: interactive world"),[SystemKind.Objects,SystemKind.TriggerZone,SystemKind.Npc,SystemKind.NpcHealth,SystemKind.NpcContact,SystemKind.SceneSignals,SystemKind.SharedSwitch,SystemKind.ProgressZone,SystemKind.TimedActivation,SystemKind.CompositeGate,SystemKind.ChoicePortal,SystemKind.Breakable,SystemKind.PlayerObjectAction,SystemKind.Loot,SystemKind.Day,SystemKind.Weather,SystemKind.Run])
         };
         var categories=rows.Select(r=>r.Group).Distinct().Select(g=>new Category(g,g)).Prepend(new Category(null,L("Все разделы","All categories"))).ToList();
         if(selected is Guid id)
@@ -107,7 +107,7 @@ internal sealed class GameSystemsWindow : Window
                 detail.Text=L("Для выбранных условий нет доступных систем. Измените фильтр или сбросьте его.","No systems match these filters. Change or reset the filters.");return;
             }
             title.Text=row.Title;summary.Text=row.Summary;
-            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):L("Объект сцены","Scene object");
+            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):row.Kind==SystemKind.Inventory?L("Панель инвентаря","Inventory panel"):L("Объект сцены","Scene object");
             picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Any(t=>t.Entity.HasValue);
             picker.SelectedItem=row.Targets.FirstOrDefault(t=>ReferenceEquals(t,retain))??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected&&t.Available)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault();
             UpdateTarget();
