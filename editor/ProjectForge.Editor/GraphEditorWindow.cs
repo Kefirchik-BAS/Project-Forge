@@ -254,6 +254,7 @@ internal sealed partial class GraphEditorWindow : Window
         var positionTargets3D=ProjectService.GraphPositionTargets3D(scene);
         var restored = session?.Find(scene.SceneId);
         _draft = restored?.Draft ?? (source is null ? SceneGraphDraft.Create(scene.Name, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds, explicitEnd:false,nativeSensors:colliders.NativeSensors) : new(source.Document, triggers, targetIds, entities, hudButtons, hudElements, animations, animationClips, dynamicBodies, solidBodies, angularBodies, transformTargets, sceneLights, sceneEmitters, sceneObjects3D, dynamicBodies3D, physicalBodies3D, positionTargets3D, animationMarkers, hudTexts, behaviourKinds,colliders.NativeSensors));
+        _draft.SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         // An unopened graph starts clean; recipe insertion below is an authored draft change.
         _baseline = restored?.Baseline ?? _draft.Document;
         Title = T("GraphEditor") + " · " + scene.Name;
@@ -2000,7 +2001,10 @@ internal sealed partial class GraphEditorWindow : Window
         if (node.NodeTypeId == GraphNodeTypes.ChangeScene)
             return _targets.FirstOrDefault(level => level.SceneId == SceneGraphDraft.ReadId(node, "scene_id"))?.Name ?? T("GraphMissing");
         if(node.NodeTypeId==GraphNodeTypes.SessionIntChanged)
-            return SceneGraphDraft.ReadValue(node,"key")+" · "+T(SessionWatchDirectionLabel(SceneGraphDraft.ReadValue(node,"change_direction")))+
+            return GraphNodeTypes.IsDestructionEventKey(SceneGraphDraft.ReadValue(node,"key"))
+                ? (SceneSessionKeyCatalog.DestructionEvents(_scene).FirstOrDefault(u=>u.Key==SceneGraphDraft.ReadValue(node,"key"))?.Caption??
+                    ProjectItems.L("Разрушен · отсутствующий объект","Destroyed · missing object"))
+                : SceneGraphDraft.ReadValue(node,"key")+" · "+T(SessionWatchDirectionLabel(SceneGraphDraft.ReadValue(node,"change_direction")))+
                 (node.Properties.ContainsKey("watch_threshold")?" "+SceneGraphDraft.ReadValue(node,"watch_threshold"):"");
         if(node.NodeTypeId==GraphNodeTypes.Timer && SceneGraphDraft.ReadId(node,"variable_id") is Guid watchedVariable)
         {
@@ -2411,10 +2415,12 @@ internal sealed partial class GraphEditorWindow : Window
         else if (node.NodeTypeId==GraphNodeTypes.SessionIntChanged)
         {
             _inspector.Children.Add(Label(T("GraphSessionKey")));
-            text=new TextBox {Name="GraphSessionKeyInput",Text=SceneGraphDraft.ReadValue(node,"key"),MaxLength=GraphSessionState.MaxKeyLength};
-            _inspector.Children.Add(text);
-            var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",text);
-            suggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities),_project.SessionDefaults,ProjectItems.List(_project)).Where(k=>GraphNodeTypes.IsSessionWatchKey(k.Key)).ToArray());
+            var watchKey=new TextBox {Name="GraphSessionKeyInput",Text=SceneGraphDraft.ReadValue(node,"key"),MaxLength=GraphSessionState.MaxKeyLength};
+            text=watchKey;
+            _inspector.Children.Add(watchKey);
+            var suggestions=new SessionKeyPicker("GraphSessionKeySuggestions",watchKey);
+            suggestions.RefreshKeys(SceneSessionKeyCatalog.WithDefaults(SceneSessionKeyCatalog.Collect(_draft.Document,SceneHud.Read(_scene),_scene.Entities),_project.SessionDefaults,ProjectItems.List(_project)).Where(k=>GraphNodeTypes.IsSessionWatchKey(k.Key))
+                .Concat(SceneSessionKeyCatalog.DestructionEvents(_scene)).ToArray());
             _inspector.Children.Add(suggestions);
             string[] directions=["0","1","-1","3","-3"];
             var options=directions.Select(d=>new KeyOption(d,T(SessionWatchDirectionLabel(d)))).ToArray();
@@ -2425,7 +2431,15 @@ internal sealed partial class GraphEditorWindow : Window
             if(string.IsNullOrEmpty(threshold.Text))threshold.Text="0";
             var thresholdLabel=Label(T("GraphSessionWatchThreshold"));
             void UpdateThreshold() { bool crossing=(directionChoice.SelectedItem as KeyOption)?.Key is "3" or "-3";threshold.IsVisible=thresholdLabel.IsVisible=crossing; }
-            directionChoice.SelectionChanged+=(_,_)=>UpdateThreshold();UpdateThreshold();
+            void UpdateDestructionMode()
+            {
+                bool destruction=GraphNodeTypes.IsDestructionEventKey(watchKey.Text);
+                if(destruction){directionChoice.SelectedItem=options.Single(o=>o.Key=="3");threshold.Text="1";}
+                directionChoice.IsEnabled=!destruction;threshold.IsReadOnly=destruction;UpdateThreshold();
+            }
+            directionChoice.SelectionChanged+=(_,_)=>UpdateThreshold();
+            watchKey.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)UpdateDestructionMode();};
+            UpdateDestructionMode();
             _inspector.Children.Add(thresholdLabel);_inspector.Children.Add(threshold);number=threshold;
             _inspector.Children.Add(Label(T("GraphSessionWatchHelp"),true));
         }
@@ -3679,7 +3693,7 @@ public partial class MainWindow
 
     /// <summary>Open a normal graph draft, optionally focusing a diagnosed node only if the inspected source bytes still match.</summary>
     private async Task ShowSceneGraphAsync(Guid? initialNode = null, string? expectedDigest = null, Guid? initialObject = null, Guid? initialParameter = null,
-        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null)
+        GraphEditorWindow.ObjectScriptStart initialObjectStart=GraphEditorWindow.ObjectScriptStart.Browse, LogicDebugSnapshot? recordedEvent=null,bool initialBreakableEvent=false)
     {
         if (_currentProject is not { } project || _currentScene is not { } scene || _dragEntityId.HasValue ||
             _switching || _confirming || _saving) return;
@@ -3701,7 +3715,7 @@ public partial class MainWindow
             if (initialObject is Guid owner && (_selectedEntityId != owner || _groupSelection.Length > 1 ||
                 graphScene.Entities.Count(e => e.Id == owner) != 1)) return;
             if (await GraphEditorWindow.RunSessionAsync(this, project, graphScene, source, catalog, initialNode, initialObject,initialParameter,initialObjectStart,recordedEvent,
-                PendingGraphScene(project, scene, graphScene)))
+                PendingGraphScene(project, scene, graphScene),initialBreakableEvent))
                 SetStatus(EditorLocalization.Get("GraphSaved"));
             RefreshOwnedParameters();
         }

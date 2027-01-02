@@ -76,9 +76,13 @@ jobs:
       - name: Компиляция редактора без запуска окон
         if: steps.scope.outputs.managed == 'true'
         run: dotnet build editor/ProjectForge.Editor/ProjectForge.Editor.csproj -c Release -p:ForgeEditorTest=true
-      - name: Логика графов и таймеры без окна редактора
-        if: steps.scope.outputs.graph == 'true'
-        run: dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release -- --graph-only
+      - name: Логика графов, таймеры и затронутые сохранения без окна редактора
+        if: steps.scope.outputs.graph == 'true' || steps.scope.outputs.state == 'true'
+        shell: bash
+        run: |
+          MODE=--graph-only
+          if [ '${{ steps.scope.outputs.state }}' = 'true' ]; then MODE=--graph-state; fi
+          dotnet run --project tests/EditorHistory/EditorHistory.csproj -c Release -- "$MODE"
       - name: Проверка нативного ядра
         if: steps.scope.outputs.core == 'true'
         run: |
@@ -157,6 +161,7 @@ jobs:
             out/editor-views/game-session-defaults.png
             out/editor-views/adventure-edited-*.png
             out/editor-views/breakable-authoring.png
+            out/editor-views/breakable-reaction.png
             out/editor-views/npc-patrol-route.png
             out/editor-views/inventory-item-slots.png
             out/editor-views/object-dialogue-authoring.png

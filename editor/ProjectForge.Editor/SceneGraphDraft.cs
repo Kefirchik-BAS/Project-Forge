@@ -24,6 +24,8 @@ internal sealed partial class SceneGraphDraft
     private readonly HashSet<Guid> _hudTexts;
     private readonly IReadOnlyDictionary<Guid,string> _behaviourKinds;
     private readonly HashSet<Guid> _sceneAnimations;
+    private HashSet<Guid>? _destructionTargets;
+    internal void SetDestructionTargets(IEnumerable<Guid> targets)=>_destructionTargets=targets.ToHashSet();
     private readonly HashSet<Guid> _dynamicBodies;
     private readonly HashSet<Guid> _angularBodies;
     private readonly HashSet<Guid> _transformTargets;
@@ -208,7 +210,8 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Share all scene capabilities while isolating speculative changes and undo history.</summary>
     private SceneGraphDraft CreateIsolatedDraft(GraphDocument? candidate=null) => new SceneGraphDraft(candidate??Document, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips,
         _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters,
-        _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds,_nativeSensors);
+        _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, _behaviourKinds,_nativeSensors)
+        { _destructionTargets = _destructionTargets };
 
     /// <summary>Records a complete undoable document edit, never mutating an existing snapshot.</summary>
     private void Change(GraphDocument next)
@@ -220,7 +223,7 @@ internal sealed partial class SceneGraphDraft
     internal void Undo(bool redo) => Document = _history.Move(Document, redo);
     internal GraphNode? Find(Guid id) => Document.Nodes.FirstOrDefault(n => n.Id == id);
     internal CompiledGraph Compile() => CompileDocument(Document);
-    private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, behaviourKinds:_behaviourKinds,sceneNativeSensors:_nativeSensors);
+    private CompiledGraph CompileDocument(GraphDocument source) => GraphCompiler.Compile(source, _triggers, _sceneTargets, _sceneEntities, _sceneButtons, _hudElements, _sceneAnimations, _animationClips, _dynamicBodies, _solidBodies, _angularBodies, _transformTargets, _sceneLights, _sceneEmitters, _sceneObjects3D, _dynamicBodies3D, _physicalBodies3D, _positionTargets3D, _animationMarkers, _hudTexts, behaviourKinds:_behaviourKinds,sceneNativeSensors:_nativeSensors,sceneDestructionTargets:_destructionTargets);
 
     /// <summary>Creates a bounded local Int32 declaration with a stable identity.</summary>
     internal Guid AddVariable(string name, int value) => AddVariableWithIdentity(name,value,Guid.NewGuid());
@@ -1241,8 +1244,11 @@ internal sealed partial class SceneGraphDraft
         }
         else if (node.NodeTypeId == GraphNodeTypes.SessionIntChanged)
         {
-            if(!GraphNodeTypes.IsSessionWatchKey(text)||!int.TryParse(sessionOperation,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int direction)||!GraphNodeTypes.IsSessionWatchDirection(direction))
+            if(!GraphNodeTypes.IsSessionEventKey(text)||!int.TryParse(sessionOperation,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int direction)||!GraphNodeTypes.IsSessionWatchDirection(direction))
                 throw new InvalidOperationException(EditorLocalization.Get("GraphSessionWatchInvalid"));
+            if(GraphNodeTypes.TryGetDestructionEventTarget(text,out Guid destroyedEntity)&&
+               (direction!=3||value!=1||!(_destructionTargets??_sceneEntities).Contains(destroyedEntity)))
+                throw new InvalidOperationException(ProjectItems.L("Выберите разрушаемый объект этой сцены.","Choose a breakable object in this scene."));
             properties["key"]=JsonSerializer.SerializeToElement(text);
             properties["change_direction"]=JsonSerializer.SerializeToElement(direction);
             if(GraphNodeTypes.IsSessionWatchCrossing(direction))properties["watch_threshold"]=JsonSerializer.SerializeToElement(value);

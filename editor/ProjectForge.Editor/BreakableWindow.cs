@@ -7,15 +7,15 @@ using System.Globalization;
 
 namespace ProjectForge.Editor;
 
-internal sealed record BreakableEdit(SceneBreakable2D? Settings,bool OpenGraph);
+internal sealed record BreakableEdit(SceneBreakable2D? Settings,bool OpenGraph,bool OpenDestroyedEvent=false);
 
 /// <summary>Explicit object-specific configuration. The public damage key is stable, read-only and copyable.</summary>
 internal sealed class BreakableWindow:Window
 {
-    internal BreakableWindow(ForgeSceneEntity entity,string? unavailable=null)
+    internal BreakableWindow(ForgeSceneEntity entity,string? unavailable=null,bool hasReaction=false)
     {
         string L(string ru,string en)=>SceneBreakable2D.L(ru,en);
-        Name="BreakableWindow";Title=L("Разрушаемый объект","Breakable object");Width=540;Height=445;MinWidth=440;MinHeight=390;
+        Name="BreakableWindow";Title=L("Разрушаемый объект","Breakable object");Width=540;Height=485;MinWidth=440;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var current=SceneBreakable2D.Read(entity);
         var durability=new TextBox{Name="BreakableDurability",Text=(current??SceneBreakable2D.Default).Durability.ToString(CultureInfo.InvariantCulture),MaxLength=7};
@@ -23,7 +23,9 @@ internal sealed class BreakableWindow:Window
         var copy=new Button{Name="BreakableCopy",Content=L("Копировать","Copy")};
         var apply=new Button{Name="BreakableApply",Content=L("Применить","Apply")};apply.Classes.Add("primary");
         var graph=new Button{Name="BreakableApplyGraph",Content=L("Применить и открыть граф","Apply and open graph")};
-        var remove=new Button{Name="BreakableRemove",Content=L("Убрать свойство","Remove property"),IsEnabled=current.HasValue};
+        var reaction=new Button{Name="BreakableApplyEvent",Content=L("Применить и настроить событие разрушения","Apply and configure destruction event")};
+        var remove=new Button{Name="BreakableRemove",Content=L("Убрать свойство","Remove property"),IsEnabled=current.HasValue&&!hasReaction};
+        if(hasReaction)ToolTip.SetTip(remove,L("Сначала удалите событие разрушения в графе.","Remove the destruction event from the graph first."));
         var cancel=new Button{Name="BreakableCancel",Content=L("Отмена","Cancel")};
         var status=new TextBlock{Name="BreakableStatus",TextWrapping=TextWrapping.Wrap};
         var layout=new StackPanel{Spacing=8,Margin=new Thickness(16)};
@@ -37,10 +39,11 @@ internal sealed class BreakableWindow:Window
             "По умолчанию урон равен нулю. В графе выберите событие и действие «Изменить общее число», затем «Урон · имя объекта» из списка и операцию += (например 25). При достижении прочности объект разрушится, его коллизия отключится. Состояние сохраняется в контрольной точке; ремонт не предусмотрен.",
             "Damage starts at zero by default. In the graph select an event and Change shared number, then Damage · object name from the list and += (for example 25). At the durability threshold the object breaks and its collision is removed. Checkpoints retain the state; repair is not supported."),TextWrapping=TextWrapping.Wrap});
         layout.Children.Add(status);
-        var buttons=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto"),ColumnSpacing=8,RowSpacing=6};
-        foreach(var button in new[]{apply,graph,remove,cancel})button.HorizontalAlignment=HorizontalAlignment.Stretch;
+        var buttons=new Grid{ColumnDefinitions=new("*,*"),RowDefinitions=new("Auto,Auto,Auto"),ColumnSpacing=8,RowSpacing=6};
+        foreach(var button in new[]{apply,graph,reaction,remove,cancel})button.HorizontalAlignment=HorizontalAlignment.Stretch;
         buttons.Children.Add(apply);Grid.SetColumn(graph,1);buttons.Children.Add(graph);
         Grid.SetRow(remove,1);buttons.Children.Add(remove);Grid.SetRow(cancel,1);Grid.SetColumn(cancel,1);buttons.Children.Add(cancel);
+        Grid.SetRow(reaction,2);Grid.SetColumnSpan(reaction,2);buttons.Children.Add(reaction);
         layout.Children.Add(buttons);
         Content=new ScrollViewer{Content=layout};
         bool TrySettings(out SceneBreakable2D settings)
@@ -52,7 +55,7 @@ internal sealed class BreakableWindow:Window
         void Review()
         {
             bool valid=TrySettings(out _);
-            apply.IsEnabled=graph.IsEnabled=unavailable is null&&valid;
+            apply.IsEnabled=graph.IsEnabled=reaction.IsEnabled=unavailable is null&&valid;
             durability.IsEnabled=unavailable is null;
             status.Text=unavailable??(valid?L("Можно применить. Изменения сцены сохраняются обычной командой «Сохранить».",
                 "Ready to apply. Save changes with the ordinary scene Save command."):L("Введите целое число от 1 до 1 000 000.","Enter an integer from 1 to 1,000,000."));
@@ -67,7 +70,8 @@ internal sealed class BreakableWindow:Window
         };
         apply.Click+=(_,_)=>{if(unavailable is null&&TrySettings(out var settings))Close(new BreakableEdit(settings,false));};
         graph.Click+=(_,_)=>{if(unavailable is null&&TrySettings(out var settings))Close(new BreakableEdit(settings,true));};
-        remove.Click+=(_,_)=>{if(current.HasValue)Close(new BreakableEdit(null,false));};
+        reaction.Click+=(_,_)=>{if(unavailable is null&&TrySettings(out var settings))Close(new BreakableEdit(settings,true,true));};
+        remove.Click+=(_,_)=>{if(current.HasValue&&!hasReaction)Close(new BreakableEdit(null,false));};
         cancel.Click+=(_,_)=>Close(null);
         Review();
     }

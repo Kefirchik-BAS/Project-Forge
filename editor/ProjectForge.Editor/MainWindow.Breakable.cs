@@ -20,7 +20,7 @@ public partial class MainWindow
             _fixedObjects.Contains(entity.Id)||_hiddenObjects.Contains(entity.Id)||ProtectedSelection()||_groupSelection.Length>1||
             _switching||_saving||_confirming)return;
         string L(string ru,string en)=>SceneBreakable2D.L(ru,en);
-        bool showGraph=false;
+        bool showGraph=false,showDestroyedEvent=false;
         _confirming=true;
         try
         {
@@ -35,13 +35,18 @@ public partial class MainWindow
             if(SceneBreakable2D.HasGraphJointReference(source?.Document,entity.Id))
                 reason=L("Сначала удалите действие создания физического соединения с этим объектом.",
                     "Remove the graph action creating a physical joint to this object first.");
-            var edit=await new BreakableWindow(entity,reason).ShowDialog<BreakableEdit?>(this);
+            bool HasReaction(ProjectForge.VisualLogic.GraphDocument? graph)=>graph?.Nodes.Any(n=>
+                n.NodeTypeId==ProjectForge.VisualLogic.GraphNodeTypes.SessionIntChanged&&
+                SceneGraphDraft.ReadValue(n,"key")==SceneBreakable2D.LatchKey(entity.Id))==true;
+            var edit=await new BreakableWindow(entity,reason,HasReaction(source?.Document)).ShowDialog<BreakableEdit?>(this);
             if(edit is null||!Current())return;
+            showDestroyedEvent=edit.OpenDestroyedEvent;
             var old=SceneBreakable2D.Read(entity);
             if(old==edit.Settings){showGraph=edit.OpenGraph&&old.HasValue;return;}
             await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
             var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
             if(!Current()||latest?.Digest!=source?.Digest)throw new InvalidOperationException(EditorLocalization.Get("InspectRepairStale"));
+            if(!edit.Settings.HasValue&&HasReaction(latest?.Document))throw new InvalidOperationException(L("Сначала удалите событие разрушения в графе.","Remove the destruction event from the graph first."));
             if(edit.Settings.HasValue&&(!SceneBreakable2D.CanAttach(scene,entity)||SceneBreakable2D.HasGraphJointReference(latest?.Document,entity.Id)))
                 throw new InvalidOperationException(L("Объект больше не подходит для разрушения.","Object is no longer eligible for breakage."));
             var replacement=SceneBreakable2D.Write(entity,edit.Settings);
@@ -60,7 +65,7 @@ public partial class MainWindow
             _confirming=false;
             if(showGraph&&ReferenceEquals(project,_currentProject)&&_selectedEntityId==entity.Id&&
                 _currentScene?.Entities.Any(e=>e.Id==entity.Id&&SceneBreakable2D.Read(e).HasValue)==true)
-                await ShowSceneGraphAsync(initialObject:entity.Id);
+                await ShowSceneGraphAsync(initialObject:entity.Id,initialBreakableEvent:showDestroyedEvent);
         }
     }
 }

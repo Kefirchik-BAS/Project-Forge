@@ -100,9 +100,9 @@
       }
     },
     "session_defaults": {
-      "description": "Optional public signed Int32 values applied once to a new run. Runtime validates the exact case-sensitive key uniqueness and rejects reserved ForgePickup keys.",
+      "description": "Optional public signed Int32 values applied once to a new run. Runtime validates the exact case-sensitive key uniqueness and rejects reserved ForgePickup and ForgeBreak keys.",
       "type": ["array", "null"],
-      "maxItems": 32,
+      "maxItems": 128,
       "uniqueItems": true,
       "items": {
         "type": "object",

@@ -46,6 +46,17 @@ public static class GraphNodeTypes
     public static bool IsSessionWatchKey(string? key) => GraphSessionState.IsValidKey(key) &&
         !key!.StartsWith("ForgePickup.",StringComparison.OrdinalIgnoreCase) && !IsPrivateDestructionKey(key);
     internal static bool IsPrivateDestructionKey(string? key) => key?.StartsWith("ForgeBreak.",StringComparison.OrdinalIgnoreCase)==true;
+    /// <summary>Observe only the canonical UUID latch emitted by the scene host, never a case alias.</summary>
+    public static bool TryGetDestructionEventTarget(string? key,out Guid target)
+    {
+        target=Guid.Empty;
+        if(key is null||!key.StartsWith("ForgeBreak.",StringComparison.Ordinal)||
+           !Guid.TryParseExact(key.AsSpan("ForgeBreak.".Length),"N",out var id)||id==Guid.Empty||
+           key!="ForgeBreak."+id.ToString("N"))return false;
+        target=id;return true;
+    }
+    public static bool IsDestructionEventKey(string? key)=>TryGetDestructionEventTarget(key,out _);
+    public static bool IsSessionEventKey(string? key)=>IsSessionWatchKey(key)||IsDestructionEventKey(key);
     public const string KeyDown = "forge.event.key_down";
     public const string KeyUp = "forge.event.key_up";
     public const string UiClick = "forge.event.ui_click";
@@ -516,7 +527,7 @@ public static class GraphCompiler
     public const int MaxEvents = 64;
 
     /// <summary>Compiles the supported v1 subset. Optional trigger identities are validated against the owning scene.</summary>
-    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, IReadOnlySet<Guid>? sceneNativeSensors = null)
+    public static CompiledGraph Compile(GraphDocument graph, IReadOnlySet<Guid>? sceneTriggers = null, IReadOnlySet<Guid>? sceneTargets = null, IReadOnlySet<Guid>? sceneEntities = null, IReadOnlySet<Guid>? sceneButtons = null, IReadOnlySet<Guid>? hudElements = null, IReadOnlySet<Guid>? sceneAnimations = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationClips = null, IReadOnlySet<Guid>? dynamicBodies = null, IReadOnlySet<Guid>? solidBodies = null, IReadOnlySet<Guid>? angularBodies = null, IReadOnlySet<Guid>? transformTargets = null, IReadOnlySet<Guid>? sceneLights = null, IReadOnlySet<Guid>? sceneEmitters = null, IReadOnlySet<Guid>? sceneObjects3D = null, IReadOnlySet<Guid>? dynamicBodies3D = null, IReadOnlySet<Guid>? physicalBodies3D = null, IReadOnlySet<Guid>? positionTargets3D = null, IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? animationMarkers = null, IReadOnlySet<Guid>? hudTexts = null, IReadOnlySet<Guid>? behaviourSignals = null, IReadOnlyDictionary<Guid,string>? behaviourKinds = null, IReadOnlySet<Guid>? sceneNativeSensors = null,IReadOnlySet<Guid>? sceneDestructionTargets=null)
     {
         GraphDiagnosticException Error(string code, Guid? node, string detail) => new(code, graph.GraphId, node, detail);
         if (graph.Format != "forge-graph" || graph.SchemaVersion != 1 || graph.GraphId == Guid.Empty ||
@@ -1407,8 +1418,15 @@ public static class GraphCompiler
                 }
                 else Exact(node,"key","change_direction");
                 var key=node.Properties["key"];
-                if(key.ValueKind!=JsonValueKind.String||!GraphNodeTypes.IsSessionWatchKey(key.GetString()))
-                    throw Error("GRAPH_TYPE",node.Id,"Shared Int32 watch requires a valid public key.");
+                if(key.ValueKind!=JsonValueKind.String||!GraphNodeTypes.IsSessionEventKey(key.GetString()))
+                    throw Error("GRAPH_TYPE",node.Id,"Shared Int32 watch requires a valid public key or exact destruction event.");
+                if(GraphNodeTypes.TryGetDestructionEventTarget(key.GetString(),out Guid destroyedEntity))
+                {
+                    if(direction!=3||IntValue(node,"watch_threshold")!=1)
+                        throw Error("GRAPH_TYPE",node.Id,"Destruction events must observe crossing upward to 1.");
+                    if((sceneDestructionTargets??sceneEntities) is {} available&&!available.Contains(destroyedEntity))
+                        throw Error("GRAPH_REFERENCE",node.Id,"Destruction event requires a breakable object in this scene.");
+                }
                 message=key.GetString();
                 secondaryValue=direction;
             }
