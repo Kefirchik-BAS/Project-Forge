@@ -52,7 +52,45 @@ public partial class MainWindow
             await Until(()=>!dialog.IsVisible&&_currentScene!.Entities.Length==count+1,"Game zone not authored: "+name);
             return _currentScene!.Entities.Single(e=>e.Name==name);
         }
-        var player=await Create(await Open(GameObjectRole.Player,"Runner",0),"Runner");
+        // Start from a blocked ordinary intent on the empty scene, not from an undocumented menu.
+        var emptyBefore=_currentScene!;
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Empty project systems missing.");
+        var startup=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var startupRows=Find<ListBox>(startup,"GameSystemsRows");
+        var startupSearch=Find<TextBox>(startup,"GameSystemsSearch");
+        startupSearch.Text="NPC";
+        startupRows.SelectedItem=startupRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Npc});
+        var setup=Find<Button>(startup,"GameSystemsPrerequisite");
+        await Until(()=>setup.IsVisible&&!Find<Button>(startup,"GameSystemsOpen").IsEnabled,"Missing player did not lead to setup.");
+        Click(setup);
+        await Until(()=>startupRows.SelectedItem is ListBoxItem {Tag:GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Player}}&&
+            Find<Button>(startup,"GameSystemsOpen").IsEnabled,"Prerequisite did not navigate to real player setup.");
+        if(!ReferenceEquals(emptyBefore,_currentScene)||!string.IsNullOrEmpty(startupSearch.Text))throw new Exception("Prerequisite changed scene or retained a blocking query.");
+        Click(Find<Button>(startup,"GameSystemsOpen"));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Player setup did not open the ordinary object wizard.");
+        var playerWizard=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+        if(Find<ListBox>(playerWizard,"GameObjectRolePicker").SelectedItem is not GameObjectChoice {Role:GameObjectRole.Player})
+            throw new Exception("Player prerequisite opened the wrong role.");
+        Find<TextBox>(playerWizard,"GameObjectName").Text="Runner";
+        Find<TextBox>(playerWizard,"GameObjectX").Text="0";
+        Find<TextBox>(playerWizard,"GameObjectY").Text="0";
+        Find<TextBox>(playerWizard,"GameObjectWidth").Text="32";Find<TextBox>(playerWizard,"GameObjectHeight").Text="32";
+        var player=await Create(playerWizard,"Runner");
+        // New trigger zone route must open the correct role, and cancelling cannot publish a draft.
+        var createdBefore=_currentScene!;
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Zone dashboard missing.");
+        var zoneDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var zoneRows=Find<ListBox>(zoneDashboard,"GameSystemsRows");
+        zoneRows.SelectedItem=zoneRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.TriggerZone});
+        Click(Find<Button>(zoneDashboard,"GameSystemsOpen"));
+        await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"),"Zone creation did not open.");
+        var zoneWizard=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow");
+        if(Find<ListBox>(zoneWizard,"GameObjectRolePicker").SelectedItem is not GameObjectChoice {Role:GameObjectRole.IndependentZone})
+            throw new Exception("Zone setup opened the wrong role.");
+        zoneWizard.Close();await Until(()=>!zoneWizard.IsVisible&&!_confirming,"Zone cancellation did not finish.");
+        if(!ReferenceEquals(createdBefore,_currentScene))throw new Exception("Cancelled prerequisite created a zone.");
         // The dashboard exposes scene signals even before a custom graph exists; cancelling leaves the draft unchanged.
         var signalBefore=_currentScene!;
         OnGameSystemsClick(this,new RoutedEventArgs());

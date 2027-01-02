@@ -105,7 +105,45 @@ public partial class MainWindow
         return (plan,prepared);
     }
 
-    private async Task VerifyCraftStationAsync(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,
+    /// <summary>Exercise the exact recognized route without replacing graph or HUD identities.</summary>
+    private static CraftStationEditShape VerifyCraftStationEditCore(CraftStationPlan plan,CraftStationAuthoring.Prepared prepared,
+        Guid owner,ForgeItemDefinition[] items,ProjectSharedKeyReport report)
+    {
+        var last=plan.Rows[^1];
+        var authored=prepared.Draft.Document;
+        var shape=CraftStationEdit.Recognize(plan.Scene,authored,owner,items)??throw new Exception("Canonical workshop not recognized.");
+        if(!CraftStationEdit.SourcesAvailable(shape,report,items))throw new Exception("Workshop catalogue sources not accepted.");
+        var editedRecipes=shape.Settings.Recipes.ToArray();
+        var lastRecipe=editedRecipes[^1];var newInputs=lastRecipe.Inputs.ToArray();newInputs[0]=newInputs[0] with{Amount=1};
+        editedRecipes[^1]=lastRecipe with{Inputs=newInputs,Amount=3,Requirement=new("Shop.Wallet",4)};
+        var editedSettings=new CraftStationSettings(editedRecipes);
+        var edit=CraftStationEdit.Apply(shape,editedSettings,[plan.Scene],items);
+        CraftStationEdit.RequireActions(edit.Expected,edit,items);
+        if(!edit.Expected.Nodes.Select(n=>n.Id).SequenceEqual(authored.Nodes.Select(n=>n.Id))||
+            !edit.Expected.Connections.SequenceEqual(authored.Connections)||!edit.Expected.Events.SequenceEqual(authored.Events)||
+            !edit.Expected.Variables.SequenceEqual(authored.Variables)||
+            !SceneHud.Elements(edit.Plan.Scene).Select(e=>e.Id).SequenceEqual(SceneHud.Elements(plan.Scene).Select(e=>e.Id))||
+            CraftStationEdit.Recognize(edit.Plan.Scene,edit.Expected,owner,items)?.Settings.Recipes[^1].Amount!=3)
+            throw new Exception("Workshop editing replaced stable graph/HUD identities or failed to reopen.");
+        var changedState=GraphSessionState.FromValues([new(items[0].QuantityKey,4),new(items[1].QuantityKey,4),new(items[6].QuantityKey,1),new("Shop.Wallet",3)]);
+        var changedRun=edit.Draft.Compile().Instantiate(session:changedState);_=changedRun.Start();_=changedRun.Enter(owner);
+        _=changedRun.ClickUi(plan.Prompt,GraphCompiler.MaxExecutionSteps);_=changedRun.ClickUi(last.Craft,GraphCompiler.MaxExecutionSteps);
+        if(changedState.Read(items[0].QuantityKey)!=4||changedState.Read(last.Recipe.Output.QuantityKey)!=0)throw new Exception("Edited gate failed.");
+        changedState.TryWrite("Shop.Wallet",4);changedState.TryWrite(last.Recipe.Output.QuantityKey,4);
+        _=changedRun.ClickUi(last.Craft,GraphCompiler.MaxExecutionSteps);
+        if(changedState.Read(items[0].QuantityKey)!=4||changedState.Read(last.Recipe.Output.QuantityKey)!=4)throw new Exception("Edited capacity failed.");
+        changedState.TryWrite(last.Recipe.Output.QuantityKey,0);
+        _=changedRun.ClickUi(last.Craft,GraphCompiler.MaxExecutionSteps);
+        if(changedState.Read(items[0].QuantityKey)!=3||changedState.Read(items[1].QuantityKey)!=3||
+            changedState.Read(items[6].QuantityKey)!=0||changedState.Read(last.Recipe.Output.QuantityKey)!=3)
+            throw new Exception("Edited workshop changed atomic material/output amounts.");
+        var removed=authored with{Connections=authored.Connections.Where(c=>c.FromNodeId!=shape.Entry).ToArray()};
+        if(CraftStationEdit.Recognize(plan.Scene,removed,owner,items) is not null)throw new Exception("Modified workshop route was recognized.");
+        edit.Draft.Undo(false);if(!ReferenceEquals(edit.Draft.Document,shape.Source))throw new Exception("Workshop quantities were not a single Undo.");
+        return shape;
+    }
+
+    private async Task VerifyCraftStationAsync(ForgeProjectManifest project,ForgeSceneManifest zone,Guid owner,SceneGraphSource source,
         ForgeItemDefinition[] items,ProjectSharedKeyReport report,string directory)
     {
         var (plan,prepared)=VerifyCraftStationCore(zone,owner,source,items,report);
@@ -131,6 +169,55 @@ public partial class MainWindow
         CaptureTestWindow(window,"prototype-guided-mechanic-workshop");
         Pick<Button>(window,"CraftStationCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));await Until(()=>task.IsCompleted,"Workshop Cancel did not close.");
         if(await task is not null)throw new Exception("Workshop Cancel published settings.");
+        var shape=VerifyCraftStationEditCore(plan,prepared,owner,items,report);
+        // Open a persisted ordinary workshop through the real systems dashboard in a separate test scene.
+        var editScene=await _projectService.CreateSceneAsync(project,"Workshop edit room");
+        var craftPlayer=zone.Entities.Single(e=>e.Id==ScenePlayer.Read(zone).Id) with{Id=Guid.NewGuid()};
+        var craftOwner=zone.Entities.Single(e=>e.Id==owner) with{Id=Guid.NewGuid(),Name="Workshop station"};
+        editScene=new ScenePlayer(craftPlayer.Id,80).Write(editScene with{Entities=[craftPlayer,craftOwner]});
+        var editPlan=CraftStationAuthoring.Create(editScene,craftOwner.Id,shape.Settings);
+        var editPrepared=CraftStationAuthoring.Prepare(editPlan,[editPlan.Scene],null);
+        await _projectService.SaveSceneAsync(project,editPlan.Scene);
+        string editFile=Path.GetFileName(editScene.SceneFilePath);
+        editScene=await _projectService.LoadSceneAsync(project,editFile);
+        var persisted=await ProjectService.SaveSceneGraphAsync(project,editScene,editPrepared.Draft.Document,null);
+        await ShowProjectAsync(project);
+        if(!await SwitchSceneAsync(()=>_projectService.LoadSceneAsync(project,editFile),true))throw new Exception("Workshop scene could not open.");
+        RefreshHierarchy(craftOwner.Id);var exactBefore=_currentScene!;byte[] originalBytes=File.ReadAllBytes(editScene.SceneFilePath);
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Workshop dashboard not opened.");
+        var dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var systemRows=Pick<ListBox>(dashboard,"GameSystemsRows");
+        systemRows.SelectedItem=systemRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.CraftStation});
+        var target=Pick<ComboBox>(dashboard,"GameSystemsTarget").SelectedItem as GameSystemsWindow.Target;
+        if(target is not {Available:true,ExistingWizard:true,Node:null}||target.Entity!=craftOwner.Id)
+            throw new Exception("Persisted workshop did not resolve to an editable wizard.");
+        Pick<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<CraftStationWindow>().Any(w=>w.IsVisible),"Existing workshop window did not open.");
+        var editWindow=OwnedWindows.OfType<CraftStationWindow>().Single(w=>w.IsVisible);
+        if(Pick<ComboBox>(editWindow,"CraftStationCount").IsEnabled||Pick<ComboBox>(editWindow,"CraftStationOutput3").IsEnabled||
+            Pick<ComboBox>(editWindow,"CraftStationInput3_0").IsEnabled||Pick<ComboBox>(editWindow,"CraftStationGate3").IsEnabled||
+            Pick<TextBox>(editWindow,"CraftStationAmount3").Text!="2"||Pick<TextBox>(editWindow,"CraftStationMinimum3").Text!="3")
+            throw new Exception("Existing workshop identity not locked or values not loaded.");
+        Pick<TextBox>(editWindow,"CraftStationUnits3_0").Text="1";Pick<TextBox>(editWindow,"CraftStationAmount3").Text="3";
+        Pick<TextBox>(editWindow,"CraftStationMinimum3").Text="4";
+        await Until(()=>Pick<Button>(editWindow,"CraftStationCreate").IsEnabled,"Edited workshop preview unavailable.");
+        editWindow.UpdateLayout();await Task.Delay(130);CaptureTestWindow(editWindow,"prototype-guided-mechanic-workshop-edit");
+        Pick<Button>(editWindow,"CraftStationCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Edited workshop draft did not open.");
+        var graphWindow=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!ReferenceEquals(exactBefore,_currentScene)||!originalBytes.SequenceEqual(File.ReadAllBytes(editScene.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,editScene))?.Digest!=persisted.Digest)
+            throw new Exception("Workshop edit published before explicit save.");
+        Pick<Button>(graphWindow,"GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!graphWindow.IsVisible&&!_confirming,"Workshop edit Save Together failed.");
+        var editedScene=await _projectService.LoadSceneAsync(project,editFile);
+        var editedSource=await ProjectService.ReadSceneGraphSourceAsync(project,editedScene)??throw new Exception("Saved workshop graph missing.");
+        var editedShape=CraftStationEdit.Recognize(editedScene,editedSource.Document,craftOwner.Id,items)??throw new Exception("Saved workshop no longer recognized.");
+        if(editedShape.Settings.Recipes[^1].Amount!=3||editedShape.Settings.Recipes[^1].Inputs[0].Amount!=1||
+            !persisted.Document.Nodes.Select(n=>n.Id).SequenceEqual(editedSource.Document.Nodes.Select(n=>n.Id))||
+            !persisted.Document.Connections.SequenceEqual(editedSource.Document.Connections)||!_history.CanUndo)
+            throw new Exception("Saved workshop edit lost exact IDs or local history.");
         // Same engine path used by F5 and standalone: actual zone occupancy and clickable HUD, not the wizard model.
         var session=GraphSessionState.FromValues([new(items[0].QuantityKey,4),new(items[1].QuantityKey,4),new(items[6].QuantityKey,1),new("Shop.Wallet",3)]);
         using(var world=EngineRuntimeService.StartScene(directory,plan.Scene.Entities,plan.Scene.Entities.Single(e=>e.Id==ScenePlayer.Read(plan.Scene).Id),
@@ -330,7 +417,7 @@ public partial class MainWindow
         var zone=ObjectDialogueAuthoring.ZoneScene(scene,merchant.Id,prior,32,32);
         var plan=ShopAuthoring.Create(zone,merchant.Id,settings);
         VerifyExpandedShop(zone,merchant.Id,source);
-        await VerifyCraftStationAsync(zone,merchant.Id,source,[medkit,gem,..extras],report,directory);
+        await VerifyCraftStationAsync(project,zone,merchant.Id,source,[medkit,gem,..extras],report,directory);
         VerifyShopSale(zone,merchant.Id,source,settings);
         VerifyDialogueShop(zone,merchant.Id,source,settings);
         var prepared=ShopAuthoring.Prepare(plan,[scene],source);

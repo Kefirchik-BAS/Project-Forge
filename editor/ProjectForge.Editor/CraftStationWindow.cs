@@ -17,14 +17,15 @@ internal sealed class CraftStationWindow:Window
     private sealed record KeyChoice(string? Key,string Label){public override string ToString()=>Label;}
     private sealed record Row(Border Card,ComboBox Output,TextBox Amount,ComboBox[] Inputs,TextBox[] Quantities,ComboBox Gate,TextBox Minimum);
     internal CraftStationWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
-        Func<string,Task<InventorySlotIconReview?>> readIcon,Func<CraftStationSettings,CraftStationPlan> previewPlan,Action<CraftStationSettings> validate)
+        Func<string,Task<InventorySlotIconReview?>> readIcon,Func<CraftStationSettings,CraftStationPlan> previewPlan,Action<CraftStationSettings> validate,
+        CraftStationSettings? existing=null)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
         static ComboBox Pick(string name,object[] options,int index=0)=>new(){Name=name,ItemsSource=options,SelectedIndex=options.Length>index?index:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
         static TextBox Entry(string name)=>new(){Name=name,Text="1",MaxLength=7,MinWidth=56};
         static int Number(TextBox field)=>int.TryParse(field.Text,System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out int v)?v:-1;
-        Title=L("Мастерская предметов","Item workshop")+" · "+ownerName;Name="CraftStationWindow";Width=1040;Height=690;MinWidth=740;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        Title=(existing is null?L("Мастерская предметов","Item workshop"):L("Изменить рецепты мастерской","Edit workshop recipes"))+" · "+ownerName;Name="CraftStationWindow";Width=1040;Height=690;MinWidth=740;MinHeight=490;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(i=>new ItemChoice(i)).ToArray();
         var optional=choices.Prepend(new ItemChoice(null)).ToArray();
         var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>new KeyChoice(r.Key,r.Caption))
@@ -32,7 +33,7 @@ internal sealed class CraftStationWindow:Window
         var count=Pick("CraftStationCount",Enumerable.Range(1,Math.Min(4,choices.Length)).Cast<object>().ToArray());
         var cards=new StackPanel{Spacing=8};var summaries=new StackPanel{Spacing=8};var rows=new List<Row>();
         var status=Text("");status.Name="CraftStationStatus";
-        var apply=new Button{Name="CraftStationCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
+        var apply=new Button{Name="CraftStationCreate",Content=existing is null?L("Создать черновик","Create draft"):L("Применить к черновику","Apply to draft")};apply.Classes.Add("primary");
         var cancel=new Button{Name="CraftStationCancel",Content=L("Отмена","Cancel")};
         var cache=new Dictionary<string,Task<InventorySlotIconReview?>>(StringComparer.Ordinal);var gate=new SemaphoreSlim(1);
         bool closed=false;long generation=0;
@@ -73,6 +74,24 @@ internal sealed class CraftStationWindow:Window
             Field(L("Требование / минимум","Requirement / minimum"),requirement,minimum);
             var card=StudioAssetCatalog.Surface(content);cards.Children.Add(card);rows.Add(new(card,output,amount,ins,quantities,requirement,minimum));
         }
+        if(existing is not null)
+        {
+            string Num(int value)=>value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            count.SelectedItem=existing.Recipes.Length;count.IsEnabled=false;
+            for(int i=0;i<existing.Recipes.Length;i++)
+            {
+                var recipe=existing.Recipes[i];var row=rows[i];
+                row.Output.SelectedItem=choices.Single(c=>c.Item==recipe.Output);row.Output.IsEnabled=false;row.Amount.Text=Num(recipe.Amount);
+                for(int j=0;j<3;j++)
+                {
+                    var ingredient=j<recipe.Inputs.Length?recipe.Inputs[j]:null;
+                    row.Inputs[j].SelectedItem=optional.Single(c=>c.Item==ingredient?.Item);row.Inputs[j].IsEnabled=false;
+                    row.Quantities[j].Text=Num(ingredient?.Amount??1);
+                }
+                row.Gate.SelectedItem=keys.Single(k=>k.Key==recipe.Requirement?.Key);row.Gate.IsEnabled=false;
+                row.Minimum.Text=Num(recipe.Requirement?.Minimum??1);
+            }
+        }
         CraftStationSettings? Read()
         {
             if(count.SelectedItem is not int n)return null;
@@ -85,7 +104,8 @@ internal sealed class CraftStationWindow:Window
                 var requirement=row.Gate.SelectedItem is KeyChoice{Key:string key}?new SharedValueRequirement(key,Number(row.Minimum)):null;
                 recipes.Add(new(inputs,output,Number(row.Amount),requirement));
             }
-            var settings=new CraftStationSettings(recipes.ToArray());return settings.SourcesAvailable(report,items)?settings:null;
+            var settings=new CraftStationSettings(recipes.ToArray());return settings.SourcesAvailable(report,items)&&
+                (existing is null||CraftStationEdit.SameIdentity(existing,settings))?settings:null;
         }
         async Task Refresh()
         {
@@ -119,8 +139,10 @@ internal sealed class CraftStationWindow:Window
                 var hud=SceneHud.Read(plan.Scene);var ids=plan.PanelElements.ToHashSet();
                 frame.IsVisible=true;preview.SetDocument(hud with{Texts=hud.Texts.Where(e=>ids.Contains(e.Id)).ToArray(),Buttons=hud.Buttons.Where(e=>ids.Contains(e.Id)).ToArray(),
                     Images=hud.Images.Where(e=>ids.Contains(e.Id)).ToArray(),Meters=hud.Meters.Where(e=>ids.Contains(e.Id)).ToArray()});
-                status.Text=L("Готово. Проверяется весь рецепт; при нехватке любого материала или места ничего не списывается.",
-                    "Ready. The whole recipe is checked; missing materials or capacity spend nothing.");apply.IsEnabled=true;
+                bool changed=existing is null||!CraftStationEdit.SameValues(existing,settings);
+                status.Text=changed?L("Готово. Проверяется весь рецепт; при нехватке любого материала или места ничего не списывается.",
+                    "Ready. The whole recipe is checked; missing materials or capacity spend nothing."):
+                    L("Количество и требования не изменены.","Quantities and requirements are unchanged.");apply.IsEnabled=changed;
             }
             catch(Exception e){if(!closed&&request==generation)status.Text=e.Message;}
         }
@@ -129,12 +151,12 @@ internal sealed class CraftStationWindow:Window
         foreach(var row in rows)
         {
             foreach(var combo in row.Inputs.Append(row.Output).Append(row.Gate))combo.SelectionChanged+=Changed;
-            foreach(var field in row.Quantities.Append(row.Amount).Append(row.Minimum))field.TextChanged+=Changed;
+            foreach(var field in row.Quantities.Append(row.Amount).Append(row.Minimum))field.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)_=Refresh();};
         }
         apply.Click+=(_,_)=>{
             try
             {
-                var settings=Read();if(settings is null)return;
+                var settings=Read();if(settings is null||existing is not null&&CraftStationEdit.SameValues(existing,settings))return;
                 var digests=new Dictionary<string,string>(StringComparer.Ordinal);
                 foreach(var recipe in settings.Recipes)
                 {
@@ -146,8 +168,10 @@ internal sealed class CraftStationWindow:Window
         };
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;preview.ClearDocument();summaries.Children.Clear();foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
-        var left=new StackPanel{Spacing=7,Children={Text(L("Укажите 1–4 рецепта. Игрок откроет окно у мастерской. Остатки берутся из общих данных и сохраняются вместе с игрой.",
-            "Set one to four recipes. The player opens the panel near the workshop. Stock uses the shared saved game data.")),Text(L("Количество рецептов","Number of recipes")),count,cards}};
+        var left=new StackPanel{Spacing=7,Children={Text(existing is null?L("Укажите 1–4 рецепта. Игрок откроет окно у мастерской. Остатки берутся из общих данных и сохраняются вместе с игрой.",
+            "Set one to four recipes. The player opens the panel near the workshop. Stock uses the shared saved game data."):
+            L("Предметы, порядок, условия и связи сохранены. Измените количество материалов, результата и минимум существующего требования.",
+                "Items, order, gate keys and links are retained. Edit ingredient and output quantities and the existing minimum.")),Text(L("Количество рецептов","Number of recipes")),count,cards}};
         var right=new StackPanel{Spacing=8,Children={Text(L("Реальный интерфейс игры (начальные значения)","Actual game HUD (initial values)")),frame,summaries}};
         var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=6};
         body.Children.Add(StudioDialog.Section(L("Рецепты","Recipes"),new ScrollViewer{Content=left}));StudioDialog.Divider(body,1,0,"CraftStationDivider");
