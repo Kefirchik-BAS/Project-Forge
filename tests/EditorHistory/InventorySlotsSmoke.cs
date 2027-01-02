@@ -322,7 +322,7 @@ public partial class MainWindow
                 point.Value.Y+button.Bounds.Height>eightFrame.Bounds.Height+.5)
                 throw new Exception("Expanded inventory clipped a usable button.");
         }
-        CaptureTestWindow(eight,"inventory-eight-slots");
+        CaptureTestWindow(eight,"prototype-game-inventory-eight-slots");
         Click(Pick<Button>(eight,"InventorySlotsCancel"));await Until(()=>eightTask.IsCompleted,"Expanded inventory cancellation failed.");
         if(!ReferenceEquals(scene,_currentScene))throw new Exception("Expanded inventory trial mutated the scene.");
         modal=await Open();

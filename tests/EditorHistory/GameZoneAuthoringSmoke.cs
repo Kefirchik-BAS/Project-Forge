@@ -104,7 +104,7 @@ public partial class MainWindow
         await Until(()=>preserve.IsEffectivelyVisible&&preserve.IsChecked==false,"Checkpoint health control missing or not legacy default.");
         preserve.IsChecked=true;
         await Task.Delay(150);
-        CaptureTestWindow(checkpointDialog,"checkpoint-health");
+        CaptureTestWindow(checkpointDialog,"prototype-game-checkpoint-health");
         var checkpoint=await Create(checkpointDialog,"Checkpoint");
         var danger=await Create(await Open(GameObjectRole.Defeat,"Defeat",430,200),"Defeat");
         var beforePortal=_currentScene!;
@@ -150,6 +150,7 @@ public partial class MainWindow
         MoveHistory(true);
         if(!ReferenceEquals(authored,_currentScene))throw new Exception("Portal redo changed its identity.");
         // A separate run verifies actual loss and recovery at the configured checkpoint.
+        PreviewCheckpoint restored;
         using(var world=EngineRuntimeService.StartScene(directory,authored.Entities.Where(e=>e.Id!=portal.Id).ToArray(),player,160,"WASD"))
         {
             world.SetPaused(true);world.SetPreviewFocus(true);
@@ -160,11 +161,16 @@ public partial class MainWindow
             var disk=GameCheckpointPersistence.Capture(project.ProjectId,authored.SceneId,saved);
             var decoded=ProjectForge.Gameplay.CheckpointSaveCodec.Decode(
                 ProjectForge.Gameplay.CheckpointSaveCodec.Encode(disk,project.ProjectId),project.ProjectId);
-            var (_,restored)=GameCheckpointPersistence.Restore(project.ProjectId,[authored],decoded);
-            using var retry=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored);
+            (_,restored)=GameCheckpointPersistence.Restore(project.ProjectId,[authored],decoded);
+        }
+        // The native ABI permits exactly one live world per process. Dispose before restoring.
+        using(var retry=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored))
+        {
             if(retry.PlayerHealth!=83||retry.CaptureCheckpoint()?.Health!=83)
                 throw new Exception("Checkpoint load did not restore captured health.");
-            using var legacy=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored with{Health=null});
+        }
+        using(var legacy=EngineRuntimeService.StartScene(directory,authored.Entities,player,160,"WASD",restored with{Health=null}))
+        {
             if(legacy.PlayerHealth!=100||legacy.CaptureCheckpoint()?.Health is not null)
                 throw new Exception("Legacy checkpoint must retain full health.");
         }
