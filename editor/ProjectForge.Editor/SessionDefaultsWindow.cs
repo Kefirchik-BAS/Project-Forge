@@ -15,6 +15,7 @@ internal sealed class SessionDefaultsWindow : Window
     internal SessionDefaultsWindow(ForgeProjectManifest project,ProjectSharedKeyReport report)
     {
         string L(string key)=>EditorLocalization.Get(key);
+        static string T(string ru,string en)=>ProjectItems.L(ru,en);
         Name="SessionDefaultsWindow";Title=L("SessionDefaultsTitle");Width=850;Height=570;MinWidth=620;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var original=project.SessionDefaults??[];
@@ -27,6 +28,7 @@ internal sealed class SessionDefaultsWindow : Window
         var set=new Button{Name="SessionDefaultsSet",Content=L("SessionDefaultsSet")};
         var remove=new Button{Name="SessionDefaultsRemove",Content=L("SessionDefaultsRemove")};
         var create=new Button{Name="SessionDefaultsNew",Content=L("SessionDefaultsNew")};
+        var revert=new Button{Name="SessionDefaultsRevert",Content=T("Отменить правку","Revert edit")};
         var save=new Button{Name="SessionDefaultsSave",Content=L("ButtonSave")};save.Classes.Add("primary");
         var cancel=new Button{Name="SessionDefaultsCancel",Content=L("Cancel"),IsCancel=true};
         var count=new TextBlock{Name="SessionDefaultsCount",Foreground=Brushes.Gold,TextWrapping=TextWrapping.Wrap};
@@ -43,7 +45,7 @@ internal sealed class SessionDefaultsWindow : Window
         var left=new Grid{RowDefinitions=new("Auto,*,Auto"),RowSpacing=5};
         left.Children.Add(search);Grid.SetRow(list,1);left.Children.Add(list);Grid.SetRow(create,2);left.Children.Add(create);
         var details=new StackPanel{Spacing=8,Children={Field(L("GraphSessionKey"),keyInput),Field(L("GraphValue"),valueInput),
-            new WrapPanel{Children={set,remove}},notice,detail}};
+            new WrapPanel{Children={set,remove,revert}},notice,detail}};
         var root=new Grid{Margin=new Thickness(12),ColumnDefinitions=new("*,6,1.3*"),RowDefinitions=new("Auto,*,Auto"),ColumnSpacing=5,RowSpacing=10};
         var head=new StackPanel{Spacing=4,Children={instructions,reportStatus}};Grid.SetColumnSpan(head,3);root.Children.Add(head);
         var leftPanel=StudioDialog.Section(L("ProjectSharedKeysTitle"),left);Grid.SetRow(leftPanel,1);root.Children.Add(leftPanel);
@@ -52,60 +54,88 @@ internal sealed class SessionDefaultsWindow : Window
         var footer=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=8,Children={count}};
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Children={cancel,save}};Grid.SetColumn(actions,1);footer.Children.Add(actions);
         Grid.SetRow(footer,2);Grid.SetColumnSpan(footer,3);root.Children.Add(footer);Content=root;
-        bool refreshing=false,pendingInput=false;
+        bool refreshing=false;
+        string? selectedKey=null;
+        string loadedKey="",loadedValue="0";
+        bool Pending()=>!string.Equals(keyInput.Text??"",loadedKey,StringComparison.Ordinal)||
+            !string.Equals(valueInput.Text??"",loadedValue,StringComparison.Ordinal);
         ForgeSessionDefault[] Snapshot()=>draft.OrderBy(d=>d.Key,StringComparer.Ordinal).Select(d=>new ForgeSessionDefault(d.Key,d.Value)).ToArray();
         bool Dirty()=>!Snapshot().SequenceEqual(original.OrderBy(d=>d.Key,StringComparer.Ordinal));
         bool Candidate(out string key,out int value)
         {
             key=keyInput.Text??"";value=0;
-            return CollectibleScriptSettings.IsCounterKey(key)&&int.TryParse(valueInput.Text,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out value)
+            return (selectedKey is null||key==selectedKey)&&CollectibleScriptSettings.IsCounterKey(key)&&int.TryParse(valueInput.Text,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out value)
                 &&(draft.ContainsKey(key)||draft.Count<ForgeSessionDefaults.MaxEntries);
         }
+        bool Different(string key,int value)=>!draft.TryGetValue(key,out var prior)||prior!=value;
+        Entry Row(string key)=>new(key,draft.TryGetValue(key,out int n)?n:null,known.GetValueOrDefault(key)?.References??[],known.GetValueOrDefault(key)?.Caption??key);
         void Review()
         {
-            bool valid=Candidate(out var key,out int value);
-            set.IsEnabled=valid&&(!draft.TryGetValue(key,out var prior)||prior!=value);
-            remove.IsEnabled=draft.ContainsKey(key);
-            // Do not silently drop a newly typed valid value when Save is pressed; review must be staged first.
-            if(valid&&!set.IsEnabled)pendingInput=false;
-            save.IsEnabled=Dirty()&&!pendingInput;
+            bool valid=Candidate(out var key,out int value),pending=Pending();
+            set.IsEnabled=valid&&Different(key,value);
+            revert.IsEnabled=pending;
+            remove.IsEnabled=!pending&&selectedKey is string selected&&draft.ContainsKey(selected);
+            create.IsEnabled=!pending||valid;
+            save.IsEnabled=(!pending||valid)&&(Dirty()||pending&&valid&&Different(key,value));
             count.Text=EditorLocalization.Format("SessionDefaultsCount",draft.Count,ForgeSessionDefaults.MaxEntries);
-            notice.Text=string.IsNullOrEmpty(key)?L("SessionDefaultsChoose"):!valid?L("SessionDefaultsInvalid"):
-                set.IsEnabled?(pendingInput?L("SessionDefaultsPending"):L("SessionDefaultsChoose")):draft.ContainsKey(key)?L("SessionDefaultsStaged"):L("SessionDefaultImplicitZero");
+            notice.Text=pending&&!valid?T("Исправьте ввод или отмените правку, чтобы не потерять данные.","Correct the input or revert the edit to avoid losing it."):
+                pending&&valid?T("Сохранить можно сразу. При выборе другого параметра это значение останется в черновике.","Save directly. Selecting another parameter keeps this value in the draft."):
+                string.IsNullOrEmpty(key)?L("SessionDefaultsChoose"):
+                draft.ContainsKey(key)?L("SessionDefaultsStaged"):L("SessionDefaultImplicitZero");
+            if(pending&&valid&&selectedKey is null&&(known.ContainsKey(key)||draft.ContainsKey(key)))
+                notice.Text+=" "+T("Такой ключ уже существует; изменится его начальное значение.","This key already exists; its initial value will change.");
+            if(selectedKey is not null&&list.SelectedItem is null)
+                notice.Text+=" "+T("Выбранный параметр скрыт фильтром; его значение доступно справа.","The selected parameter is hidden by the filter; its value remains on the right.");
             var references=known.GetValueOrDefault(key)?.References??[];
             detail.Text=references.Length==0?L("SessionDefaultsNoReferences"):
                 string.Join("\n\n",references.Select(r=>PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+
                     EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.DisplayCaption,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)));
         }
-        void Refresh(string? select)
+        void Refresh()
         {
             refreshing=true;
             var rows=known.Keys.Union(draft.Keys,StringComparer.Ordinal).Where(k=>(known.GetValueOrDefault(k)?.Caption??k).Contains(search.Text??"",StringComparison.OrdinalIgnoreCase))
-                .OrderBy(k=>k,StringComparer.Ordinal).Select(k=>new Entry(k,draft.TryGetValue(k,out int n)?n:null,known.GetValueOrDefault(k)?.References??[],known.GetValueOrDefault(k)?.Caption??k)).ToArray();
-            list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(e=>e.Key==select);
+                .OrderBy(k=>k,StringComparer.Ordinal).Select(Row).ToArray();
+            list.ItemsSource=rows;list.SelectedItem=rows.FirstOrDefault(e=>e.Key==selectedKey);
             refreshing=false;Review();
+        }
+        void LoadForm(string? key)
+        {
+            refreshing=true;
+            selectedKey=key;loadedKey=key??"";
+            loadedValue=(key is not null&&draft.TryGetValue(key,out var value)?value:0).ToString(CultureInfo.InvariantCulture);
+            keyInput.IsReadOnly=key is not null;keyInput.Text=loadedKey;valueInput.Text=loadedValue;
+            refreshing=false;Refresh();
+        }
+        // Every persistent write still requires Save. Valid pending fields can move into the local draft,
+        // but an incomplete form may never be silently discarded by selection, New or Save.
+        bool StagePending()
+        {
+            if(!Pending())return true;
+            if(!Candidate(out var key,out int value))return false;
+            draft[key]=value;loadedKey=key;loadedValue=valueInput.Text??"";
+            return true;
         }
         list.SelectionChanged+=(_,_)=>{
             if(refreshing||list.SelectedItem is not Entry entry)return;
-            refreshing=true;keyInput.Text=entry.Key;valueInput.Text=(entry.Value??0).ToString(CultureInfo.InvariantCulture);refreshing=false;pendingInput=false;Review();
+            if(!StagePending()){Refresh();return;}
+            LoadForm(entry.Key);
         };
-        search.TextChanged+=(_,_)=>Refresh(keyInput.Text);
-        // TextChanged may be posted to the dispatcher. Validate synchronously when the text property changes,
-        // so an immediate Apply/Save cannot use a stale enabled state or lose pending text.
+        search.TextChanged+=(_,_)=>Refresh();
+        // Validate synchronously when the text property changes so an immediate Save cannot lose pending text.
         void InputChanged(object? sender,AvaloniaPropertyChangedEventArgs args)
         {
-            if(args.Property!=TextBox.TextProperty)return;
-            if(!refreshing)pendingInput=true;
-            Review();
+            if(args.Property==TextBox.TextProperty&&!refreshing)Review();
         }
         keyInput.PropertyChanged+=InputChanged;valueInput.PropertyChanged+=InputChanged;
-        create.Click+=(_,_)=>{list.SelectedIndex=-1;keyInput.Text="";valueInput.Text="0";pendingInput=false;keyInput.Focus();Review();};
-        set.Click+=(_,_)=>{if(!Candidate(out var key,out int value))return;draft[key]=value;pendingInput=false;Refresh(key);};
-        remove.Click+=(_,_)=>{string key=keyInput.Text??"";if(!draft.Remove(key))return;
-            keyInput.Text="";valueInput.Text="0";pendingInput=false;Refresh(null);};
-        save.Click+=(_,_)=>{Review();if(!save.IsEnabled)return;var rows=Snapshot();ForgeSessionDefaults.Validate(rows);Close(rows);};
+        create.Click+=(_,_)=>{if(!StagePending())return;LoadForm(null);keyInput.Focus();};
+        set.Click+=(_,_)=>{if(!Candidate(out var key,out int value))return;draft[key]=value;LoadForm(key);};
+        revert.Click+=(_,_)=>LoadForm(selectedKey);
+        remove.Click+=(_,_)=>{if(Pending()||selectedKey is not string key||!draft.Remove(key))return;
+            LoadForm(known.ContainsKey(key)?key:null);};
+        save.Click+=(_,_)=>{Review();if(!save.IsEnabled||!StagePending())return;var rows=Snapshot();ForgeSessionDefaults.Validate(rows);Close(rows);};
         cancel.Click+=(_,_)=>Close(null);
-        Refresh(null);Opened+=(_,_)=>search.Focus();
+        LoadForm(null);Opened+=(_,_)=>search.Focus();
     }
 }
 

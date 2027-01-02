@@ -25,7 +25,9 @@
 
 | EXISTING-SYSTEMS-UX-03 | Готово · [#871](https://github.com/Kefirchik-BAS/Project-Forge/pull/871) | EXISTING-SYSTEMS-UX-02, QUEST-JOURNAL-01 | Найти и выбрать настоящие задания без потери предпросмотра; мастер ясно объясняет, почему черновик не готов, не выбирает произвольную награду. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-03.md) |
 
-| EXISTING-SYSTEMS-UX-04 | На проверке · dot/EXISTING-SYSTEMS-UX-04 | EXISTING-SYSTEMS-UX-03 | Игровые системы выбирают реальный существующий NPC, независимую зону и контрольную точку вместо повторного создания. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-04.md) |
+| EXISTING-SYSTEMS-UX-04 | Готово · [#872](https://github.com/Kefirchik-BAS/Project-Forge/pull/872) | EXISTING-SYSTEMS-UX-03 | Игровые системы выбирают реальный существующий NPC, независимую зону и контрольную точку вместо повторного создания. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-04.md) |
+
+| EXISTING-SYSTEMS-UX-05 | На проверке · dot/EXISTING-SYSTEMS-UX-05 | EXISTING-SYSTEMS-UX-04 | Без потери черновика сохраняются начальные параметры; условие действующего диалога выбирается по названию задания и факту завершения, без внутренних ключей. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-05.md) |
 
 ## Реестр выполненных и ранее начатых задач
 

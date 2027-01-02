@@ -16,10 +16,12 @@ public partial class MainWindow
             var catalog=await _projectService.LoadSceneCatalogAsync(project,scene);
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,graph?.Document,catalog);
             if(!Current())return;
+            var quests=report.Incomplete?Array.Empty<QuestJournalEntry>():await ReadDialogueQuestChoicesAsync(project,catalog,scene.SceneId,graph);
+            if(!Current())return;
             var initial=new DialoguePlan();initial.Pages[0].Answers[0].Text=EditorLocalization.Get("ScriptMultiDialogueContinue");
             // Drafts can be saved even if the bounded key scan is incomplete. Attachment still validates all keys.
             var board=new DialogueBoardWindow(null,initial,project,objectInteraction:true,
-                sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray());
+                sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests);
             await board.ShowDialog(this);
         }
         catch(Exception error){ReportError(EditorLocalization.Get("ProjectDialogueTitle"),error);}
@@ -46,9 +48,11 @@ public partial class MainWindow
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             if(!Current())return;
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
+            var quests=await ReadDialogueQuestChoicesAsync(project,catalog,acquired.SceneId,source);
+            if(!Current())return;
             if(source is not null&&ObjectDialogueEdit.Recognize(acquired,source.Document,entity.Id) is {} existing)
             {
-                await EditObjectDialogueAsync(project,scene,acquired,source,catalog,report,existing,Current);
+                await EditObjectDialogueAsync(project,scene,acquired,source,catalog,report,existing,quests,Current);
                 return;
             }
             if(SceneHud.Elements(acquired).Any(h=>h.Screen=="Dialogue "+entity.Id.ToString("N")))
@@ -66,7 +70,7 @@ public partial class MainWindow
                 var candidate=ObjectDialogueAuthoring.Create(zoneScene,entity.Id,dialogue,clickToStart);
                 var result=ObjectDialogueAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=result;
-            },initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray());
+            },initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests);
             await board.ShowDialog<DialoguePlan?>(this);
             if(plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -78,7 +82,8 @@ public partial class MainWindow
                 if(!Current()||latest?.Digest!=source?.Digest)return false;
                 catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
                 var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
-                return Current()&&ObjectDialogueAuthoring.KeysAvailable(chosen.Dialogue,currentReport);
+                var actualQuests=await ReadDialogueQuestChoicesAsync(project,catalog,acquired.SceneId,latest);
+                return Current()&&ObjectDialogueAuthoring.KeysAvailable(chosen.Dialogue,currentReport)&&DialogueQuestChoicesCurrent(chosen.Dialogue,quests,actualQuests);
             }
             if(!await ExactAsync()){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
@@ -111,7 +116,7 @@ public partial class MainWindow
     }
     /// <summary>Edit a recognized existing dialogue through the board, keeping all graph and HUD identities and unsaved scene changes.</summary>
     private async Task EditObjectDialogueAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,
-        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ObjectDialogueEditShape shape,Func<bool> current)
+        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,ObjectDialogueEditShape shape,QuestJournalEntry[] quests,Func<bool> current)
     {
         SceneGraphDraft? edited=null;
         bool SignalAvailable(ProjectSharedKeyReport keys,GraphDocument document)=>shape.ShopSignalKey is not string signal||
@@ -130,19 +135,47 @@ public partial class MainWindow
                 ProjectService.GraphPhysicalBodies3D(acquired),ProjectService.GraphPositionTargets3D(acquired),animation.Markers,
                 ProjectService.GraphHudTexts(acquired),ProjectService.GraphBehaviourKinds(acquired),nativeSensors:colliders.NativeSensors);
             next.UpdateObjectDialogue(acquired,shape,plan);SceneHud.ValidateBindings(acquired,next.Document);edited=next;
-        },shape.Initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),existing:shape);
+        },shape.Initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),existing:shape,quests:quests);
         var chosen=await board.ShowDialog<DialoguePlan?>(this);
         if(chosen is null||edited is null||!current())return;
         await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
         var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+        catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
         var currentReport=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
+        var actualQuests=await ReadDialogueQuestChoicesAsync(project,catalog,acquired.SceneId,latest);
         if(!current()||latest?.Digest!=source.Digest||!ObjectDialogueAuthoring.KeysAvailable(chosen,currentReport)||
-            latest is null||!SignalAvailable(currentReport,latest.Document))
+            latest is null||!SignalAvailable(currentReport,latest.Document)||!DialogueQuestChoicesCurrent(chosen,quests,actualQuests))
         {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
         var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
         session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,edited,source.Document,shape.Entry);
         var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
         if(await graph.ShowDialog<bool>(this))SetStatus(EditorLocalization.Get("ObjectDialogueSaved"));
         RefreshOwnedParameters();
+    }
+    /// <summary>Reuse the verified quest catalog; no new dialogue data is serialized.</summary>
+    private static async Task<QuestJournalEntry[]> ReadDialogueQuestChoicesAsync(ForgeProjectManifest project,ForgeSceneManifest[] catalog,
+        Guid currentScene,SceneGraphSource? local)
+    {
+        if(!catalog.Any(level=>ProjectQuestEdit.Screens(level).Length>0))return [];
+        var graphs=new Dictionary<Guid,GraphDocument>();
+        foreach(var level in catalog)
+        {
+            var snapshot=level.SceneId==currentScene?local:await ProjectService.ReadSceneGraphSourceAsync(project,level);
+            if(snapshot is not null)graphs[level.SceneId]=snapshot.Document;
+        }
+        return QuestJournalCatalog.Read(project,catalog,graphs);
+    }
+
+    /// <summary>Reject a stale completion predicate rather than silently changing the selected target or stage.</summary>
+    private static bool DialogueQuestChoicesCurrent(DialoguePlan plan,QuestJournalEntry[] offered,QuestJournalEntry[] actual)
+    {
+        bool Current(string key,string operation,int value)
+        {
+            if(operation is not ("eq" or "ne"))return true;
+            var expected=offered.SingleOrDefault(q=>q.State==key&&q.Goals.Length+1==value);
+            return expected is null||actual.Any(q=>q.Reference==expected.Reference&&q.Goals.Length==expected.Goals.Length);
+        }
+        return Current(plan.Condition,plan.Comparison,plan.Required)&&plan.Pages.SelectMany(p=>p.Answers)
+            .All(a=>a.Requirement is not {} requirement||Current(requirement.Key,requirement.Operation,requirement.Value));
     }
 }

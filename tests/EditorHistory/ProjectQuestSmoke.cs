@@ -237,6 +237,42 @@ public partial class MainWindow
         var dialoguePlan=ObjectDialogueAuthoring.Create(dialogueScene,giver.Id,conversation,true);
         var dialogueDraft=ObjectDialogueAuthoring.Prepare(dialoguePlan,[dialoguePlan.Scene],source).Draft;
         var dialogueGraph=dialogueDraft.Document;
+        // The existing dialogue authoring board consumes the actual recognized quest catalog, not raw stage numbers.
+        var questDialogueShape=ObjectDialogueEdit.Recognize(dialoguePlan.Scene,dialogueGraph,giver.Id)
+            ??throw new Exception("Dialogue with existing reply condition was not recognized.");
+        DialoguePlan? namedQuestDialogue=null;
+        var questDialogueKeys=new[]{resultKey,"Quest.Trust"}.Concat(entries.Select(q=>q.State)).ToArray();
+        var questDialogueBoard=new DialogueBoardWindow(p=>namedQuestDialogue=p,questDialogueShape.Initial,project,
+            objectInteraction:true,sharedKeys:questDialogueKeys,existing:questDialogueShape,quests:entries);
+        var questDialogueTask=questDialogueBoard.ShowDialog<DialoguePlan?>(this);
+        await Until(()=>questDialogueBoard.IsVisible,"Dialogue quest condition board did not open.");
+        var namedQuestPicker=Pick<ComboBox>(questDialogueBoard,"DialogueReplyRequirementKey0_0");
+        var namedQuestComparison=Pick<ComboBox>(questDialogueBoard,"DialogueReplyRequirementOperation0_0");
+        var namedQuestAmount=Pick<NumericUpDown>(questDialogueBoard,"DialogueReplyRequirementValue0_0");
+        var doneEntry=entries.Single(q=>q.State==stateKey);
+        object Preset(string ru,string en)=>namedQuestPicker.Items.Cast<object>().Single(o=>o.ToString() is string label&&
+            (label.StartsWith(ru,StringComparison.Ordinal)||label.StartsWith(en,StringComparison.Ordinal))&&
+            label.Contains(doneEntry.Title+" · "+doneEntry.SceneName,StringComparison.Ordinal));
+        namedQuestPicker.SelectedItem=Preset("Задание не завершено: ","Quest not complete: ");
+        if(namedQuestComparison.SelectedIndex!=1||namedQuestAmount.Value!=doneEntry.Goals.Length+1||namedQuestComparison.IsEnabled||namedQuestAmount.IsEnabled)
+            throw new Exception("Not-complete quest selection did not bind the exact predicate.");
+        namedQuestPicker.SelectedItem=Preset("Задание завершено: ","Quest complete: ");
+        if(namedQuestComparison.SelectedIndex!=0||namedQuestAmount.Value!=doneEntry.Goals.Length+1)
+            throw new Exception("Completed quest selection did not bind the exact terminal stage.");
+        questDialogueBoard.UpdateLayout();await Task.Delay(130);CaptureTestWindow(questDialogueBoard,"dialogue-quest-condition");
+        Press(Pick<Button>(questDialogueBoard,"DialogueBoardApply"));
+        await questDialogueTask;
+        if(namedQuestDialogue is null||namedQuestDialogue.Pages[0].Answers[0].Requirement is not {Operation:"eq"} requirement||
+            requirement.Key!=stateKey||requirement.Value!=doneEntry.Goals.Length+1||
+            !DialogueQuestChoicesCurrent(namedQuestDialogue,entries,entries)||
+            DialogueQuestChoicesCurrent(namedQuestDialogue,entries,entries.Where(q=>q!=doneEntry).ToArray()))
+            throw new Exception("Named quest condition lost its identity or accepted a stale quest reference.");
+        dialogueDraft.UpdateObjectDialogue(dialoguePlan.Scene,questDialogueShape,namedQuestDialogue);
+        if(!dialogueDraft.Document.Nodes.Select(n=>n.Id).SequenceEqual(dialogueGraph.Nodes.Select(n=>n.Id))||
+            !dialogueDraft.Document.Connections.Select(e=>e.Id).SequenceEqual(dialogueGraph.Connections.Select(e=>e.Id))||
+            ObjectDialogueEdit.Recognize(dialoguePlan.Scene,dialogueDraft.Document,giver.Id)?.Initial.Pages[0].Answers[0].Requirement?.Key!=stateKey)
+            throw new Exception("Quest condition edit replaced dialogue identities.");
+        dialogueDraft.Undo(false);if(!ReferenceEquals(dialogueDraft.Document,dialogueGraph))throw new Exception("Named quest condition was not one Undo.");
         var dialogueReport=await ProjectService.ReadProjectSharedKeysAsync(project,dialoguePlan.Scene,dialogueGraph,[dialoguePlan.Scene]);
         var directAnswer=ProjectQuestAuthoring.DialogueAnswers(dialoguePlan.Scene,dialogueGraph,dialogueReport).Single();
         if(directAnswer.Owner!=giver.Id||directAnswer.Key!=resultKey||directAnswer.Value!=5||

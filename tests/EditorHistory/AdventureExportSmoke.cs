@@ -93,17 +93,29 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow"),"Initial resources window");
         var defaultsWindow=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow");
         T ControlNamed<T>(Window window,string name) where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
-        foreach(var entry in initialDefaults)
-        {
-            ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=entry.Key;
-            ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text=entry.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var set=ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet");
-            await Until(()=>set.IsEnabled,"Public initial value not available: "+entry.Key);
-            if(ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave").IsEnabled)throw new Exception("Unstaged input allowed saving.");
-            set.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        }
+        var defaultsKey=ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey");
+        var defaultsValue=ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue");
+        var defaultsList=ControlNamed<ListBox>(defaultsWindow,"SessionDefaultsList");
+        var defaultsSet=ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet");
+        var defaultsSave=ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave");
+        var defaultsRevert=ControlNamed<Button>(defaultsWindow,"SessionDefaultsRevert");
+        defaultsKey.Text=initialDefaults[0].Key;
+        defaultsValue.Text=initialDefaults[0].Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await Until(()=>defaultsSet.IsEnabled&&defaultsSave.IsEnabled,"Public initial value cannot be saved directly.");
+        defaultsSet.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        ControlNamed<Button>(defaultsWindow,"SessionDefaultsNew").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        defaultsValue.Text="-";
+        defaultsList.SelectedItem=defaultsList.Items.Cast<object>().Single(o=>o.ToString()!.Contains(initialKey,StringComparison.Ordinal));
+        if(defaultsKey.Text!=""||defaultsValue.Text!="-"||defaultsSave.IsEnabled||!defaultsRevert.IsEnabled)
+            throw new Exception("Invalid pending initial-value input was lost on selection or could be saved.");
+        defaultsRevert.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        defaultsKey.Text=initialDefaults[1].Key;
+        defaultsValue.Text=initialDefaults[1].Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        await Until(()=>defaultsSave.IsEnabled,"Valid current initial value cannot be saved without Set.");
+        if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults is {Length:>0})
+            throw new Exception("Initial value draft was written before explicit Save.");
         await Task.Delay(150);CaptureTestWindow(defaultsWindow,"game-session-defaults");
-        ControlNamed<Button>(defaultsWindow,"SessionDefaultsSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        defaultsSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(()=>!_switching&&_currentProject?.SessionDefaults?.SequenceEqual(initialDefaults)==true,"Initial values were not saved by Studio.");
         project=_currentProject!;
         if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults?.SequenceEqual(initialDefaults)!=true)
@@ -113,10 +125,24 @@ public partial class MainWindow
         OnSessionDefaultsClick(this,new RoutedEventArgs());
         await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow"),"Reopen initial resources");
         defaultsWindow=OwnedWindows.Single(w=>w.IsVisible&&w.Name=="SessionDefaultsWindow");
-        ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey").Text=initialKey;
-        ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue").Text="99";
-        await Until(()=>ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet").IsEnabled,"Edited initial value not available");
-        ControlNamed<Button>(defaultsWindow,"SessionDefaultsSet").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        defaultsList=ControlNamed<ListBox>(defaultsWindow,"SessionDefaultsList");
+        defaultsKey=ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsKey");
+        defaultsValue=ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsValue");
+        void SelectInitial(string key)=>defaultsList.SelectedItem=defaultsList.Items.Cast<object>().Single(o=>o.ToString()!.Contains(key,StringComparison.Ordinal));
+        SelectInitial(initialKey);
+        if(!defaultsKey.IsReadOnly)throw new Exception("Existing exact session key can be accidentally renamed.");
+        defaultsValue.Text="99";
+        SelectInitial(initialDefaults[1].Key);
+        SelectInitial(initialKey);
+        if(defaultsKey.Text!=initialKey||defaultsValue.Text!="99")
+            throw new Exception("Switching parameters lost a valid staged value.");
+        var defaultsSearch=ControlNamed<TextBox>(defaultsWindow,"SessionDefaultsSearch");
+        defaultsSearch.Text="not-a-matching-key";
+        await Until(()=>defaultsList.Items.Count==0,"Session default filter retained unrelated rows.");
+        if(defaultsKey.Text!=initialKey||defaultsValue.Text!="99")
+            throw new Exception("Search removed the selected parameter's draft.");
+        defaultsSearch.Text="";
+        await Until(()=>defaultsList.SelectedItem?.ToString()?.Contains(initialKey,StringComparison.Ordinal)==true,"Session default search lost exact selection.");
         ControlNamed<Button>(defaultsWindow,"SessionDefaultsCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await Until(()=>!defaultsWindow.IsVisible&&!_switching,"Cancel initial resources");
         if((await _projectService.OpenAsync(project.ProjectFilePath)).SessionDefaults?.SequenceEqual(initialDefaults)!=true)
