@@ -68,7 +68,7 @@ public partial class MainWindow
     {
         const string signal="Shop.Dialogue";
         var talk=new DialoguePlan{Pages=[new(){Speaker="Merchant",Line="Trade?",Answers=[new(){Text="Trade",Next=0,
-            Actions=[new(){Key=signal,Operation="add",Amount=1}]}]}]};
+            Actions=[new(){Key=signal,Operation="add",Amount=1},new(){Key="Shop.Other",Operation="set",Amount=1}]}]}]};
         var dialogue=ObjectDialogueAuthoring.Create(zone,owner,talk,true);
         Guid talkPrompt=dialogue.Prompt??throw new Exception("Test dialogue has no prompt.");
         var original=ObjectDialogueAuthoring.Prepare(dialogue,[zone],source);
@@ -80,6 +80,31 @@ public partial class MainWindow
             result.Nodes.Count(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit)!=graph.Nodes.Count(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit))
             throw new Exception("Dialogue shop replaced original nodes or generated another invitation/zone.");
         ShopAuthoring.RequireActions(result,plan,prepared);
+        var shape=ObjectDialogueEdit.Recognize(plan.Scene,result,owner)??throw new Exception("Linked dialogue no longer editable.");
+        if(shape.ShopSignalKey!=signal||shape.ProtectedShopEffects?.Length!=1)throw new Exception("Terminal shop signal not protected.");
+        var edited=ProjectDialogueLibrary.Copy(shape.Initial);
+        edited.Pages[0].Line="Trade with me?";edited.Pages[0].Answers[0].Text="Open store";edited.Pages[0].Answers[0].Actions[1].Amount=2;
+        var rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Actions[0].Amount=2;
+        if(shape.Accepts(rejected))throw new Exception("Linked dialogue accepted a different signal increment.");
+        rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Next=1;
+        if(shape.PreservesShopSignal(rejected))throw new Exception("Linked dialogue allowed a nonterminal signal.");
+        rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Actions[1].Key=signal;
+        if(shape.PreservesShopSignal(rejected))throw new Exception("Linked dialogue allowed a second writer.");
+        // Unknown external customization of the original prompt remains incompatible.
+        var shopPromptHide=result.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&
+            SceneGraphDraft.ReadId(n,"element_id")==talkPrompt&&!graph.Nodes.Any(old=>old.Id==n.Id)&&
+            n.Properties["visible"].ValueKind==System.Text.Json.JsonValueKind.False);
+        var customized=result with{Nodes=result.Nodes.Select(n=>n.Id==shopPromptHide.Id?n with{
+            Properties=new(n.Properties){["visible"]=System.Text.Json.JsonSerializer.SerializeToElement(true)}}:n).ToArray()};
+        if(ObjectDialogueEdit.Recognize(plan.Scene,customized,owner) is not null)
+            throw new Exception("Linked dialogue accepted a customized external prompt action.");
+        prepared.Draft.UpdateObjectDialogue(plan.Scene,shape,edited);
+        var updated=prepared.Draft.Document;
+        if(!updated.Nodes.Select(n=>n.Id).SequenceEqual(result.Nodes.Select(n=>n.Id))||
+            !updated.Connections.Select(e=>e.Id).SequenceEqual(result.Connections.Select(e=>e.Id))||
+            ObjectDialogueEdit.Recognize(plan.Scene,updated,owner)?.Initial.Pages[0].Line!=edited.Pages[0].Line)
+            throw new Exception("Linked dialogue edit lost identities or recognition.");
+        ShopAuthoring.RequireActions(updated,plan,prepared);
         var state=GraphSessionState.FromValues([new(signal,7),new(settings.CurrencyKey,12),new(settings.Offers[0].StockKey!,2)]);
         var spatial=new ShopDistanceReader(owner,ScenePlayer.Read(zone).Id!.Value);
         var context=new GraphGameSnapshot(100,0,0){TransformReader=spatial};
@@ -95,7 +120,7 @@ public partial class MainWindow
         for(int i=0;i<6;i++)if(Shown(Tick(),plan.Close,true))throw new Exception("Saved dialogue result auto-opened shop.");
         _=runtime.Enter(owner,game:context);_=Click(talkPrompt);_=Click(dialogue.Replies[0]);
         var opened=Tick();
-        if(state.Read(signal)!=8||!Shown(opened,plan.Close,true)||!Shown(opened,talkPrompt,false))
+        if(state.Read(signal)!=8||state.Read("Shop.Other")!=2||!Shown(opened,plan.Close,true)||!Shown(opened,talkPrompt,false))
             throw new Exception("Terminal reply did not open shop or hide dialogue invitation.");
         _=Click(plan.Offers[0].Buy);
         if(state.Read(settings.CurrencyKey)!=7||state.Read(settings.Offers[0].Item.QuantityKey)!=1)throw new Exception("Dialogue shop buy failed.");
@@ -111,6 +136,7 @@ public partial class MainWindow
         if(!Shown(closed.Commands,talkPrompt,true)||!Shown(closed.Commands,plan.Close,false))throw new Exception("Manual close did not restore idle dialogue invitation.");
         runtime=program.Instantiate(session:state.Clone());_=runtime.Start(context);
         if(Shown(Tick(),plan.Close,true))throw new Exception("Saved repeated result opened shop on load.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,result))throw new Exception("Linked dialogue edit was not one Undo.");
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Dialogue shop was not one Undo.");
     }
 

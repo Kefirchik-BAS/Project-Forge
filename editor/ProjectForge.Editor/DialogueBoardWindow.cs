@@ -90,6 +90,9 @@ internal sealed class DialogueBoardWindow : Window
         grid.Children.Add(_scroll);grid.Children.Add(_status);Content=grid;
         _status.Text=_existing is not null?L("Измените реплики, ответы, переходы и существующие действия. Количество блоков и элементов сохраняется, все UUID остаются прежними. Изменения попадут в черновик графа.","Edit lines, replies, destinations and existing effects. Keep the existing block/control counts and all UUIDs. Edits go to the graph draft."):_objectInteraction&&_apply is null?L("Создайте реплики и ответы, затем сохраните диалог в проект. Его можно открыть из редактора любого персонажа. Сцена и граф не изменятся.","Create lines and replies, then save the dialogue to the project. Open it later from any character editor. The scene and graph stay unchanged."):_objectInteraction?L("Начало с блока 1. Взаимодействие и ответы через HUD. Выберите готовые параметры проекта из списков.","Starts at block 1. Interaction and replies use the HUD. Choose existing project values from the lists."):L("Начало с блока 1. Ответы по умолчанию 1–9. Пустое условие — всегда. До 300 знаков на блок с ответами.",
             "Starts at block 1. Press 1–9 to reply. Blank condition means always. Up to 300 characters per block including answers.");
+        if(_existing?.ShopSignalKey is string signal)_status.Text+="\n"+L("Сигнал открытия магазина защищён: ","Protected shop-opening signal: ")+signal+
+            L(". Завершающий ответ и его увеличение сохранены; остальные реплики и действия можно менять.",
+                ". The final answer and its increase are retained; other lines and effects remain editable.");
         RenderBoard();
     }
 
@@ -173,8 +176,11 @@ internal sealed class DialogueBoardWindow : Window
                 bool canEnd=_existing is null||_existing.Close.HasValue;
                 int offset=canEnd?0:1;
                 var destinations=(canEnd?new[]{L("Конец","End")}:Array.Empty<string>()).Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray();
-                var target=new ComboBox{Width=92,ItemsSource=destinations,SelectedIndex=a.Next-offset};
-                ToolTip.SetTip(target,L("Куда перейти после ответа","Destination after this reply"));
+                int answerIndex=p.Answers.IndexOf(a);
+                bool protectedAnswer=_existing?.ProtectedShopEffects?.Any(e=>e.Page==index&&e.Answer==answerIndex)==true;
+                var target=new ComboBox{Width=92,ItemsSource=destinations,SelectedIndex=a.Next-offset,IsEnabled=!protectedAnswer};
+                ToolTip.SetTip(target,protectedAnswer?L("Конец диалога открывает магазин; переход защищён.","The dialogue ending opens the shop; its destination is protected."):
+                    L("Куда перейти после ответа","Destination after this reply"));
                 target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex+offset){a.Next=target.SelectedIndex+offset;RenderBoard();}};
                 row.Children.Add(target);
                 if(_existing is null)
@@ -185,7 +191,11 @@ internal sealed class DialogueBoardWindow : Window
                 body.Children.Add(row);if(a.Next>0)links.Add((index,a.Next-1,row));
                 foreach(var effect in a.Actions)
                 {
-                    var action=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
+                    int effectIndex=a.Actions.IndexOf(effect);
+                    bool protectedEffect=_existing?.ProtectedShopEffects?.Any(e=>e.Page==index&&e.Answer==answerIndex&&e.Effect==effectIndex)==true;
+                    if(protectedEffect)body.Children.Add(new TextBlock{Text=L("🔒 Сигнал магазина: ","🔒 Shop signal: ")+effect.Key,
+                        TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold});
+                    var action=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedEffect};
                     action.Children.Add(_objectInteraction?SharedKeyField(effect.Key,false,133,v=>effect.Key=v):Field(effect.Key,L("Ключ сессии","Session key"),133,48,v=>effect.Key=v.Trim()));
                     string[] ops=["set","add","subtract"];
                     var op=new ComboBox{ItemsSource=new[]{"=","+","−"},SelectedIndex=Array.IndexOf(ops,effect.Operation),Width=58};
@@ -223,6 +233,9 @@ internal sealed class DialogueBoardWindow : Window
                 throw new InvalidOperationException(L("Выберите существующие параметры проекта для условия и действий.","Choose existing project values for the condition and effects."));
         }
         copy.Check();
+        if(_existing is not null&&!_existing.PreservesShopSignal(copy))throw new InvalidOperationException(L(
+            "Нельзя менять защищённое увеличение сигнала магазина, его ключ или завершение ответа, либо добавлять другие записи этого сигнала.",
+            "The protected shop signal increase, its key and final answer must remain unchanged; no additional writers of that signal are allowed."));
         if(_existing is not null&&!_existing.Accepts(copy))throw new InvalidOperationException(L("Сохраните существующие блоки, число ответов, действий и условие завершения.","Keep the existing blocks, reply/effect counts and ending condition."));
         return copy;
     }

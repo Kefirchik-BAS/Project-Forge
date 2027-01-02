@@ -121,7 +121,10 @@
 | QUEST-EDIT-04 | Готово · [#837](https://github.com/Kefirchik-BAS/Project-Forge/pull/837) | QUEST-REWARDS-03, UX-01 | Настроить выбранное существующее задание: названия, цели, пороги и награды без замены графа и сброса этапа |
 | CHECKPOINT-REFRESH-01 | Готово · [#837](https://github.com/Kefirchik-BAS/Project-Forge/pull/837) | STATE-01 | Обновление снимка достигнутой точки при фактическом нахождении в зоне, сравнение сохранённого и текущего прогресса |
 
-| QUEST-ACCEPT-01 | На проверке · dot/QUEST-ACCEPT-01 | QUEST-EDIT-04, DIALOGUE-EDIT-04 | Принятие задания по результату NPC/действия, устойчивое состояние после принятия и сохранения |
-| SHOP-DIALOGUE-01 | На проверке · dot/QUEST-ACCEPT-01 | DIALOGUE-EDIT-04, SHOP-SELL-01, GENERIC-PROXIMITY-01 | Торговля того же NPC после завершения диалога, без второй зоны и перекрывающихся приглашений |
+| QUEST-ACCEPT-01 | Готово · [#838](https://github.com/Kefirchik-BAS/Project-Forge/pull/838) | QUEST-EDIT-04, DIALOGUE-EDIT-04 | Принятие задания по результату NPC/действия, устойчивое состояние после принятия и сохранения |
+| SHOP-DIALOGUE-01 | Готово · [#838](https://github.com/Kefirchik-BAS/Project-Forge/pull/838) | DIALOGUE-EDIT-04, SHOP-SELL-01, GENERIC-PROXIMITY-01 | Торговля того же NPC после завершения диалога, без второй зоны и перекрывающихся приглашений |
+
+| QUEST-DIALOGUE-PICK-01 | На проверке · dot/QUEST-DIALOGUE-LINK-01 | QUEST-ACCEPT-01, DIALOGUE-EDIT-04 | Выбрать реальный ответ NPC по имени персонажа и тексту ответа, точное условие принятия или цели без ручного ввода ключа |
+| DIALOGUE-SHOP-EDIT-01 | На проверке · dot/QUEST-DIALOGUE-LINK-01 | SHOP-DIALOGUE-01, DIALOGUE-EDIT-04 | Редактировать диалог, связанный с магазином, без изменения защищённого сигнала или внешних ссылок |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.

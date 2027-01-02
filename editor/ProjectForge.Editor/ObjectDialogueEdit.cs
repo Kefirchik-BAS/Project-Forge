@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 
 /// <summary>Recognized ordinary dialogue graph. Its existing page, reply, effect, event and HUD identities survive an edit.</summary>
 internal sealed record ObjectDialogueEditShape(GraphDocument Source,Guid Owner,Guid Entry,DialoguePlan Initial,Guid Caption,
-    Guid? Condition,Guid? Close,Guid[] Pages,ObjectDialogueEditPage[] Rows)
+    Guid? Condition,Guid? Close,Guid[] Pages,ObjectDialogueEditPage[] Rows,ObjectDialogueShopEffect[]? ProtectedShopEffects=null)
 {
     internal bool Accepts(DialoguePlan plan)
     {
@@ -13,9 +13,28 @@ internal sealed record ObjectDialogueEditShape(GraphDocument Source,Guid Owner,G
         return plan.Pages.Count==Rows.Length&&(Condition.HasValue==(plan.Condition.Length>0))&&
             (!Close.HasValue||plan.Pages.SelectMany(p=>p.Answers).Any(a=>a.Next==0))&&
             plan.Pages.Select((p,i)=>p.Answers.Count==Rows[i].Answers.Length&&p.Answers.Select((a,j)=>
-                a.Actions.Count==Rows[i].Answers[j].Effects.Length&&(a.Next!=0||Close.HasValue)).All(x=>x)).All(x=>x);
+                a.Actions.Count==Rows[i].Answers[j].Effects.Length&&(a.Next!=0||Close.HasValue)).All(x=>x)).All(x=>x)&&PreservesShopSignal(plan);
+    }
+    internal string? ShopSignalKey=>ProtectedShopEffects?.FirstOrDefault()?.Key;
+    internal bool PreservesShopSignal(DialoguePlan plan)
+    {
+        if(ProtectedShopEffects is not {Length:>0} expected)return true;
+        string key=expected[0].Key;var actual=new List<ObjectDialogueShopEffect>();
+        for(int i=0;i<plan.Pages.Count;i++)
+            for(int j=0;j<plan.Pages[i].Answers.Count;j++)
+            {
+                var answer=plan.Pages[i].Answers[j];
+                for(int k=0;k<answer.Actions.Count;k++)
+                {
+                    var effect=answer.Actions[k];if(effect.Key!=key)continue;
+                    if(answer.Next!=0||effect.Operation!="add"||effect.Amount<=0)return false;
+                    actual.Add(new(i,j,k,key,effect.Amount));
+                }
+            }
+        return actual.SequenceEqual(expected);
     }
 }
+internal sealed record ObjectDialogueShopEffect(int Page,int Answer,int Effect,string Key,int Amount);
 internal sealed record ObjectDialogueEditPage(Guid CaptionNode,ObjectDialogueEditAnswer[] Answers);
 internal sealed record ObjectDialogueEditAnswer(Guid LabelNode,Guid[] Effects,Guid DestinationEdge);
 
@@ -164,8 +183,27 @@ internal static class ObjectDialogueEdit
             // No extra flow, use of these two private locals, event owner or HUD use outside the recognized subgraph.
             Require(graph.Connections.Where(e=>visited.Contains(e.FromNodeId)||visited.Contains(e.ToNodeId)).All(e=>edges.Contains(e.Id)));
             Require(graph.Events.Where(e=>visited.Contains(e.EntryNodeId)).All(e=>owners.Contains(e.EntryNodeId)));
-            Require(graph.Nodes.Where(n=>!visited.Contains(n.Id)).All(n=>
-                !n.Properties.Any(p=>ContainsPrivate(p.Value))));
+            var external=graph.Nodes.Where(n=>!visited.Contains(n.Id)&&n.Properties.Any(p=>ContainsPrivate(p.Value))).Select(n=>n.Id).ToHashSet();
+            ObjectDialogueShopEffect[]? protectedEffects=null;
+            if(external.Count>0)
+            {
+                Require(prompt.HasValue);
+                string key=RecognizeShopLink(scene,graph,owner,near,stage,prompt!.Value,external);
+                var effects=new List<ObjectDialogueShopEffect>();
+                for(int i=0;i<plan.Pages.Count;i++)
+                    for(int j=0;j<plan.Pages[i].Answers.Count;j++)
+                    {
+                        var answer=plan.Pages[i].Answers[j];
+                        for(int k=0;k<answer.Actions.Count;k++)
+                        {
+                            var action=answer.Actions[k];if(action.Key!=key)continue;
+                            Require(answer.Next==0&&action.Operation=="add"&&action.Amount>0);
+                            effects.Add(new(i,j,k,key,action.Amount));
+                        }
+                    }
+                Require(effects.Count>0&&ShopAuthoring.DialogueBinding(scene,owner,graph,key)?.Writers==effects.Count);
+                protectedEffects=effects.ToArray();
+            }
             bool ContainsPrivate(JsonElement value)=>value.ValueKind switch
             {
                 JsonValueKind.String=>Guid.TryParse(value.GetString(),out Guid id)&&(id==near||id==stage||id==caption||buttonIds.Contains(id)),
@@ -174,9 +212,122 @@ internal static class ObjectDialogueEdit
                 _=>false
             };
             plan.Check();
-            return new(graph,owner,enter.Id,plan,caption,condition?.Id,close,roots.Select(n=>n.Id).ToArray(),rows);
+            return new(graph,owner,enter.Id,plan,caption,condition?.Id,close,roots.Select(n=>n.Id).ToArray(),rows,protectedEffects);
         }
         catch(Exception ex) when(ex is InvalidDataException or InvalidOperationException or ArgumentException or KeyNotFoundException or IndexOutOfRangeException){return null;}
+    }
+
+    /// <summary>Recognize the complete generated sharing boundary, not a node-name allowlist.
+    /// The shop's unrelated accounting branches may remain in their normal graph editor, but every
+    /// control/edge reading dialogue locals or writing its prompt must be exactly the generated contour.</summary>
+    private static string RecognizeShopLink(ForgeSceneManifest scene,GraphDocument graph,Guid owner,Guid near,Guid stage,Guid prompt,HashSet<Guid> external)
+    {
+        void Require(bool ok){if(!ok)throw new InvalidDataException();}
+        var nodes=graph.Nodes.ToDictionary(n=>n.Id);var outgoing=graph.Connections.ToLookup(e=>e.FromNodeId);
+        var checkedNodes=new HashSet<Guid>();var checkedEdges=new HashSet<Guid>();var eventOwners=SceneGraphDraft.ObjectRuleOwners(graph);
+        GraphNode One(IEnumerable<GraphNode> list)=>list.Take(2).ToArray() is [var n]?n:throw new InvalidDataException();
+        GraphNode Shape(GraphNode n,string type,params string[] keys)
+        {Require(n.NodeTypeId==type&&n.NodeVersion==1&&n.Properties.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(keys));checkedNodes.Add(n.Id);return n;}
+        GraphNode Next(GraphNode n,string port="out")
+        {
+            var edge=outgoing[n.Id].Where(e=>e.FromPortId==port).Take(2).ToArray();
+            Require(edge.Length==1&&edge[0].ToPortId=="in"&&nodes.ContainsKey(edge[0].ToNodeId));
+            checkedEdges.Add(edge[0].Id);return nodes[edge[0].ToNodeId];
+        }
+        bool Ref(GraphNode n,string key,Guid id)=>SceneGraphDraft.ReadId(n,key)==id;
+        int Num(GraphNode n,string key)=>n.Properties[key].ValueKind==JsonValueKind.Number&&n.Properties[key].TryGetInt32(out int v)?v:throw new InvalidDataException();
+        string Word(GraphNode n,string key)=>n.Properties[key].ValueKind==JsonValueKind.String?
+            n.Properties[key].GetString()??throw new InvalidDataException():throw new InvalidDataException();
+        GraphNode Local(GraphNode n,string type,Guid id,int value)
+        {Shape(n,type,"variable_id","value");Require(Ref(n,"variable_id",id)&&Num(n,"value")==value);return n;}
+        GraphNode Visible(GraphNode n,Guid id,bool visible)
+        {Shape(n,GraphNodeTypes.SetHudVisible,"element_id","visible");Require(Ref(n,"element_id",id)&&
+             n.Properties["visible"].ValueKind==(visible?JsonValueKind.True:JsonValueKind.False));return n;}
+        Guid? end=null;
+        void End(GraphNode n)
+        {
+            Require(n.NodeTypeId==GraphNodeTypes.End&&n.NodeVersion==1&&n.Properties.Count==0&&!outgoing[n.Id].Any());
+            if(end.HasValue)Require(end.Value==n.Id);else end=n.Id;
+        }
+        void Event(GraphNode n,bool owned)
+        {
+            Require(graph.Events.Count(e=>e.EntryNodeId==n.Id&&e.EventTypeId==n.NodeTypeId)==1);
+            Require(owned?eventOwners.GetValueOrDefault(n.Id)==owner:!eventOwners.ContainsKey(n.Id));
+        }
+        var hud=SceneHud.Read(scene);string screen=ShopAuthoring.Screen(owner);
+        var panel=SceneHud.Elements(scene).Where(e=>e.Screen==screen).ToArray();
+        var panelIds=panel.Select(e=>e.Id).ToHashSet();var buttons=hud.Buttons.Where(b=>b.Screen==screen).Select(b=>b.Id).ToHashSet();
+        Require(panelIds.Count==panel.Length&&panel.Length>=7&&panel.All(e=>e.HiddenAtStart)&&buttons.Count>=2);
+        Guid player=ScenePlayer.Read(scene).Id??throw new InvalidDataException();
+        var watcher=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged&&
+            n.Properties.TryGetValue("key",out var keyValue)&&keyValue.ValueKind==JsonValueKind.String&&
+            ShopAuthoring.DialogueBinding(scene,owner,graph,keyValue.GetString()??"") is {} binding&&binding.Near==near&&binding.Stage==stage&&binding.Prompt==prompt&&
+            outgoing[n.Id].Any(e=>nodes.TryGetValue(e.ToNodeId,out var targetDistance)&&targetDistance.NodeTypeId==GraphNodeTypes.BranchDistance2D&&
+                Ref(targetDistance,"entity_id",owner)&&Ref(targetDistance,"other_entity_id",player))));
+        Shape(watcher,GraphNodeTypes.SessionIntChanged,"key","change_direction");Event(watcher,false);
+        string key=Word(watcher,"key");Require(Num(watcher,"change_direction")==1);
+        var distance=Shape(Next(watcher),GraphNodeTypes.BranchDistance2D,"entity_id","other_entity_id","radius");
+        int radius=Num(distance,"radius");Require(GraphNodeTypes.ValidDistance2D(radius));
+        GraphNode Distance(GraphNode n)
+        {Shape(n,GraphNodeTypes.BranchDistance2D,"entity_id","other_entity_id","radius");
+            Require(Ref(n,"entity_id",owner)&&Ref(n,"other_entity_id",player)&&Num(n,"radius")==radius);return n;}
+        GraphNode True(GraphNode n)=>Next(n,"true");
+        GraphNode False(GraphNode n)=>Next(n,"false");
+        Distance(distance);End(False(distance));
+        var inside=Local(True(distance),GraphNodeTypes.BranchIntEq,near,1);End(False(inside));
+        var idle=Local(True(inside),GraphNodeTypes.BranchIntEq,stage,0);End(False(idle));
+        var closed=Shape(True(idle),GraphNodeTypes.BranchIntEq,"variable_id","value");
+        Guid opened=SceneGraphDraft.ReadId(closed,"variable_id")??throw new InvalidDataException();
+        Require(opened!=near&&opened!=stage&&graph.Variables.Any(v=>v.Id==opened&&v.DataType=="Int32"&&v.Exposed!=true&&
+            v.DefaultValue is {} value&&value.ValueKind==JsonValueKind.Number&&value.TryGetInt32(out int zero)&&zero==0));
+        Local(closed,GraphNodeTypes.BranchIntEq,opened,0);End(False(closed));
+        var open=Local(True(closed),GraphNodeTypes.SetInt,opened,1);
+        GraphNode PanelPath(GraphNode first,bool visible)
+        {
+            var cursor=first;var seen=new HashSet<Guid>();
+            for(int i=0;i<panelIds.Count;i++)
+            {
+                Guid id=SceneGraphDraft.ReadId(cursor,"element_id")??throw new InvalidDataException();
+                Require(panelIds.Contains(id)&&seen.Add(id));cursor=Next(Visible(cursor,id,visible));
+            }
+            return cursor;
+        }
+        var openedTail=PanelPath(Next(Visible(Next(open),prompt,false)),true);
+        Shape(openedTail,GraphNodeTypes.SetHudText,"element_id","text");
+        Guid status=SceneGraphDraft.ReadId(openedTail,"element_id")??throw new InvalidDataException();
+        Require(hud.Texts.Any(t=>t.Id==status&&t.Screen==screen));_=Word(openedTail,"text");End(Next(openedTail));
+        var shopEvents=graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id") is Guid b&&buttons.Contains(b)).ToArray();
+        Require(shopEvents.Length==buttons.Count);
+        foreach(var n in shopEvents){Shape(n,GraphNodeTypes.UiClick,"button_id");Event(n,true);}
+        var close=One(shopEvents.Where(n=>outgoing[n.Id].Any(e=>nodes.TryGetValue(e.ToNodeId,out var target)&&target.NodeTypeId==GraphNodeTypes.BranchIntEq&&Ref(target,"variable_id",opened))));
+        var closeGate=Local(Next(close),GraphNodeTypes.BranchIntEq,opened,1);End(False(closeGate));
+        var hide=Local(True(closeGate),GraphNodeTypes.SetInt,opened,0);
+        var nearAfter=Local(PanelPath(Next(hide),false),GraphNodeTypes.BranchIntEq,near,1);End(False(nearAfter));
+        var idleAfter=Local(True(nearAfter),GraphNodeTypes.BranchIntEq,stage,0);End(False(idleAfter));
+        End(Next(Visible(True(idleAfter),prompt,true)));
+        var timer=One(graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Timer&&
+            outgoing[n.Id].Any(e=>nodes.TryGetValue(e.ToNodeId,out var target)&&target.NodeTypeId==GraphNodeTypes.BranchIntEq&&Ref(target,"variable_id",opened))));
+        Shape(timer,GraphNodeTypes.Timer,"interval_ticks","repeat");Event(timer,false);
+        Require(Num(timer,"interval_ticks")==1&&timer.Properties["repeat"].ValueKind==JsonValueKind.True);
+        var active=Local(Next(timer),GraphNodeTypes.BranchIntEq,opened,1);End(False(active));
+        var range=Distance(True(active));Require(False(range).Id==hide.Id);
+        var zone=Local(True(range),GraphNodeTypes.BranchIntEq,near,1);Require(False(zone).Id==hide.Id);
+        var idleTimer=Local(True(zone),GraphNodeTypes.BranchIntEq,stage,0);Require(False(idleTimer).Id==hide.Id);
+        End(Next(Visible(True(idleTimer),prompt,false)));
+        // A shop click cannot borrow the dialogue locals from somewhere else. Verify the complete
+        // live-distance/near/open prefix for every bought/sold offer before its own resource branch.
+        foreach(var click in shopEvents.Where(n=>n.Id!=close.Id))
+        {
+            var reach=Distance(Next(click));End(False(reach));
+            var inZone=Local(True(reach),GraphNodeTypes.BranchIntEq,near,1);End(False(inZone));
+            var isOpen=Local(True(inZone),GraphNodeTypes.BranchIntEq,opened,1);End(False(isOpen));
+            Require(True(isOpen).NodeTypeId==GraphNodeTypes.BranchSessionInt);
+        }
+        Require(external.All(checkedNodes.Contains));
+        Require(graph.Connections.Where(e=>checkedNodes.Contains(e.FromNodeId)||checkedNodes.Contains(e.ToNodeId)).All(e=>checkedEdges.Contains(e.Id)));
+        // No other event may acquire a checked non-entry node; no functions may share its flow.
+        Require(graph.Events.Where(e=>checkedNodes.Contains(e.EntryNodeId)).All(e=>e.EntryNodeId==watcher.Id||e.EntryNodeId==timer.Id||shopEvents.Any(n=>n.Id==e.EntryNodeId)));
+        return key;
     }
 }
 
@@ -186,7 +337,7 @@ internal sealed partial class SceneGraphDraft
     internal void UpdateObjectDialogue(ForgeSceneManifest scene,ObjectDialogueEditShape shape,DialoguePlan plan)
     {
         if(!ReferenceEquals(shape.Source,Document)||!shape.Accepts(plan)||
-            ObjectDialogueEdit.Recognize(scene,Document,shape.Owner) is not {} actual||actual.Entry!=shape.Entry)
+            ObjectDialogueEdit.Recognize(scene,Document,shape.Owner) is not {} actual||actual.Entry!=shape.Entry||!actual.Accepts(plan))
             throw ObjectDialogueAuthoring.Unavailable();
         var next=CreateIsolatedDraft();var destinations=new Dictionary<Guid,Guid>();
         if(actual.Condition is Guid condition)next.SetProperties(condition,plan.Condition,null,plan.Required,sessionOperation:"eq");
@@ -207,6 +358,11 @@ internal sealed partial class SceneGraphDraft
             }
         }
         var doc=next.Document with{Connections=next.Document.Connections.Select(e=>destinations.TryGetValue(e.Id,out Guid target)?e with{ToNodeId=target}:e).ToArray()};
-        var edited=CreateIsolatedDraft(doc);_=edited.Compile();Change(doc);
+        var edited=CreateIsolatedDraft(doc);_=edited.Compile();
+        if(actual.ShopSignalKey is not null&&(ObjectDialogueEdit.Recognize(scene,doc,actual.Owner) is not {} updated||
+            updated.Entry!=actual.Entry||updated.ShopSignalKey!=actual.ShopSignalKey||
+            !updated.ProtectedShopEffects!.SequenceEqual(actual.ProtectedShopEffects!)))
+            throw ObjectDialogueAuthoring.Unavailable();
+        Change(doc);
     }
 }

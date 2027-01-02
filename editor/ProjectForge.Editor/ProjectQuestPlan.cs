@@ -83,6 +83,51 @@ internal static class ProjectQuestAuthoring
 {
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
     internal static string L(string ru,string en)=>ProjectItems.L(ru,en);
+    /// <summary>A real authored reply with one unambiguous persistent result, rather than a guessed name or key.
+    /// Use the ordinary shared-value equality; changed dialogue effects can be edited in the graph.
+    /// A result already present at project start is not advertised as a future dialogue response.</summary>
+    internal sealed record DialogueAnswerResult(Guid Owner,Guid Effect,string Key,int Value,string Label);
+    internal static DialogueAnswerResult[] DialogueAnswers(ForgeSceneManifest scene,GraphDocument? graph,ProjectSharedKeyReport report)
+    {
+        if(graph is null||report.Incomplete)return [];
+        var known=report.Rows.Where(r=>r.ItemName is null&&CollectibleScriptSettings.IsCounterKey(r.Key)&&
+            !r.Key.StartsWith(ProjectQuestSettings.AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&
+            r.References.Sum(x=>x.Usage.GraphWrites)==1&&r.References.Sum(x=>x.Usage.BehaviourWrites)==0&&
+            r.References.All(x=>x.SceneId==scene.SceneId||x.Usage.GraphWrites==0)).ToDictionary(r=>r.Key,StringComparer.Ordinal);
+        if(known.Count==0)return [];
+        var writers=graph.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)
+            .GroupBy(n=>SceneGraphDraft.ReadValue(n,"key")??"",StringComparer.Ordinal)
+            .ToDictionary(g=>g.Key,g=>g.ToArray(),StringComparer.Ordinal);
+        var results=new List<DialogueAnswerResult>();
+        var ownersWithDialogue=SceneHud.Read(scene).Texts.Select(t=>t.Screen).OfType<string>()
+            .Where(s=>s.StartsWith("Dialogue ",StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        foreach(var npc in scene.Entities.Where(x=>x.Enabled&&ownersWithDialogue.Contains("Dialogue "+x.Id.ToString("N"))).OrderBy(x=>x.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(x=>x.Id))
+        {
+            if(ObjectDialogueEdit.Recognize(scene,graph,npc.Id) is not {} dialogue)continue;
+            for(int page=0;page<dialogue.Initial.Pages.Count;page++)
+            {
+                var line=dialogue.Initial.Pages[page];
+                for(int reply=0;reply<line.Answers.Count;reply++)
+                {
+                    var answer=line.Answers[reply];
+                    for(int effect=0;effect<answer.Actions.Count;effect++)
+                    {
+                        var action=answer.Actions[effect];Guid id=dialogue.Rows[page].Answers[reply].Effects[effect];
+                        if(action.Operation!="set"||action.Amount is 0 or int.MinValue||!known.TryGetValue(action.Key,out var row)||
+                            row.InitialValue.GetValueOrDefault()==action.Amount||!writers.TryGetValue(action.Key,out var owners)||
+                            owners.Length!=1||owners[0].Id!=id)continue;
+                        // Identifiers disambiguate duplicate visible names; the exact shared key/value remains in the graph.
+                        string name=npc.Name.Length>36?npc.Name[..36]+"…":npc.Name;
+                        string text=answer.Text.Length>58?answer.Text[..58]+"…":answer.Text;
+                        string label=L("Ответ NPC: ","NPC reply: ")+name+" · "+text+"  ("+(page+1)+"."+(reply+1)+" · "+npc.Id.ToString("N")[..6]+
+                            (answer.Actions.Count>1?" · "+(effect+1):"")+")";
+                        results.Add(new(npc.Id,id,action.Key,action.Amount,label));
+                    }
+                }
+            }
+        }
+        return results.ToArray();
+    }
     internal static string Screen(string state)=>"Quest "+state;
     internal static string Waiting(ProjectQuestSettings settings)=>settings.ItemRewards.Length>0?
         L("Задание выполнено. Освободите место и получите награду.","Objectives complete. Make room and claim the reward."):

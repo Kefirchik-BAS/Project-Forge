@@ -118,6 +118,56 @@ public partial class MainWindow
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static void Press(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        // An actual NPC's unique literal result is selectable by its displayed reply, without typing a key or amount.
+        // Keep this scenario independent of the on-disk quest fixture and exercise the real wizard and compiled result.
+        var giver=Entity("Quest giver",400);
+        var withGiver=scene with{Entities=scene.Entities.Append(giver).ToArray()};
+        var conversation=new DialoguePlan{Pages=[new(){Speaker="Quest giver",Line="Help the village?",Answers=[
+            new(){Text="Accept the request",Next=0,Actions=[new(){Key=resultKey,Operation="set",Amount=5}]},
+            new(){Text="Not now",Next=0}]}]};
+        var dialogueScene=ObjectDialogueAuthoring.ZoneScene(withGiver,giver.Id,source.Document,32,32);
+        var dialoguePlan=ObjectDialogueAuthoring.Create(dialogueScene,giver.Id,conversation,true);
+        var dialogueDraft=ObjectDialogueAuthoring.Prepare(dialoguePlan,[dialoguePlan.Scene],source).Draft;
+        var dialogueGraph=dialogueDraft.Document;
+        var dialogueReport=await ProjectService.ReadProjectSharedKeysAsync(project,dialoguePlan.Scene,dialogueGraph,[dialoguePlan.Scene]);
+        var directAnswer=ProjectQuestAuthoring.DialogueAnswers(dialoguePlan.Scene,dialogueGraph,dialogueReport).Single();
+        if(directAnswer.Owner!=giver.Id||directAnswer.Key!=resultKey||directAnswer.Value!=5||
+            ProjectQuestAuthoring.DialogueAnswers(dialoguePlan.Scene,dialogueGraph,dialogueReport with{Truncated=true}).Length!=0)
+            throw new Exception("Direct dialogue discovery failed or accepted incomplete references.");
+        var additionalWriter=dialogueGraph.Nodes.Single(n=>n.Id==directAnswer.Effect) with{Id=Guid.NewGuid()};
+        var ambiguousGraph=dialogueGraph with{Nodes=dialogueGraph.Nodes.Append(additionalWriter).ToArray()};
+        if(ProjectQuestAuthoring.DialogueAnswers(dialoguePlan.Scene,ambiguousGraph,dialogueReport).Length!=0)
+            throw new Exception("Ambiguous dialogue result was offered as a direct NPC reply.");
+        var directWindow=new ProjectQuestWindow(dialoguePlan.Scene,dialogueGraph,dialogueReport,[item,reward,bonus],_=>{});
+        var directDialog=directWindow.ShowDialog<ProjectQuestSettings?>(this);
+        await Until(()=>directWindow.IsVisible&&directWindow.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestGoalCount"),"Direct quest authoring did not open.");
+        Pick<ComboBox>(directWindow,"QuestGoalCount").SelectedItem=1;
+        Pick<ComboBox>(directWindow,"QuestReward").SelectedIndex=0;
+        Pick<Expander>(directWindow,"QuestAcceptance").IsExpanded=true;
+        directWindow.UpdateLayout();await Until(()=>directWindow.GetVisualDescendants().OfType<ComboBox>().Any(c=>c.Name=="QuestAcceptanceKey"),"Direct acceptance controls not visible.");
+        var directActivation=Pick<ComboBox>(directWindow,"QuestAcceptanceKey");
+        directActivation.SelectedItem=directActivation.Items.Cast<object>().Single(o=>o.ToString()==directAnswer.Label);
+        var directGoal=Pick<ComboBox>(directWindow,"QuestGoalKey0");
+        directGoal.SelectedItem=directGoal.Items.Cast<object>().Single(o=>o.ToString()==directAnswer.Label);
+        var directApply=Pick<Button>(directWindow,"QuestCreate");
+        await Until(()=>directApply.IsEnabled&&!Pick<TextBox>(directWindow,"QuestAcceptanceValue").IsEnabled&&
+            !Pick<TextBox>(directWindow,"QuestGoalAmount0").IsEnabled,"Direct reply values were not selected and locked.");
+        directWindow.UpdateLayout();await Task.Delay(130);directWindow.UpdateLayout();CaptureTestWindow(directWindow,"quest-dialogue-answer-authoring");
+        Press(directApply);var generatedSettings=await directDialog??throw new Exception("Direct quest form returned no settings.");
+        if(generatedSettings.AcceptanceKey!=resultKey||generatedSettings.AcceptanceValue!=5||
+            generatedSettings.Goals[0].Key!=resultKey||generatedSettings.Goals[0].Required!=5||!generatedSettings.Goals[0].Exact)
+            throw new Exception("Direct choices did not bind the exact shared result.");
+        var directPlan=ProjectQuestAuthoring.Create(dialoguePlan.Scene,generatedSettings);
+        var directSource=new SceneGraphSource(dialogueGraph,GraphJson.Serialize(dialogueGraph));
+        var directGraph=ProjectQuestAuthoring.Prepare(directPlan,[directPlan.Scene],directSource).Draft.Compile();
+        var directState=GraphSessionState.FromValues([new(resultKey,0)]);var directLive=directGraph.Instantiate(session:directState);directLive.Start();
+        directLive.Enter(giver.Id);_=directLive.ClickUi(dialoguePlan.Prompt!.Value,GraphCompiler.MaxNodes);
+        _=directLive.ClickUi(dialoguePlan.Replies[1],GraphCompiler.MaxNodes);
+        if(directState.Read(generatedSettings.AcceptedKey)!=0)throw new Exception("Other dialogue reply accepted quest.");
+        _=directLive.ClickUi(dialoguePlan.Prompt.Value,GraphCompiler.MaxNodes);_=directLive.ClickUi(dialoguePlan.Replies[0],GraphCompiler.MaxNodes);
+        for(int tick=0;tick<4;tick++)foreach(Guid timer in directLive.AdvanceTimerTick())directLive.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
+        if(directState.Read(generatedSettings.AcceptedKey)!=1||directState.Read(generatedSettings.StateKey)!=2)
+            throw new Exception("Selected real NPC reply did not activate and complete its objective.");
         void StartQuest()=>InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==player.Id)).Single(m=>m.Name=="InspectorLogicQuest").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         StartQuest();await Until(()=>OwnedWindows.OfType<ProjectQuestWindow>().Any(w=>w.IsVisible),"Quest authoring did not open.");
         var window=OwnedWindows.OfType<ProjectQuestWindow>().Single(w=>w.IsVisible);
