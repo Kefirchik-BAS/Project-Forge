@@ -13,7 +13,10 @@ internal sealed class ProjectQuestWindow:Window
     private sealed record KeyChoice(string Key,string Label,int? ExactValue=null){public override string ToString()=>Label;}
     private sealed record ItemChoice(ForgeItemDefinition Item){public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon)+" · "+Item.Id.ToString("N")[..6];}
     private sealed record ZoneChoice(Guid Id,string Label){public override string ToString()=>Label;}
-    private sealed record Row(Border Card,TextBox Title,ComboBox Kind,ComboBox Key,ComboBox Item,ComboBox Zone,ComboBox Compare,TextBox Count,StackPanel KeyPanel,StackPanel ItemPanel,StackPanel ZonePanel,TextBlock Summary);
+    private sealed record Row(Border Card,TextBox Title,ComboBox Kind,ComboBox Key,ComboBox Item,ComboBox Zone,ComboBox Defeat,ComboBox Compare,TextBox Count,StackPanel KeyPanel,StackPanel ItemPanel,StackPanel ZonePanel,StackPanel DefeatPanel,TextBlock Summary)
+    {
+        internal string? AutoTitle { get; set; }
+    }
     internal ProjectQuestWindow(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items,
         Action<ProjectQuestSettings> validate)
     {
@@ -29,6 +32,7 @@ internal sealed class ProjectQuestWindow:Window
             .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(r=>new KeyChoice(r.Key,r.Caption)).ToArray();
         var answerKeys=ProjectQuestAuthoring.DialogueAnswers(scene,source,report).Select(r=>new KeyChoice(r.Key,r.Label,r.Value)).ToArray();
         var keys=answerKeys.Concat(rawKeys).ToArray();
+        var defeatKeys=SceneSessionKeyCatalog.DestructionEvents(scene).Select(r=>new KeyChoice(r.Key,r.Caption??r.Key,1)).ToArray();
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new ItemChoice(x)).ToArray();
         var used=source?.Nodes.Where(n=>n.NodeTypeId is GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)
             .Select(n=>SceneGraphDraft.ReadId(n,"entity_id")).OfType<Guid>().ToHashSet()??[];
@@ -79,20 +83,24 @@ internal sealed class ProjectQuestWindow:Window
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var title=new TextBox{Name="QuestGoalTitle"+suffix,Text=L("Цель ","Objective ")+(i+1),MaxLength=80};
-            var kind=Pick("QuestGoalKind"+suffix,[L("Результат действия или диалога","Action or dialogue result"),L("Иметь предметы","Own items"),L("Войти в зону","Enter zone")],keys.Length>0?0:choices.Length>0?1:2);
+            var kind=Pick("QuestGoalKind"+suffix,[L("Результат действия или диалога","Action or dialogue result"),L("Иметь предметы","Own items"),L("Войти в зону","Enter zone"),L("Победить NPC / разрушить объект","Defeat NPC / destroy object")],keys.Length>0?0:choices.Length>0?1:zones.Length>0?2:3);
             var key=Pick("QuestGoalKey"+suffix,keys,Math.Min(i,Math.Max(0,keys.Length-1)));
             var item=Pick("QuestGoalItem"+suffix,choices,Math.Min(i,Math.Max(0,choices.Length-1)));
             var zone=Pick("QuestGoalZone"+suffix,zones,Math.Min(i,Math.Max(0,zones.Length-1)));
+            var defeat=Pick("QuestGoalDefeat"+suffix,defeatKeys,Math.Min(i,Math.Max(0,defeatKeys.Length-1)));
             var compare=Pick("QuestGoalCompare"+suffix,[L("Не меньше","At least"),L("Равно","Equals")],0);
             var amount=new TextBox{Name="QuestGoalAmount"+suffix,Text="1",MaxLength=11};
             var keyPanel=Field(L("Ответ NPC или общий результат","NPC reply or shared result"),key);keyPanel.Children.Add(Field(L("Сравнение","Compare"),compare));
             var itemPanel=Field(L("Предмет из библиотеки","Item from library"),item);var zonePanel=Field(L("Свободная зона сцены","Unused scene zone"),zone);
+            var defeatPanel=Field(L("NPC или разрушаемый объект этой сцены","NPC or breakable object in this scene"),defeat);
+            defeatPanel.Children.Add(Text(defeatKeys.Length==0?L("Сначала настройте здоровье NPC или прочность объекта.","Configure NPC health or object durability first."):
+                L("Засчитывается фактическое сохранённое поражение/разрушение, в том числе если оно произошло до активного этапа.","Actual saved defeat/destruction counts, including if it occurred before this objective became active.")));
             var amountPanel=Field(L("Значение / количество","Value / quantity"),amount);
-            var detail=new StackPanel{Spacing=5,Children={keyPanel,itemPanel,zonePanel,amountPanel}};
-            kind.SelectionChanged+=(_,_)=>amountPanel.IsVisible=kind.SelectedIndex!=2;
+            var detail=new StackPanel{Spacing=5,Children={keyPanel,itemPanel,zonePanel,defeatPanel,amountPanel}};
+            kind.SelectionChanged+=(_,_)=>amountPanel.IsVisible=kind.SelectedIndex is 0 or 1;
             var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=5,Children={new TextBlock{Text=L("Этап ","Stage ")+(i+1),FontWeight=FontWeight.Bold},Field(L("Название цели","Objective title"),title),Field(L("Когда выполнена","Complete when"),kind),detail}});
             var summary=Text("");summary.Name="QuestPreview"+suffix;preview.Children.Add(StudioAssetCatalog.Surface(summary));cards.Children.Add(card);
-            rows.Add(new(card,title,kind,key,item,zone,compare,amount,keyPanel,itemPanel,zonePanel,summary));amountPanel.IsVisible=kind.SelectedIndex!=2;
+            rows.Add(new(card,title,kind,key,item,zone,defeat,compare,amount,keyPanel,itemPanel,zonePanel,defeatPanel,summary));amountPanel.IsVisible=kind.SelectedIndex is 0 or 1;
         }
         ProjectQuestSettings? Settings()
         {
@@ -101,12 +109,13 @@ internal sealed class ProjectQuestWindow:Window
             foreach(var r in rows.Take(n))
             {
                 string title=r.Title.Text?.Trim()??"";int amount=Number(r.Count);
-                if(r.Kind.SelectedIndex!=2&&amount==int.MinValue)return null;
+                if(r.Kind.SelectedIndex is 0 or 1&&amount==int.MinValue)return null;
                 switch(r.Kind.SelectedIndex)
                 {
                     case 0 when r.Key.SelectedItem is KeyChoice k:goals.Add(new(title,k.Key,k.ExactValue??amount,Exact:k.ExactValue.HasValue||r.Compare.SelectedIndex==1));break;
                     case 1 when r.Item.SelectedItem is ItemChoice item:goals.Add(new(title,item.Item.QuantityKey,amount,item.Item));break;
                     case 2 when r.Zone.SelectedItem is ZoneChoice zone:goals.Add(new(title,null,0,TriggerId:zone.Id));break;
+                    case 3 when r.Defeat.SelectedItem is KeyChoice target:goals.Add(new(title,target.Key,1,Exact:true));break;
                     default:return null;
                 }
             }
@@ -140,19 +149,33 @@ internal sealed class ProjectQuestWindow:Window
             for(int i=0;i<rows.Count;i++)
             {
                 var r=rows[i];r.Card.IsVisible=i<n;preview.Children[i].IsVisible=i<n;r.KeyPanel.IsVisible=r.Kind.SelectedIndex==0;
-                r.ItemPanel.IsVisible=r.Kind.SelectedIndex==1;r.ZonePanel.IsVisible=r.Kind.SelectedIndex==2;
+                r.ItemPanel.IsVisible=r.Kind.SelectedIndex==1;r.ZonePanel.IsVisible=r.Kind.SelectedIndex==2;r.DefeatPanel.IsVisible=r.Kind.SelectedIndex==3;
                 if(i>=n)continue;
+                // Give a newly selected object a useful default title; never overwrite a custom title.
+                string defaultTitle=L("Цель ","Objective ")+(i+1);
+                if(r.Kind.SelectedIndex==3&&r.Defeat.SelectedItem is KeyChoice targetChoice&&
+                    GraphNodeTypes.TryGetDestructionEventTarget(targetChoice.Key,out Guid targetId)&&
+                    scene.Entities.SingleOrDefault(e=>e.Id==targetId) is {} targetEntity&&
+                    (r.Title.Text==defaultTitle||r.Title.Text==r.AutoTitle||string.IsNullOrWhiteSpace(r.Title.Text)))
+                {
+                    string caption=(SceneNpcHealth2D.Read(targetEntity).HasValue?L("Победить: ","Defeat: "):L("Разрушить: ","Destroy: "))+targetEntity.Name;
+                    r.AutoTitle=new string(caption.Where(ch=>!char.IsControl(ch)).Take(80).ToArray()).Trim();
+                    if(r.Title.Text!=r.AutoTitle)r.Title.Text=r.AutoTitle;
+                }
+                else if(r.Kind.SelectedIndex!=3&&r.AutoTitle is not null&&r.Title.Text==r.AutoTitle)
+                {r.AutoTitle=null;r.Title.Text=defaultTitle;}
                 int? direct=r.Kind.SelectedIndex==0?(r.Key.SelectedItem as KeyChoice)?.ExactValue:null;
                 if(direct is int result)
                 {
                     r.Compare.SelectedIndex=1;r.Count.Text=result.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
-                r.Compare.IsEnabled=!direct.HasValue;r.Count.IsEnabled=!direct.HasValue;
+                r.Compare.IsEnabled=!direct.HasValue&&r.Kind.SelectedIndex!=3;r.Count.IsEnabled=!direct.HasValue&&r.Kind.SelectedIndex!=3;
                 string detail=r.Kind.SelectedIndex switch
                 {
                     0=>r.Key.SelectedItem is KeyChoice k?k.ExactValue.HasValue?k.Label:k.Label+" "+(r.Compare.SelectedIndex==1?"=":"≥")+" "+r.Count.Text:L("Выберите результат","Choose result"),
                     1=>r.Item.SelectedItem is ItemChoice item?item.Item.Name+" × "+r.Count.Text:L("Выберите предмет","Choose item"),
                     2=>r.Zone.SelectedItem is ZoneChoice z?L("Войти в: ","Enter: ")+z.Label:L("Выберите зону","Choose zone"),
+                    3=>r.Defeat.SelectedItem is KeyChoice target?target.Label:L("Выберите объект","Choose object"),
                     _=>""
                 };
                 r.Summary.Text=(i+1)+". "+r.Title.Text+"\n"+detail;
@@ -181,10 +204,10 @@ internal sealed class ProjectQuestWindow:Window
         acceptance.SelectionChanged+=Changed;acceptedValue.TextChanged+=Changed;
         parameterReward.SelectionChanged+=Changed;parameterAmount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};
         foreach(var r in extraRewards){r.Item.SelectionChanged+=Changed;r.Amount.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Refresh();};}
-        foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
+        foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Defeat.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
-        var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),
+        var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов, вход в зону или поражение/разрушение выбранного объекта; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items, zone entry or defeat/destruction of a selected object; no manual graph wiring required.")),Field(L("Название задания","Quest name"),titleInput),
             new Expander{Name="QuestAcceptance",Header=L("Когда принять задание","When to accept quest"),IsExpanded=false,
                 Content=new StackPanel{Spacing=5,Children={Field(L("Начало задания","Quest activation"),acceptance),Field(L("Значение результата (не 0)","Result value (nonzero)"),acceptedValue),
                     Text(L("Выберите готовый ответ NPC или общий параметр. Для однозначного ответа значение подставляется автоматически. Связь использует сохранённый результат; при изменении эффекта диалога проверьте условие задания. После принятия задание остаётся активным.","Choose an existing NPC reply or shared value. An unambiguous reply supplies its value automatically. The link uses the saved result; review the condition if you change the dialogue effect. Once accepted the quest stays active."))}}},

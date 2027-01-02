@@ -26,11 +26,11 @@ internal sealed class ProjectQuestEditWindow:Window
         for(int i=0;i<shape.Goals.Length;i++)
         {
             var g=shape.Goals[i];var caption=new TextBox{Name="QuestEditGoalText"+i,Text=g.Text,MaxLength=280};captions.Add(caption);
-            var amount=new NumericUpDown{Name="QuestEditGoalAmount"+i,Minimum=g.Minimum,Maximum=g.Maximum,Value=g.Amount,FormatString="0",IsEnabled=g.Condition.HasValue};amounts.Add(amount);
+            var amount=new NumericUpDown{Name="QuestEditGoalAmount"+i,Minimum=g.Minimum,Maximum=g.Maximum,Value=g.Amount,FormatString="0",IsEnabled=g.Condition.HasValue&&g.FixedTargetLabel is null};amounts.Add(amount);
             var panel=new StackPanel{Spacing=6,Children={new TextBlock{Text=L("Цель ","Objective ")+(i+1),FontWeight=FontWeight.Bold},
                 Field(L("Текст на экране","Displayed text"),caption),
-                Text(g.Condition is null?L("Вход в существующую зону","Enter existing zone"):g.Key+(g.Operation=="eq"?" = ":" ≥ ")+g.Amount)}};
-            if(g.Condition.HasValue)panel.Children.Add(Field(L("Новое требуемое значение","New required value"),amount));
+                Text(g.FixedTargetLabel??(g.Condition is null?L("Вход в существующую зону","Enter existing zone"):g.Key+(g.Operation=="eq"?" = ":" ≥ ")+g.Amount))}};
+            if(g.Condition.HasValue&&g.FixedTargetLabel is null)panel.Children.Add(Field(L("Новое требуемое значение","New required value"),amount));
             body.Children.Add(StudioAssetCatalog.Surface(panel));
         }
         foreach(var (r,i) in shape.Rewards.Select((r,i)=>(r,i)))

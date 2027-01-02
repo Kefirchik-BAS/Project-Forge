@@ -4,7 +4,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Exact literal controls of an existing quest; stage count, targets, keys and identities are never rebuilt.</summary>
-internal sealed record QuestEditGoal(Guid CaptionNode,string Text,Guid? Condition,string? Key,string? Operation,int Amount,int Minimum,int Maximum);
+internal sealed record QuestEditGoal(Guid CaptionNode,string Text,Guid? Condition,string? Key,string? Operation,int Amount,int Minimum,int Maximum,string? FixedTargetLabel=null);
 internal sealed record QuestEditReward(Guid Command,Guid Room,string Key,string Name,int Amount,int Capacity);
 internal sealed record QuestEditValues(string Title,string[] GoalText,int[] GoalAmount,int[] RewardAmount);
 internal sealed record ProjectQuestEditShape(GraphDocument Source,string State,Guid Entry,Guid Caption,Guid Progress,Guid Claim,string Title,
@@ -138,11 +138,14 @@ internal static class ProjectQuestEdit
                 }
                 Require(matches.Length==1);var match=matches[0];var cond=Next(match,"true");Shape(cond,GraphNodeTypes.BranchSessionInt,"key","operation","value");
                 string key=Text(cond,"key"),op=Text(cond,"operation");int amount=Num(cond);
-                Require(key!=state&&GraphNodeTypes.IsSessionWatchKey(key)&&op is "eq" or "ge");
+                bool destruction=GraphNodeTypes.TryGetDestructionEventTarget(key,out Guid destroyed);
+                Require(key!=state&&(destruction?op=="eq"&&amount==1&&ProjectService.GraphDestructionTargets(scene).Contains(destroyed):
+                    GraphNodeTypes.IsSessionWatchKey(key)&&op is "eq" or "ge"));
                 var advanceNode=Next(cond,"true");Command(advanceNode,state,"set",i+1);Require(Next(advanceNode).Id==Next(match,"false").Id&&Next(cond,"false").Id==Next(match,"false").Id);
                 var item=items.SingleOrDefault(x=>x.QuantityKey==key);
-                int min=item is null?int.MinValue:1,max=item?.Capacity??(item is null?int.MaxValue:1_000_000);
-                Require(amount>=min&&amount<=max);goals.Add(new(captionNodes[i].Id,label,cond.Id,key,op,amount,min,max));
+                int min=destruction?1:item is null?int.MinValue:1,max=destruction?1:item?.Capacity??(item is null?int.MaxValue:1_000_000);
+                string? fixedTarget=destruction?SceneSessionKeyCatalog.DestructionEvents(scene).SingleOrDefault(e=>e.Key==key)?.Caption:null;
+                Require(amount>=min&&amount<=max&&(!destruction||fixedTarget is not null));goals.Add(new(captionNodes[i].Id,label,cond.Id,key,op,amount,min,max,fixedTarget));
             }
             var bounds=new List<(string Key,GraphNode Room,int Capacity)>();
             var rewardNode=Next(ready,"true");

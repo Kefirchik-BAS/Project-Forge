@@ -7,8 +7,10 @@ namespace ProjectForge.Editor;
 /// Item objectives never spend items. A trigger objective has no key and Required=0.</summary>
 internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItemDefinition? Item=null,Guid? TriggerId=null,bool Exact=false)
 {
+    internal Guid? DestructionTarget=>GraphNodeTypes.TryGetDestructionEventTarget(Key,out Guid target)?target:null;
     internal bool IsValid=>Title is {Length:>0 and <=80}&&Title==Title.Trim()&&!Title.Any(char.IsControl)&&
         (TriggerId is Guid zone?zone!=Guid.Empty&&Key is null&&Item is null&&Required==0&&!Exact:
+            DestructionTarget.HasValue?Item is null&&Exact&&Required==1:
             GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
                 Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
 }
@@ -35,6 +37,7 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
     internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&!StateKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&Goals is {Length:>=1 and <=MaximumGoals}&&HudPosition is >=0 and <PositionCount&&
         (Title is null||Title is {Length:>0 and <=40}&&Title==Title.Trim()&&!Title.Any(char.IsControl))&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
+        Goals.Select(g=>g.DestructionTarget).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.DestructionTarget.HasValue)&&
         (Reward is not null||RewardAmount==0)&&ItemRewards.Length<=MaximumItemRewards&&
         ItemRewards.All(r=>r is {IsValid:true}&&r.Item.QuantityKey!=StateKey&&!r.Item.QuantityKey.StartsWith(AcceptedPrefix,StringComparison.OrdinalIgnoreCase)&&!GoalKeys.Contains(r.Item.QuantityKey))&&
         ItemRewards.Select(r=>r.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==ItemRewards.Length&&
@@ -54,13 +57,19 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
         scene.Entities.SingleOrDefault(e=>e.Id==g.TriggerId&&e.Enabled) is {} entity&&QuestTurnInSettings.CanAttach(scene,entity,source)&&
         entity.PrefabInstance is null&&!(source?.Nodes??[]).Any(n=>
             (n.NodeTypeId is GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit)&&SceneGraphDraft.ReadId(n,"entity_id")==entity.Id));
+    /// <summary>Defeat and destruction goals reference only actual enabled scene objects and their private read-only latch.</summary>
+    internal bool DestructionGoalsAvailable(ForgeSceneManifest scene)
+    {
+        var targets=ProjectService.GraphDestructionTargets(scene);
+        return Goals.All(g=>g.DestructionTarget is not Guid id||targets.Contains(id));
+    }
     /// <summary>A new explicitly named public key is allowed only after a complete census. No project file is written.</summary>
     internal bool SourcesAvailable(ForgeSceneManifest scene,GraphDocument? source,ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)
     {
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ConflictingGraph(source,StateKey)||
-            !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||ItemRewards.Any(r=>!items.Contains(r.Item))||
+            !TriggersAvailable(scene,source)||!DestructionGoalsAvailable(scene)||items.Any(i=>i.QuantityKey==StateKey)||ItemRewards.Any(r=>!items.Contains(r.Item))||
             Goals.Any(g=>g.Item is {} item&&!items.Contains(item))||
-            !GoalKeys.All(key=>report.Rows.Any(row=>row.Key==key))||
+            !GoalKeys.All(key=>GraphNodeTypes.IsDestructionEventKey(key)||report.Rows.Any(row=>row.Key==key))||
             ItemRewards.Any(r=>!report.Rows.Any(row=>row.Key==r.Item.QuantityKey))||
             ExperienceKey is not null&&(ProgressionAuthoring.ExperienceKey(scene,source)!=ExperienceKey||items.Any(i=>i.QuantityKey==ExperienceKey)||
                 !report.Rows.Any(r=>r.Key==ExperienceKey))||
@@ -157,7 +166,7 @@ internal static class ProjectQuestAuthoring
         "Quest unavailable: check the unused state key, objectives, reward and zones."));
     internal static ProjectQuestPlan Create(ForgeSceneManifest scene,ProjectQuestSettings settings)
     {
-        if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||!settings.TriggersAvailable(scene,null))
+        if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(scene)||!settings.TriggersAvailable(scene,null)||!settings.DestructionGoalsAvailable(scene))
             throw Unavailable();
         var hud=SceneHud.Read(scene);string screen=Screen(settings.StateKey);
         if(!PositionAvailable(scene,settings.HudPosition)||SceneHud.Elements(scene).Any(e=>e.Screen==screen)||hud.Texts.Length+2>HudLayout.MaxTexts||
@@ -190,6 +199,7 @@ internal static class ProjectQuestAuthoring
             new SceneGraphDraft(source.Document,colliders.Triggers,targets,entities,buttons,hud,animation.Animations,
                 animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
                 animation.Markers,texts,behaviours,nativeSensors:colliders.NativeSensors);
+        draft.SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         var baseline=draft.Document;Guid entry=draft.InsertProjectQuest(plan);
         _=draft.Compile();SceneHud.ValidateBindings(scene,draft.Document);return new(draft,baseline,entry);
     }
@@ -200,7 +210,9 @@ internal static class ProjectQuestAuthoring
         var settings=plan.Settings;
         bool Executable(GraphNode n)=>document.Connections.Any(e=>e.FromNodeId==n.Id&&e.FromPortId=="out");
         bool Watch(string key)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged&&
-            SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"change_direction")=="0"&&Executable(n));
+            SceneGraphDraft.ReadValue(n,"key")==key&&Executable(n)&&
+            (GraphNodeTypes.IsDestructionEventKey(key)?SceneGraphDraft.ReadValue(n,"change_direction")=="3"&&SceneGraphDraft.ReadValue(n,"watch_threshold")=="1":
+                SceneGraphDraft.ReadValue(n,"change_direction")=="0"));
         bool Command(string key,string op,int amount)=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
             SceneGraphDraft.ReadValue(n,"key")==key&&SceneGraphDraft.ReadValue(n,"operation")==op&&!n.Properties.ContainsKey("operand_variable_id")&&
             n.Properties.TryGetValue("value",out var number)&&number.ValueKind==System.Text.Json.JsonValueKind.Number&&
