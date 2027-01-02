@@ -90,7 +90,8 @@ public readonly record struct HudSizeIssue(Guid ElementId, bool InsetsClamped, b
 /// <summary>Bounded, resolution-independent layout for static authored text.</summary>
 public static class HudLayout
 {
-    public const int MaxTexts = 32, MaxButtons = 16, MaxMeters = 16, MaxImages = 16;
+    // Several authored screens share one scene; quotas cover their combined elements, including hidden ones.
+    public const int MaxTexts = 64, MaxButtons = 32, MaxMeters = 16, MaxImages = 32;
     public const double ReferenceWidth = 960, ReferenceHeight = 540;
 
     /// <summary>Rejects malformed documents before layout, saving, or runtime activation.</summary>

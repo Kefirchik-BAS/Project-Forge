@@ -1,4 +1,5 @@
 using Avalonia.Interactivity;
+using ProjectForge.GameUI;
 using ProjectForge.VisualLogic;
 
 namespace ProjectForge.Editor;
@@ -188,6 +189,12 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Export,finish,L("Экспорт игры","Export game"),L("Проверьте ресурсы и создайте отдельный Game.exe.","Validate assets and create a standalone Game.exe."),One(L("Откроется действительная предэкспортная проверка.","Opens the actual export readiness check.")));
         var overview=L("Сцена: ","Scene: ")+scene.Name+"   ·   "+L("Игрок: ","Player: ")+(hasPlayer?actor!.Name:L("нет","none"))+
             "   ·   "+L("Предметов: ","Items: ")+items.Length+"   ·   "+L("Узлов: ","Nodes: ")+(graph?.Nodes.Length??0);
+        var hudQuota=SceneHud.Read(scene);
+        overview+="\n"+L("Интерфейс сцены: кнопки ","Scene UI: buttons ")+hudQuota.Buttons.Length+"/"+HudLayout.MaxButtons+
+            L(" · текст "," · text ")+hudQuota.Texts.Length+"/"+HudLayout.MaxTexts+
+            L(" · изображения "," · images ")+hudQuota.Images.Length+"/"+HudLayout.MaxImages+
+            L(" · шкалы "," · meters ")+hudQuota.Meters.Length+"/"+HudLayout.MaxMeters+
+            L(" · события "," · events ")+(graph?.Events.Length??0)+"/"+GraphCompiler.MaxEvents;
         var result=await new GameSystemsWindow(scene.Name,overview,rows.ToArray(),_selectedEntityId).ShowDialog<GameSystemsWindow.Choice?>(this);
         if(result is null||!Current()||!CanOpenGameSystems())return;
         if(result.Target.Node is Guid node&&source is not null)
