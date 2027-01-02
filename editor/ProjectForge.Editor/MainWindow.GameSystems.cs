@@ -197,7 +197,10 @@ public partial class MainWindow
                 L("Цели: ","Targets: ")+string.Join(", ",a.Settings.Targets.Select(id=>Label(scene.Entities.Single(e=>e.Id==id))))+
                 L(" · Радиус: "," · Radius: ")+a.Settings.Radius+L(" · Очки: "," · Points: ")+a.Settings.Damage+
                 (a.Settings.CostItem is {} item?L(" · Расход: "," · Cost: ")+item.Name+" × "+a.Settings.Cost:""),true,ExistingWizard:true,ActionEntry:a.Entry)).ToArray());
-        Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
+        var progressionRows=actor is not null&&ProgressionEdit.Recognize(scene,graph) is {} progressionEdit
+            ?new[]{Make(actor.Id,Label(actor),L("Изменить опыт за уровень, цены, пределы и существующие требования.","Edit XP threshold, costs, caps and existing requirements."),Selectable(actor)&&ProgressionEdit.SourcesAvailable(progressionEdit,report),edit:true)}
+            :PlayerRows(s=>s==ProgressionAuthoring.Screen,false);
+        Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),progressionRows);
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
             hasPlayer&&actor is not null&&Selectable(actor)?[Make(actor.Id,Label(actor),report.Incomplete?MissingData:Ready,!report.Incomplete)]:One(MissingPlayer,false,prerequisite:GameSystemsWindow.SystemKind.Player));
         var quests=ProjectQuestEdit.Screens(scene).Select(screen=>{
@@ -216,6 +219,8 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
             One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&canCreate,prerequisite:hasPlayer?null:GameSystemsWindow.SystemKind.Player));
         var contactTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
+            if(EncounterContactEdit.Recognize(scene,graph,e) is not null)
+                return Make(e.Id,Label(e),L("Изменить расстояние, интервал и величину контакта.","Edit contact distance, interval and amount."),true,edit:true);
             var existing=EncounterContactSettings.Existing(graph).FirstOrDefault(c=>c.Npc==e.Id);
             if(existing.Entry!=Guid.Empty)return Make(e.Id,Label(e),L("Открыть настроенное событие контакта.","Open the configured contact event."),true,existing.Entry);
             var reason=EncounterContactSettings.Reason(scene,e,graph);

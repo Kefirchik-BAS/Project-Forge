@@ -53,7 +53,8 @@ internal sealed class GameSystemsWindow : Window
             categories.Insert(1,new Category(null,L("Объект: ","Object: ")+label,Entity:id));
         }
         categories.AddRange(paths);
-        var group=new ComboBox{Name="GameSystemsGroup",ItemsSource=categories.ToArray(),SelectedIndex=objectMode&&categories.Count>1&&categories[1].Entity.HasValue?1:0,MaxDropDownHeight=420,HorizontalAlignment=HorizontalAlignment.Stretch};
+        int initialGroup=objectMode&&categories.Count>1&&categories[1].Entity.HasValue?1:0;
+        var group=new ComboBox{Name="GameSystemsGroup",ItemsSource=categories.ToArray(),SelectedIndex=initialGroup,MaxDropDownHeight=420,HorizontalAlignment=HorizontalAlignment.Stretch};
         var state=new ComboBox{Name="GameSystemsState",ItemsSource=new[]{
             new StatusChoice(GameSystemDiscovery.FilterState.All,L("Все состояния","All states")),
             new StatusChoice(GameSystemDiscovery.FilterState.Available,L("Можно открыть","Can open")),
@@ -109,7 +110,7 @@ internal sealed class GameSystemsWindow : Window
             title.Text=row.Title;summary.Text=row.Summary;
             pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):row.Kind==SystemKind.Inventory?L("Панель инвентаря","Inventory panel"):L("Объект сцены","Scene object");
             picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Any(t=>t.Entity.HasValue);
-            picker.SelectedItem=row.Targets.FirstOrDefault(t=>ReferenceEquals(t,retain))??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected&&t.Available)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault();
+            picker.SelectedItem=row.Targets.FirstOrDefault(t=>ReferenceEquals(t,retain))??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected&&t.Available)??row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault();
             UpdateTarget();
         }
         void Choose()
@@ -117,13 +118,14 @@ internal sealed class GameSystemsWindow : Window
             if(Row() is {} row&&CurrentTarget() is {Available:true} target)Close(new Choice(row.Kind,target,target.LocateOnly));
         }
         bool filtering=false;
-        void ApplyFilters(bool reset=false)
+        void ApplyFilters(bool reset=false,bool widenScope=false)
         {
             if(filtering)return;
             var prior=Row()?.Kind;var target=CurrentTarget();filtering=true;
             try
             {
-                if(reset){search.Text="";group.SelectedIndex=state.SelectedIndex=0;}
+                // Reset returns to the context the user opened, rather than silently switching a selected object.
+                if(reset){search.Text="";group.SelectedIndex=widenScope?0:initialGroup;state.SelectedIndex=0;}
                 var category=group.SelectedItem as Category;
                 var results=GameSystemDiscovery.Filter(rows,search.Text??"",category?.Key,
                     (state.SelectedItem as StatusChoice)?.Value??GameSystemDiscovery.FilterState.All,category?.Path,category?.Entity);
@@ -145,7 +147,8 @@ internal sealed class GameSystemsWindow : Window
         clear.Click+=(_,_)=>ApplyFilters(true);
         prerequisite.Click+=(_,_)=>{
             if(CurrentTarget() is not {Available:false,Prerequisite: {} kind})return;
-            ApplyFilters(true);
+            // Opening an explicit prerequisite may legitimately require another object or project-wide tool.
+            ApplyFilters(true,true);
             var option=list.Items.OfType<ListBoxItem>().FirstOrDefault(i=>i.Tag is SystemRow r&&r.Kind==kind);
             if(option is null)return;
             list.SelectedItem=option;list.ScrollIntoView(option);

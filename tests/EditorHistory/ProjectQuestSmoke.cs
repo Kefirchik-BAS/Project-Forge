@@ -63,6 +63,10 @@ public partial class MainWindow
         }
         if(Enumerable.Range(0,ProjectQuestSettings.PositionCount).Any(i=>ProjectQuestAuthoring.PositionAvailable(layoutScene,i)))
             throw new Exception("Six quest HUD panels do not reserve their exact geometry.");
+        var namedScreens=ProjectQuestEdit.NamedScreens(layoutScene);
+        if(namedScreens.Length!=ProjectQuestSettings.PositionCount||Enumerable.Range(0,ProjectQuestSettings.PositionCount)
+            .Any(i=>!namedScreens.Contains((ProjectQuestAuthoring.Screen("Quest.Layout"+i),"Quest "+i))))
+            throw new Exception("Existing quests were not identified by their authored names.");
         var plan=ProjectQuestAuthoring.Create(scene,settings);var prepared=ProjectQuestAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Quest was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Quest redo changed identities.");
@@ -362,6 +366,25 @@ public partial class MainWindow
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
             throw new Exception("Quest was saved before explicit save.");
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Quest Save Together failed.");
+        if(_selectedEntityId!=player.Id||_currentScene is not {} selectedQuestScene)throw new Exception("Quest save lost the player.");
+        byte[] currentQuestScene=File.ReadAllBytes(selectedQuestScene.SceneFilePath);
+        var currentQuestSource=await ProjectService.ReadSceneGraphSourceAsync(project,selectedQuestScene)??throw new Exception("Saved quest source missing.");
+        Press(InspectorLogicAdd);
+        await Until(()=>InspectorLogicAdd.ContextMenu is {IsOpen:true},"Quest context menu did not open.");
+        var menu=InspectorLogicAdd.ContextMenu!;var editQuest=menu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorQuestEdit");
+        if(editQuest.Items.Count!=0||!(editQuest.Header?.ToString()??"").Contains("Supply run",StringComparison.Ordinal)||
+            !menu.Items.OfType<MenuItem>().Any(m=>m.Name=="InspectorLogicQuest"))
+            throw new Exception("One existing named quest did not expose a direct edit command separate from creation.");
+        menu.Close();editQuest.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<ProjectQuestEditWindow>().Any(w=>w.IsVisible),"Existing quest did not reopen.");
+        var existingQuestWindow=OwnedWindows.OfType<ProjectQuestEditWindow>().Single(w=>w.IsVisible);
+        if(Pick<TextBox>(existingQuestWindow,"QuestEditTitle").Text!="Supply run")throw new Exception("Direct command selected the wrong quest.");
+        existingQuestWindow.UpdateLayout();await Task.Delay(130);CaptureTestWindow(existingQuestWindow,"quest-edit-existing-direct");
+        Press(Pick<Button>(existingQuestWindow,"QuestEditCancel"));
+        await Until(()=>!existingQuestWindow.IsVisible&&!_confirming,"Quest edit cancel did not finish.");
+        if(_selectedEntityId!=player.Id||!currentQuestScene.SequenceEqual(File.ReadAllBytes(_currentScene!.SceneFilePath))||
+            (await ProjectService.ReadSceneGraphSourceAsync(project,_currentScene!))?.Digest!=currentQuestSource.Digest)
+            throw new Exception("Direct edit cancellation changed existing quest or object selection.");
         var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened)??throw new Exception("Quest missing.");
         var hud=SceneHud.Read(reopened);Guid claim=hud.Buttons.Single(b=>b.Text==ProjectQuestAuthoring.L("Получить награду","Claim reward")).Id;
         Guid caption=hud.Texts.Single(t=>t.Text=="Talk").Id;

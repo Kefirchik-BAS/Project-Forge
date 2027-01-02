@@ -28,18 +28,22 @@ public partial class MainWindow
             var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
             if(!Current())return;
             var known=EncounterContactSettings.Existing(source?.Document).FirstOrDefault(c=>c.Npc==npc.Id);
-            if(known.Entry!=Guid.Empty&&source is not null){existing=known.Entry;digest=source.Digest;return;}
-            if(EncounterContactSettings.Reason(acquired,npc,source?.Document) is string reason){SetStatus(reason);return;}
+            var edit=EncounterContactEdit.Recognize(acquired,source?.Document,npc);
+            if(known.Entry!=Guid.Empty&&source is not null&&edit is null){existing=known.Entry;digest=source.Digest;return;}
+            if(edit is null&&EncounterContactSettings.Reason(acquired,npc,source?.Document) is string reason){SetStatus(reason);return;}
             EncounterContactAuthoring.Prepared? prepared=null;
             var wizard=new EncounterContactWindow(acquired,npc,source?.Document,settings=>{
                 if(!Current())throw EncounterContactSettings.Unavailable();
-                prepared=EncounterContactAuthoring.Prepare(acquired,catalog,source,settings);
-            });
+                prepared=edit is null?EncounterContactAuthoring.Prepare(acquired,catalog,source,settings):EncounterContactEdit.Apply(edit,settings,catalog);
+            },edit);
             var accepted=await wizard.ShowDialog<EncounterContactSettings?>(this);
             if(accepted is null||prepared is null||!Current())return;
             await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
             var actual=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
-            if(!Current()||actual?.Digest!=source?.Digest||!accepted.SourcesAvailable(acquired,actual?.Document))
+            bool exact=edit is null?accepted.SourcesAvailable(acquired,actual?.Document):
+                EncounterContactEdit.Recognize(acquired,actual?.Document,npc) is {} refreshed&&refreshed.Entry==edit.Entry&&
+                    refreshed.Settings==edit.Settings&&refreshed.Accepts(accepted);
+            if(!Current()||actual?.Digest!=source?.Digest||!exact)
             {SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
             var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
             session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,prepared.Draft,prepared.Baseline,prepared.Entry);

@@ -209,23 +209,33 @@ public partial class MainWindow
                 await OpenProjectQuestAsync(scene,entity);
             };
             items.Add(quest);
-            var questScreens=ProjectQuestEdit.Screens(scene);
+            var questScreens=ProjectQuestEdit.NamedScreens(scene);
             if(questScreens.Length>0)
             {
-                var edits=new MenuItem{Name="InspectorQuestEdit",Header=ProjectItems.L("Настроить готовое задание","Edit existing quest")};
-                foreach(string screen in questScreens)
+                MenuItem EditQuest(string screen,string label)
                 {
-                    var item=new MenuItem{Header=screen[6..]};
+                    var item=new MenuItem{Header=label};
                     item.Click+=async(_,_)=>{
                         if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
                             !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
                         await OpenProjectQuestEditAsync(scene,entity,screen);
                     };
-                    edits.Items.Add(item);
+                    return item;
                 }
-                items.Add(edits);
+                if(questScreens.Length==1)
+                {
+                    var (screen,label)=questScreens[0];
+                    var item=EditQuest(screen,label==screen[6..]?ProjectItems.L("Настроить готовое задание…","Edit existing quest…"):
+                        ProjectItems.L("Настроить задание: ","Edit quest: ")+label+"…");
+                    item.Name="InspectorQuestEdit";items.Add(item);
+                }
+                else
+                {
+                    var edits=new MenuItem{Name="InspectorQuestEdit",Header=ProjectItems.L("Настроить готовое задание","Edit existing quest")};
+                    foreach(var (screen,label) in questScreens)edits.Items.Add(EditQuest(screen,label));
+                    items.Add(edits);
+                }
             }
-
 
         }
         if (SceneNpcHealth2D.Read(entity).HasValue||SceneNpcHealth2D.Supports(entity))

@@ -107,6 +107,48 @@ public partial class MainWindow
         await Until(()=>!progressionGraph.IsVisible&&!_confirming,"Progression Save Together failed.");
         scene=await _projectService.LoadMainSceneAsync(project);
         source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Progression graph did not reopen.");
+        // Reopen the existing progression through the same actual dashboard, never reconstructing its UUIDs.
+        var priorProgression=ProgressionEdit.Recognize(scene,source.Document)??throw new Exception("Existing progression was not recognized.");
+        var priorProgressionSource=source.Document;
+        var priorProgressionHud=SceneHud.Elements(scene).Select(h=>h.Id).ToArray();
+        var numericEdit=ProgressionEdit.Apply(priorProgression,priorProgression.Settings with{MaxLevel=21},[scene]);
+        numericEdit.Draft.Undo(false);
+        if(!ReferenceEquals(numericEdit.Draft.Document,priorProgressionSource))throw new Exception("Progression edit was not one Undo.");
+        numericEdit.Draft.Undo(true);
+        if(!ReferenceEquals(numericEdit.Draft.Document,numericEdit.Expected))throw new Exception("Progression redo lost its exact draft.");
+        if(_selectedEntityId!=player.Id)throw new Exception("Progression save lost the player selection.");
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Existing progression dashboard did not open.");
+        var editProgressDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        Find<ListBox>(editProgressDashboard,"GameSystemsRows").SelectedItem=Find<ListBox>(editProgressDashboard,"GameSystemsRows").Items.OfType<ListBoxItem>()
+            .Single(i=>i.Tag is GameSystemsWindow.SystemRow r&&r.Kind==GameSystemsWindow.SystemKind.Progression);
+        var editProgressTarget=Find<ComboBox>(editProgressDashboard,"GameSystemsTarget").SelectedItem as GameSystemsWindow.Target;
+        if(editProgressTarget is not {ExistingWizard:true}||editProgressTarget.Entity!=player.Id)
+            throw new Exception("Configured progression did not route to its existing authoring window.");
+        Find<Button>(editProgressDashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<ProgressionWindow>().Any(w=>w.IsVisible),"Existing progression wizard not opened.");
+        var editProgressWindow=OwnedWindows.OfType<ProgressionWindow>().Single(w=>w.IsVisible);
+        var editProgressApply=Find<Button>(editProgressWindow,"ProgressionCreate");
+        if(editProgressApply.IsEnabled||!Find<TextBox>(editProgressWindow,"ProgressionXp").IsReadOnly||
+            Find<ComboBox>(editProgressWindow,"ProgressionAttributeCount").IsEnabled)
+            throw new Exception("Progression edit permits identity changes or unmodified apply.");
+        Find<TextBox>(editProgressWindow,"ProgressionMaximum").Text="21";
+        await Until(()=>editProgressApply.IsEnabled,"Valid existing progression edit not accepted.");
+        editProgressWindow.UpdateLayout();await Task.Delay(130);CaptureTestWindow(editProgressWindow,"combined-progression-edit");
+        editProgressApply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Progression edit draft did not open.");
+        var progressEditGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        Find<Button>(progressEditGraph,"GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!progressEditGraph.IsVisible&&!_confirming,"Progression edit Save Together failed.");
+        scene=await _projectService.LoadMainSceneAsync(project);
+        source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Edited progression did not reopen.");
+        var restoredProgression=ProgressionEdit.Recognize(scene,source.Document)??throw new Exception("Edited progression recognition lost.");
+        if(restoredProgression.Settings.MaxLevel!=21||restoredProgression.Entry!=priorProgression.Entry||
+            !source.Document.Nodes.Select(n=>n.Id).SequenceEqual(priorProgressionSource.Nodes.Select(n=>n.Id))||
+            !source.Document.Connections.SequenceEqual(priorProgressionSource.Connections)||
+            !SceneHud.Elements(scene).Select(h=>h.Id).SequenceEqual(priorProgressionHud))
+            throw new Exception("Progression edit replaced graph/HUD identities or did not persist the new limit.");
+        progressionSettings=progressionSettings with{MaxLevel=21};
         string initialDigest=source.Digest;
         if(ProgressionAuthoring.ExperienceKey(scene,source.Document)!=xpKey)throw new Exception("Progression XP binding did not persist.");
         var pTexts=SceneHud.Read(scene).Texts.Where(t=>t.Screen==ProgressionAuthoring.Screen).ToArray();
@@ -116,7 +158,7 @@ public partial class MainWindow
         var initialGraph=(await ProjectService.LoadSceneGraphAsync(project,scene))!.Compiled;
         var highXp=GraphSessionState.FromValues([new(xpKey,int.MaxValue)]);
         initialGraph.Instantiate(session:highXp).Start();
-        if(highXp.Read(levelKey)!=20||highXp.Read(pointsKey)!=19)throw new Exception("Progression maximum XP overflowed.");
+        if(highXp.Read(levelKey)!=21||highXp.Read(pointsKey)!=20)throw new Exception("Progression maximum XP overflowed.");
         var negative=GraphSessionState.FromValues([new(xpKey,-1),new(masteryKey,11)]);
         initialGraph.Instantiate(session:negative).Start();
         if(negative.Read(levelKey)!=1||negative.Read(pointsKey)!=0||negative.Read(masteryKey)!=11)
@@ -352,9 +394,21 @@ public partial class MainWindow
         if(scopedRows.Length==0||!scopedRows.Any(r=>r.Kind==GameSystemsWindow.SystemKind.Shop)||
             scopedRows.SelectMany(r=>r.Targets).Any(t=>t.Entity!=merchant.Id))
             throw new Exception("Object context did not retain exact scoped targets.");
-        // The exact scoped object can be found on canvas without opening a different wizard or changing saved authoring.
+        // Reset a search in the actual object dashboard: keep the exact object, rather than silently widening scope.
+        var scopedSearch=Find<TextBox>(scopedDashboard,"GameSystemsSearch");
         var scopedList=Find<ListBox>(scopedDashboard,"GameSystemsRows");
+        scopedSearch.Text="__missing_scoped_system__";
+        await Until(()=>scopedList.Items.Count==0&&!Find<Button>(scopedDashboard,"GameSystemsOpen").IsEnabled,
+            "An empty scoped search retained a stale action.");
+        Find<Button>(scopedDashboard,"GameSystemsClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>scopedSearch.Text==""&&scopedList.Items.Count>0,"Scoped search did not restore results.");
+        var resetRows=scopedList.Items.OfType<ListBoxItem>().Select(i=>(GameSystemsWindow.SystemRow)i.Tag!).ToArray();
+        if(!resetRows.Any(r=>r.Kind==GameSystemsWindow.SystemKind.Shop)||resetRows.SelectMany(r=>r.Targets).Any(t=>t.Entity!=merchant.Id)||
+            Find<ComboBox>(scopedDashboard,"GameSystemsGroup").SelectedIndex!=1)
+            throw new Exception("Reset silently discarded the selected object.");
+        // The exact scoped object can be found on canvas without opening a different wizard or changing saved authoring.
         scopedList.SelectedItem=scopedList.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Shop});
+        scopedDashboard.UpdateLayout();await Task.Delay(130);CaptureTestWindow(scopedDashboard,"combined-game-systems-object-reset");
         var locateObject=Find<Button>(scopedDashboard,"GameSystemsLocate");
         if(!locateObject.IsVisible)throw new Exception("Exact object route did not expose scene location.");
         locateObject.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -366,6 +420,10 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen after merchant cancellation.");
         dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
         rows=Find<ListBox>(dashboard,"GameSystemsRows");targetPicker=Find<ComboBox>(dashboard,"GameSystemsTarget");
+        SelectSystem(GameSystemsWindow.SystemKind.Loot);
+        if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Available:false} blockedLoot||blockedLoot.Entity!=merchant.Id||
+            Find<Button>(dashboard,"GameSystemsOpen").IsEnabled)
+            throw new Exception("The dashboard silently suggested another loot object instead of explaining the selected merchant.");
         SelectSystem(GameSystemsWindow.SystemKind.Loot,loot.Id);
         if(targetPicker.SelectedItem is not GameSystemsWindow.Target {Node:null,Available:true,ExistingWizard:true} lootTarget||
             lootTarget.Entity!=loot.Id||LootEdit.Recognize(scene,composed.Document,loot.Id,items) is not {} existingLoot||

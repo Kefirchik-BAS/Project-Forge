@@ -17,7 +17,9 @@
 | HUD-UX-01-VISIBILITY | Готово · [#866](https://github.com/Kefirchik-BAS/Project-Forge/pull/866) | HUD-UX-01, PLAY-VERIFY-01 | Видеть фактическое условие выбранного элемента и переключатель начального состояния без прокрутки инспектора |
 | RESUME-01 | Очередь | QUEST-DEFEAT-01, WORLD-STATE-03, QUEST-JOURNAL-01 | Приоритет при подтверждённой потере данных. Устранить потерю или повторную выдачу награды после загрузки |
 | PLAY-VERIFY-01 | Готово · [#865](https://github.com/Kefirchik-BAS/Project-Forge/pull/865) | FLOW-01, DIALOGUE-UX-01, HUD-UX-01 | Из объекта открыть разговор, выбрать ответ, проверить последствие в игре и повторно открыть его для правки. Устранить разрывы между окнами |
-| DIALOGUE-CONTACT-DIRECT-01 | На проверке · [dot/DIALOGUE-CONTACT-DIRECT-01](docs/handoffs/DIALOGUE-CONTACT-DIRECT-01.md) | DIALOGUE-UX-01, PLAY-VERIFY-01 | Редактирование уже настроенного диалога из существующего меню «Логика +» без промежуточного подменю, с сохранением двух вариантов создания и контекста объекта. |
+| DIALOGUE-CONTACT-DIRECT-01 | Готово · [#867](https://github.com/Kefirchik-BAS/Project-Forge/pull/867) | DIALOGUE-UX-01, PLAY-VERIFY-01 | Редактирование уже настроенного диалога из существующего меню «Логика +» без промежуточного подменю, с сохранением двух вариантов создания и контекста объекта. |
+
+| EXISTING-SYSTEMS-UX-01 | На проверке · dot/EXISTING-SYSTEMS-UX-01 | PLAY-VERIFY-01, DIALOGUE-CONTACT-DIRECT-01 | Повторная настройка существующего развития и контакта NPC в прежних окнах, прямой вход в сохранённое задание, сохранение выбранного объекта при сбросе поиска. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-01.md) |
 
 ## Реестр выполненных и ранее начатых задач
 

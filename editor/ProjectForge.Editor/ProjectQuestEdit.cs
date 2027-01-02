@@ -31,6 +31,26 @@ internal static class ProjectQuestEdit
 {
     internal static string[] Screens(ForgeSceneManifest scene)=>SceneHud.Elements(scene).Select(e=>e.Screen)
         .OfType<string>().Where(s=>s.StartsWith("Quest ",StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+
+    /// <summary>Show an authored quest name from its initial progress caption, never use a fuzzy lookup to choose its identity.</summary>
+    internal static (string Screen,string Label)[] NamedScreens(ForgeSceneManifest scene)
+    {
+        var hud=SceneHud.Read(scene);
+        string? Title(string screen)
+        {
+            var names=hud.Texts.Where(t=>t.Screen==screen&&t.Binding is null).SelectMany(t=>
+                Enumerable.Range(1,ProjectQuestSettings.MaximumGoals).SelectMany(count=>new[]{" · Цели: 0/"+count," · Goals: 0/"+count})
+                    .Where(suffix=>t.Text.EndsWith(suffix,StringComparison.Ordinal))
+                    .Select(suffix=>t.Text[..^suffix.Length]))
+                .Where(name=>name.Length is >0 and <=40).Distinct(StringComparer.Ordinal).ToArray();
+            return names.Length==1?names[0]:null;
+        }
+        var entries=Screens(scene).Select(screen=>(Screen:screen,Title:Title(screen))).ToArray();
+        return entries.Select(item=>(item.Screen,item.Title is null?item.Screen[6..]:
+            entries.Count(other=>string.Equals(other.Title,item.Title,StringComparison.CurrentCultureIgnoreCase))>1?
+                item.Title+" · "+item.Screen[6..]:item.Title!)).ToArray();
+    }
+
     /// <summary>Follow actual typed edges of the generated renderer, evaluator and award route. Unknown shapes stay in the graph editor.</summary>
     internal static ProjectQuestEditShape? Recognize(ForgeSceneManifest scene,GraphDocument? graph,string screen,ForgeItemDefinition[] items)
     {
