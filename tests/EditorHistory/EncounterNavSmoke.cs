@@ -1,0 +1,68 @@
+using ProjectForge.VisualLogic;
+
+namespace ProjectForge.Editor;
+
+public partial class MainWindow
+{
+    /// <summary>Use the actual native world and authored solid TileMap navigation, not a game demo.</summary>
+    private async Task VerifyEncounterNavigationAsync(DirectoryInfo root)
+    {
+        var project=await _projectService.CreateAsync(root.FullName,"NPC tile navigation");
+        var scene=await _projectService.LoadMainSceneAsync(project);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        const string tile="Assets/Sprites/nav-wall.png";
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,tile));
+        var player=SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Player",Enabled=true},
+            new ForgeTransform2D(64,0,0,1,1)),new SceneBox2D(4,4));
+        var settings=new SceneDecorBehaviour("encounter",60,64,ApproachSpeed:160,DetectionRadius:260,StopDistance:16,StateKey:"Npc.State",NavigateTiles:true);
+        var npc=settings.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="NPC",Enabled=true},
+            new ForgeTransform2D(-64,0,12,1.5,1)));
+        var map=new SceneTileMap(32,Enumerable.Range(-3,7).Where(y=>y!=1).Select(y=>new TileCell(0,y,tile,true,2)));
+        scene=map.Write(new ScenePlayer(player.Id,180).Write(scene with{Entities=[player,npc]}));
+        await _projectService.SaveSceneAsync(project,scene);
+        scene=await _projectService.LoadMainSceneAsync(project);
+        npc=scene.Entities.Single(e=>e.Id==npc.Id);
+        if(SceneDecorBehaviour.Read(npc)!=settings||npc.Components.Single(c=>c.TypeId==SceneDecorBehaviour.TypeId).SchemaVersion!=9)
+            throw new Exception("Opt-in tile navigation did not persist.");
+        // The real inspector opens the saved option and changing it uses ordinary authoring history.
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);
+        if(DecorEncounterNavigation.IsChecked!=true)throw new Exception("Navigation option not restored in inspector.");
+        var routed=settings with{Route="64,0;64,32",RoutePingPong=true};
+        var routedReload=System.Text.Json.JsonSerializer.Deserialize<ForgeSceneEntity>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(routed.Write(npc)))!;
+        if(SceneDecorBehaviour.Read(routedReload)!=routed)throw new Exception("Tile routing with custom patrol path did not persist.");
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,180,"WASD",tileMap:map))
+        {
+            world.SetPaused(true);world.SetPreviewFocus(true);
+            ForgeTransform2D Pose(Guid id)=>world.CaptureSnapshot().Single(e=>e.Id==id).Transform;
+            bool detoured=false;
+            void Tick()
+            {
+                world.Step();var p=Pose(npc.Id);
+                if(map.IsSolidCell((int)Math.Floor(p.PositionX/32+.5),(int)Math.Floor(p.PositionY/32+.5))||
+                    p.RotationDegrees!=12||p.ScaleX!=1.5||p.ScaleY!=1)throw new Exception("NPC crossed solid tile or changed authored pose properties.");
+                if(Math.Abs(p.PositionY)>20)detoured=true;
+            }
+            double Separation(){var a=Pose(player.Id);var b=Pose(npc.Id);return Math.Sqrt(Math.Pow(a.PositionX-b.PositionX,2)+Math.Pow(a.PositionY-b.PositionY,2));}
+            for(int i=0;i<240;i++)Tick();
+            if(!detoured||Separation()>16.01||world.SessionState.Read("Npc.State")!=1)throw new Exception("NPC did not find actual gap and approach.");
+            world.SetMovementKey(3,true);for(int i=0;i<45;i++)Tick();world.SetMovementKey(3,false);
+            var movedPlayer=Pose(player.Id);if(movedPlayer.PositionX<90)throw new Exception("Player did not move for nav test.");
+            for(int i=0;i<150;i++)Tick();
+            if(Separation()>16.01)throw new Exception("NPC did not replan moving target.");
+            world.SetMovementKey(3,true);for(int i=0;i<240;i++)Tick();world.SetMovementKey(3,false);
+            bool returned=false;
+            for(int i=0;i<480&&!returned;i++){Tick();var p=Pose(npc.Id);returned=world.SessionState.Read("Npc.State")==0&&Math.Abs(p.PositionX+64)<.01&&Math.Abs(p.PositionY)<.01;}
+            if(!returned||world.DrainBehaviourDiagnostics().Length!=0)throw new Exception("NPC did not return to exact origin after leaving leash.");
+        }
+        // A wall that spans the bounded search never permits direct fallback.
+        var sealedMap=new SceneTileMap(32,Enumerable.Range(-20,41).Select(y=>new TileCell(0,y,tile,true,2)));
+        using(var world=EngineRuntimeService.StartScene(directory,scene.Entities,player,180,"WASD",tileMap:sealedMap))
+        {
+            world.SetPaused(true);for(int i=0;i<180;i++)world.Step();
+            var pose=world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Transform;
+            if(pose.PositionX!=-64||pose.PositionY!=0||world.DrainBehaviourDiagnostics().Length!=0)
+                throw new Exception("NPC fell back to unsafe straight movement when no path existed.");
+        }
+    }
+}

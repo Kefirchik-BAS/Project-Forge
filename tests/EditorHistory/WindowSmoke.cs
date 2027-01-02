@@ -25401,6 +25401,7 @@ public partial class MainWindow
                 if(Environment.GetEnvironmentVariable("FORGE_STUDIO_NPC")=="true")
                 {
                     await TraceSmokeStageAsync(nameof(VerifyEncounterCopyAndRuntimeAsync),()=>VerifyEncounterCopyAndRuntimeAsync(root));
+                    await TraceSmokeStageAsync(nameof(VerifyEncounterNavigationAsync),()=>VerifyEncounterNavigationAsync(root));
                     await TraceSmokeStageAsync(nameof(VerifyDecorBehavioursAsync),()=>VerifyDecorBehavioursAsync(root));
                 }
                 result=0;

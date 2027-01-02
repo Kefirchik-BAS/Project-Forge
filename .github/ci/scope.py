@@ -66,7 +66,7 @@ def scopes(paths):
                                       "editor/ProjectForge.Editor/SceneGraphDraft.InventorySlots.cs",
                                       "tests/EditorHistory/InventorySlotsSmoke.cs") for p in paths),
         # NPC-specific native and authoring flow shares the existing Windows editor build.
-        "studio_npc": any(p in ("editor/ProjectForge.Editor/EncounterCopyPolicy.cs",
+        "studio_npc": any(p in ("tests/EditorHistory/EncounterNavSmoke.cs","editor/ProjectForge.Editor/EncounterCopyPolicy.cs",
                                 "editor/ProjectForge.Editor/EncounterPatrolRoute.cs",
                                 "editor/ProjectForge.Editor/EncounterRouteWindow.cs",
                                 "editor/ProjectForge.Editor/MainWindow.DecorBehaviours.cs",

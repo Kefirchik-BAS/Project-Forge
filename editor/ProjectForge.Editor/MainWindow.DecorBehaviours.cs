@@ -50,6 +50,7 @@ public partial class MainWindow
         _encounterRoute=settings is {Mode:"encounter"} routeSettings?routeSettings.Route:"";
         _encounterRoutePingPong=settings is {Mode:"encounter"} routeMode&&routeMode.RoutePingPong;
         RefreshEncounterRouteDraft();
+        DecorEncounterNavigation.IsChecked=settings is {Mode:"encounter",NavigateTiles:true};
         DecorEncounterSpeed.Text=(settings is {Mode:"encounter"} approach?approach.ApproachSpeed:100).ToString("G",CultureInfo.CurrentCulture);
         DecorEncounterRadius.Text=(settings is {Mode:"encounter"} range?range.DetectionRadius:180).ToString("G",CultureInfo.CurrentCulture);
         DecorEncounterStop.Text=(settings is {Mode:"encounter"} stop?stop.StopDistance:24).ToString("G",CultureInfo.CurrentCulture);
@@ -227,7 +228,7 @@ public partial class MainWindow
                 TryDecorNumber(DecorEncounterRadius.Text,out var detectRadius)&&TryDecorNumber(DecorEncounterStop.Text,out var stopDistance))
                 after=new("encounter",patrolSpeed,patrolDistance,ApproachSpeed:approachSpeed,DetectionRadius:detectRadius,StopDistance:stopDistance,
                     ActivationKey:DecorEncounterActivation.Text??"",StateKey:DecorEncounterState.Text??"",
-                    Route:_encounterRoute,RoutePingPong:_encounterRoutePingPong);
+                    Route:_encounterRoute,RoutePingPong:_encounterRoutePingPong,NavigateTiles:DecorEncounterNavigation.IsChecked==true);
             else after = null;
             if (after is not { IsValid: true }) { SetStatus(EditorLocalization.Get("DecorInvalid")); return; }
         }
