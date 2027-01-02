@@ -411,6 +411,31 @@ public partial class MainWindow
         ChooseCraft("Output",gem);craftPicker.UpdateLayout();await Task.Delay(130);craftPicker.UpdateLayout();CaptureTestWindow(craftPicker,"crafting-item-library");
         Click(craftApply);await Until(()=>craftTask.IsCompleted,"Craft picker did not finish.");
         if((await craftTask)?.Crafting is not {} craftSettings||craftSettings.FirstKey!=medkit.QuantityKey||craftSettings.SecondKey!=coin.QuantityKey||craftSettings.OutputKey!=gem.QuantityKey||craftSettings.OutputCapacity!=gem.Capacity||craftSettings.OutputAmount!=2)throw new Exception("Craft picker lost exact linked settings.");
+        var storageOwner=Guid.NewGuid();
+        var storagePicker=new TriggerScriptPickerWindow(canQuest:true,questKeys:["E","Q"],initialRecipe:17,lockRecipe:true,projectItems:definitions,storageOwner:storageOwner);
+        var storageTask=storagePicker.ShowDialog<TriggerScriptSelection?>(this);
+        await Until(()=>storagePicker.IsVisible,"Catalogue storage picker missing.");
+        var storageChoice=Pick<ComboBox>(storagePicker,"TriggerStorageItem");
+        var carryKey=Pick<TextBox>(storagePicker,"TriggerStorageCarry");var carryCap=Pick<TextBox>(storagePicker,"TriggerStorageCarryCap");
+        var storedKey=Pick<TextBox>(storagePicker,"TriggerStorageStored");var storageAmount=Pick<TextBox>(storagePicker,"TriggerStorageAmount");
+        var storageApply=Pick<Button>(storagePicker,"TriggerScriptApply");
+        var manualKey=carryKey.Text;var manualCap=carryCap.Text;var manualStored=storedKey.Text;
+        var medkitChoice=storageChoice.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item?.Id==medkit.Id);
+        storageChoice.SelectedItem=medkitChoice;
+        if(!carryKey.IsReadOnly||!carryCap.IsReadOnly||carryKey.Text!=medkit.QuantityKey||carryCap.Text!=medkit.Capacity!.Value.ToString()||
+            storedKey.Text!="Storage."+storageOwner.ToString("N"))throw new Exception("Storage item binding is not exact.");
+        storageAmount.Text=(medkit.Capacity.Value+1).ToString();await Until(()=>!storageApply.IsEnabled,"Storage allowed excess item capacity.");
+        storageAmount.Text="1";await Until(()=>storageApply.IsEnabled,"Valid item storage unavailable.");
+        storageChoice.SelectedItem=storageChoice.Items.OfType<ProjectItems.Choice>().Single(c=>c.Item is null);
+        if(carryKey.IsReadOnly||carryCap.IsReadOnly||carryKey.Text!=manualKey||carryCap.Text!=manualCap||storedKey.Text!=manualStored)
+            throw new Exception("Storage manual fields were not restored.");
+        storageChoice.SelectedItem=medkitChoice;
+        storagePicker.UpdateLayout();await Task.Delay(130);storagePicker.UpdateLayout();CaptureTestWindow(storagePicker,"storage-item-library");
+        Click(storageApply);await Until(()=>storageTask.IsCompleted,"Storage picker did not finish.");
+        if((await storageTask)?.StorageTransfer is not {} storageSettings||storageSettings.CarryKey!=medkit.QuantityKey||
+            storageSettings.CarryCapacity!=medkit.Capacity||storageSettings.StoredKey!="Storage."+storageOwner.ToString("N")||
+            !storageSettings.CatalogCapacityAllowed(definitions)||(storageSettings with{CarryCapacity=null}).CatalogCapacityAllowed(definitions))
+            throw new Exception("Storage settings lost exact item capacity.");
         // A selected library item feeds the existing pickup recipe and the exact same HUD/consumption graph.
         var picker=new TriggerScriptPickerWindow(canCollect:true,initialRecipe:4,projectItems:definitions);
         var openPicker=picker.ShowDialog<TriggerScriptSelection?>(this);

@@ -9,8 +9,8 @@ namespace ProjectForge.Editor;
 /// <summary>One read-only entry point to existing authoring workflows; the window never creates scene data itself.</summary>
 internal sealed class GameSystemsWindow : Window
 {
-    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction }
-    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false)
+    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit, NpcHealth, QuestJournal, SharedLoadout, PlayerObjectAction, PlayerObjectActionEdit, Storage }
+    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null,bool ExistingWizard=false,Guid? ActionEntry=null)
     {
         public override string ToString()=>Label;
     }
@@ -66,7 +66,7 @@ internal sealed class GameSystemsWindow : Window
         {
             if(Row() is not {} row)return;
             title.Text=row.Title;summary.Text=row.Summary;
-            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):L("Объект сцены","Scene object");
+            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):row.Kind==SystemKind.PlayerObjectActionEdit?L("Действие","Action"):L("Объект сцены","Scene object");
             picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Any(t=>t.Entity.HasValue);
             picker.SelectedItem=row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault();
             UpdateTarget();

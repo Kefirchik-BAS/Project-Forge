@@ -23,7 +23,7 @@ internal sealed class TriggerScriptPickerWindow : Window
 {
     internal TriggerScriptPickerWindow(bool canCollect = false, IReadOnlyList<string>? counterKeys = null,
         bool canObjective = false, IReadOnlyList<PortalRepairWindow.Destination>? destinations = null,
-        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null,int initialRecipe=0,bool lockRecipe=false,ForgeItemDefinition[]? projectItems=null)
+        bool canQuest = false, IReadOnlyList<string>? questKeys = null, IReadOnlyList<HudButton>? questButtons = null, IReadOnlySet<string>? occupiedKeys = null,Func<Task<ProjectSharedKeyReport>>? projectKeys=null,int initialRecipe=0,bool lockRecipe=false,ForgeItemDefinition[]? projectItems=null,Guid? storageOwner=null)
     {
         Title = EditorLocalization.Get("AttachScript");
         Width = 550; Height = 530; MinWidth = 400; MinHeight = 340;
@@ -325,18 +325,20 @@ internal sealed class TriggerScriptPickerWindow : Window
         var withdrawButton=new ComboBox{Name="TriggerStorageWithdrawButton",ItemsSource=freeButtons,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
         var storagePreview=new TextBlock{Name="TriggerStoragePreview",TextWrapping=TextWrapping.Wrap,Opacity=.9};
         var storagePanel=new StackPanel{Spacing=6,IsVisible=false};
-        void Stock(string label,TextBox field,TextBox cap)
+        var storageItem=new ComboBox{Name="TriggerStorageItem",ItemsSource=itemChoices,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch,IsVisible=itemChoices.Length>1};
+        Button Stock(string label,TextBox field,TextBox cap)
         {
             storagePanel.Children.Add(Label(label));var row=new Grid{ColumnDefinitions=new("*,110,Auto"),ColumnSpacing=6};
             row.Children.Add(field);Grid.SetColumn(cap,1);row.Children.Add(cap);
-            var projectButton=ProjectKeyButton(field);Grid.SetColumn(projectButton,2);row.Children.Add(projectButton);storagePanel.Children.Add(row);
+            var projectButton=ProjectKeyButton(field);Grid.SetColumn(projectButton,2);row.Children.Add(projectButton);storagePanel.Children.Add(row);return projectButton;
         }
         void InputRow(string resource,ComboBox keyChoice,ComboBox buttonChoice)
         {
             storagePanel.Children.Add(Label(resource));
             var row=new Grid{ColumnDefinitions=new("120,*"),ColumnSpacing=6};row.Children.Add(keyChoice);Grid.SetColumn(buttonChoice,1);row.Children.Add(buttonChoice);storagePanel.Children.Add(row);
         }
-        Stock("ScriptStorageCarry",carryKey,carryCap);Stock("ScriptStorageStored",storedKey,storedCap);
+        if(storageItem.IsVisible){storagePanel.Children.Add(new TextBlock{Text=ProjectItems.L("Предмет из библиотеки (необязательно)","Catalogue item (optional)")});storagePanel.Children.Add(storageItem);}
+        var carryProjectButton=Stock("ScriptStorageCarry",carryKey,carryCap);Stock("ScriptStorageStored",storedKey,storedCap);
         storagePanel.Children.Add(Label("ScriptStorageAmount"));storagePanel.Children.Add(storageAmount);
         InputRow("ScriptStorageDepositInput",depositKey,depositButton);InputRow("ScriptStorageWithdrawInput",withdrawKey,withdrawButton);
         storagePanel.Children.Add(storagePreview);storagePanel.Children.Add(Label("ScriptStorageHelp"));body.Children.Add(storagePanel);
@@ -373,7 +375,10 @@ internal sealed class TriggerScriptPickerWindow : Window
                 var storage=new StorageTransferSettings(carryKey.Text??"",storedKey.Text??"",units,carried,stored,
                     (depositKey.SelectedItem as QuestKeyChoice)?.Key,(depositButton.SelectedItem as QuestButtonChoice)?.Id,
                     (withdrawKey.SelectedItem as QuestKeyChoice)?.Key,(withdrawButton.SelectedItem as QuestButtonChoice)?.Id);
-                return storage.IsValid?new(recipe,null,StorageTransfer:storage):null;
+                if(storageItem.SelectedItem is ProjectItems.Choice{Item:{ } selected}&&
+                    (storage.CarryKey!=selected.QuantityKey||storage.CarryCapacity!=selected.Capacity||
+                     (projectItems??[]).Any(i=>i.QuantityKey==storage.StoredKey)))return null;
+                return storage.IsValid&&storage.CatalogCapacityAllowed(projectItems??[])?new(recipe,null,StorageTransfer:storage):null;
             }
             if(recipe==16)
             {
@@ -564,7 +569,8 @@ internal sealed class TriggerScriptPickerWindow : Window
                 craft.OutputKey,craft.OutputAmount,craft.SuccessText)+(craft.OutputCapacity.HasValue?
                     "\n"+ProjectItems.L("Вместимость результата: ","Output capacity: ")+(craft.Capacity==int.MaxValue?"∞":craft.Capacity.ToString(CultureInfo.InvariantCulture)):""):"";
             storagePreview.Text=result?.StorageTransfer is {} storage?EditorLocalization.Format("ScriptStoragePreview",storage.Amount,storage.CarryKey,storage.StoredKey,
-                storage.Input(true,true),storage.Input(false,true),storage.Limit(true)-storage.Amount,storage.Limit(false)-storage.Amount):"";
+                storage.Input(true,true),storage.Input(false,true),storage.Limit(true)-storage.Amount,storage.Limit(false)-storage.Amount)+
+                (storageItem.SelectedItem is ProjectItems.Choice{Item:{ } selectedItem}?"\n"+ProjectItems.L("Предмет: ","Item: ")+selectedItem.Name:""):"";
             status.Text = apply.IsEnabled ? "" : EditorLocalization.Get(recipes.SelectedIndex switch
             {
                 17 => !canQuest?"ScriptQuestUnavailable":"ScriptStorageInvalid",
@@ -629,6 +635,18 @@ internal sealed class TriggerScriptPickerWindow : Window
         foreach(var field in new[]{craftFirst,craftSecond,craftOutput,craftFirstAmount,craftSecondAmount,craftOutputAmount,craftSuccess})
             field.TextChanged+=(_,_)=>Validate();
         craftKey.SelectionChanged+=(_,_)=>Validate();craftButton.SelectionChanged+=(_,_)=>Validate();
+        bool linkedStorage=false;string? manualCarry=null,manualCapacity=null,manualStored=null;
+        storageItem.SelectionChanged+=(_,_)=>{
+            var item=(storageItem.SelectedItem as ProjectItems.Choice)?.Item;
+            carryKey.IsReadOnly=carryCap.IsReadOnly=item is not null;carryProjectButton.IsEnabled=item is null;
+            if(item is not null){
+                if(!linkedStorage){manualCarry=carryKey.Text;manualCapacity=carryCap.Text;manualStored=storedKey.Text;}
+                linkedStorage=true;carryKey.Text=item.QuantityKey;carryCap.Text=item.Capacity?.ToString(CultureInfo.InvariantCulture)??"";
+                if(storageOwner is Guid owner&&storedKey.Text==storageDefaults.StoredKey)storedKey.Text="Storage."+owner.ToString("N");
+            }else if(linkedStorage){linkedStorage=false;carryKey.Text=manualCarry;carryCap.Text=manualCapacity;storedKey.Text=manualStored;}
+
+            Validate();
+        };
         foreach(var field in new[]{carryKey,storedKey,carryCap,storedCap,storageAmount})field.TextChanged+=(_,_)=>Validate();
         foreach(var control in new[]{depositKey,depositButton,withdrawKey,withdrawButton})control.SelectionChanged+=(_,_)=>Validate();
         exchangeSuccess.TextChanged+=(_,_)=>Validate();rewardKey.TextChanged+=(_,_)=>Validate();rewardAmount.TextChanged+=(_,_)=>Validate();

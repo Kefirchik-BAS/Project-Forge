@@ -125,10 +125,10 @@ internal sealed partial class SceneGraphDraft
     }
 
     /// <summary>Recompute both thresholds, both transactions and their localized messages in one undoable change.</summary>
-    internal bool ApplyStorageTransferEdit(ForgeSceneManifest scene,StorageTransferEditShape shape,StorageTransferSettings values)
+    internal bool ApplyStorageTransferEdit(ForgeSceneManifest scene,StorageTransferEditShape shape,StorageTransferSettings values,IReadOnlyList<ForgeItemDefinition>? items=null)
     {
         if(!ReferenceEquals(shape.Source,Document)||StorageTransferEdits(scene).SingleOrDefault(s=>s.Entry==shape.Entry) is not {} current||
-            current.Trigger!=shape.Trigger||!values.IsValid||values.CarryKey!=current.Initial.CarryKey||values.StoredKey!=current.Initial.StoredKey||
+            current.Trigger!=shape.Trigger||!values.IsValid||!values.CatalogCapacityAllowed(items??[])||values.CarryKey!=current.Initial.CarryKey||values.StoredKey!=current.Initial.StoredKey||
             values.DepositKey!=current.Initial.DepositKey||values.DepositButton!=current.Initial.DepositButton||
             values.WithdrawKey!=current.Initial.WithdrawKey||values.WithdrawButton!=current.Initial.WithdrawButton)
             throw new InvalidOperationException(EditorLocalization.Get("ScriptStorageEditUnsupported"));

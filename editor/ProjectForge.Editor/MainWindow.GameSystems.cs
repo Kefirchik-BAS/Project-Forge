@@ -153,6 +153,15 @@ public partial class MainWindow
             One(!hasPlayer?MissingPlayer:actionTargets.Length==0?L("Сначала настройте здоровье NPC или прочность объекта.","Set up NPC health or object durability first."):
                 !hasActionInput?L("Нет свободной клавиши или кнопки HUD.","No free key or HUD button."):
                 L("Подходящих объектов: ","Eligible objects: ")+actionTargets.Length,hasPlayer&&actionTargets.Length>0&&hasActionInput));
+        var existingActions=PlayerObjectActionEdit.Recognize(scene,graph,items);
+        Add(GameSystemsWindow.SystemKind.PlayerObjectActionEdit,playerGroup,L("Готовые действия игрока","Existing player actions"),
+            L("Настройте радиус, очки воздействия и расход, не пересоздавая связи.","Edit radius, effect points and cost without replacing bindings."),
+            existingActions.Length==0?One(L("Сначала создайте действие по объектам.","Create an action on objects first."),false):
+            existingActions.Select(a=>new GameSystemsWindow.Target(a.Settings.Player,
+                string.Join(" + ",new[]{a.Settings.Key,a.Settings.Button is Guid id?SceneHud.Read(scene).Buttons.Single(b=>b.Id==id).Text:null}.OfType<string>())+" · "+a.Entry.ToString("N")[..8],
+                L("Цели: ","Targets: ")+string.Join(", ",a.Settings.Targets.Select(id=>Label(scene.Entities.Single(e=>e.Id==id))))+
+                L(" · Радиус: "," · Radius: ")+a.Settings.Radius+L(" · Очки: "," · Points: ")+a.Settings.Damage+
+                (a.Settings.CostItem is {} item?L(" · Расход: "," · Cost: ")+item.Name+" × "+a.Settings.Cost:""),true,ExistingWizard:true,ActionEntry:a.Entry)).ToArray());
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
             hasPlayer&&actor is not null&&Selectable(actor)?[Make(actor.Id,Label(actor),report.Incomplete?MissingData:Ready,!report.Incomplete)]:One(MissingPlayer,false));
@@ -200,6 +209,20 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
         Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес, количество, вместимость, однократный подбор или награда за поражение.","Weighted chance, quantity, capacity, pickup or defeat reward."),ObjectRows(false,true));
+        StorageTransferEditShape[] storageShapes=[];
+        if(source is not null)
+        {
+            try{storageShapes=QuestJournalAuthoring.MakeDraft(scene,catalog,source).StorageTransferEdits(scene);}
+            catch(Exception error)when(error is InvalidOperationException or InvalidDataException or ArgumentException or GraphDiagnosticException){/* Unknown graph stays editable through the regular graph editor. */}
+        }
+        var storagePreset=MechanicPreset.All.Single(p=>p.Id=="StorageTransfer");
+        var storageTargets=targets.Where(e=>storageShapes.Any(s=>s.Trigger==e.Id)||ZoneAvailable(e)&&storagePreset.Unavailable(scene,e,false,false) is null).Select(e=>{
+            var shape=storageShapes.SingleOrDefault(s=>s.Trigger==e.Id);
+            if(shape is not null)return Make(e.Id,Label(e),L("Открыть связанный граф для настройки хранилища.","Open the linked graph to edit storage."),true,shape.Entry);
+            return Make(e.Id,Label(e),L("Внести или забрать предмет у зоны с сохранением общего количества.","Deposit or withdraw items at this zone, using saved shared stock."),hasPlayer);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.Storage,world,L("Хранилище","Storage"),L("Предмет из библиотеки, отдельный запас, вместимость и ввод.","Catalogue item, separate stock, capacity and input."),
+            storageTargets.Length>0?storageTargets:One(L("Сначала создайте свободную пассивную зону.","Create an unused passive zone first."),false));
         var breakableTargets=targets.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneBox2D.Read(e) is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false}).Select(e=>{
             string? reason=SceneBreakable2D.UnavailableReason(scene,e);
             if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");
@@ -240,8 +263,13 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Items: OnProjectItemsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
             case GameSystemsWindow.SystemKind.PlayerObjectAction: await OpenPlayerObjectActionAsync();break;
+            case GameSystemsWindow.SystemKind.PlayerObjectActionEdit when result.Target.ActionEntry is Guid entry: await OpenPlayerObjectActionEditAsync(entry);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
             case GameSystemsWindow.SystemKind.SharedLoadout: await OpenSharedLoadoutAsync();break;
+            case GameSystemsWindow.SystemKind.Storage when e is not null:
+                try{await ConfigureMechanicScriptAsync(project,scene,e,storagePreset,()=>Current()&&_selectedEntityId==e.Id&&!_fixedObjects.Contains(e.Id)&&
+                    SelectedIds().Count()==1&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming);}
+                catch(Exception error){ReportError(L("Хранилище","Storage"),error);}break;
             case GameSystemsWindow.SystemKind.Npc: await ShowGameObjectWizardAsync(project,scene,GameObjectRole.Npc);break;
             case GameSystemsWindow.SystemKind.NpcContact when e is not null: await OpenEncounterContactAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.NpcRelationship when e is not null: await OpenNpcRelationshipAsync(scene,e);break;

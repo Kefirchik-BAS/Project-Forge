@@ -43,7 +43,7 @@ internal static class GuidedMechanicScript
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
 
     /// <summary>Use the exact authoring context and the same attach methods as the ordinary graph editor. No disk writes.</summary>
-    internal static Prepared Prepare(ForgeSceneManifest scene,ForgeSceneManifest[] catalog,SceneGraphSource? source,Guid owner,TriggerScriptSelection selection)
+    internal static Prepared Prepare(ForgeSceneManifest scene,ForgeSceneManifest[] catalog,SceneGraphSource? source,Guid owner,TriggerScriptSelection selection,IReadOnlyList<ForgeItemDefinition>? items=null)
     {
         var entity=scene.Entities.Single(e=>e.Id==owner);
         if(ExistingEntry(source?.Document,owner) is not null)throw new InvalidOperationException(EditorLocalization.Get("PresetGuidedExistingAmbiguous"));
@@ -67,7 +67,7 @@ internal static class GuidedMechanicScript
             4=>draft.AttachPersistentCollectible(entity,selection.Collectible??throw Invalid()),
             5=>draft.AttachObjectiveGate(entity,selection.Objective??throw Invalid()),
             6 or 8=>draft.AttachQuestTurnIn(scene,entity,selection.Quest??throw Invalid()),
-            17=>draft.AttachStorageTransfer(scene,entity,selection.StorageTransfer??throw Invalid()),
+            17=>draft.AttachStorageTransfer(scene,entity,selection.StorageTransfer??throw Invalid(),items),
             16=>draft.AttachCrafting(scene,entity,selection.Crafting??throw Invalid()),
             15=>draft.AttachChoicePortal(entity,selection.ChoicePortal??throw Invalid()),
             14=>draft.AttachBranchConversation(scene,entity,selection.BranchConversation??throw Invalid()),

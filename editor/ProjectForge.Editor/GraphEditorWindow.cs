@@ -902,7 +902,7 @@ internal sealed partial class GraphEditorWindow : Window
                     6 or 8 => _draft.AttachQuestTurnIn(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         quest??throw new InvalidOperationException(T("ScriptQuestInvalid"))),
                     17 => _draft.AttachStorageTransfer(_scene,_scene.Entities.Single(e=>e.Id==trigger),
-                        storageTransfer??throw new InvalidOperationException(T("ScriptStorageInvalid"))),
+                        storageTransfer??throw new InvalidOperationException(T("ScriptStorageInvalid")),ProjectItems.List(_project)),
                     16 => _draft.AttachCrafting(_scene,_scene.Entities.Single(e=>e.Id==trigger),
                         crafting??throw new InvalidOperationException(T("ScriptCraftInvalid"))),
                     15 => _draft.AttachChoicePortal(_scene.Entities.Single(e=>e.Id==trigger),
