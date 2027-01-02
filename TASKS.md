@@ -193,6 +193,6 @@
 | READY-WORLD-ROUTES-01 | Готово · [#856](https://github.com/Kefirchik-BAS/Project-Forge/pull/856) | SYSTEM-DISCOVERY-01, SCENE-SIGNAL-ROUTES-01 | Семь существующих мастеров мира доступны через поиск и объект: переключатель, накопление прогресса, временная активация, запертый и разветвлённый переход, составная цель, повторяемый обмен. |
 | INVENTORY-DISCOVERY-01 | Готово · [#856](https://github.com/Kefirchik-BAS/Project-Forge/pull/856) | INVENTORY-SCALE-02, SYSTEM-DISCOVERY-01 | Редактирование точного существующего инвентаря из выбора объекта и игровых систем, отдельное создание новой панели. |
 
-| GUIDED-WORLD-EDIT-01 | Готово · [#857](https://github.com/Kefirchik-BAS/Project-Forge/pull/857) | READY-WORLD-ROUTES-01, STORAGE-ITEMS-01 | Редактирование восьми типов действующих механик мира из выбранного объекта, без выбора узлов вручную. |
+| GUIDED-WORLD-EDIT-01 | Подготовлено · dot/GUIDED-WORLD-EDIT-01 | READY-WORLD-ROUTES-01, STORAGE-ITEMS-01 | Редактирование восьми типов действующих механик мира из выбранного объекта, без выбора узлов вручную. |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.
