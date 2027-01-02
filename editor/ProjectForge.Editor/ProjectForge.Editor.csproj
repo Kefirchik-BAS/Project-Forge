@@ -97,6 +97,8 @@
     <Compile Include="../../tests/EditorHistory/LootSmoke.cs" Link="LootSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/GearSmoke.cs" Link="GearSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/ProjectQuestSmoke.cs" Link="ProjectQuestSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/DayCycleSmoke.cs" Link="DayCycleSmoke.cs" />
+    <Compile Include="../../tests/EditorHistory/WeatherSmoke.cs" Link="WeatherSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/InventorySlotsEditSmoke.cs" Link="InventorySlotsEditSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/MissionHudRecipeSmoke.cs" Link="MissionHudRecipeSmoke.cs" />
     <Compile Include="../../tests/EditorHistory/QuestTurnInSmoke.cs" Link="QuestTurnInSmoke.cs" />
