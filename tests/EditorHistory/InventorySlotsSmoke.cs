@@ -191,6 +191,9 @@ public partial class MainWindow
         ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
         var player=Entity("Player",0);var npc=Entity("NPC",200);
         scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,npc]});
+        var counter=new HudText{Id=Guid.NewGuid(),Text="Coins: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,
+            Width=200,Height=30,FontSize=18,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
+        scene=SceneHud.Write(scene,SceneHud.Read(scene) with{Texts=[counter]});
         await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
         var original=MessageGraph("Prior logic");var saved=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
         var source=new SceneGraphSource(saved.Document,saved.Bytes);
@@ -234,7 +237,10 @@ public partial class MainWindow
             var unsafeGraph=authored with{Connections=authored.Connections.Where(e=>e.Id!=recognized.Rows[0].Answers[0].DestinationEdge).ToArray()};
             if(ObjectDialogueEdit.Recognize(plan.Scene,unsafeGraph,npc.Id) is not null)throw new Exception("Manually changed dialogue was misrecognized.");
         }
-        var item=await ProjectDialogueLibrary.SaveNewAsync(project,"NPC conversation",dialogue);
+        // The second reply grants trust so the real preview can demonstrate both denial and success without injecting runtime values.
+        var playableDialogue=ProjectDialogueLibrary.Copy(dialogue);
+        playableDialogue.Pages[0].Answers[1].Actions.Add(new(){Key=trust,Operation="add",Amount=2});
+        var item=await ProjectDialogueLibrary.SaveNewAsync(project,"NPC conversation",playableDialogue);
         var listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);if(listing.Entries.Single().Id!=item.Id)throw new Exception("Saved dialogue not discoverable.");
         var copy=await ProjectDialogueLibrary.ReadSelectedAsync(project,item);if(copy.Plan.Comparison!="ge"||copy.Plan.Pages[0].Answers[0].Requirement?.Key!=trust)throw new Exception("Dialogue library lost requirements.");copy.Plan.Pages[0].Line="Detached";
         if((await ProjectDialogueLibrary.ReadSelectedAsync(project,item)).Plan.Pages[0].Line!="Which route?")throw new Exception("Dialogue source was not detached.");
@@ -269,9 +275,44 @@ public partial class MainWindow
         ClickButton(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Object dialogue Save Together failed.");
         var reopened=await _projectService.LoadMainSceneAsync(project);var graphAsset=await ProjectService.LoadSceneGraphAsync(project,reopened);
         if(graphAsset is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==npc.Id)) is null||SceneHud.Read(reopened).Buttons.Length!=3||!_history.CanUndo)throw new Exception("Object dialogue scene or graph did not persist.");
-        // The inspector now opens the editable board of the existing NPC instead of another creation wizard.
+        // Follow the same authored NPC into F5, make real HUD choices, then return to the same selection.
+        var authoredShape=ObjectDialogueEdit.Recognize(reopened,graphAsset.Document,npc.Id)
+            ??throw new Exception("Saved dialogue could not be recognized for preview.");
+        Guid promptId=SceneHud.Read(reopened).Buttons.Single(b=>b.FocusPolicy==HudFocusPolicy.HideWhileModal).Id;
+        if(_selectedEntityId!=npc.Id)throw new Exception("Saving dialogue lost its NPC selection.");
+        try
+        {
+            OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
+            var preview=_runtimePreview??throw new Exception("Dialogue F5 did not open the preview.");
+            var world=_runtimeService??throw new Exception("Dialogue F5 did not start native runtime.");
+            Button? Hud(Guid id)=>preview.GetVisualDescendants().OfType<Button>().SingleOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible);
+            string? Label(Guid id)=>preview.GetVisualDescendants().OfType<Border>().SingleOrDefault(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible)?.Child is TextBlock t?t.Text:null;
+            Button Reply(string label)=>preview.GetVisualDescendants().OfType<Button>().Single(b=>b.Tag is Guid&&b.IsVisible&&b.Content?.ToString()==label);
+            void Step()=>OnStepRuntimeClick(this,new RoutedEventArgs());
+            void Tap(Button button){ClickButton(button);Step();}
+            preview.Activate();await Task.Delay(100);preview.UpdateLayout();
+            if(Hud(promptId) is not null||Label(counter.Id)!="Coins: 3")throw new Exception("Dialogue starts outside its zone or with incorrect HUD value.");
+            preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+            for(int i=0;i<240&&Hud(promptId) is null;i++)Step();
+            preview.RaiseEvent(new Avalonia.Input.KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=Avalonia.Input.PhysicalKey.D});
+            Tap(Hud(promptId)??throw new Exception("Moving into the NPC zone did not show the actual interaction."));
+            if(Label(authoredShape.Caption)!="NPC · Which route?")throw new Exception("F5 did not display the authored first page.");
+            var help=DialogueGateText.Label(playableDialogue.Pages[0].Answers[0]);
+            Tap(Reply(help));
+            if(Label(authoredShape.Caption)!=DialogueGateText.Failure("NPC · Which route?",playableDialogue.Pages[0].Answers[0].Requirement!.Caption)||
+                Label(counter.Id)!="Coins: 3")throw new Exception("F5 denied reply changed the actual bound counter.");
+            Tap(Reply("Leave"));Tap(Hud(promptId)??throw new Exception("F5 did not restore the interaction after a reply."));
+            Tap(Reply(help));
+            if(Label(authoredShape.Caption)!="Thank you"||Label(counter.Id)!="Coins: 7"||world.SessionState.Read(key)!=7)
+                throw new Exception("F5 successful reply did not display the next page and committed HUD value.");
+            preview.UpdateLayout();await Task.Delay(130);CaptureTestWindow(preview,"object-dialogue-playback");
+        }
+        finally{StopRuntime();}
+        // No RefreshHierarchy here: leaving gameplay must return to the already-selected authoring context.
+        if(_selectedEntityId!=npc.Id||_currentScene?.SceneId!=reopened.SceneId)
+            throw new Exception("Stopping F5 lost the authored NPC or scene.");
         var existingScene=_currentScene!;var existingSource=await ProjectService.ReadSceneGraphSourceAsync(project,existingScene)??throw new Exception("Saved dialogue source missing.");
-        RefreshHierarchy(npc.Id);var existingTarget=existingScene.Entities.Single(e=>e.Id==npc.Id);
+        var existingTarget=existingScene.Entities.Single(e=>e.Id==npc.Id);
         var editMenu=InspectorLogicChoices(existingScene,existingTarget).Single(m=>m.Name=="InspectorLogicDialogue");
         var editAction=editMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit");
         editAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -292,6 +333,14 @@ public partial class MainWindow
             !SceneHud.Read(finalScene).Buttons.Select(b=>b.Id).SequenceEqual(SceneHud.Read(reopened).Buttons.Select(b=>b.Id))||
             !finalSource!.Document.Nodes.Select(n=>n.Id).SequenceEqual(existingSource.Document.Nodes.Select(n=>n.Id)))
             throw new Exception("Edited dialogue was not restored with original identities.");
+        if(_selectedEntityId!=npc.Id)throw new Exception("Saving the edited dialogue lost its authoring context.");
+        var actualTarget=_currentScene!.Entities.Single(e=>e.Id==npc.Id);
+        var reopenMenu=InspectorLogicChoices(_currentScene,actualTarget).Single(m=>m.Name=="InspectorLogicDialogue");
+        reopenMenu.Items.OfType<MenuItem>().Single(m=>m.Name=="InspectorDialogueEdit").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Returning to the saved dialogue did not reopen its board.");
+        var restoredBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
+        if(Pick<TextBox>(restoredBoard,"DialogueLine0").Text!="Changed in editor")throw new Exception("Reopened dialogue board did not restore the edited text.");
+        restoredBoard.Close();await Until(()=>!restoredBoard.IsVisible&&!_confirming,"Reopened dialogue did not close.");
     }
 
     /// <summary>Open the real authoring wizard, verify explicit scene+graph save, then use the authored slots in the actual native world.</summary>
