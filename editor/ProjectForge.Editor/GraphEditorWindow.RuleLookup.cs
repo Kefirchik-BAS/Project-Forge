@@ -166,12 +166,8 @@ internal sealed partial class GraphEditorWindow
         Search();
         var selected=await window.ShowDialog<RuleHit?>(this);
         if(selected is null || !ReferenceEquals(document,_draft.Document))return;
-        var choice=_ruleRoot.Items.OfType<Choice>().FirstOrDefault(c=>c.Id==selected.Root);
-        if(choice is null)return;
+        if(!RevealRuleRoot(selected.Root))return;
         _lastRuleSearch=filter.Text??"";
-        _ruleFilter.Text="";
-        _ruleRoot.SelectedItem=choice;
-        RefreshRules();
         _armed=null;FocusNode(selected.Node);FocusRuleNode(selected.Node);
         if(graph)ShowRules(false);
         else if(_ruleRows.SelectedIndex>=0)_ruleRows.ScrollIntoView(_ruleRows.SelectedIndex);

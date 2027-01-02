@@ -86,6 +86,27 @@ internal sealed class DialogueBoardWindow : Window
     private string _assetName="";
     private ProjectDialogueLibrary.Entry? _selectedAsset;
     private sealed record SaveChoice(string Name,bool Update);
+    private sealed record DestinationChoice(int Number,string Label,string Detail)
+    {
+        public override string ToString()=>Label;
+    }
+
+    /// <summary>Show real authored text rather than requiring the user to remember a block number.</summary>
+    private static DestinationChoice Destination(DialoguePlan plan,int number)
+    {
+        if(number==0)return new(0,L("Конец","End"),L("Завершить диалог после этого ответа.","Finish the dialogue after this reply."));
+        var page=plan.Pages[number-1];
+        string Short(string value)
+        {
+            string compact=string.Join(" ",value.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
+            return compact.Length<=26?compact:compact[..23]+"…";
+        }
+        string speaker=Short(page.Speaker),line=Short(page.Line);
+        string label="→ "+number+" · "+(line.Length>0?line:speaker.Length>0?speaker:L("Без текста","No text"));
+        string detail=L("Реплика ","Line ")+number+(number==1?L(" (начало)"," (start)"):"")+
+            (page.Speaker.Length>0?" · "+page.Speaker:"")+"\n"+(page.Line.Length>0?page.Line:L("Текст ещё не задан.","Text not yet entered."));
+        return new(number,label,detail);
+    }
     private bool _libraryBusy;
     private readonly Canvas _board=new();
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
@@ -177,35 +198,71 @@ internal sealed class DialogueBoardWindow : Window
         foreach(var control in _bar.Children)control.Margin=new Thickness(0,0,6,5);
         var links=new List<(int From,int To,Control Row)>();
         var cards=new List<Border>();
+        var targets=new List<(ComboBox Picker,DialoguePlan.Answer Answer,int Offset,bool Protected)>();
+        bool refreshingDestinations=false;
+        void UpdateDestinationTooltip(ComboBox picker,DialoguePlan.Answer answer,bool isProtected)
+        {
+            string detail=Destination(_plan,answer.Next).Detail;
+            ToolTip.SetTip(picker,isProtected?L("Конец диалога открывает магазин; переход защищён.","The dialogue ending opens the shop; its destination is protected.")+"\n"+detail:
+                L("Куда перейти после ответа","Destination after this reply")+"\n"+detail);
+        }
+        DestinationChoice[] Choices(int offset)=>Enumerable.Range(offset,_plan.Pages.Count+1-offset).Select(n=>Destination(_plan,n)).ToArray();
+        void RefreshDestinations()
+        {
+            // Editing a line or speaker does not rebuild the board or alter any selected destination.
+            refreshingDestinations=true;
+            try
+            {
+                var withEnd=Choices(0);var withoutEnd=Choices(1);
+                foreach(var (picker,answer,offset,isProtected) in targets)
+                {
+                    var choices=offset==0?withEnd:withoutEnd;
+                    if(picker.ItemsSource is not DestinationChoice[] old||!old.SequenceEqual(choices))
+                    {
+                        picker.ItemsSource=choices;
+                        picker.SelectedIndex=answer.Next-offset;
+                    }
+                    UpdateDestinationTooltip(picker,answer,isProtected);
+                }
+            }
+            finally{refreshingDestinations=false;}
+        }
         foreach(var p in _plan.Pages)
         {
             int index=cards.Count;
             var body=new StackPanel{Spacing=5};
             var header=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
-            header.Children.Add(new TextBlock{Text="◆ "+(index+1),Foreground=Brushes.Gold,VerticalAlignment=VerticalAlignment.Center});
-            header.Children.Add(Field(p.Speaker,L("Кто говорит","Speaker"),245,64,s=>p.Speaker=s));
+            header.Children.Add(new TextBlock{Text="◆ "+(index+1)+(index==0?L(" · Начало"," · Start"):""),Foreground=Brushes.Gold,VerticalAlignment=VerticalAlignment.Center});
+            header.Children.Add(Field(p.Speaker,L("Кто говорит","Speaker"),index==0?230:245,64,s=>{p.Speaker=s;RefreshDestinations();}));
             if(index>0&&_existing is null)header.Children.Add(Cmd("×",()=>{
                 if(_plan.Pages.SelectMany(x=>x.Answers).Any(a=>a.Next==index+1))
                 {_status.Text=L("Сначала перенаправьте входящие ответы.","Redirect incoming answers first.");return;}
                 _plan.Pages.RemoveAt(index);foreach(var a in _plan.Pages.SelectMany(x=>x.Answers))if(a.Next>index+1)a.Next--;RenderBoard();
             }));
             body.Children.Add(header);
-            var line=Field(p.Line,L("Реплика","Line"),352,300,s=>p.Line=s);
+            var line=Field(p.Line,L("Реплика","Line"),352,300,s=>{p.Line=s;RefreshDestinations();});
             line.Name="DialogueLine"+index;line.AcceptsReturn=true;line.TextWrapping=TextWrapping.Wrap;line.Height=76;body.Children.Add(line);
             foreach(var a in p.Answers)
             {
                 var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
                 row.Children.Add(new TextBlock{Text=(p.Answers.IndexOf(a)+1)+".",Foreground=Brushes.MediumAquamarine,VerticalAlignment=VerticalAlignment.Center});
-                row.Children.Add(Field(a.Text,L("Ответ","Reply"),158,120,s=>a.Text=s));
+                row.Children.Add(Field(a.Text,L("Ответ","Reply"),140,120,s=>a.Text=s));
                 bool canEnd=_existing is null||_existing.Close.HasValue;
                 int offset=canEnd?0:1;
-                var destinations=(canEnd?new[]{L("Конец","End")}:Array.Empty<string>()).Concat(_plan.Pages.Select((_,i)=>"→ "+(i+1))).ToArray();
                 int answerIndex=p.Answers.IndexOf(a);
                 bool protectedAnswer=_existing?.ProtectedShopEffects?.Any(e=>e.Page==index&&e.Answer==answerIndex)==true;
-                var target=new ComboBox{Width=92,ItemsSource=destinations,SelectedIndex=a.Next-offset,IsEnabled=!protectedAnswer};
-                ToolTip.SetTip(target,protectedAnswer?L("Конец диалога открывает магазин; переход защищён.","The dialogue ending opens the shop; its destination is protected."):
-                    L("Куда перейти после ответа","Destination after this reply"));
-                target.SelectionChanged+=(_,_)=>{if(target.SelectedIndex>=0&&a.Next!=target.SelectedIndex+offset){a.Next=target.SelectedIndex+offset;RenderBoard();}};
+                var target=new ComboBox{Name="DialogueReplyDestination"+index+"_"+answerIndex,Width=110,ItemsSource=Choices(offset),
+                    SelectedIndex=a.Next-offset,IsEnabled=!protectedAnswer};
+                target.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<DestinationChoice>((choice,_)=>{
+                    if(choice is null)return null;
+                    var text=new TextBlock{Text=choice.Label,TextTrimming=TextTrimming.CharacterEllipsis};
+                    ToolTip.SetTip(text,choice.Detail);return text;
+                });
+                targets.Add((target,a,offset,protectedAnswer));UpdateDestinationTooltip(target,a,protectedAnswer);
+                target.SelectionChanged+=(_,_)=>{
+                    if(!refreshingDestinations&&target.SelectedItem is DestinationChoice destination&&a.Next!=destination.Number)
+                    {a.Next=destination.Number;RenderBoard();}
+                };
                 row.Children.Add(target);
                 if(_existing is null)
                 {
@@ -374,12 +431,12 @@ internal sealed class DialogueBoardWindow : Window
                 }
                 else if(current>0)
                 {
-                    var p=plan.Pages[current-1];panel.Children.Add(new TextBlock{Text=p.Speaker,Foreground=Brushes.Gold});panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
+                    var p=plan.Pages[current-1];panel.Children.Add(new TextBlock{Text=L("Реплика ","Line ")+current+(current==1?L(" · начало"," · start"):"")+(p.Speaker.Length>0?" · "+p.Speaker:""),Foreground=Brushes.Gold});panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
                     for(int i=0;i<p.Answers.Count;i++)
                     {
                         var answer=p.Answers[i];var req=answer.Requirement;
                         bool allowed=req is null||DialoguePlan.Evaluate(req.Operation,state.Read(req.Key),req.Value);
-                        panel.Children.Add(ActionButton("DialoguePreviewReply"+i.ToString(CultureInfo.InvariantCulture),DialoguePlan.AnswerLabel(answer),()=>{
+                        var reply=ActionButton("DialoguePreviewReply"+i.ToString(CultureInfo.InvariantCulture),DialoguePlan.AnswerLabel(answer),()=>{
                             if(answer.Requirement is {} gate&&!DialoguePlan.Evaluate(gate.Operation,state.Read(gate.Key),gate.Value)){status.Text="Требуется / Requires: "+gate.Caption;return;}
                             var proposed=state.Clone();
                             foreach(var effect in answer.Actions)
@@ -388,7 +445,20 @@ internal sealed class DialogueBoardWindow : Window
                                 if(!proposed.TryWrite(effect.Key,next))throw new InvalidOperationException(L("Достигнут предел общих параметров; ответ не применён.","Shared-value limit reached; reply not applied."));
                             }
                             state=proposed;current=answer.Next;Render();
-                        }));
+                        });
+                        // This is an author rehearsal: disclose the exact route and prescribed operations, without changing game data.
+                        var destination=Destination(plan,answer.Next);
+                        string effects=string.Join("; ",answer.Actions.Select(effect=>effect.Key+" · "+(effect.Operation switch
+                        {
+                            "set"=>L("установить","set"),"add"=>L("прибавить","add"),"subtract"=>L("вычесть","subtract"),_=>effect.Operation
+                        })+" "+effect.Amount.ToString(CultureInfo.InvariantCulture)));
+                        reply.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                        reply.Content=new StackPanel{Spacing=3,Children={
+                            new TextBlock{Text=DialoguePlan.AnswerLabel(answer),TextWrapping=TextWrapping.Wrap},
+                            new TextBlock{Name="DialoguePreviewOutcome"+i.ToString(CultureInfo.InvariantCulture),Text=destination.Label+
+                                (effects.Length>0?"\n"+effects:""),FontSize=12,Opacity=.8,TextWrapping=TextWrapping.Wrap}}};
+                        ToolTip.SetTip(reply,destination.Detail+(effects.Length>0?"\n"+effects:""));
+                        panel.Children.Add(reply);
                         if(req is not null)panel.Children.Add(new TextBlock{Text=(allowed?L("✓ Условие выполнено: ","✓ Requirement met: "):"Требуется / Requires: ")+req.Caption+L(" · сейчас "," · current ")+state.Read(req.Key),TextWrapping=TextWrapping.Wrap,Foreground=allowed?Brushes.MediumAquamarine:Brushes.Gold});
                     }
                 }

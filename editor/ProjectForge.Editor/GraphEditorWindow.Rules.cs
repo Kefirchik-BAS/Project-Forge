@@ -206,10 +206,85 @@ internal sealed partial class GraphEditorWindow
         _refreshingRules = true;
         try
         {
-            _ruleRows.SelectedItem = _ruleRows.Items.OfType<ListBoxItem>().FirstOrDefault(r =>
-                r.Tag is GraphRuleProjection.Step step && step.Node == id);
+            // The same node can be the end of both branches. Keep the chosen occurrence,
+            // not the first matching node in the list (which may belong to the opposite path).
+            if (_ruleRows.SelectedItem is not ListBoxItem { Tag: GraphRuleProjection.Step chosen } || chosen.Node != id)
+                _ruleRows.SelectedItem = _ruleRows.Items.OfType<ListBoxItem>().FirstOrDefault(r =>
+                    r.Tag is GraphRuleProjection.Step step && step.Node == id);
         }
         finally { _refreshingRules = false; RefreshRuleActions(); }
+    }
+
+    /// <summary>Select the actual event, including one outside the previous owner's filter.</summary>
+    private bool RevealRuleRoot(Guid entry, bool scopeToOwner = false)
+    {
+        if (_draft.Find(entry) is null || !OutlineEntries().Any(e => e.EntryNodeId == entry)) return false;
+        ShowRules(true);
+        var owners = SceneGraphDraft.ObjectRuleOwners(_draft.Document);
+        Guid? owner = owners.TryGetValue(entry, out var exact) ? exact : null;
+        if (scopeToOwner || !_ruleRoot.Items.OfType<Choice>().Any(c => c.Id == entry))
+            _ruleOwnerFilter.SelectedItem = _ruleOwnerFilter.Items.OfType<RuleOwnerOption>()
+                .FirstOrDefault(c => owner.HasValue ? c.Owner == owner : c.Unowned) ?? _ruleOwnerFilter.Items.OfType<RuleOwnerOption>().FirstOrDefault();
+        ResetStepFilters();
+        var root = _ruleRoot.Items.OfType<Choice>().FirstOrDefault(c => c.Id == entry);
+        if (root is null) return false;
+        _ruleRoot.SelectedItem = root;
+        RefreshRules();
+        return true;
+    }
+
+    /// <summary>Describe the actual first destination of each authored output, including an intentionally empty output.</summary>
+    private (string Port, Guid? Target, string Caption)[] RuleOutcomes(GraphDocument document, GraphNode condition,
+        Dictionary<ForgeSceneEntity, SceneAnimationLibrary?> animationReads)
+    {
+        return new[] { "true", "false" }.Select(port =>
+        {
+            var links = document.Connections.Where(edge => edge.FromNodeId == condition.Id && edge.FromPortId == port).ToArray();
+            string title = (port == "true" ? ProjectItems.L("Да", "Yes") : ProjectItems.L("Нет", "No")) + " → ";
+            if (links.Length == 0) return (port, (Guid?)null, title + ProjectItems.L("Нет дальнейшего действия", "No further action"));
+            if (links.Length != 1) return (port, (Guid?)null, title + ProjectItems.L("Несколько связей — проверьте граф", "Multiple connections — check the graph"));
+            Guid target = links[0].ToNodeId;
+            var node = _draft.Find(target);
+            return node is null ? (port, (Guid?)null, title + T("RuleMissing")) :
+                (port, (Guid?)target, title + RuleCaption(node, animationReads));
+        }).ToArray();
+    }
+
+    /// <summary>Use the existing rule list and inspector to follow a chosen outcome. The link never modifies the graph.</summary>
+    private Control BuildRuleOutcomeLinks(GraphDocument document, GraphNode condition,
+        Dictionary<ForgeSceneEntity, SceneAnimationLibrary?> animationReads)
+    {
+        var panel = new StackPanel { Spacing = 2 };
+        foreach (var outcome in RuleOutcomes(document, condition, animationReads))
+        {
+            var label = Label(outcome.Caption);
+            label.FontSize = 11;
+            label.MaxLines = 2; label.TextTrimming = TextTrimming.CharacterEllipsis;
+            label.Foreground = Brush.Parse(outcome.Port == "true" ? "#A2D8C6" : "#E3A7AD");
+            if (outcome.Target is not Guid target)
+            {
+                label.Name = "RuleOutcomeEmpty"; panel.Children.Add(label); continue;
+            }
+            var link = new Button { Name = "RuleOutcomeLink", Tag = target, Content = label,
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(5, 3), MinHeight = 24 };
+            ToolTip.SetTip(link, outcome.Caption + "\n" + ProjectItems.L("Показать этот шаг в правиле и его параметры", "Show this step in the rule and its properties"));
+            link.Click += (_, args) =>
+            {
+                args.Handled = true;
+                if (!ReferenceEquals(document, _draft.Document) || _draft.Find(target) is null) return;
+                // The user explicitly navigated: remove filters that might hide this exact occurrence.
+                ResetStepFilters();
+                var row = _ruleRows.Items.OfType<ListBoxItem>().FirstOrDefault(item =>
+                    item.Tag is GraphRuleProjection.Step step && step.Parent == condition.Id &&
+                    step.Port == outcome.Port && step.Node == target);
+                if (row is null) return;
+                _ruleRows.SelectedItem = row;
+                if (_ruleRows.SelectedIndex >= 0) _ruleRows.ScrollIntoView(_ruleRows.SelectedIndex);
+            };
+            panel.Children.Add(link);
+        }
+        return panel;
     }
 
     /// <summary>Show the authored rule name and real node type/values, not an inferred title.</summary>
@@ -306,6 +381,8 @@ internal sealed partial class GraphEditorWindow
         var document = _draft.Document;
         string query = _ruleFilter.Text?.Trim() ?? "";
         var selectedRoot = (_ruleRoot.SelectedItem as Choice)?.Id ?? Guid.Empty;
+        var previousStep = (_ruleRows.SelectedItem as ListBoxItem)?.Tag as GraphRuleProjection.Step;
+        var previousEntry = _ruleEntry;
         var scope=_ruleOwnerFilter.SelectedItem as RuleOwnerOption;
         Guid? selectedOwner=scope?.Owner;bool unowned=scope?.Unowned==true;
         bool changedDocument=!ReferenceEquals(document,_ruleDocument);
@@ -393,6 +470,8 @@ internal sealed partial class GraphEditorWindow
                     var content = new StackPanel { Spacing = 3, Children = { headingText, detail } };
                     if (targets.Length > 0)
                         content.Children.Add(BuildRuleTargetLinks(targets, id => OwnerName(id,false), entities));
+                    if (step.Kind == GraphRuleProjection.StepKind.Condition && node is not null)
+                        content.Children.Add(BuildRuleOutcomeLinks(document, node, animationReads));
                     var body = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4 };
                     body.Children.Add(content);
                     if (node is not null)
@@ -416,7 +495,9 @@ internal sealed partial class GraphEditorWindow
             _ruleOwnerId=selectedOwner;_ruleUnowned=unowned;
             _ruleRows.ItemsSource = rows;
             UpdateRulePosition();
-            _ruleRows.SelectedItem = rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected);
+            _ruleRows.SelectedItem = previousEntry == selectedRoot && previousStep?.Node == _selected
+                ? rows.FirstOrDefault(r => Equals(r.Tag, previousStep)) ?? rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected)
+                : rows.FirstOrDefault(r => r.Tag is GraphRuleProjection.Step s && s.Node == _selected);
         }
         finally { _refreshingRules = false; RefreshRuleActions(); }
     }
