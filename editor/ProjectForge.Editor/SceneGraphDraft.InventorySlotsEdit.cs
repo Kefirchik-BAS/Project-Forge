@@ -6,13 +6,13 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>Editable numeric values of a verified fixed item slot. Its identity, resource key and action kind remain fixed.</summary>
-internal sealed record InventorySlotBalance(int Cost,int Healing);
+internal sealed record InventorySlotBalance(int Cost,int Healing,int EffectAmount=0);
 internal sealed record InventorySlotEditRow(InventorySlotSpec Initial,Guid Icon,Guid Count,Guid Selector,
-    Guid Description,Guid? Enough,Guid? Spend,Guid? Heal,Guid? Insufficient,Guid? Used);
+    Guid Description,Guid? Enough,Guid? Spend,Guid? Heal,Guid? Insufficient,Guid? Used,Guid? EffectLimit=null,Guid? EffectGrant=null);
 internal sealed record InventorySlotsEdit(GraphDocument Source,Guid Entry,string Screen,int Language,InventorySlotEditRow[] Slots,HashSet<Guid> Nodes)
 {
     internal bool Accepts(InventorySlotBalance[] values)=>values is not null&&values.Length==Slots.Length&&values.All(v=>v is not null)&&values.Select((value,i)=>
-        (Slots[i].Initial with{Cost=value.Cost,Healing=value.Healing}).IsValid).All(valid=>valid);
+        (Slots[i].Initial with{Cost=value.Cost,Healing=value.Healing,EffectAmount=value.EffectAmount}).IsValid).All(valid=>valid);
 }
 
 internal sealed partial class SceneGraphDraft
@@ -111,14 +111,14 @@ internal sealed partial class SceneGraphDraft
             if(selected is not Guid selectedId)throw new InvalidDataException();
             var action=Input(use.Id);
             var branch=Next(action,GraphNodeTypes.BranchIntEq);
-            var recognizedRows=new List<(InventorySlotEditRow Row,GraphNode? Insufficient,GraphNode? Used,GraphNode? None,GraphNode? NotLiving,GraphNode? FullHealth)>();
+            var recognizedRows=new List<(InventorySlotEditRow Row,GraphNode? Insufficient,GraphNode? Used,GraphNode? None,GraphNode? NotLiving,GraphNode? FullHealth,GraphNode? EffectBlocked)>();
             for(int i=0;i<count;i++)
             {
                 var row=rows[i];Local(branch,selectedId,i);
                 var positive=Own(Out(branch,"true"));
                 InventorySlotAction kind;
-                int cost=0,healing=0;
-                GraphNode? enough=null,spend=null,heal=null,insufficient=null,used=null,none=null,notLiving=null,fullHealth=null;
+                int cost=0,healing=0,effectAmount=0;string? effectKey=null;
+                GraphNode? enough=null,spend=null,heal=null,insufficient=null,used=null,none=null,notLiving=null,fullHealth=null,limit=null,grant=null,blocked=null;
                 if(positive.NodeTypeId==GraphNodeTypes.SetHudText)
                 {kind=InventorySlotAction.None;none=Text(positive);End(none);}
                 else
@@ -137,26 +137,42 @@ internal sealed partial class SceneGraphDraft
                     else {kind=InventorySlotAction.Consume;enough=Kind(positive,GraphNodeTypes.BranchSessionInt);}
                     cost=Num(enough,"value");Shared(enough,row.Key,"ge",cost);
                     insufficient=Notice(enough,"false");
-                    spend=Next(enough,GraphNodeTypes.CommandSessionInt,"true");Shared(spend,row.Key,"subtract",cost);
+                    var afterCheck=Own(Out(enough,"true"));
+                    if(kind==InventorySlotAction.Consume&&afterCheck.NodeTypeId==GraphNodeTypes.BranchSessionInt)
+                    {
+                        kind=InventorySlotAction.GrantShared;
+                        effectKey=Literal(afterCheck,"key");Shared(afterCheck,effectKey,"ge",0);
+                        limit=Next(afterCheck,GraphNodeTypes.BranchSessionInt,"true");
+                        blocked=Notice(afterCheck,"false");
+                        Require(Out(limit,"false").Id==blocked.Id);
+                        spend=Next(limit,GraphNodeTypes.CommandSessionInt,"true");
+                        grant=Next(spend,GraphNodeTypes.CommandSessionInt);
+                        effectAmount=Num(grant,"value");
+                        Require(effectAmount is >=1 and <=1_000_000);
+                        Shared(grant,effectKey,"add",effectAmount);
+                        Shared(limit,effectKey,"le",int.MaxValue-effectAmount);
+                    }
+                    else spend=Kind(afterCheck,GraphNodeTypes.CommandSessionInt);
+                    Shared(spend,row.Key,"subtract",cost);
                     if(kind==InventorySlotAction.Heal)
                     {
                         heal=Next(spend,GraphNodeTypes.ChangeHealth);Exact(heal,"value");healing=Num(heal,"value");
                         used=Notice(heal,"out");
                     }
-                    else used=Notice(spend,"out");
+                    else used=Notice(grant??spend,"out");
                 }
-                var spec=new InventorySlotSpec(row.Name,row.Key,row.Icon.AssetPath,kind,cost,healing);
-                Require(spec.IsValid);
+                var spec=new InventorySlotSpec(row.Name,row.Key,row.Icon.AssetPath,kind,cost,healing,effectKey,effectAmount);
+                Require(spec.IsValid&&(effectKey is null||!rows.Any(r=>r.Key==effectKey)));
                 recognizedRows.Add((new(spec,row.Icon.Id,row.Count.Id,row.Selector.Id,row.Description.Id,
-                    enough?.Id,spend?.Id,heal?.Id,insufficient?.Id,used?.Id),insufficient,used,none,notLiving,fullHealth));
+                    enough?.Id,spend?.Id,heal?.Id,insufficient?.Id,used?.Id,limit?.Id,grant?.Id),insufficient,used,none,notLiving,fullHealth,blocked));
                 if(i+1<count)branch=Next(branch,GraphNodeTypes.BranchIntEq,"false");
             }
             var choose=Notice(branch,"false");
             var eventIds=rows.Select(r=>document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&ReadId(n,"button_id")==r.Selector.Id).Id)
                 .Append(action.Id).ToHashSet();
-            // The common End is the only intentionally shared node. Every other role must be distinct and disconnected from outside flow.
+            // The common End and exactly matched effect rejection path are intentionally shared. Other roles must be distinct and disconnected from outside flow.
             int expected=3+4*count+recognizedRows.Sum(r=>r.Row.Initial.Action switch
-                {InventorySlotAction.None=>1,InventorySlotAction.Consume=>4,_=>10});
+                {InventorySlotAction.None=>1,InventorySlotAction.Consume=>4,InventorySlotAction.GrantShared=>8,_=>10});
             Require(owned.Count==expected&&!document.Connections.Any(e=>(owned.Contains(e.FromNodeId)||owned.Contains(e.ToNodeId))&&!edges.Contains(e))&&
                 document.Events.Count(e=>owned.Contains(e.EntryNodeId))==eventIds.Count&&
                 document.Events.Where(e=>owned.Contains(e.EntryNodeId)).Select(e=>e.EntryNodeId).ToHashSet().SetEquals(eventIds)&&
@@ -179,6 +195,7 @@ internal sealed partial class SceneGraphDraft
                     if(r.Used is not null)same&=Literal(r.Used,"text")==InvVariant("InventorySlotUsed",language,spec.Name,spec.Cost);
                     if(r.NotLiving is not null)same&=Literal(r.NotLiving,"text")==InvVariant("GraphConsumableNotLiving",language);
                     if(r.FullHealth is not null)same&=Literal(r.FullHealth,"text")==InvVariant("GraphConsumableFullHealth",language);
+                    if(r.EffectBlocked is not null)same&=Literal(r.EffectBlocked,"text")==InventorySlotEffectText.Blocked(spec.EffectKey!,language);
                 }
                 if(same)
                 {
@@ -206,7 +223,7 @@ internal sealed partial class SceneGraphDraft
         }
         for(int i=0;i<current.Slots.Length;i++)
         {
-            var slot=current.Slots[i];var spec=slot.Initial with{Cost=values[i].Cost,Healing=values[i].Healing};
+            var slot=current.Slots[i];var spec=slot.Initial with{Cost=values[i].Cost,Healing=values[i].Healing,EffectAmount=values[i].EffectAmount};
             Set(slot.Description,"text",InventoryDescription(spec,current.Language));
             if(slot.Enough is Guid enough&&slot.Spend is Guid spend&&slot.Insufficient is Guid insufficient&&slot.Used is Guid used)
             {
@@ -215,6 +232,8 @@ internal sealed partial class SceneGraphDraft
                 Set(used,"text",InvVariant("InventorySlotUsed",current.Language,spec.Name,spec.Cost));
             }
             if(slot.Heal is Guid heal)Set(heal,"value",spec.Healing);
+            if(slot.EffectLimit is Guid limit&&slot.EffectGrant is Guid grant)
+            {Set(limit,"value",int.MaxValue-spec.EffectAmount);Set(grant,"value",spec.EffectAmount);}
         }
         if(patches.Count==0)return false;
         var candidate=Document with{Nodes=Document.Nodes.Select(n=>patches.TryGetValue(n.Id,out var change)?n with
@@ -228,6 +247,8 @@ internal sealed partial class SceneGraphDraft
     {
         InventorySlotAction.None=>InvVariant("InventorySlotDetailNone",language,spec.Name),
         InventorySlotAction.Consume=>InvVariant("InventorySlotDetailConsume",language,spec.Name,spec.Cost),
-        _=>InvVariant("InventorySlotDetailHeal",language,spec.Name,spec.Cost,spec.Healing)
+        InventorySlotAction.Heal=>InvVariant("InventorySlotDetailHeal",language,spec.Name,spec.Cost,spec.Healing),
+        InventorySlotAction.GrantShared=>InventorySlotEffectText.Description(spec,language),
+        _=>""
     };
 }

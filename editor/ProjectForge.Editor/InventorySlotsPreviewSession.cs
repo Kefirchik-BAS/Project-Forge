@@ -36,7 +36,8 @@ internal sealed class InventorySlotsPreviewSession
         var isolated=plan with{Hud=hud};
         var detached=SceneHud.Write(scene,hud);
         var prepared=InventorySlotsAuthoring.Prepare(detached,[detached],null,isolated);
-        var values=isolated.Slots.Select(s=>new KeyValuePair<string,int>(s.Spec.Key,readInitial(s.Spec.Key))).ToArray();
+        var values=isolated.Slots.Select(s=>s.Spec.Key).Concat(isolated.Slots.Select(s=>s.Spec.EffectKey).OfType<string>())
+            .Distinct(StringComparer.Ordinal).Select(key=>new KeyValuePair<string,int>(key,readInitial(key))).ToArray();
         return new(isolated,prepared.Draft.Compile(),values,health);
     }
 

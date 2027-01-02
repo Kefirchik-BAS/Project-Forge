@@ -77,17 +77,28 @@ internal sealed partial class SceneGraphDraft
             var first=Next(near,GraphNodeTypes.BranchSessionInt,"true");
             var second=Next(first,GraphNodeTypes.BranchSessionInt,"true");
             var capacity=Next(second,GraphNodeTypes.BranchSessionInt,"true");
+            GraphNode? lower=null;
+            if(ReadValue(capacity,"operation")=="ge")
+            {
+                lower=capacity;capacity=Next(lower,GraphNodeTypes.BranchSessionInt,"true");
+            }
             var spend1=Next(capacity,GraphNodeTypes.CommandSessionInt,"true");
             var spend2=Next(spend1,GraphNodeTypes.CommandSessionInt);
             var award=Next(spend2,GraphNodeTypes.CommandSessionInt);
             var success=Next(award,GraphNodeTypes.Message);_=Next(success,GraphNodeTypes.End);
-            var settings=new CraftingSettings(Key(first),Num(first),Key(second),Num(second),Key(award),Num(award),ReadValue(success,"text"),key,button);
+            long limit=(long)Num(capacity)+Num(award);
+            Require(lower is null?limit==int.MaxValue:limit is >=1 and <=int.MaxValue);
+            var settings=new CraftingSettings(Key(first),Num(first),Key(second),Num(second),Key(award),Num(award),ReadValue(success,"text"),key,button,
+                lower is null?null:(int)limit);
+            if(lower is not null)Shared(lower,settings.OutputKey,"ge",0);
             Require(settings.IsValid);
             Shared(first,settings.FirstKey,"ge",settings.FirstAmount);Shared(second,settings.SecondKey,"ge",settings.SecondAmount);
-            Shared(capacity,settings.OutputKey,"le",int.MaxValue-settings.OutputAmount);
+            Shared(capacity,settings.OutputKey,"le",settings.Capacity-settings.OutputAmount);
             Shared(spend1,settings.FirstKey,"subtract",settings.FirstAmount);Shared(spend2,settings.SecondKey,"subtract",settings.SecondAmount);
             Shared(award,settings.OutputKey,"add",settings.OutputAmount);
-            var overflow=Next(capacity,GraphNodeTypes.Message,"false");Authored(overflow,"ScriptQuestRewardFull");_=Next(overflow,GraphNodeTypes.End);
+            var overflow=Next(capacity,GraphNodeTypes.Message,"false");
+            if(lower is not null)Require(Out(lower,"false").Id==overflow.Id);
+            Authored(overflow,"ScriptQuestRewardFull");_=Next(overflow,GraphNodeTypes.End);
             var read1=Next(first,GraphNodeTypes.LoadSessionInt,"false");Guid available=Ref(read1,"variable_id");
             Require(available!=inside);Initial(available);
             (GraphNode Node,string Format) Missing(GraphNode read,string stock,int amount)
@@ -105,7 +116,7 @@ internal sealed partial class SceneGraphDraft
                 outputs.EnumerateObject().Any(p=>p.Value.ValueKind==JsonValueKind.String&&p.Value.TryGetGuid(out var destination)&&(destination==inside||destination==available))));
             var recognized=edges.SelectMany(e=>new[]{e.FromNodeId,e.ToNodeId}).ToHashSet();
             // The attach recipe has distinct paths, including all seven terminal nodes.
-            Require(recognized.Count==26+inputs.Length&&!document.Connections.Any(e=>
+            Require(recognized.Count==26+inputs.Length+(lower is null?0:1)&&!document.Connections.Any(e=>
                 (recognized.Contains(e.FromNodeId)||recognized.Contains(e.ToNodeId))&&!edges.Contains(e)));
             return new(document,entry.Id,trigger,settings,first.Id,spend1.Id,missing1.Node.Id,missing1.Format,
                 second.Id,spend2.Id,missing2.Node.Id,missing2.Format,capacity.Id,award.Id,success.Id,recognized);
@@ -121,7 +132,7 @@ internal sealed partial class SceneGraphDraft
     {
         if(!ReferenceEquals(shape.Source,Document)||CraftingEdits(scene).SingleOrDefault(s=>s.Entry==shape.Entry) is not {} current||
             current.Trigger!=shape.Trigger||!values.IsValid||values.FirstKey!=current.Initial.FirstKey||values.SecondKey!=current.Initial.SecondKey||
-            values.OutputKey!=current.Initial.OutputKey||values.Key!=current.Initial.Key||values.Button!=current.Initial.Button)
+            values.OutputKey!=current.Initial.OutputKey||values.OutputCapacity!=current.Initial.OutputCapacity||values.Key!=current.Initial.Key||values.Button!=current.Initial.Button)
             throw new InvalidOperationException(EditorLocalization.Get("ScriptCraftEditUnsupported"));
         var patch=new Dictionary<Guid,(string Property,JsonElement Value)>();
         void Number(Guid id,int amount){if(ReadValue(Document.Nodes.Single(n=>n.Id==id),"value")!=amount.ToString(CultureInfo.InvariantCulture))patch.Add(id,("value",JsonSerializer.SerializeToElement(amount)));}
@@ -130,7 +141,7 @@ internal sealed partial class SceneGraphDraft
         Text(current.FirstMissing,string.Format(CultureInfo.InvariantCulture,current.FirstFormat,values.FirstKey,values.FirstAmount));
         Number(current.SecondCondition,values.SecondAmount);Number(current.SecondSpend,values.SecondAmount);
         Text(current.SecondMissing,string.Format(CultureInfo.InvariantCulture,current.SecondFormat,values.SecondKey,values.SecondAmount));
-        Number(current.Capacity,int.MaxValue-values.OutputAmount);Number(current.Award,values.OutputAmount);Text(current.Success,values.SuccessText);
+        Number(current.Capacity,values.Capacity-values.OutputAmount);Number(current.Award,values.OutputAmount);Text(current.Success,values.SuccessText);
         if(patch.Count==0)return false;
         var candidate=Document with{Nodes=Document.Nodes.Select(node=>patch.TryGetValue(node.Id,out var change)?node with
         {Properties=new Dictionary<string,JsonElement>(node.Properties){[change.Property]=change.Value}}:node).ToArray()};

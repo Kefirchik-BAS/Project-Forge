@@ -15,7 +15,7 @@ internal sealed partial class SceneGraphDraft
             _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
             _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
         double y=Document.Nodes.Length==0?50:Document.Nodes.Max(node=>node.Position.Y)+360;
-        if(y>98600||Document.Connections.Length+36>GraphCompiler.MaxGraphConnections)
+        if(y>98600||Document.Connections.Length+(options.OutputCapacity.HasValue?38:36)>GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
         Guid Local(string label)
         {
@@ -42,8 +42,15 @@ internal sealed partial class SceneGraphDraft
         if(options.Button is Guid hud)Link(Node(GraphNodeTypes.UiClick,40,y+200,reference:hud),near);
         var first=Node(GraphNodeTypes.BranchSessionInt,600,y,options.FirstKey,value:options.FirstAmount,operation:"ge");
         var second=Node(GraphNodeTypes.BranchSessionInt,880,y,options.SecondKey,value:options.SecondAmount,operation:"ge");
-        var capacity=Node(GraphNodeTypes.BranchSessionInt,1160,y,options.OutputKey,value:int.MaxValue-options.OutputAmount,operation:"le");
-        next.Connect(near,"true",first);next.Connect(first,"true",second);next.Connect(second,"true",capacity);
+        var capacity=Node(GraphNodeTypes.BranchSessionInt,1160,y,options.OutputKey,value:options.Capacity-options.OutputAmount,operation:"le");
+        next.Connect(near,"true",first);next.Connect(first,"true",second);
+        Guid? nonnegative=null;
+        if(options.OutputCapacity.HasValue)
+        {
+            nonnegative=Node(GraphNodeTypes.BranchSessionInt,1160,y-180,options.OutputKey,value:0,operation:"ge");
+            next.Connect(second,"true",nonnegative.Value);next.Connect(nonnegative.Value,"true",capacity);
+        }
+        else next.Connect(second,"true",capacity);
         var outside=Node(GraphNodeTypes.Message,600,y+240,EditorLocalization.Get("ScriptCraftOutside"));
         next.Connect(near,"false",outside);Link(outside,Node(GraphNodeTypes.End,880,y+240));
         void Missing(Guid condition,string stock,int amount,double py)
@@ -55,7 +62,9 @@ internal sealed partial class SceneGraphDraft
         Missing(first,options.FirstKey,options.FirstAmount,y+480);
         Missing(second,options.SecondKey,options.SecondAmount,y+720);
         var full=Node(GraphNodeTypes.Message,1440,y+240,EditorLocalization.Get("ScriptQuestRewardFull"));
-        next.Connect(capacity,"false",full);Link(full,Node(GraphNodeTypes.End,1720,y+240));
+        next.Connect(capacity,"false",full);
+        if(nonnegative is Guid lower)next.Connect(lower,"false",full);
+        Link(full,Node(GraphNodeTypes.End,1720,y+240));
         var spendFirst=Node(GraphNodeTypes.CommandSessionInt,1440,y,options.FirstKey,value:options.FirstAmount,operation:"subtract");
         var spendSecond=Node(GraphNodeTypes.CommandSessionInt,1720,y,options.SecondKey,value:options.SecondAmount,operation:"subtract");
         var produce=Node(GraphNodeTypes.CommandSessionInt,2000,y,options.OutputKey,value:options.OutputAmount,operation:"add");

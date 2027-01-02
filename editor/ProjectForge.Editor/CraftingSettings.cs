@@ -4,13 +4,15 @@ namespace ProjectForge.Editor;
 
 /// <summary>Repeatable combination of two distinct shared resources into one distinct output, without a quest flag.</summary>
 internal sealed record CraftingSettings(string FirstKey,int FirstAmount,string SecondKey,int SecondAmount,string OutputKey,int OutputAmount,
-    string SuccessText,string? Key,Guid? Button)
+    string SuccessText,string? Key,Guid? Button,int? OutputCapacity=null)
 {
     internal static CraftingSettings Default=>new("Craft.Wood",3,"Craft.Fiber",2,"Craft.Kits",1,EditorLocalization.Get("ScriptCraftDefaultSuccess"),"E",null);
 
+    internal int Capacity=>OutputCapacity??int.MaxValue;
     internal bool IsValid=>CollectibleScriptSettings.IsCounterKey(FirstKey)&&CollectibleScriptSettings.IsCounterKey(SecondKey)&&
         CollectibleScriptSettings.IsCounterKey(OutputKey)&&new[]{FirstKey,SecondKey,OutputKey}.Distinct(StringComparer.Ordinal).Count()==3&&
-        FirstAmount is >=1 and <=1_000_000&&SecondAmount is >=1 and <=1_000_000&&OutputAmount is >=1 and <=1_000_000&&
+        FirstAmount is >=1 and <=1_000_000&&SecondAmount is >=1 and <=1_000_000&&OutputAmount is >=1 and <=1_000_000&&OutputAmount<=Capacity&&
+        (OutputCapacity is null or >=1 and <=1_000_000||OutputCapacity==int.MaxValue)&&
         SuccessText is {Length:>0 and <=160}&&!string.IsNullOrWhiteSpace(SuccessText)&&(Key is not null||Button.HasValue)&&
         (Key is null||GraphInputKeys.IsSupported(Key))&&(!Button.HasValue||Button.Value!=Guid.Empty);
     internal string NearPrompt=>Key is {} key?EditorLocalization.Format(Button.HasValue?"ScriptCraftNearBoth":"ScriptCraftNearKey",key):
