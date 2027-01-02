@@ -229,6 +229,8 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.NpcContact,world,L("Игровой контакт NPC","NPC gameplay contact"),L("Настройте расстояние, интервал и уменьшение здоровья игрока при близости.","Configure proximity, interval and player health reduction."),
             contactTargets.Length>0?contactTargets:One(L("Сначала создайте персонажа NPC.","Create an NPC character first."),false,prerequisite:GameSystemsWindow.SystemKind.Npc));
         var relationTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
+            if(NpcRelationshipEdit.Recognize(scene,graph,e) is {} relationEdit&&NpcRelationshipEdit.SourcesAvailable(relationEdit,report))
+                return Make(e.Id,Label(e),L("Изменить порог и условие существующего отношения.","Edit the existing relationship threshold and comparison."),true,edit:true);
             if(NpcRelationshipSettings.Existing(graph,e) is Guid entry)
                 return Make(e.Id,Label(e),L("Открыть правило отношения к игроку.","Open player relationship rule."),true,entry);
             var reason=NpcRelationshipSettings.Reason(scene,e,graph,report);

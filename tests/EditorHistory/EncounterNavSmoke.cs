@@ -202,6 +202,14 @@ public partial class MainWindow
             EncounterContactSettings.Existing(authored.Draft.Document).Single().Entry!=rawContact.Entry)
             throw new Exception("NPC relation did not preserve existing contact identity.");
         NpcRelationshipAuthoring.RequireActions(authored.Draft.Document,authored);
+        var relationEditShape=NpcRelationshipEdit.Recognize(plan.Scene,authored.Draft.Document,configured)
+            ??throw new Exception("Generated relationship not recognized.");
+        var editedRelation=NpcRelationshipEdit.Apply(relationEditShape,relation with{Operation="ge",Threshold=2},[plan.Scene]);
+        if(!editedRelation.Draft.Document.Nodes.Select(n=>n.Id).SequenceEqual(authored.Draft.Document.Nodes.Select(n=>n.Id))||
+            !editedRelation.Draft.Document.Connections.SequenceEqual(authored.Draft.Document.Connections))
+            throw new Exception("Relation edit changed generated IDs or connections.");
+        editedRelation.Draft.Undo(false);
+        if(!ReferenceEquals(editedRelation.Draft.Document,relationEditShape.Source))throw new Exception("Relation edit was not one Undo.");
         var relatedContact=EncounterContactEdit.Recognize(plan.Scene,authored.Draft.Document,configured)
             ??throw new Exception("Contact with relationship guard was not recognized.");
         var relatedEdited=EncounterContactEdit.Apply(relatedContact,relatedContact.Settings with{Damage=8},[plan.Scene]);
@@ -386,5 +394,71 @@ public partial class MainWindow
         var reopenedContact=await OpenContactEdit();
         if(ContactControl<TextBox>(reopenedContact,"EncounterContactDamage").Text!="7")throw new Exception("Saved contact value did not reopen.");
         reopenedContact.Close();await ContactUntil(()=>!reopenedContact.IsVisible&&!_confirming,"Reopened contact edit did not close.");
+        // Reuse the pre-existing relationship fixture and its exact generated contact through the real dashboard.
+        await _projectService.SaveSceneAsync(project,plan.Scene with{SourceRevision=reopenedContactScene.SourceRevision});
+        var savedRelationScene=await _projectService.LoadMainSceneAsync(project);
+        var savedRelationGraph=await ProjectService.SaveSceneGraphAsync(project,savedRelationScene,authored.Draft.Document,reopenedContactGraph.Digest);
+        await ShowProjectAsync(project);RefreshHierarchy(npc.Id);
+        byte[] relationSceneBytes=File.ReadAllBytes(savedRelationScene.SceneFilePath);
+        async Task<NpcRelationshipWindow> OpenRelationEdit()
+        {
+            OnGameSystemsClick(this,new RoutedEventArgs());
+            await ContactUntil(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Relationship dashboard did not open.");
+            var dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+            var rows=ContactControl<ListBox>(dashboard,"GameSystemsRows");
+            rows.SelectedItem=rows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow row&&row.Kind==GameSystemsWindow.SystemKind.NpcRelationship);
+            if(ContactControl<ComboBox>(dashboard,"GameSystemsTarget").SelectedItem is not GameSystemsWindow.Target {ExistingWizard:true} target||
+                target.Entity!=npc.Id||target.Node.HasValue||!target.Available)
+                throw new Exception("Existing relation did not route to the selected NPC authoring window.");
+            ContactControl<Button>(dashboard,"GameSystemsOpen").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await ContactUntil(()=>OwnedWindows.OfType<NpcRelationshipWindow>().Any(w=>w.IsVisible),"Existing relationship wizard missing.");
+            return OwnedWindows.OfType<NpcRelationshipWindow>().Single(w=>w.IsVisible);
+        }
+        var cancelRelation=await OpenRelationEdit();
+        ContactControl<NumericUpDown>(cancelRelation,"RelationshipThreshold").Value=3;
+        ContactControl<Button>(cancelRelation,"RelationshipCancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>!cancelRelation.IsVisible&&!_confirming,"Relationship cancel did not close.");
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,savedRelationScene))?.Digest!=savedRelationGraph.Digest||
+            !relationSceneBytes.SequenceEqual(File.ReadAllBytes(savedRelationScene.SceneFilePath)))
+            throw new Exception("Cancelled relationship edit changed source.");
+        var actualRelation=await OpenRelationEdit();
+        var applyRelation=ContactControl<Button>(actualRelation,"RelationshipCreate");
+        if(applyRelation.IsEnabled||ContactControl<ComboBox>(actualRelation,"RelationshipKey").IsEnabled||
+            ContactControl<NumericUpDown>(actualRelation,"RelationshipThreshold").Value!=0)
+            throw new Exception("Existing relationship editor did not lock shared value or restore prior values.");
+        ContactControl<ComboBox>(actualRelation,"RelationshipOperation").SelectedIndex=1;
+        ContactControl<NumericUpDown>(actualRelation,"RelationshipThreshold").Value=2;
+        await ContactUntil(()=>applyRelation.IsEnabled,"Valid relation condition edit unavailable.");
+        actualRelation.UpdateLayout();await Task.Delay(130);CaptureTestWindow(actualRelation,"npc-relationship-authoring");
+        applyRelation.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Relationship edit draft missing.");
+        var relationGraphWindow=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,savedRelationScene))?.Digest!=savedRelationGraph.Digest)
+            throw new Exception("Relationship edit wrote before explicit graph save.");
+        ContactControl<Button>(relationGraphWindow,"GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await ContactUntil(()=>!relationGraphWindow.IsVisible&&!_confirming,"Relationship edit graph did not save.");
+        var reopenedRelationScene=await _projectService.LoadMainSceneAsync(project);
+        var reopenedRelationGraph=await ProjectService.ReadSceneGraphSourceAsync(project,reopenedRelationScene)??throw new Exception("Saved relation missing.");
+        var restoredRelation=NpcRelationshipEdit.Recognize(reopenedRelationScene,reopenedRelationGraph.Document,reopenedRelationScene.Entities.Single(e=>e.Id==npc.Id))
+            ??throw new Exception("Edited relation not recognized.");
+        if(restoredRelation.Settings!=(relation with{Operation="ge",Threshold=2})||restoredRelation.Entry!=authored.Entry||
+            !reopenedRelationGraph.Document.Nodes.Select(n=>n.Id).SequenceEqual(savedRelationGraph.Document.Nodes.Select(n=>n.Id))||
+            !reopenedRelationGraph.Document.Connections.SequenceEqual(savedRelationGraph.Document.Connections)||
+            !relationSceneBytes.SequenceEqual(File.ReadAllBytes(reopenedRelationScene.SceneFilePath))||_selectedEntityId!=npc.Id)
+            throw new Exception("Relation edit changed scene or graph identities, or lost its values.");
+        var restoredAsset=await ProjectService.LoadSceneGraphAsync(project,reopenedRelationScene)??throw new Exception("Edited relation graph missing.");
+        using(var relationWorld=EngineRuntimeService.StartScene(directory,reopenedRelationScene.Entities,player,180,"WASD",
+            graph:restoredAsset.Compiled,session:GraphSessionState.FromValues([new("Faction.Reputation",3)]),tileMap:SceneTileMap.Empty))
+        {
+            relationWorld.SetPaused(true);for(int i=0;i<24;i++)relationWorld.Step();
+            if(relationWorld.SessionState.Read(relation.Activation)!=1)throw new Exception("Edited relationship Start branch did not activate.");
+            relationWorld.SessionState.TryWrite("Faction.Reputation",1);for(int i=0;i<24;i++)relationWorld.Step();
+            if(relationWorld.SessionState.Read(relation.Activation)!=0)throw new Exception("Edited relationship watcher did not deactivate.");
+        }
+        var reopenRelation=await OpenRelationEdit();
+        if(ContactControl<NumericUpDown>(reopenRelation,"RelationshipThreshold").Value!=2||
+            ContactControl<ComboBox>(reopenRelation,"RelationshipOperation").SelectedIndex!=1)
+            throw new Exception("Saved relationship condition did not reopen.");
+        reopenRelation.Close();await ContactUntil(()=>!reopenRelation.IsVisible&&!_confirming,"Reopened relationship did not close.");
     }
 }

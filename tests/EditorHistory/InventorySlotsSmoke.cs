@@ -382,7 +382,7 @@ public partial class MainWindow
         await Until(()=>OwnedWindows.OfType<ProjectItemsWindow>().Any(w=>w.IsVisible),"Item library missing.");
         var library=OwnedWindows.OfType<ProjectItemsWindow>().Single(w=>w.IsVisible);
         byte[] manifestBefore=File.ReadAllBytes(project.ProjectFilePath);
-        void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup,string? effect=null,int effectAmount=0)
+        void FillItem(string name,string? quantity,int useMode,int units,int heal,int pickup,string? effect=null,int effectAmount=0,bool apply=true)
         {
             var key=Pick<ComboBox>(library,"ItemLibraryKeyChoice");
             if(quantity is not null)key.SelectedItem=key.Items.OfType<ProjectItemsWindow.KeyChoice>().Single(o=>o.Value==quantity);
@@ -400,7 +400,7 @@ public partial class MainWindow
                 Pick<TextBox>(library,"ItemLibraryEffectAmount").Text=effectAmount.ToString();
             }
             var set=Pick<Button>(library,"ItemLibrarySet");if(!set.IsEnabled)throw new Exception("Valid item was rejected.");
-            Click(set);
+            if(apply)Click(set);
         }
         FillItem("Medkit",InventoryTestMedkits,2,2,25,2);
         Click(Pick<Button>(library,"ItemLibraryNew"));
@@ -419,9 +419,27 @@ public partial class MainWindow
             throw new Exception("Item duplicate did not preserve settings with fresh independent identity.");
         Pick<TextBox>(library,"ItemLibrarySearch").Text=copy.Id.ToString("D");
         if(libraryList.Items.OfType<ForgeItemDefinition>().Single().Id!=copy.Id)throw new Exception("Exact UUID search failed.");
+        Pick<TextBox>(library,"ItemLibrarySearch").Text="No matching card";
+        if(libraryList.Items.OfType<ForgeItemDefinition>().Any()||
+            Pick<TextBox>(library,"ItemLibraryName").Text!=copy.Name||
+            Pick<Button>(library,"ItemLibraryRemove").IsEnabled)
+            throw new Exception("Temporary filter silently replaced or allowed deletion of the selected hidden card.");
         Pick<TextBox>(library,"ItemLibrarySearch").Text="";
+        if(libraryList.SelectedItem is not ForgeItemDefinition restoredCard||restoredCard.Id!=copy.Id)
+            throw new Exception("Clearing an item filter did not restore the exact selected card.");
         Click(Pick<Button>(library,"ItemLibraryNew"));
-        FillItem("Influence",null,3,1,0,1,"Stats.Reputation",15);
+        // Starting by changing a quantity, before entering a name, must not be a silent discard.
+        var newPickup=Pick<TextBox>(library,"ItemLibraryPickup");newPickup.Text="3";
+        if(Pick<Button>(library,"ItemLibrarySave").IsEnabled||Pick<TextBox>(library,"ItemLibrarySearch").IsEnabled||
+            Pick<ListBox>(library,"ItemLibraryList").IsEnabled||!Pick<Button>(library,"ItemLibraryDiscardCard").IsEnabled)
+            throw new Exception("Incomplete new card could be discarded by navigation or Save.");
+        Click(Pick<Button>(library,"ItemLibraryDiscardCard"));
+        if(newPickup.Text!="1"||!Pick<Button>(library,"ItemLibrarySave").IsEnabled)
+            throw new Exception("Discarding an incomplete card did not restore the untouched form.");
+        // One explicit Save suffices when the current card is valid; do not make the user apply it first.
+        FillItem("Influence",null,3,1,0,1,"Stats.Reputation",15,apply:false);
+        if(!Pick<Button>(library,"ItemLibrarySave").IsEnabled||Pick<TextBox>(library,"ItemLibrarySearch").IsEnabled)
+            throw new Exception("A valid current card required a redundant Apply or permitted losing its draft.");
         if(!manifestBefore.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Item form persisted before explicit save.");
         library.UpdateLayout();await Task.Delay(130);library.UpdateLayout();CaptureTestWindow(library,"project-item-library");
         Click(Pick<Button>(library,"ItemLibrarySave"));

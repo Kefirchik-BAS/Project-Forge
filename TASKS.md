@@ -19,7 +19,9 @@
 | PLAY-VERIFY-01 | Готово · [#865](https://github.com/Kefirchik-BAS/Project-Forge/pull/865) | FLOW-01, DIALOGUE-UX-01, HUD-UX-01 | Из объекта открыть разговор, выбрать ответ, проверить последствие в игре и повторно открыть его для правки. Устранить разрывы между окнами |
 | DIALOGUE-CONTACT-DIRECT-01 | Готово · [#867](https://github.com/Kefirchik-BAS/Project-Forge/pull/867) | DIALOGUE-UX-01, PLAY-VERIFY-01 | Редактирование уже настроенного диалога из существующего меню «Логика +» без промежуточного подменю, с сохранением двух вариантов создания и контекста объекта. |
 
-| EXISTING-SYSTEMS-UX-01 | На проверке · dot/EXISTING-SYSTEMS-UX-01 | PLAY-VERIFY-01, DIALOGUE-CONTACT-DIRECT-01 | Повторная настройка существующего развития и контакта NPC в прежних окнах, прямой вход в сохранённое задание, сохранение выбранного объекта при сбросе поиска. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-01.md) |
+| EXISTING-SYSTEMS-UX-01 | Готово · [#869](https://github.com/Kefirchik-BAS/Project-Forge/pull/869) | PLAY-VERIFY-01, DIALOGUE-CONTACT-DIRECT-01 | Повторная настройка существующего развития и контакта NPC в прежних окнах, прямой вход в сохранённое задание, сохранение выбранного объекта при сбросе поиска. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-01.md) |
+
+| EXISTING-SYSTEMS-UX-02 | На проверке · dot/EXISTING-SYSTEMS-UX-02 | EXISTING-SYSTEMS-UX-01 | Повторная настройка порога отношений NPC в том же окне и сохранение карточки предмета без лишнего применения и потери незавершённых данных. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-02.md) |
 
 ## Реестр выполненных и ранее начатых задач
 
