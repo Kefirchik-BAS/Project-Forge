@@ -33,9 +33,10 @@ public partial class MainWindow
         // Exercise the same conversation compiler used by the board, including session gating and one-step undo.
         var talk=new SceneGraphDraft(MessageGraph("Conversation"),[]);
         var originalTalk=GraphJson.Serialize(talk.Document);
-        var plan=new DialoguePlan{Condition="Quest.Enabled"};
+        var plan=new DialoguePlan{Condition="Quest.Enabled",Comparison="ge"};
         plan.Pages[0].Line="Привет";
         plan.Pages[0].Answers[0].Next=2;
+        plan.Pages[0].Answers[0].Requirement=new(){Key="Trust",Operation="gt",Value=0};
         plan.Pages[0].Answers[0].Actions.Add(new(){Key="Coins",Operation="add",Amount=3});
         plan.Pages[0].Answers.Add(new(){Text="Нет"});
         plan.Pages.Add(new(){Line="Спасибо"});
@@ -49,6 +50,27 @@ public partial class MainWindow
                !board.GetVisualDescendants().OfType<TextBox>().Any(b=>b.Text=="Привет"))
                 throw new Exception("Dialogue cards or response connections missing.");
             CaptureTestWindow(board,"studio-graph-dialogue-board");
+            static T PreviewControl<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+            static void PreviewClick(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PreviewClick(PreviewControl<Button>(board,"DialogueBoardPreviewOpen"));await Task.Delay(130);
+            var preview=board.OwnedWindows.Single(w=>w.Name=="DialogueBoardPreview");
+            try
+            {
+                if(PreviewControl<Button>(preview,"DialoguePreviewStart").IsEnabled)throw new Exception("Dry run bypassed the start gate.");
+                PreviewControl<ComboBox>(preview,"DialoguePreviewKey").SelectedItem="Quest.Enabled";
+                PreviewControl<NumericUpDown>(preview,"DialoguePreviewValue").Value=2;
+                PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewSetValue"));await Task.Delay(50);
+                PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewStart"));await Task.Delay(50);
+                PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewReply0"));await Task.Delay(50);
+                if(PreviewControl<TextBlock>(preview,"DialoguePreviewStatus").Text?.Contains("Trust > 0")!=true)throw new Exception("Dry run failed to report denied reply.");
+                CaptureTestWindow(preview,"studio-dialogue-gate-preview");
+                PreviewControl<ComboBox>(preview,"DialoguePreviewKey").SelectedItem="Trust";
+                PreviewControl<NumericUpDown>(preview,"DialoguePreviewValue").Value=1;
+                PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewSetValue"));await Task.Delay(50);
+                PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewReply0"));await Task.Delay(50);
+                if(!preview.GetVisualDescendants().OfType<TextBlock>().Any(b=>b.Text=="Спасибо"))throw new Exception("Dry run did not follow allowed branch.");
+            }
+            finally{preview.Close();await Task.Delay(50);}
         }
         finally{board.Close();await boardTask;}
         var screenHost=new HudEditorWindow(ProjectForge.GameUI.HudDocument.Empty);
@@ -101,7 +123,8 @@ public partial class MainWindow
         var runtime=talk.Compile().Instantiate(session:session);
         runtime.Start();
         if(runtime.KeyChanged("E",true,256).Message?.Contains("Привет")==true||
-           !session.TryWrite("Quest.Enabled",1)||runtime.KeyChanged("E",true,256).Message?.Contains("Привет")!=true||
+           !session.TryWrite("Quest.Enabled",2)||runtime.KeyChanged("E",true,256).Message?.Contains("Привет")!=true||
+           runtime.KeyChanged("1",true,256).Message?.Contains("Requires: Trust > 0")!=true||session.Read("Coins")!=0||!session.TryWrite("Trust",1)||
            runtime.KeyChanged("1",true,256).Message?.Contains("Спасибо")!=true||session.Read("Coins")!=3)
             throw new Exception("Dialogue activation, branch or consequence failed.");
         runtime.KeyChanged("1",true,256);runtime.KeyChanged("1",true,256);

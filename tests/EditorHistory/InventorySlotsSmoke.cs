@@ -184,9 +184,9 @@ public partial class MainWindow
     /// <summary>Exercise the object-first entry, exact HUD graph commands, one Undo and reusable dialogue snapshots.</summary>
     private async Task VerifyObjectDialogueAsync(DirectoryInfo root)
     {
-        const string key="Inventory.Coins";
+        const string key="Inventory.Coins",trust="Npc.Trust";
         var project=await _projectService.CreateAsync(root.FullName,"Object dialogue authoring");
-        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,3)]);
+        project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,3),new(trust,0)]);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
         var player=Entity("Player",0);var npc=Entity("NPC",200);
@@ -194,7 +194,7 @@ public partial class MainWindow
         await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
         var original=MessageGraph("Prior logic");var saved=await ProjectService.SaveSceneGraphAsync(project,scene,original,null);
         var source=new SceneGraphSource(saved.Document,saved.Bytes);
-        var dialogue=new DialoguePlan{Pages=[new(){Speaker="NPC",Line="Which route?",Answers=[new(){Text="Help",Next=2,Actions=[new(){Key=key,Operation="add",Amount=4}]},new(){Text="Leave",Next=0}]},new(){Line="Thank you",Answers=[new(){Text="Finish",Next=0}]}]};
+        var dialogue=new DialoguePlan{Condition=trust,Comparison="ge",Required=0,Pages=[new(){Speaker="NPC",Line="Which route?",Answers=[new(){Text="Help",Next=2,Requirement=new(){Key=trust,Operation="ge",Value=2},Actions=[new(){Key=key,Operation="add",Amount=4}]},new(){Text="Leave",Next=0}]},new(){Line="Thank you",Answers=[new(){Text="Finish",Next=0}]}]};
         var zone=ObjectDialogueAuthoring.ZoneScene(scene,npc.Id,source.Document,32,32);
         if(SceneTriggerZone2D.Read(scene.Entities.Single(e=>e.Id==npc.Id)) is not null||SceneTriggerZone2D.Read(zone.Entities.Single(e=>e.Id==npc.Id)) is null||SceneBox2D.Read(npc)!=SceneBox2D.Read(zone.Entities.Single(e=>e.Id==npc.Id)))
             throw new Exception("Object dialogue zone changed the solid collider or original scene.");
@@ -207,28 +207,28 @@ public partial class MainWindow
             try{ObjectDialogueAuthoring.RequireActions(prepared.Draft.Document,plan);}catch(InvalidOperationException){rejected=true;}
             if(!rejected||!ReferenceEquals(prepared.Baseline,prepared.Draft.Document))throw new Exception("Object dialogue Undo or save guard failed.");
             prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Object dialogue redo changed IDs.");
-            var state=GraphSessionState.FromValues([new(key,3)]);var live=prepared.Draft.Compile().Instantiate(session:state);_=live.Start();
+            var state=GraphSessionState.FromValues([new(key,3),new(trust,0)]);var live=prepared.Draft.Compile().Instantiate(session:state);_=live.Start();
             bool Shows(GraphDispatchResult result,string line)=>result.Commands.Any(c=>c.Kind==GraphGameCommandKind.SetHudText&&c.HudElementId==plan.Caption&&c.HudText==line);
             GraphDispatchResult Click(Guid id)=>live.ClickUi(id,GraphCompiler.MaxNodes);
             _=Click(plan.Replies[0]);if(state.Read(key)!=3)throw new Exception("An outside dialogue reply changed stock.");
             var enter=live.Enter(npc.Id);var opening=plan.Prompt is Guid prompt?Click(prompt):enter;
-            if(!Shows(opening,"NPC · Which route?")||!Shows(Click(plan.Replies[0]),"Thank you")||state.Read(key)!=7)throw new Exception("Object dialogue did not follow exact branch and effect.");
+            if(!Shows(opening,"NPC · Which route?")||!Shows(Click(plan.Replies[0]),DialogueGateText.Failure("NPC · Which route?",dialogue.Pages[0].Answers[0].Requirement!.Caption))||state.Read(key)!=3||!state.TryWrite(trust,2)||!Shows(Click(plan.Replies[0]),"Thank you")||state.Read(key)!=7)throw new Exception("Object dialogue did not follow exact branch and effect.");
             _=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Hidden reply was accepted.");
             _=live.Exit(npc.Id);_=Click(plan.Replies[0]);if(state.Read(key)!=7)throw new Exception("Exit failed to reset dialogue.");
             _=live.Enter(npc.Id);if(plan.Prompt is Guid p)_=Click(p);_=Click(plan.Replies[1]);if(state.Read(key)!=7)throw new Exception("Second branch changed stock.");
             var recognized=ObjectDialogueEdit.Recognize(plan.Scene,authored,npc.Id)??throw new Exception("Generated dialogue was not recognized for editing.");
-            if(recognized.Initial.Pages[0].Speaker!="NPC"||recognized.Initial.Pages[0].Answers[0].Next!=2||recognized.Initial.Pages[0].Answers[0].Actions[0].Amount!=4)
+            if(recognized.Initial.Comparison!="ge"||recognized.Initial.Pages[0].Answers[0].Text!="Help"||recognized.Initial.Pages[0].Answers[0].Requirement is not {Operation:"ge",Value:2}||recognized.Initial.Pages[0].Speaker!="NPC"||recognized.Initial.Pages[0].Answers[0].Next!=2||recognized.Initial.Pages[0].Answers[0].Actions[0].Amount!=4)
                 throw new Exception("Dialogue reconstruction lost the exact text, branch or effect.");
-            var changed=ProjectDialogueLibrary.Copy(recognized.Initial);changed.Pages[0].Line="Revised line";changed.Pages[0].Answers[0].Actions[0].Amount=6;
+            var changed=ProjectDialogueLibrary.Copy(recognized.Initial);changed.Pages[0].Line="Revised line";changed.Pages[0].Answers[0].Actions[0].Amount=6;changed.Pages[0].Answers[0].Requirement!.Value=3;changed.Comparison="le";changed.Required=3;
             changed.Pages[0].Answers[1].Next=2;
             prepared.Draft.UpdateObjectDialogue(plan.Scene,recognized,changed);var revised=prepared.Draft.Document;
             if(!revised.Nodes.Select(n=>n.Id).SequenceEqual(authored.Nodes.Select(n=>n.Id))||
                 !revised.Connections.Select(e=>e.Id).SequenceEqual(authored.Connections.Select(e=>e.Id))||
                 ObjectDialogueEdit.Recognize(plan.Scene,revised,npc.Id)?.Initial.Pages[0].Answers[1].Next!=2)
                 throw new Exception("Dialogue edit changed graph identities or did not preserve the new branch.");
-            var editedState=GraphSessionState.FromValues([new(key,3)]);var edited=prepared.Draft.Compile().Instantiate(session:editedState);_=edited.Start();
+            var editedState=GraphSessionState.FromValues([new(key,3),new(trust,0)]);var edited=prepared.Draft.Compile().Instantiate(session:editedState);_=edited.Start();
             var revisedEnter=edited.Enter(npc.Id);var revisedOpen=plan.Prompt is Guid startPrompt?edited.ClickUi(startPrompt,GraphCompiler.MaxNodes):revisedEnter;
-            if(!Shows(revisedOpen,"NPC · Revised line")||!Shows(edited.ClickUi(plan.Replies[0],GraphCompiler.MaxNodes),"Thank you")||editedState.Read(key)!=9)
+            if(!Shows(revisedOpen,"NPC · Revised line")||!Shows(edited.ClickUi(plan.Replies[0],GraphCompiler.MaxNodes),DialogueGateText.Failure("NPC · Revised line",changed.Pages[0].Answers[0].Requirement!.Caption))||editedState.Read(key)!=3||!editedState.TryWrite(trust,3)||!Shows(edited.ClickUi(plan.Replies[0],GraphCompiler.MaxNodes),"Thank you")||editedState.Read(key)!=9)
                 throw new Exception("Edited dialogue did not execute its new text and effect.");
             prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Dialogue edit was not one Undo.");
             var unsafeGraph=authored with{Connections=authored.Connections.Where(e=>e.Id!=recognized.Rows[0].Answers[0].DestinationEdge).ToArray()};
@@ -236,7 +236,7 @@ public partial class MainWindow
         }
         var item=await ProjectDialogueLibrary.SaveNewAsync(project,"NPC conversation",dialogue);
         var listing=await ProjectDialogueLibrary.ReadCatalogAsync(project);if(listing.Entries.Single().Id!=item.Id)throw new Exception("Saved dialogue not discoverable.");
-        var copy=await ProjectDialogueLibrary.ReadSelectedAsync(project,item);copy.Plan.Pages[0].Line="Detached";
+        var copy=await ProjectDialogueLibrary.ReadSelectedAsync(project,item);if(copy.Plan.Comparison!="ge"||copy.Plan.Pages[0].Answers[0].Requirement?.Key!=trust)throw new Exception("Dialogue library lost requirements.");copy.Plan.Pages[0].Line="Detached";
         if((await ProjectDialogueLibrary.ReadSelectedAsync(project,item)).Plan.Pages[0].Line!="Which route?")throw new Exception("Dialogue source was not detached.");
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
         await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(npc.Id);
@@ -260,6 +260,7 @@ public partial class MainWindow
             !board.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Text=="Which route?"&&t.Bounds.Width>0&&t.Bounds.Height>0)||
             !board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any())
             throw new Exception("Dialogue board did not arrange the loaded cards and links.");
+        if(Pick<ComboBox>(board,"DialogueReplyRequirementOperation0_0").SelectedIndex!=2)throw new Exception("Loaded reply condition missing.");
         CaptureTestWindow(board,"object-dialogue-authoring");
         ClickButton(Pick<Button>(board,"DialogueBoardApply"));
         await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Object dialogue graph draft missing.");

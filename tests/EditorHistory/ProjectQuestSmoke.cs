@@ -123,7 +123,7 @@ public partial class MainWindow
         var giver=Entity("Quest giver",400);
         var withGiver=scene with{Entities=scene.Entities.Append(giver).ToArray()};
         var conversation=new DialoguePlan{Pages=[new(){Speaker="Quest giver",Line="Help the village?",Answers=[
-            new(){Text="Accept the request",Next=0,Actions=[new(){Key=resultKey,Operation="set",Amount=5}]},
+            new(){Text="Accept the request",Next=0,Requirement=new(){Key="Quest.Trust",Operation="ge",Value=2},Actions=[new(){Key=resultKey,Operation="set",Amount=5}]},
             new(){Text="Not now",Next=0}]}]};
         var dialogueScene=ObjectDialogueAuthoring.ZoneScene(withGiver,giver.Id,source.Document,32,32);
         var dialoguePlan=ObjectDialogueAuthoring.Create(dialogueScene,giver.Id,conversation,true);
@@ -165,6 +165,9 @@ public partial class MainWindow
         _=directLive.ClickUi(dialoguePlan.Replies[1],GraphCompiler.MaxNodes);
         if(directState.Read(generatedSettings.AcceptedKey)!=0)throw new Exception("Other dialogue reply accepted quest.");
         _=directLive.ClickUi(dialoguePlan.Prompt.Value,GraphCompiler.MaxNodes);_=directLive.ClickUi(dialoguePlan.Replies[0],GraphCompiler.MaxNodes);
+        if(directState.Read(resultKey)!=0||directState.Read(generatedSettings.AcceptedKey)!=0)throw new Exception("Blocked dialogue reply granted a quest.");
+        if(!directState.TryWrite("Quest.Trust",2))throw new Exception("Fixture trust value failed.");
+        _=directLive.ClickUi(dialoguePlan.Replies[0],GraphCompiler.MaxNodes);
         for(int tick=0;tick<4;tick++)foreach(Guid timer in directLive.AdvanceTimerTick())directLive.FireTimer(timer,GraphCompiler.MaxExecutionSteps);
         if(directState.Read(generatedSettings.AcceptedKey)!=1||directState.Read(generatedSettings.StateKey)!=2)
             throw new Exception("Selected real NPC reply did not activate and complete its objective.");

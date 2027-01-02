@@ -5,6 +5,8 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using ProjectForge.VisualLogic;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Globalization;
 
 namespace ProjectForge.Editor;
 
@@ -14,21 +16,36 @@ internal sealed class DialoguePlan
     public string Key {get;set;}="E";
     public string ReplyKeys {get;set;}="123456789";
     public string Condition {get;set;}="";
+    public string Comparison {get;set;}="eq";
     public int Required {get;set;}=1;
     public List<Page> Pages {get;set;}=[new()];
+    internal static bool CheckComparison(string? operation)=>operation is "eq" or "ne" or "ge" or "gt" or "le" or "lt";
+    internal static bool Evaluate(string operation,int left,int right)=>operation switch
+    {"eq"=>left==right,"ne"=>left!=right,"ge"=>left>=right,"gt"=>left>right,"le"=>left<=right,"lt"=>left<right,_=>throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"))};
+    internal static string ComparisonSymbol(string operation)=>operation switch
+    {"eq"=>"=","ne"=>"≠","ge"=>"≥","gt"=>">","le"=>"≤","lt"=>"<",_=>throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"))};
+    internal static string AnswerLabel(Answer answer)=>DialogueGateText.Label(answer);
+    internal sealed class ReplyRequirement
+    {
+        public string Key {get;set;}="";
+        public string Operation {get;set;}="ge";
+        public int Value {get;set;}=1;
+        [JsonIgnore] internal string Caption=>Key+" "+ComparisonSymbol(Operation)+" "+Value.ToString(CultureInfo.InvariantCulture);
+    }
     internal sealed class Page
     {
         public string Speaker {get;set;}="";
         public string Line {get;set;}="";
         public List<Answer> Answers {get;set;}=[new()];
         public string Caption(string keys)=>(Speaker.Length>0?Speaker+" · ":"")+Line+"\n"+
-            string.Join("\n",Answers.Select((a,i)=>keys[i]+". "+a.Text));
+            string.Join("\n",Answers.Select((a,i)=>keys[i]+". "+AnswerLabel(a)));
     }
     internal sealed class Answer
     {
         public string Text {get;set;}="→";
         public int Next {get;set;}
         public List<Effect> Actions {get;set;}=[];
+        [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] public ReplyRequirement? Requirement {get;set;}
     }
     internal sealed class Effect
     {
@@ -40,7 +57,7 @@ internal sealed class DialoguePlan
     /// <summary>Bound imported documents before constructing controls. Partial drafts may still be saved.</summary>
     internal void Check(bool draft=false)
     {
-        if(Pages.Count is <1 or >24 || ReplyKeys.Length>9 || Key.Length>8 || Condition.Length>48 ||
+        if(!CheckComparison(Comparison)||Pages.Count is <1 or >24 || ReplyKeys.Length>9 || Key.Length>8 || Condition.Length>48 ||
            !draft && (!GraphInputKeys.IsSupported(Key)||ReplyKeys.Length<Pages.Max(p=>p.Answers.Count)||ReplyKeys.Length>9||ReplyKeys.Distinct().Count()!=ReplyKeys.Length||ReplyKeys.Any(c=>!GraphInputKeys.IsSupported(c.ToString()))||ReplyKeys.Take(Pages.Max(p=>p.Answers.Count)).Any(c=>c.ToString()==Key)||Condition.Length>0&&!GraphSessionState.IsValidKey(Condition)))
             throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
         foreach(var p in Pages)
@@ -51,7 +68,7 @@ internal sealed class DialoguePlan
             foreach(var a in p.Answers)
             {
                 if(a.Text.Length>120||!draft&&string.IsNullOrWhiteSpace(a.Text)||a.Next<0||a.Next>Pages.Count||a.Actions.Count>6||
-                   a.Actions.Any(e=>e.Key.Length>48||!draft&&!GraphSessionState.IsValidKey(e.Key)||e.Operation is not ("add" or "set" or "subtract")))
+                   a.Actions.Any(e=>e.Key.Length>48||!draft&&!GraphSessionState.IsValidKey(e.Key)||e.Operation is not ("add" or "set" or "subtract"))||a.Requirement is {} requirement&&(requirement.Key is null||!CheckComparison(requirement.Operation)||(!draft||requirement.Key.Length!=0)&&!GraphSessionState.IsValidKey(requirement.Key)))
                     throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"));
             }
         }
@@ -105,12 +122,19 @@ internal sealed class DialogueBoardWindow : Window
     private static TextBox Field(string text,string hint,int width,int max,Action<string> edit)
     {
         var box=new TextBox{Text=text,PlaceholderText=hint,Width=width,MaxLength=max,HorizontalAlignment=HorizontalAlignment.Left};
-        ToolTip.SetTip(box,hint);box.TextChanged+=(_,_)=>edit(box.Text??"");return box;
+        ToolTip.SetTip(box,hint);box.PropertyChanged+=(_,args)=>{if(args.Property==TextBox.TextProperty)edit(box.Text??"");};return box;
     }
     private static NumericUpDown Number(int value,Action<int> change)
     {
         var input=new NumericUpDown{Minimum=int.MinValue,Maximum=int.MaxValue,Value=value,Width=110,FormatString="0"};
         input.ValueChanged+=(_,_)=>{if(input.Value is decimal v)change((int)v);};return input;
+    }
+
+    private static ComboBox ComparisonPicker(string name,string current,Action<string> edit)
+    {
+        string[] options=["eq","ne","ge","gt","le","lt"];
+        var select=new ComboBox{Name=name,Width=62,ItemsSource=options.Select(DialoguePlan.ComparisonSymbol).ToArray(),SelectedIndex=Array.IndexOf(options,current)};
+        select.SelectionChanged+=(_,_)=>{if(select.SelectedIndex>=0)edit(options[select.SelectedIndex]);};return select;
     }
 
     /// <summary>Rebuild only on structural edits. Arrow endpoints follow each individual response row.</summary>
@@ -138,13 +162,13 @@ internal sealed class DialogueBoardWindow : Window
         if(_existing is null||_existing.Condition.HasValue)
         {
             _bar.Children.Add(new TextBlock{Text=L("Если","If"),VerticalAlignment=VerticalAlignment.Center});
-            _bar.Children.Add(_objectInteraction?SharedKeyField(_plan.Condition,_existing is null,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim()));
-            _bar.Children.Add(new TextBlock{Text="=",VerticalAlignment=VerticalAlignment.Center});
-            _bar.Children.Add(Number(_plan.Required,v=>_plan.Required=v));
+            Control condition=_objectInteraction?SharedKeyField(_plan.Condition,_existing is null,165,v=>_plan.Condition=v):Field(_plan.Condition,L("Если ключ сессии","If session key"),165,48,v=>_plan.Condition=v.Trim());condition.Name="DialogueStartCondition";_bar.Children.Add(condition);
+            _bar.Children.Add(ComparisonPicker("DialogueStartComparison",_plan.Comparison,v=>_plan.Comparison=v));
+            var required=Number(_plan.Required,v=>_plan.Required=v);required.Name="DialogueStartRequired";_bar.Children.Add(required);
         }
         else _bar.Children.Add(new TextBlock{Text=L("Без условия начала","No start condition"),VerticalAlignment=VerticalAlignment.Center});
         if(_existing is null)_bar.Children.Add(Cmd(L("+ Реплика","+ Line"),()=>Append(null)));
-        _bar.Children.Add(Cmd(L("Проверить","Preview"),async()=>await PreviewAsync()));
+        var preview=Cmd(L("Проверить","Preview"),async()=>await PreviewAsync());preview.Name="DialogueBoardPreviewOpen";_bar.Children.Add(preview);
         if(_apply!=null)
         {
             var insert=Cmd(_existing is not null?L("Изменить черновик","Update draft"):_objectInteraction?L("Создать черновик","Create draft"):L("Добавить в граф","Insert into graph"),()=>{var plan=CheckedPlan();_apply(plan);Close(plan);});
@@ -189,6 +213,22 @@ internal sealed class DialogueBoardWindow : Window
                     if(p.Answers.Count>1)row.Children.Add(Cmd("×",()=>{p.Answers.Remove(a);RenderBoard();}));
                 }
                 body.Children.Add(row);if(a.Next>0)links.Add((index,a.Next-1,row));
+                string suffix=index.ToString(CultureInfo.InvariantCulture)+"_"+answerIndex.ToString(CultureInfo.InvariantCulture);
+                if(a.Requirement is {} requirement)
+                {
+                    var gate=new StackPanel{Spacing=3};
+                    gate.Children.Add(new TextBlock{Text=protectedAnswer?L("🔒 Условие ответа, связанного с магазином","🔒 Shop-linked reply condition"):L("Ответ доступен, если…","Reply available if…"),FontSize=11,TextWrapping=TextWrapping.Wrap});
+                    var fields=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4,IsEnabled=!protectedAnswer};
+                    Control gateKey=_objectInteraction?SharedKeyField(requirement.Key,false,133,v=>requirement.Key=v):Field(requirement.Key,L("Ключ условия","Condition key"),133,48,v=>requirement.Key=v.Trim());gateKey.Name="DialogueReplyRequirementKey"+suffix;fields.Children.Add(gateKey);
+                    fields.Children.Add(ComparisonPicker("DialogueReplyRequirementOperation"+suffix,requirement.Operation,v=>requirement.Operation=v));
+                    var amount=Number(requirement.Value,v=>requirement.Value=v);amount.Name="DialogueReplyRequirementValue"+suffix;fields.Children.Add(amount);
+                    if(_existing is null&&!protectedAnswer){var removeGate=Cmd("×",()=>{a.Requirement=null;RenderBoard();});removeGate.Name="DialogueReplyRequirementRemove"+suffix;ToolTip.SetTip(removeGate,L("Убрать условие ответа","Remove reply condition"));fields.Children.Add(removeGate);}
+                    gate.Children.Add(fields);body.Children.Add(gate);
+                }
+                else if(_existing is null&&!protectedAnswer)
+                {
+                    var addGate=Cmd(L("+ Условие ответа","+ Reply condition"),()=>{a.Requirement=new();RenderBoard();});addGate.Name="DialogueReplyRequirementAdd"+suffix;body.Children.Add(addGate);
+                }
                 foreach(var effect in a.Actions)
                 {
                     int effectIndex=a.Actions.IndexOf(effect);
@@ -229,7 +269,7 @@ internal sealed class DialogueBoardWindow : Window
         if(_objectInteraction)
         {
             copy.Key="E";copy.ReplyKeys="123456789";
-            if(copy.Condition.Length>0&&!_sharedKeys.Contains(copy.Condition,StringComparer.Ordinal)||copy.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).Any(e=>!_sharedKeys.Contains(e.Key,StringComparer.Ordinal)))
+            if(copy.Condition.Length>0&&!_sharedKeys.Contains(copy.Condition,StringComparer.Ordinal)||copy.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).Any(e=>!_sharedKeys.Contains(e.Key,StringComparer.Ordinal))||copy.Pages.SelectMany(p=>p.Answers).Any(a=>a.Requirement is {} requirement&&!_sharedKeys.Contains(requirement.Key,StringComparer.Ordinal)))
                 throw new InvalidOperationException(L("Выберите существующие параметры проекта для условия и действий.","Choose existing project values for the condition and effects."));
         }
         copy.Check();
@@ -289,40 +329,74 @@ internal sealed class DialogueBoardWindow : Window
         finally{_libraryBusy=false;}
     }
     /// <summary>Walk replies with a private copy of the consequences, without touching the live scene.</summary>
+    /// <summary>Rehearse with detached project defaults and user-editable sample values.</summary>
     private async Task PreviewAsync()
     {
         try
         {
             var plan=CheckedPlan();
-            var dialog=new Window{Title=Title,Width=500,Height=440,WindowStartupLocation=WindowStartupLocation.CenterOwner};
-            var panel=new StackPanel{Spacing=10,Margin=new Thickness(18)};
-            dialog.Content=new ScrollViewer{Content=panel};
-            var state=new Dictionary<string,int>();
-            if(plan.Condition.Length!=0)state[plan.Condition]=plan.Required;
-            void ShowPage(int id)
+            var dialog=new Window{Name="DialogueBoardPreview",Title=Title,Width=590,Height=560,MinWidth=440,MinHeight=400,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            var panel=new StackPanel{Spacing=8,Margin=new Thickness(10)};
+            var status=new TextBlock{Name="DialoguePreviewStatus",TextWrapping=TextWrapping.Wrap,Foreground=Brushes.Gold};
+            var keys=(plan.Condition.Length==0?Enumerable.Empty<string>():new[]{plan.Condition})
+                .Concat(plan.Pages.SelectMany(p=>p.Answers).Where(a=>a.Requirement is not null).Select(a=>a.Requirement!.Key))
+                .Concat(plan.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).Select(e=>e.Key))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var initial=(_project is {} project?ForgeSessionDefaults.CreateSession(project):null)??new GraphSessionState();
+            var state=initial.Clone();
+            bool StartAllowed()=>plan.Condition.Length==0||DialoguePlan.Evaluate(plan.Comparison,state.Read(plan.Condition),plan.Required);
+            int current=StartAllowed()?1:-1;
+            var keyChoice=new ComboBox{Name="DialoguePreviewKey",ItemsSource=keys,SelectedIndex=keys.Length>0?0:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
+            var sample=Number(0,_=>{});sample.Name="DialoguePreviewValue";
+            Button ActionButton(string name,string label,Action action)
             {
-                panel.Children.Clear();
-                if(id>0)
+                var button=new Button{Name=name,Content=label,HorizontalAlignment=HorizontalAlignment.Stretch};
+                button.Click+=(_,_)=>{try{action();}catch(Exception error){status.Text=error.Message;}};return button;
+            }
+            void UpdateSample(){sample.Value=keyChoice.SelectedItem is string key?state.Read(key):0;}
+            var apply=ActionButton("DialoguePreviewSetValue",L("Применить пробное значение","Set sample value"),()=>{
+                if(keyChoice.SelectedItem is not string key||sample.Value is not decimal number||number!=decimal.Truncate(number)||number<int.MinValue||number>int.MaxValue||!state.TryWrite(key,(int)number))
+                    throw new InvalidOperationException(L("Недопустимое пробное значение.","Invalid sample value."));
+                Render();
+            });
+            var reset=ActionButton("DialoguePreviewReset",L("Сначала с исходными значениями","Restart with initial values"),()=>{state=initial.Clone();current=StartAllowed()?1:-1;Render();});
+            var header=new StackPanel{Spacing=5,Children={new TextBlock{Text=L("Пробный запуск: игровые данные не изменяются.","Rehearsal: game data never changes."),TextWrapping=TextWrapping.Wrap},keyChoice,new WrapPanel{Children={sample,apply}},reset,status}};
+            keyChoice.IsVisible=sample.IsVisible=apply.IsVisible=keys.Length>0;keyChoice.SelectionChanged+=(_,_)=>UpdateSample();
+            var dock=new DockPanel{Margin=new Thickness(12),LastChildFill=true};DockPanel.SetDock(header,Dock.Top);dock.Children.Add(header);dock.Children.Add(new ScrollViewer{Content=panel});dialog.Content=dock;
+            void Render()
+            {
+                panel.Children.Clear();status.Text="";UpdateSample();
+                if(current<0)
                 {
-                    var p=plan.Pages[id-1];
-                    panel.Children.Add(new TextBlock{Text=p.Speaker,Foreground=Brushes.Gold});
-                    panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
-                    foreach(var answer in p.Answers)
-                        panel.Children.Add(Cmd(answer.Text,()=>{
-                            var copy=new Dictionary<string,int>(state);
+                    bool allowed=StartAllowed();
+                    panel.Children.Add(new TextBlock{Text=(allowed?L("Начало доступно: ","Start available: "):L("Начало заблокировано: ","Start blocked: "))+plan.Condition+" "+DialoguePlan.ComparisonSymbol(plan.Comparison)+" "+plan.Required+L(" · сейчас "," · current ")+state.Read(plan.Condition),TextWrapping=TextWrapping.Wrap});
+                    var start=ActionButton("DialoguePreviewStart",L("Начать диалог","Start dialogue"),()=>{if(StartAllowed()){current=1;Render();}});start.IsEnabled=allowed;panel.Children.Add(start);
+                }
+                else if(current>0)
+                {
+                    var p=plan.Pages[current-1];panel.Children.Add(new TextBlock{Text=p.Speaker,Foreground=Brushes.Gold});panel.Children.Add(new TextBlock{Text=p.Line,TextWrapping=TextWrapping.Wrap});
+                    for(int i=0;i<p.Answers.Count;i++)
+                    {
+                        var answer=p.Answers[i];var req=answer.Requirement;
+                        bool allowed=req is null||DialoguePlan.Evaluate(req.Operation,state.Read(req.Key),req.Value);
+                        panel.Children.Add(ActionButton("DialoguePreviewReply"+i.ToString(CultureInfo.InvariantCulture),DialoguePlan.AnswerLabel(answer),()=>{
+                            if(answer.Requirement is {} gate&&!DialoguePlan.Evaluate(gate.Operation,state.Read(gate.Key),gate.Value)){status.Text="Требуется / Requires: "+gate.Caption;return;}
+                            var proposed=state.Clone();
                             foreach(var effect in answer.Actions)
                             {
-                                int v=copy.GetValueOrDefault(effect.Key);
-                                copy[effect.Key]=effect.Operation switch{"set"=>effect.Amount,"add"=>checked(v+effect.Amount),_=>checked(v-effect.Amount)};
+                                int v=proposed.Read(effect.Key),next=effect.Operation switch{"set"=>effect.Amount,"add"=>checked(v+effect.Amount),"subtract"=>checked(v-effect.Amount),_=>throw new InvalidOperationException(EditorLocalization.Get("DialogueInvalid"))};
+                                if(!proposed.TryWrite(effect.Key,next))throw new InvalidOperationException(L("Достигнут предел общих параметров; ответ не применён.","Shared-value limit reached; reply not applied."));
                             }
-                            state=copy;ShowPage(answer.Next);
+                            state=proposed;current=answer.Next;Render();
                         }));
+                        if(req is not null)panel.Children.Add(new TextBlock{Text=(allowed?L("✓ Условие выполнено: ","✓ Requirement met: "):"Требуется / Requires: ")+req.Caption+L(" · сейчас "," · current ")+state.Read(req.Key),TextWrapping=TextWrapping.Wrap,Foreground=allowed?Brushes.MediumAquamarine:Brushes.Gold});
+                    }
                 }
-                else panel.Children.Add(Cmd(L("Сначала","Restart"),()=>{state.Clear();if(plan.Condition.Length!=0)state[plan.Condition]=plan.Required;ShowPage(1);}));
-                panel.Children.Add(new TextBlock{Text=L("Пробные значения · остальные равны нулю","Preview values · others start at zero"),Opacity=0.7});
-                foreach(var pair in state)panel.Children.Add(new TextBlock{Text=pair.Key+" = "+pair.Value});
+                else panel.Children.Add(new TextBlock{Text=L("Диалог завершён.","Dialogue ended.")});
+                panel.Children.Add(new TextBlock{Text=L("Пробные значения: начальные параметры проекта, остальные — 0. Измените любое значение выше.","Sample values: project initial values, others start at 0. Change any value above."),Opacity=.7,TextWrapping=TextWrapping.Wrap});
+                foreach(var pair in state.Inspect().Where(pair=>keys.Contains(pair.Key,StringComparer.Ordinal)).Take(20))panel.Children.Add(new TextBlock{Text=pair.Key+" = "+pair.Value.ToString(CultureInfo.InvariantCulture)});
             }
-            ShowPage(1);await dialog.ShowDialog(this);
+            Render();await dialog.ShowDialog(this);
         }
         catch(Exception ex){_status.Text=ex.Message;}
     }
