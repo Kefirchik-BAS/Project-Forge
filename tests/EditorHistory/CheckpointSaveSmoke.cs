@@ -45,6 +45,23 @@ internal static class CheckpointSaveSmoke
         if (session.Read("Экспедиция.Этап") != 3) throw new Exception("Saved session reconstruction");
         Reject(() => GraphSessionState.FromValues([new("A", 1), new("A", 2)]));
 
+        // Max-length Unicode keys exercise the actual escaped JSON size, not merely a tiny ASCII fixture.
+        var fullValues=Enumerable.Range(0,GraphSessionState.MaxKeys).Select(i=>new SavedSessionValue
+        {
+            Key=new string('Я',GraphSessionState.MaxKeyLength-4)+i.ToString("D4",System.Globalization.CultureInfo.InvariantCulture),
+            Value=i==0?int.MinValue:i
+        }).ToArray();
+        var fullSave=save with { Session=fullValues };
+        var fullDecoded=CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(fullSave,project),project);
+        var fullSession=GraphSessionState.FromValues(fullDecoded.Session.Select(v=>new KeyValuePair<string,int>(v.Key,v.Value)));
+        if(fullSession.Count!=GraphSessionState.MaxKeys||!fullDecoded.Session.SequenceEqual(fullValues)||
+           !fullSession.TryWrite(fullValues[0].Key,42)||fullSession.TryWrite("Overflow",1)||
+           fullSession.Clone().Read(fullValues[0].Key)!=42)
+            throw new Exception("Full session checkpoint or host update limit");
+        var tooMany=fullValues.Append(new SavedSessionValue {Key="Overflow",Value=1}).ToArray();
+        Reject(()=>CheckpointSaveCodec.Encode(save with {Session=tooMany},project));
+        Reject(()=>GraphSessionState.FromValues(tooMany.Select(v=>new KeyValuePair<string,int>(v.Key,v.Value))));
+
         string root = Path.Combine(Path.GetTempPath(), "forge-save-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try

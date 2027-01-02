@@ -3,7 +3,7 @@ namespace ProjectForge.VisualLogic;
 /// <summary>Bounded, in-memory Int32 values of one play session. Owned by the serial game host, never shared across independent games.</summary>
 public sealed class GraphSessionState
 {
-    public const int MaxKeys = 64;
+    public const int MaxKeys = 256;
     public const int MaxKeyLength = 48;
     private Dictionary<string, int> _values = new(StringComparer.Ordinal);
 

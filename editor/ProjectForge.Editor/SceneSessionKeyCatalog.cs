@@ -20,6 +20,17 @@ internal static class SceneSessionKeyCatalog
 {
     private static string SafeLabel(string value)=>new(value.Take(160).Select(ch=>char.IsControl(ch)||
         char.GetUnicodeCategory(ch)==System.Globalization.UnicodeCategory.Format?' ':ch).ToArray());
+    /// <summary>Separate watcher-only options; private latches never enter the public key census.</summary>
+    internal static SceneSessionKeyUsage[] DestructionEvents(ForgeSceneManifest scene)
+    {
+        var targets=ProjectService.GraphDestructionTargets(scene);
+        return scene.Entities.Where(e=>targets.Contains(e.Id))
+            .OrderBy(e=>e.Name,StringComparer.OrdinalIgnoreCase).ThenBy(e=>e.Id)
+            .Select(e=>new SceneSessionKeyUsage(SceneBreakable2D.LatchKey(e.Id))
+            {
+                Caption=ProjectItems.L("Разрушен","Destroyed")+" · "+SafeLabel(e.Name)+" ["+e.Id.ToString("N")[..8]+"]"
+            }).ToArray();
+    }
     /// <summary>Find keys already controlled by known graph or built-in behaviour writers in this scene.</summary>
     internal static HashSet<string> WrittenKeys(ForgeSceneManifest scene,GraphDocument? graph)=>
         Collect(graph,SceneHud.Read(scene),scene.Entities).Where(x=>x.GraphWrites>0||x.BehaviourWrites>0)

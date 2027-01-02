@@ -1,10 +1,11 @@
 using ProjectForge.Editor;
 
 // Fast PR path. The default invocation still exercises the entire suite.
-if (args is ["--graph-only"])
+if (args is ["--graph-only"] or ["--graph-state"])
 {
     VisualLogicSmoke.Run();
     GraphTimerSchedulingSmoke.Run();
+    if(args is ["--graph-state"])CheckpointSaveSmoke.Run();
     return;
 }
 

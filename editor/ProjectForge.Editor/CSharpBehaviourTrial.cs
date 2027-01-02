@@ -52,7 +52,7 @@ internal sealed record CSharpTrialResult(CSharpTrialStatus Status, uint Steps = 
 internal static class CSharpBehaviourTrial
 {
     internal const int MaxAssemblyBytes = 16 * 1024 * 1024;
-    private const int MaxRequestBytes = 32 * 1024, MaxReportBytes = 128 * 1024, MaxLogChars = 16 * 1024;
+    private const int MaxRequestBytes = 32 * 1024, MaxReportBytes = 256 * 1024, MaxLogChars = 16 * 1024;
     private const string DirectoryPrefix = "ProjectForge-Trial-";
     internal const int FixedFrames = 60;
     internal static readonly TimeSpan RunLimit = TimeSpan.FromSeconds(15);
@@ -161,7 +161,7 @@ internal static class CSharpBehaviourTrial
 
     /// <summary>Validate bounded and unique keys before the UI turns the receipt into dictionaries.</summary>
     private static bool ValidSession(KeyValuePair<string, int>[]? session) => session is null ||
-        session.Length <= 64 && session.All(pair => ProjectForge.VisualLogic.GraphSessionState.IsValidKey(pair.Key)) &&
+        session.Length <= ProjectForge.VisualLogic.GraphSessionState.MaxKeys && session.All(pair => ProjectForge.VisualLogic.GraphSessionState.IsValidKey(pair.Key)) &&
         session.Select(pair => pair.Key).Distinct(StringComparer.Ordinal).Count() == session.Length;
 
     /// <summary>Drain both redirected streams even after the bounded display log is full.</summary>

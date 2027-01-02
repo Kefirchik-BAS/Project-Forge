@@ -11,6 +11,9 @@ def scopes(paths):
         "managed": any(p.startswith(("editor/", "engine/managed/", "tests/EditorHistory/", "tools/BuildProbe/",
                                      "Directory.", ".github/ci/")) or p in ("global.json", "NuGet.config", ".github/workflows/ci-windows.yml") for p in paths),
         "graph": graph,
+        "state": any(p in ("engine/managed/ProjectForge.VisualLogic/GraphSessionState.cs",
+                            "engine/managed/ProjectForge.Gameplay/CheckpointSave.cs",
+                            "tests/EditorHistory/CheckpointSaveSmoke.cs") for p in paths),
         # Only changed, explicit authoring surfaces request real window captures; unrelated edits do not.
         # Real authoring and export readiness share one existing Windows editor build.
         "studio_authoring": any(p in ("editor/ProjectForge.Editor/MainWindow.GameObjectWizard.cs",
