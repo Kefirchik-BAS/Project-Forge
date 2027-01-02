@@ -1112,6 +1112,9 @@ public partial class MainWindow
                 throw new Exception("Independent event creation did not restrict the palette to events.");
             eventSearch.Text=GraphNodeTypes.Message;
             if(eventList.ItemCount!=0)throw new Exception("Event picker offered a non-event action.");
+            eventSearch.Text="при нажатии клавиши";
+            if(Find<TextBlock>(eventPicker,"StudioQuickAddTitle").Text!=GraphEditorWindow.NodeLabel(GraphNodeTypes.KeyDown))
+                throw new Exception("Search by trigger intent did not select the key press event.");
             eventSearch.Text=GraphNodeTypes.Timer;
             if(eventList.ItemCount!=1)throw new Exception("Event picker did not find the exact timer type.");
             bool TimerRowVisible()=>eventList.GetVisualDescendants().OfType<Grid>()
@@ -1753,7 +1756,20 @@ public partial class MainWindow
             await Task.Delay(100);
             if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Cancelled port search changed the graph.");
-            var appendPicker=await OpenPort(loose,"",GraphNodeTypes.BranchIntGe,"out");
+            var appendPicker=await OpenPort(loose,"","больше","out");
+            void ExpectIntent(Window host,string term,string type)
+            {
+                Find<TextBox>(host,"GraphQuickAddSearch").Text=term;
+                if(Find<TextBlock>(host,"StudioQuickAddTitle").Text!=GraphEditorWindow.NodeLabel(type)||
+                    !Find<Button>(host,"GraphQuickAddConfirm").IsEnabled)
+                    throw new Exception("Wrong first match for "+term);
+            }
+            ExpectIntent(appendPicker,"меньше",GraphNodeTypes.BranchIntLt);
+            ExpectIntent(appendPicker,"не меньше",GraphNodeTypes.BranchIntGe);
+            ExpectIntent(appendPicker,"<=",GraphNodeTypes.BranchIntLe);
+            ExpectIntent(appendPicker,"at least",GraphNodeTypes.BranchIntGe);
+            ExpectIntent(appendPicker,"прибавить к счетчику",GraphNodeTypes.AddInt);
+            ExpectIntent(appendPicker,"больше или равно",GraphNodeTypes.BranchIntGe);
             Find<Button>(appendPicker,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(120);
             var appendedDoc=targetWindow.ObjectScriptDocumentForSmoke;
@@ -1761,7 +1777,27 @@ public partial class MainWindow
             if(appendedDoc.Nodes.Single(n=>n.Id==appendedId).NodeTypeId!=GraphNodeTypes.BranchIntGe)
                 throw new Exception("Free output did not append the requested condition.");
             UndoCard();
-            var negativePicker=await OpenPort(branch,"",GraphNodeTypes.Message,"false");
+            var negativePicker=await OpenPort(branch,"","нанести урон","false");
+            ExpectIntent(negativePicker,"нанести урон",GraphNodeTypes.ChangeHealth);
+            var negativeSearch=Find<TextBox>(negativePicker,"GraphQuickAddSearch");
+            negativeSearch.Text="больше или равно";
+            if(Find<Button>(negativePicker,"GraphQuickAddConfirm").IsEnabled||
+                !Find<Button>(negativePicker,"GraphQuickClearSearch").IsVisible||
+                !string.IsNullOrEmpty(Find<TextBlock>(negativePicker,"GraphQuickRoute").Text))
+                throw new Exception("Incompatible condition left a stale continuation.");
+            Find<Button>(negativePicker,"GraphQuickClearSearch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!string.IsNullOrEmpty(negativeSearch.Text)||Find<CheckBox>(negativePicker,"GraphQuickAddConnect").IsEnabled)
+                throw new Exception("Reset lost the locked output.");
+            ExpectIntent(negativePicker,"показать число",GraphNodeTypes.MessageInt);
+            ExpectIntent(negativePicker,"показать сообщение",GraphNodeTypes.Message);
+            var proposedPath=Find<TextBlock>(negativePicker,"GraphQuickRoute").Text??"";
+            if(!proposedPath.Contains(EditorLocalization.Get("GraphFalse"))||
+                !proposedPath.Contains(GraphEditorWindow.NodeLabel(GraphNodeTypes.End))||
+                !proposedPath.Contains(GraphEditorWindow.NodeLabel(GraphNodeTypes.Message))||
+                !visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Proposed insertion did not show the actual route or edited the draft.");
+            await Task.Delay(100);
+            CaptureTestWindow(negativePicker,"studio-graph-search-intent");
             Find<Button>(negativePicker,"GraphQuickAddConfirm").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(120);
             var routedDoc=targetWindow.ObjectScriptDocumentForSmoke;
