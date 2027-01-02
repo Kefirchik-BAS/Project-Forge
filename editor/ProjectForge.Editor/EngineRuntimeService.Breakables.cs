@@ -43,6 +43,7 @@ internal sealed partial class EngineRuntimeService
     /// solid body once. Retain the identity and committed one-way latch for graph references and saves.</summary>
     private void SyncBreakables()
     {
+        SyncNpcHealth();
         if (_breakables.Count == 0) return;
         bool geometryChanged = false;
         foreach (var (id, settings) in _breakables)

@@ -15,7 +15,7 @@ internal sealed record LogicDebugSnapshot(string EventType, Guid? EntityId, Grap
     public int OmittedNodeValues { get; init; }
 }
 
-internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
+internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGraphRayReader, IGraphRay3DReader, IGraphSphere3DReader, IGraphLastContact3DReader, IGraphPersistentContact3DReader, IGraphSensorContact3DReader, IGraphGround3DReader, IGraphAreaReader, IGraphJointReader, IGraphBodySpeedReader, IGraphBodySpeed3DReader, IGraphTransformReader, IGraphProximityFilter, IGraphPosition3DReader, IGraphPose3DReader, IGraphAnimationStateReader
 {
     private GraphInstance? _logic;
     private (bool Reset, Guid? Target, int? Percent) _pendingCamera;
@@ -98,6 +98,9 @@ internal sealed partial class EngineRuntimeService : IGraphTileRouteReader, IGra
     /// <summary>One event sees current committed gameplay counters, never a partial deferred command sequence.</summary>
     private GraphGameSnapshot CaptureGraphGameSnapshot() => new(PlayerHealth, CollectedCount, GoalCount, _controlledEntity == 0 ? 0 : _movementSpeedPercent, _playerWasMoving)
         { TileRouteReader = this, RayReader = _physicsEnabled ? this : null, Ray3DReader = _world3D != 0 ? this : null, Sphere3DReader = _world3D != 0 ? this : null, LastContact3DReader = _world3D != 0 ? this : null, PersistentContact3DReader = _world3D != 0 ? this : null, SensorContact3DReader = _world3D != 0 ? this : null, Ground3DReader = _world3D != 0 ? this : null, AreaReader = _physicsEnabled ? this : null, JointReader = _physicsEnabled ? this : null, BodySpeedReader = _physicsEnabled ? this : null, BodySpeed3DReader = _world3D != 0 ? this : null, TransformReader = this, AnimationReader = this, Position3DReader = _world3D != 0 ? this : null, Pose3DReader = _world3D != 0 ? this : null };
+
+    /// <summary>Defeated NPCs do not participate in proximity while their last pose remains readable for rewards and effects.</summary>
+    bool IGraphProximityFilter.IsProximityTarget(Guid entity)=>!_npcHealth.ContainsKey(entity)||!_brokenIds.Contains(entity);
 
     /// <summary>Read any existing native object pose, without taking ownership away from physics, input or scripts.</summary>
     bool IGraphTransformReader.TryReadTransform(Guid entity,out GraphTransformSample sample)

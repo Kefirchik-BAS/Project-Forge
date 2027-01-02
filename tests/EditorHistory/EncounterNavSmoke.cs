@@ -156,5 +156,62 @@ public partial class MainWindow
             if(world.SessionState.Read(relation.Activation)!=0||world.PlayerHealth!=remaining)
                 throw new Exception("Reputation did not deactivate NPC contact.");
         }
+        // Add health to an already configured NPC, retaining the contact and reputation graph identities.
+        var healthReadyNpc=ForgeSceneSprite2D.Write(configured,tile);
+        var healthReadyScene=plan.Scene with{Entities=[player,healthReadyNpc]};
+        var healthNpc=SceneNpcHealth2D.Write(healthReadyNpc,new SceneNpcHealth2D(30));
+        var healthScene=healthReadyScene with{Entities=[player,healthNpc]};
+        SceneNpcHealth2D.ValidateScene(healthScene.Entities,player.Id);
+        var relationSource=new SceneGraphSource(authored.Draft.Document,GraphJson.Serialize(authored.Draft.Document));
+        var healthDraft=NpcHealthAuthoring.Prepare(healthReadyScene,healthScene,[healthScene],relationSource,healthReadyNpc)
+            ??throw new Exception("Existing contact was not guarded.");
+        NpcHealthAuthoring.RequireGuard(healthDraft.Draft.Document,healthScene,npc.Id,rawContact.Entry);
+        if(EncounterContactSettings.Existing(healthDraft.Draft.Document).Single().Entry!=rawContact.Entry||
+            NpcRelationshipSettings.Existing(healthDraft.Draft.Document,healthNpc)!=authored.Entry)
+            throw new Exception("NPC health displaced existing systems.");
+        healthDraft.Draft.Undo(false);rejected=false;
+        try{NpcHealthAuthoring.RequireGuard(healthDraft.Draft.Document,healthScene,npc.Id,rawContact.Entry);}catch(InvalidOperationException){rejected=true;}
+        if(!rejected)throw new Exception("Unguarded contact accepted.");
+        healthDraft.Draft.Undo(true);
+        var healthWindow=new BreakableWindow(healthNpc,npcHealth:true);
+        var healthDialog=healthWindow.ShowDialog<BreakableEdit?>(this);
+        await Task.Delay(150);healthWindow.UpdateLayout();CaptureTestWindow(healthWindow,"npc-health-authoring");
+        healthWindow.Close(null);await healthDialog;
+        string damage=SceneNpcHealth2D.DamageKey(npc.Id),latch=SceneNpcHealth2D.LatchKey(npc.Id),reward="NPC.DefeatReward";
+        var reaction=healthDraft.Draft.EnsureBreakableEvent(healthScene,npc.Id,40,1200,900);
+        var rewardEnd=healthDraft.Draft.Document.Connections.Single(e=>e.FromNodeId==reaction).ToNodeId;
+        Guid award=healthDraft.Draft.AddNode(GraphNodeTypes.CommandSessionInt,400,1200);
+        healthDraft.Draft.SetProperties(award,reward,null,1,sessionOperation:"add");
+        healthDraft.Draft.Connect(reaction,"out",award);healthDraft.Draft.Connect(award,"out",rewardEnd);
+        var compiled=healthDraft.Draft.Compile();
+        GraphSessionState saved;
+        using(var world=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",
+            graph:compiled,session:GraphSessionState.FromValues([new("Faction.Reputation",-1)]),tileMap:SceneTileMap.Empty))
+        {
+            world.SetPaused(true);for(int i=0;i<24;i++)world.Step();
+            if(world.PlayerHealth>=100)throw new Exception("Living NPC lost contact.");
+            world.SessionState.TryWrite(damage,15);world.Step();
+            if(!world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible||world.SessionState.Read(latch)!=0)
+                throw new Exception("Partial NPC damage caused defeat.");
+            world.SessionState.TryWrite(damage,35);world.Step();
+            var defeated=world.CaptureSnapshot().Single(e=>e.Id==npc.Id);
+            int after=world.PlayerHealth;
+            for(int i=0;i<36;i++)world.Step();
+            if(defeated.Visible||world.SessionState.Read(latch)!=1||world.SessionState.Read(damage)!=30||
+                world.SessionState.Read(reward)!=1||world.PlayerHealth!=after||world.SessionState.Read("Npc.State")!=3||
+                world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Transform!=defeated.Transform)
+                throw new Exception("NPC defeat did not stop movement/contact or award exactly once.");
+            world.SessionState.TryWrite(damage,0);world.SetPreviewVisibility(npc.Id,true);world.Step();
+            if(world.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible||world.SessionState.Read(latch)!=1||world.SessionState.Read(reward)!=1)
+                throw new Exception("NPC defeat was not persistent.");
+            saved=GraphSessionState.FromValues(world.SessionState.Inspect());
+        }
+        using(var restored=EngineRuntimeService.StartScene(directory,healthScene.Entities,player,180,"WASD",graph:compiled,session:saved,tileMap:SceneTileMap.Empty))
+        {
+            restored.SetPaused(true);for(int i=0;i<36;i++)restored.Step();
+            if(restored.CaptureSnapshot().Single(e=>e.Id==npc.Id).Visible||restored.PlayerHealth!=100||
+                restored.SessionState.Read(latch)!=1||restored.SessionState.Read(reward)!=1)
+                throw new Exception("Restored NPC defeat revived NPC or repeated award.");
+        }
     }
 }

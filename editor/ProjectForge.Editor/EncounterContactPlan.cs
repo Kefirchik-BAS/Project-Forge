@@ -25,7 +25,7 @@ internal sealed record EncounterContactSettings(Guid Npc,Guid Player,int Radius,
         foreach(var timer in graph.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.Timer))
         {
             var node=Next(timer,"out");
-            for(int i=0;i<2&&node is {NodeTypeId:GraphNodeTypes.BranchSessionInt};i++)node=Next(node,"true");
+            for(int i=0;i<3&&node is {NodeTypeId:GraphNodeTypes.BranchSessionInt};i++)node=Next(node,"true");
             if(node is not {NodeTypeId:GraphNodeTypes.BranchDistance2D}||SceneGraphDraft.ReadId(node,"entity_id") is not Guid npc||
                 SceneGraphDraft.ReadId(node,"other_entity_id") is not Guid other||npc==other||
                 Next(node,"true") is not {NodeTypeId:GraphNodeTypes.ChangeHealth} health||
@@ -82,6 +82,7 @@ internal static class EncounterContactAuthoring
             new SceneGraphDraft(source.Document,colliders.Triggers,targets,entities,buttons,hud,animation.Animations,
                 animation.Clips,colliders.Dynamic,colliders.Solid,colliders.Angular,transforms,lights,emitters,objects3D,dynamic3D,physical3D,position3D,
                 animation.Markers,texts,behaviours,nativeSensors:colliders.NativeSensors);
+        draft.SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         var baseline=draft.Document;Guid entry=draft.InsertEncounterContact(scene,settings);_=draft.Compile();
         return new(draft,baseline,entry);
     }
@@ -104,6 +105,7 @@ internal sealed partial class SceneGraphDraft
             next.SetProperties(node,key,null,amount,sessionOperation:op);
             next.Connect(prior,output,node);next.Connect(node,"false",end);prior=node;output="true";
         }
+        Guard(SceneNpcHealth2D.Read(scene.Entities.Single(e=>e.Id==settings.Npc)).HasValue?SceneNpcHealth2D.LatchKey(settings.Npc):"","eq",0);
         Guard(settings.ActivationKey,"ne",0);Guard(settings.StateKey,"eq",1);
         Guid distance=next.AddNode(GraphNodeTypes.BranchDistance2D,40+column++*290,y);
         next.SetProperties(distance,"",settings.Npc,settings.Radius,otherEntity:settings.Player);

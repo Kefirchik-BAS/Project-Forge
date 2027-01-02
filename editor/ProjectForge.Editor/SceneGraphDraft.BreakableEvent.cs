@@ -7,7 +7,7 @@ internal sealed partial class SceneGraphDraft
     /// <summary>Find the exact one-shot event or create a connected, editable empty reaction in one undo.</summary>
     internal Guid EnsureBreakableEvent(ForgeSceneManifest scene, Guid owner,double x,double y,double endX)
     {
-        if(scene.Entities.SingleOrDefault(e=>e.Id==owner) is not {} entity||SceneBreakable2D.Read(entity) is null)
+        if(scene.Entities.SingleOrDefault(e=>e.Id==owner) is not {} entity||(SceneBreakable2D.Read(entity) is null&&SceneNpcHealth2D.Read(entity) is null))
             throw new InvalidOperationException(ProjectItems.L("Сначала настройте разрушаемый объект.","Configure a breakable object first."));
         SetDestructionTargets(ProjectService.GraphDestructionTargets(scene));
         string latch=SceneBreakable2D.LatchKey(owner);
@@ -21,7 +21,7 @@ internal sealed partial class SceneGraphDraft
         // Keep the ordinary event format; a human name makes the reaction distinct in Rules and Structure.
         var doc=next.Document;
         next.Change(doc with{Events=doc.Events.Select(e=>e.EntryNodeId==entry?e with{
-            Name=ProjectItems.L("При разрушении объекта","When object breaks")}:e).ToArray()});
+            Name=SceneNpcHealth2D.Read(entity).HasValue?ProjectItems.L("При поражении NPC","When NPC defeated"):ProjectItems.L("При разрушении объекта","When object breaks")}:e).ToArray()});
         Change(next.Document);
         return entry;
     }

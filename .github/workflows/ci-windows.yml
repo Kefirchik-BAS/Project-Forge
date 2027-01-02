@@ -165,6 +165,7 @@ jobs:
             out/editor-views/npc-patrol-route.png
             out/editor-views/npc-contact-authoring.png
             out/editor-views/npc-relationship-authoring.png
+            out/editor-views/npc-health-authoring.png
             out/editor-views/inventory-item-slots.png
             out/editor-views/inventory-shared-effect.png
             out/editor-views/crafting-item-library.png

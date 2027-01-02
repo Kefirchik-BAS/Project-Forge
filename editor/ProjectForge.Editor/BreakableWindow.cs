@@ -12,30 +12,32 @@ internal sealed record BreakableEdit(SceneBreakable2D? Settings,bool OpenGraph,b
 /// <summary>Explicit object-specific configuration. The public damage key is stable, read-only and copyable.</summary>
 internal sealed class BreakableWindow:Window
 {
-    internal BreakableWindow(ForgeSceneEntity entity,string? unavailable=null,bool hasReaction=false)
+    internal BreakableWindow(ForgeSceneEntity entity,string? unavailable=null,bool hasReaction=false,bool npcHealth=false)
     {
         string L(string ru,string en)=>SceneBreakable2D.L(ru,en);
-        Name="BreakableWindow";Title=L("Разрушаемый объект","Breakable object");Width=540;Height=485;MinWidth=440;MinHeight=420;
+        Name=npcHealth?"NpcHealthWindow":"BreakableWindow";Title=npcHealth?L("Здоровье NPC","NPC health"):L("Разрушаемый объект","Breakable object");Width=540;Height=485;MinWidth=440;MinHeight=420;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        var current=SceneBreakable2D.Read(entity);
+        var current=npcHealth?(SceneNpcHealth2D.Read(entity) is {} h?new SceneBreakable2D(h.MaxHealth):(SceneBreakable2D?)null):SceneBreakable2D.Read(entity);
         var durability=new TextBox{Name="BreakableDurability",Text=(current??SceneBreakable2D.Default).Durability.ToString(CultureInfo.InvariantCulture),MaxLength=7};
         var key=new TextBox{Name="BreakableDamageKey",Text=SceneBreakable2D.DamageKey(entity.Id),IsReadOnly=true};
         var copy=new Button{Name="BreakableCopy",Content=L("Копировать","Copy")};
         var apply=new Button{Name="BreakableApply",Content=L("Применить","Apply")};apply.Classes.Add("primary");
         var graph=new Button{Name="BreakableApplyGraph",Content=L("Применить и открыть граф","Apply and open graph")};
-        var reaction=new Button{Name="BreakableApplyEvent",Content=L("Применить и настроить событие разрушения","Apply and configure destruction event")};
+        var reaction=new Button{Name="BreakableApplyEvent",Content=npcHealth?L("Применить и настроить событие поражения","Apply and configure defeat event"):L("Применить и настроить событие разрушения","Apply and configure destruction event")};
         var remove=new Button{Name="BreakableRemove",Content=L("Убрать свойство","Remove property"),IsEnabled=current.HasValue&&!hasReaction};
-        if(hasReaction)ToolTip.SetTip(remove,L("Сначала удалите событие разрушения в графе.","Remove the destruction event from the graph first."));
+        if(hasReaction)ToolTip.SetTip(remove,L("Сначала уберите зависимые условия и события в графе.","Remove dependent graph conditions and events first."));
         var cancel=new Button{Name="BreakableCancel",Content=L("Отмена","Cancel")};
         var status=new TextBlock{Name="BreakableStatus",TextWrapping=TextWrapping.Wrap};
         var layout=new StackPanel{Spacing=8,Margin=new Thickness(16)};
         layout.Children.Add(new TextBlock{Text=entity.Name+" · "+entity.Id.ToString("N")[..8],FontWeight=FontWeight.Bold,TextWrapping=TextWrapping.Wrap});
-        layout.Children.Add(new TextBlock{Text=L("Прочность (1–1 000 000)","Durability (1–1,000,000)")});
+        layout.Children.Add(new TextBlock{Text=npcHealth?L("Максимум здоровья (1–1 000 000)","Maximum health (1–1,000,000)"):L("Прочность (1–1 000 000)","Durability (1–1,000,000)")});
         layout.Children.Add(durability);
         layout.Children.Add(new TextBlock{Text=L("Общий ключ накопленного урона","Shared accumulated damage key")});
         var keyRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=6};
         keyRow.Children.Add(key);Grid.SetColumn(copy,1);keyRow.Children.Add(copy);layout.Children.Add(keyRow);
-        layout.Children.Add(new TextBlock{Text=L(
+        layout.Children.Add(new TextBlock{Text=npcHealth?L(
+            "В графе выберите «Изменить общее число» → «Урон NPC» → +=. При достижении максимума NPC исчезнет, патруль и контакт прекратятся. Поражение сохраняется в контрольной точке. Событие поражения позволяет выдать награду, опыт или запустить квест.",
+            "In the graph choose Change shared number → NPC damage → +=. At maximum damage the NPC disappears and patrol/contact stop. Checkpoints retain defeat. A defeat event can grant rewards, XP or start a quest."):L(
             "По умолчанию урон равен нулю. В графе выберите событие и действие «Изменить общее число», затем «Урон · имя объекта» из списка и операцию += (например 25). При достижении прочности объект разрушится, его коллизия отключится. Состояние сохраняется в контрольной точке; ремонт не предусмотрен.",
             "Damage starts at zero by default. In the graph select an event and Change shared number, then Damage · object name from the list and += (for example 25). At the durability threshold the object breaks and its collision is removed. Checkpoints retain the state; repair is not supported."),TextWrapping=TextWrapping.Wrap});
         layout.Children.Add(status);

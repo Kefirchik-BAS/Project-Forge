@@ -214,6 +214,16 @@ public partial class MainWindow
 
 
         }
+        if (SceneNpcHealth2D.Read(entity).HasValue||SceneNpcHealth2D.Supports(entity))
+        {
+            var health=new MenuItem{Name="InspectorLogicNpcHealth",Header=ProjectItems.L("Здоровье NPC…","NPC health…")};
+            health.Click+=async(_,_)=>{
+                if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                    !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                await OpenNpcHealthAsync(scene,entity);
+            };
+            items.Add(health);
+        }
         if (SceneBreakable2D.Read(entity).HasValue || SceneBox2D.Read(entity) is { IsTrigger:false, Dynamic:false, Moving:false, OneWay:false })
         {
             var breakable=new MenuItem{Name="InspectorLogicBreakable",Header=ProjectItems.L("Разрушаемый объект…","Breakable object…")};

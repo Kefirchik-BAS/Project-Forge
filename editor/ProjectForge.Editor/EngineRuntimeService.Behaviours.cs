@@ -479,8 +479,14 @@ internal sealed partial class EngineRuntimeService
             var settings=item.Settings!.Value;
             string? suppressed=settings.Mode=="encounter"&&conflicts.Contains(settings.StateKey)?settings.StateKey:null;
             if(suppressed is not null)settings=settings with{StateKey=""};
+            if(_npcHealth.ContainsKey(item.Entity.Id)&&_brokenIds.Contains(item.Entity.Id))
+            {
+                if(settings.StateKey.Length!=0)SessionState.TryWrite(settings.StateKey,3);
+                continue;
+            }
             if(settings.Create(_controlledId,TileMap.CellSize) is not {} behaviour)continue;
             var binding=AttachTrustedBehaviour(item.Entity.Id,behaviour);
+            if(_npcHealth.ContainsKey(item.Entity.Id))_npcHealthBindings.Add(item.Entity.Id,(binding,settings.StateKey));
             if(behaviour is IGraphIntSignalReceiver&&GraphIntEndpointCatalog.HasEndpoints(settings.Mode))
                 _authoredSignalBindings.Add(item.Entity.Id,(binding,settings.Mode));
             if(suppressed is not null)

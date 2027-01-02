@@ -32,26 +32,28 @@ internal sealed record NpcRelationshipSettings(Guid Npc,string Reputation,string
     }
     /// <summary>Only augment the exact existing generated contact: one timer, optional state gate, exact player,
     /// damage and a private terminal. Other proximity rules must be composed explicitly in the graph.</summary>
-    internal static bool TryContact(GraphDocument graph,Guid entry,Guid npc,Guid player,string state,out Guid first,out Guid terminal)
+    internal static bool TryContact(GraphDocument graph,Guid entry,Guid npc,Guid player,string state,out Guid first,out Guid terminal,string activation="",bool healthy=false)
     {
         first=Guid.Empty;terminal=Guid.Empty;var nodes=graph.Nodes.ToDictionary(n=>n.Id);
-        GraphNode? Next(GraphNode n,string port)=>graph.Connections.FirstOrDefault(e=>e.FromNodeId==n.Id&&e.FromPortId==port) is {} edge?
-            nodes.GetValueOrDefault(edge.ToNodeId):null;
-        if(!nodes.TryGetValue(entry,out var timer)||timer.NodeTypeId!=GraphNodeTypes.Timer||(!timer.Properties.TryGetValue("repeat",out var repeat)||repeat.ValueKind!=System.Text.Json.JsonValueKind.True)||
-            Next(timer,"out") is not {} node)return false;
-        first=node.Id;var gate=state.Length>0?node:null;
-        if(gate is not null)
+        GraphNode? Next(GraphNode n,string p)=>graph.Connections.FirstOrDefault(e=>e.FromNodeId==n.Id&&e.FromPortId==p) is {} edge?nodes.GetValueOrDefault(edge.ToNodeId):null;
+        if(!nodes.TryGetValue(entry,out var timer)||timer.NodeTypeId!=GraphNodeTypes.Timer||timer.Properties.Count!=2||
+            !timer.Properties.TryGetValue("repeat",out var repeat)||repeat.ValueKind!=System.Text.Json.JsonValueKind.True||
+            !timer.Properties.TryGetValue("interval_ticks",out var interval)||interval.ValueKind!=System.Text.Json.JsonValueKind.Number||!interval.TryGetInt32(out int ticks)||ticks is <12 or >600||Next(timer,"out") is not {} node)return false;
+        first=node.Id;var expected=new HashSet<(string Key,string Op,string Value)>();
+        if(state.Length>0)expected.Add((state,"eq","1"));
+        if(activation.Length>0)expected.Add((activation,"ne","0"));
+        if(healthy)expected.Add((SceneNpcHealth2D.LatchKey(npc),"eq","0"));
+        var route=new HashSet<Guid>{timer.Id};var gates=new List<GraphNode>();
+        while(node.NodeTypeId==GraphNodeTypes.BranchSessionInt)
         {
-            if(gate.NodeTypeId!=GraphNodeTypes.BranchSessionInt||SceneGraphDraft.ReadValue(gate,"key")!=state||
-                SceneGraphDraft.ReadValue(gate,"operation")!="eq"||SceneGraphDraft.ReadValue(gate,"value")!="1"||Next(gate,"true") is not {} then)return false;
-            node=then;
+            if(node.Properties.Count!=3||!expected.Remove((SceneGraphDraft.ReadValue(node,"key"),SceneGraphDraft.ReadValue(node,"operation"),SceneGraphDraft.ReadValue(node,"value")))||!route.Add(node.Id)||Next(node,"true") is not {} then)return false;
+            gates.Add(node);node=then;
         }
-        if(node.NodeTypeId!=GraphNodeTypes.BranchDistance2D||SceneGraphDraft.ReadId(node,"entity_id")!=npc||
-            SceneGraphDraft.ReadId(node,"other_entity_id")!=player||Next(node,"true") is not {NodeTypeId:GraphNodeTypes.ChangeHealth} effect||
-            Next(node,"false") is not {NodeTypeId:GraphNodeTypes.End} end||Next(effect,"out")?.Id!=end.Id||
-            gate is not null&&Next(gate,"false")?.Id!=end.Id)return false;
-        var route=new HashSet<Guid>{timer.Id,node.Id,effect.Id,end.Id};if(gate is not null)route.Add(gate.Id);
-        if(graph.Connections.Any(e=>route.Contains(e.ToNodeId)&&!route.Contains(e.FromNodeId)))return false;
+        if(expected.Count!=0||node.NodeTypeId!=GraphNodeTypes.BranchDistance2D||node.Properties.Count!=3||SceneGraphDraft.ReadId(node,"entity_id")!=npc||SceneGraphDraft.ReadId(node,"other_entity_id")!=player||
+            Next(node,"true") is not {NodeTypeId:GraphNodeTypes.ChangeHealth} effect||effect.Properties.Count!=1||!int.TryParse(SceneGraphDraft.ReadValue(effect,"value"),out int amount)||amount is <-100 or >-1||
+            Next(node,"false") is not {NodeTypeId:GraphNodeTypes.End} end||end.Properties.Count!=0||Next(effect,"out")?.Id!=end.Id||gates.Any(g=>Next(g,"false")?.Id!=end.Id))return false;
+        if(!route.Add(node.Id)||!route.Add(effect.Id)||!route.Add(end.Id)||graph.Connections.Any(e=>route.Contains(e.ToNodeId)!=route.Contains(e.FromNodeId)))return false;
+        if(graph.Connections.Count(e=>route.Contains(e.FromNodeId))!=4+2*gates.Count)return false;
         terminal=end.Id;return true;
     }
     internal static string? Reason(ForgeSceneManifest scene,ForgeSceneEntity npc,GraphDocument? graph,ProjectSharedKeyReport report)
@@ -81,7 +83,7 @@ internal sealed record NpcRelationshipSettings(Guid Npc,string Reputation,string
         {
             var contacts=EncounterContactSettings.Existing(graph).Where(c=>c.Npc==npc.Id).ToArray();
             if(contacts.Length!=1||graph.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.BranchDistance2D&&SceneGraphDraft.ReadId(n,"entity_id")==npc.Id)!=1||
-                !TryContact(graph,contacts[0].Entry,npc.Id,player,movement.StateKey,out _,out _))
+                !TryContact(graph,contacts[0].Entry,npc.Id,player,movement.StateKey,out _,out _,healthy:SceneNpcHealth2D.Read(npc).HasValue))
             return L("Обнаружена вручную изменённая логика близости. Настройте её условие активности в графе.",
                 "Customized proximity logic found. Set its activation condition in the graph.");
         }
@@ -179,7 +181,7 @@ internal sealed partial class SceneGraphDraft
             {
                 Guid entry=contacts[0].Entry;
                 if(ScenePlayer.Read(plan.Scene).Id is not Guid player||
-                    !NpcRelationshipSettings.TryContact(Document,entry,s.Npc,player,movement.StateKey,out Guid first,out Guid contactEnd))
+                    !NpcRelationshipSettings.TryContact(Document,entry,s.Npc,player,movement.StateKey,out Guid first,out Guid contactEnd,healthy:SceneNpcHealth2D.Read(plan.Scene.Entities.Single(e=>e.Id==s.Npc)).HasValue))
                     throw NpcRelationshipSettings.Unavailable();
                 Guid active=Node(GraphNodeTypes.BranchSessionInt,1,s.Activation,0,"ne");
                 Connect(entry,"out",active);Connect(active,"true",first);Connect(active,"false",contactEnd);

@@ -160,6 +160,7 @@ public sealed partial class ProjectService
             throw new InvalidDataException("The scene is invalid.");
         ValidateSceneEntities(scene.Entities);
         SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
+        SceneNpcHealth2D.ValidateScene(scene.Entities,ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
@@ -383,6 +384,7 @@ public sealed partial class ProjectService
         var scene = contents with { SceneId = Guid.NewGuid(), Name = name, SceneFilePath = path };
         ValidateSceneEntities(scene.Entities);
         SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
+        SceneNpcHealth2D.ValidateScene(scene.Entities,ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
@@ -502,6 +504,7 @@ public sealed partial class ProjectService
             throw new InvalidDataException("The scene format is invalid.");
         ValidateSceneEntities(scene.Entities);
         SceneBreakable2D.ValidateScene(scene.Entities, ScenePlayer.Read(scene).Id);
+        SceneNpcHealth2D.ValidateScene(scene.Entities,ScenePlayer.Read(scene).Id);
         _ = SceneHud.Read(scene);
         _ = SceneTileMap.Read(scene);
         _ = SceneDepthSort.Read(scene);
