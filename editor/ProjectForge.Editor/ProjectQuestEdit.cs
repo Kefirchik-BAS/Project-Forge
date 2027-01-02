@@ -10,6 +10,7 @@ internal sealed record QuestEditValues(string Title,string[] GoalText,int[] Goal
 internal sealed record ProjectQuestEditShape(GraphDocument Source,string State,Guid Entry,Guid Caption,Guid Progress,Guid Claim,string Title,
     QuestEditGoal[] Goals,Guid[] ProgressNodes,QuestEditReward[] Rewards)
 {
+    internal bool RequiresAcceptance {get;init;}
     internal QuestEditValues Initial=>new(Title,Goals.Select(g=>g.Text).ToArray(),Goals.Select(g=>g.Amount).ToArray(),Rewards.Select(r=>r.Amount).ToArray());
     internal bool Accepts(QuestEditValues v)=>v.Title.Length<=40&&v.Title==v.Title.Trim()&&!v.Title.Any(char.IsControl)&&
         v.GoalText.Length==Goals.Length&&v.GoalAmount.Length==Goals.Length&&v.RewardAmount.Length==Rewards.Length&&
@@ -174,7 +175,7 @@ internal static class ProjectQuestEdit
             Require(!graph.Connections.Any(e=>allEdited.Contains(e.ToNodeId)&&!eval.Contains(e.FromNodeId)&&!renderBody.Contains(e.FromNodeId)));
             Require(!graph.Nodes.Any(n=>!renderBody.Contains(n.Id)&&n.NodeTypeId==GraphNodeTypes.SetHudText&&
                 (SceneGraphDraft.ReadId(n,"element_id")==captionId||SceneGraphDraft.ReadId(n,"element_id")==progressId)));
-            return new(graph,state,render.EntryNodeId,captionId,progressId,claim.Id,title,goals.ToArray(),progressNodes.ToArray(),rewards.ToArray());
+            return new(graph,state,render.EntryNodeId,captionId,progressId,claim.Id,title,goals.ToArray(),progressNodes.ToArray(),rewards.ToArray()){RequiresAcceptance=gated};
         }
         catch(Exception e) when(e is InvalidDataException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException or System.Text.Json.JsonException){return null;}
     }

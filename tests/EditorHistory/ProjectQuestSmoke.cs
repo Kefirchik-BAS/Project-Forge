@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using ProjectForge.GameUI;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
@@ -75,6 +76,7 @@ public partial class MainWindow
             !authored.Connections.SequenceEqual(prepared.Draft.Document.Connections)||
             ProjectQuestEdit.Recognize(editedScene,prepared.Draft.Document,ProjectQuestAuthoring.Screen(stateKey),[item,reward,bonus])?.Title!="Updated quest")
             throw new Exception("Quest edit rebuilt identities or failed to reopen.");
+        var editedDocument=prepared.Draft.Document;
         var editedGraph=prepared.Draft.Compile();
         var delayed=GraphSessionState.FromValues([new(resultKey,1),new(itemKey,2)]);
         editedGraph.Instantiate(session:delayed).Start();
@@ -118,6 +120,88 @@ public partial class MainWindow
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static void Press(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
+        // A journal on another scene displays real persistent quest state, without executing the source quest graph.
+        var remote=gated.Scene with{SceneId=Guid.NewGuid(),Name="Remote quest scene"};
+        var journalScene=scene with{SceneId=Guid.NewGuid(),Name="Journal scene"};
+        ForgeSceneManifest[] journalCatalog=[plan.Scene,remote,journalScene];
+        var journalGraphs=new Dictionary<Guid,GraphDocument>{{plan.Scene.SceneId,authored},{remote.SceneId,gatedDraft.Document},{journalScene.SceneId,prior}};
+        var entries=QuestJournalCatalog.Read(project,journalCatalog,journalGraphs);
+        if(entries.Length!=2||entries.Count(e=>e.RequiresAcceptance)!=1||!entries.Any(e=>e.State==stateKey))
+            throw new Exception("Cross-scene journal did not resolve both actual quests.");
+        var gatedEntry=entries.Single(e=>e.RequiresAcceptance);
+        var duplicate=remote with{SceneId=Guid.NewGuid()};
+        var duplicateGraphs=new Dictionary<Guid,GraphDocument>(journalGraphs){{duplicate.SceneId,gatedDraft.Document}};
+        if(QuestJournalCatalog.Read(project,[..journalCatalog,duplicate],duplicateGraphs).Any(e=>e.State==gatedEntry.State))
+            throw new Exception("Journal accepted an ambiguously owned state.");
+        var extraWriter=gatedDraft.Document.Nodes.First(n=>n.NodeTypeId==GraphNodeTypes.CommandSessionInt&&
+            n.Properties["key"].GetString()==gatedSettings.StateKey) with{Id=Guid.NewGuid()};
+        var conflicting=new Dictionary<Guid,GraphDocument>(journalGraphs){[journalScene.SceneId]=prior with{Nodes=[..prior.Nodes,extraWriter]}};
+        if(QuestJournalCatalog.Read(project,journalCatalog,conflicting).Any(e=>e.State==gatedEntry.State))
+            throw new Exception("Journal accepted another graph writing its state.");
+        var journalWindow=new QuestJournalWindow(entries,["J"]);
+        var journalDialog=journalWindow.ShowDialog<QuestJournalChoice?>(this);
+        await Task.Delay(150);journalWindow.UpdateLayout();
+        Pick<ComboBox>(journalWindow,"QuestJournalPreviewEntry").SelectedItem=gatedEntry;
+        Pick<ComboBox>(journalWindow,"QuestJournalPreviewState").SelectedIndex=1;
+        if(!Pick<TextBlock>(journalWindow,"QuestJournalPreview").Text!.Contains(gatedEntry.Goals[0],StringComparison.Ordinal))
+            throw new Exception("Journal preview did not display the real objective.");
+        CaptureTestWindow(journalWindow,"quest-journal-authoring");
+        Press(Pick<Button>(journalWindow,"QuestJournalApply"));
+        var journalChoice=await journalDialog??throw new Exception("Journal selection lost.");
+        if(journalChoice.Entries.Length!=2||journalChoice.ToggleKey!="J")throw new Exception("Journal selection changed.");
+        var journalPlan=QuestJournalAuthoring.Create(journalScene,journalChoice);
+        var journalDraft=QuestJournalAuthoring.Prepare(journalPlan,journalCatalog,source);
+        QuestJournalAuthoring.RequireActions(journalDraft.Draft.Document,journalPlan);
+        var journalHud=SceneHud.Read(journalPlan.Scene);
+        var displayed=QuestJournalCatalog.Resolve(journalHud,entries);
+        var gatedRow=displayed.Texts.Single(t=>t.QuestReference==gatedEntry.Reference);
+        var activeRow=displayed.Texts.Single(t=>t.QuestReference?.StateKey==stateKey);
+        if(gatedRow.StateGateKey!=gatedSettings.AcceptedKey||!HudLayout.DisplayText(gatedRow,0,0).Contains(gatedRow.StateGateLabel!)||
+            !HudLayout.DisplayText(gatedRow,0,1).Contains(gatedEntry.Goals[0])||
+            !HudLayout.DisplayText(gatedRow,gatedEntry.Goals.Length+1,1).Contains(gatedRow.StateLabels!.Last().Text)||
+            !HudLayout.DisplayText(gatedRow,99,1).Contains(gatedRow.UnknownStateLabel!))
+            throw new Exception("Journal acceptance and objective mapping mismatch.");
+        using(var world=EngineRuntimeService.StartScene(directory,journalPlan.Scene.Entities,player,80,"WASD",
+            graph:journalDraft.Draft.Compile(),hud:displayed,session:GraphSessionState.FromValues([new(stateKey,2),new(gatedSettings.StateKey,0),new(gatedSettings.AcceptedKey,0)])))
+        {
+            world.SetPreviewFocus(true);world.SetPaused(true);
+            if(world.IsHudVisible(gatedRow.Id)||!world.QueueHudClick(journalPlan.Panel.OpenButton!.Value))throw new Exception("Journal initial visibility.");
+            world.Step();
+            if(!world.IsHudVisible(gatedRow.Id)||!world.IsHudVisible(activeRow.Id)||world.ReadHudValue(activeRow.Binding!)!=2||
+                world.SessionState.Read(gatedSettings.StateKey)!=0||!world.QueueHudClick(journalPlan.Panel.CloseButton!.Value))
+                throw new Exception("Journal failed to open read-only from another scene.");
+            world.Step();if(world.IsHudVisible(gatedRow.Id)||world.SessionState.Read(stateKey)!=2)throw new Exception("Journal close mutated a quest.");
+        }
+        var updatedGraphs=new Dictionary<Guid,GraphDocument>(journalGraphs){[plan.Scene.SceneId]=editedDocument};
+        var updatedEntries=QuestJournalCatalog.Read(project,[editedScene,remote,journalScene],updatedGraphs);
+        var updatedRow=QuestJournalCatalog.Resolve(journalHud,updatedEntries).Texts.Single(t=>t.Id==activeRow.Id);
+        if(updatedRow.QuestReference!=activeRow.QuestReference||!updatedRow.Text.Contains("Updated quest")||
+            !HudLayout.DisplayText(updatedRow,0).Contains("Talk again"))
+            throw new Exception("Journal did not follow edited source without rebuilding its reference.");
+        var unavailable=QuestJournalCatalog.Resolve(journalHud,entries.Where(e=>e!=gatedEntry).ToArray()).Texts.Single(t=>t.Id==gatedRow.Id);
+        if(unavailable.Binding is not null||unavailable.QuestReference is not null||!unavailable.Text.Contains(gatedEntry.State))
+            throw new Exception("Missing journal source still displayed stale quest state.");
+        // Reopening, shrinking and expanding an existing journal must retain its controls, private state and kept row.
+        var existingJournal=QuestJournalAuthoring.Recognize(journalPlan.Scene,journalDraft.Draft)??throw new Exception("Journal was not editable.");
+        var shrink=QuestJournalAuthoring.Edit(journalPlan.Scene,existingJournal,new([entries.Single(e=>e.State==stateKey)],"J"));
+        var journalSource=new SceneGraphSource(journalDraft.Draft.Document,GraphJson.Serialize(journalDraft.Draft.Document));
+        var resized=QuestJournalAuthoring.PrepareEdit(shrink,journalCatalog,journalSource,existingJournal);
+        var shrunk=QuestJournalAuthoring.Recognize(shrink.Scene,resized.Draft)??throw new Exception("Shrunk journal was not editable.");
+        if(shrunk.Panel.Entry!=existingJournal.Panel.Entry||shrunk.Panel.State!=existingJournal.Panel.State||
+            shrunk.Rows.Single().Id!=activeRow.Id||shrunk.Spare.Single().Id!=gatedRow.Id||
+            !shrunk.Spare.Single().HiddenAtStart||shrunk.Spare.Single().QuestReference is not null||
+            resized.Draft.Document.Nodes.Any(n=>SceneGraphDraft.ReadId(n,"element_id")==gatedRow.Id)||
+            !existingJournal.Panel.Nodes.Except(journalSource.Document.Nodes.Where(n=>SceneGraphDraft.ReadId(n,"element_id")==gatedRow.Id).Select(n=>n.Id)).All(shrunk.Panel.Nodes.Contains))
+            throw new Exception("Journal resize discarded retained identities or kept an obsolete graph target.");
+        var shrunkDocument=resized.Draft.Document;
+        resized.Draft.Undo(false);if(!ReferenceEquals(resized.Draft.Document,resized.Baseline))throw new Exception("Journal draft edit not one Undo.");
+        resized.Draft.Undo(true);
+        var expand=QuestJournalAuthoring.Edit(shrink.Scene,shrunk,new(entries,"J"));
+        var expanded=QuestJournalAuthoring.PrepareEdit(expand,journalCatalog,new(shrunkDocument,GraphJson.Serialize(shrunkDocument)),shrunk);
+        var expandedShape=QuestJournalAuthoring.Recognize(expand.Scene,expanded.Draft)??throw new Exception("Expanded journal was not editable.");
+        if(expandedShape.Rows.Length!=2||expandedShape.Spare.Length!=0||expandedShape.Rows.Single(r=>r.QuestReference==activeRow.QuestReference).Id!=activeRow.Id||
+            !expandedShape.Rows.Any(r=>r.Id==gatedRow.Id)||SceneHud.Read(expand.Scene).Texts.Length!=journalHud.Texts.Length)
+            throw new Exception("Expanded journal did not reuse its reserve.");
         // An actual NPC's unique literal result is selectable by its displayed reply, without typing a key or amount.
         // Keep this scenario independent of the on-disk quest fixture and exercise the real wizard and compiled result.
         var giver=Entity("Quest giver",400);

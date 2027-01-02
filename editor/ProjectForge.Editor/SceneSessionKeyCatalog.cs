@@ -92,6 +92,12 @@ internal static class SceneSessionKeyCatalog
                 onSite?.Invoke(new(binding.SessionKey!,element.Id,element is HudMeter?"SharedKeySiteMeter":"SharedKeySiteText",
                     SafeLabel(element.Text),true,false));
             }
+        foreach(var element in hud.Texts)
+            if(GraphSessionState.IsValidKey(element.StateGateKey))
+            {
+                Add(element.StateGateKey,u=>u with{HudReads=u.HudReads+1});
+                onSite?.Invoke(new(element.StateGateKey!,element.Id,"SharedKeySiteText",SafeLabel(element.Text),true,false));
+            }
         var sceneEntities=entities.ToArray();
         var duplicateNames=sceneEntities.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneNpcHealth2D.Read(e).HasValue)
             .GroupBy(e=>SafeLabel(e.Name),StringComparer.OrdinalIgnoreCase)

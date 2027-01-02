@@ -103,6 +103,8 @@ internal sealed partial class RuntimePreviewWindow
     {
         var directory = Path.GetDirectoryName(project.ProjectFilePath)!;
         var launchScene = catalog.Single(level => level.SceneId == startScene);
+        QuestJournalEntry[] journal=catalog.Any(level=>SceneHud.Read(level).Texts.Any(t=>t.QuestReference is not null))?
+            QuestJournalCatalog.Read(project,catalog,graphs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Document)):[];
         var (scene, initialCheckpoint) = initialSave is null
             ? (launchScene,(PreviewCheckpoint?)null)
             : GameCheckpointPersistence.Restore(project.ProjectId,catalog,initialSave);
@@ -113,7 +115,7 @@ internal sealed partial class RuntimePreviewWindow
             var player = ScenePlayer.Read(level);
             var world = EngineRuntimeService.StartScene(directory, level.Entities,
                 level.Entities.FirstOrDefault(e => e.Id == player.Id), player.Speed,
-                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, SceneHud.Read(level), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials, deferBehaviourSignals: attach is not null && level.Entities.Any(e => SceneCSharpBehaviour.Read(e) is { GraphBridge: true }),masterAudioVolume:masterVolume,sceneId:level.SceneId,worldObjects:worldObjects);
+                SceneMovementKeys.Read(level), checkpoint, graphs.GetValueOrDefault(level.SceneId)?.Compiled, QuestJournalCatalog.Resolve(SceneHud.Read(level),journal), session, SceneTileMap.Read(level), SceneDepthSort.Read(level), SceneLighting2D.Ambient(level), ScenePrimitives3D.Read(level), SceneCamera3D.Read(level), project.Materials, deferBehaviourSignals: attach is not null && level.Entities.Any(e => SceneCSharpBehaviour.Read(e) is { GraphBridge: true }),masterAudioVolume:masterVolume,sceneId:level.SceneId,worldObjects:worldObjects);
             try { world.ConfigureGameInputLabels(level,graphs.GetValueOrDefault(level.SceneId)?.Document);attach?.Invoke(level, world); world.CompleteBehaviourAttachment(); world.RestoreWorldObjects(); return world; }
             catch { world.Dispose(); throw; }
         }

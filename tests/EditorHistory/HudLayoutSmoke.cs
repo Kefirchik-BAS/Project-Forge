@@ -95,6 +95,22 @@ internal static class HudLayoutSmoke
         HudLayout.Validate(sessionDoc);
         var sessionRoundTrip = System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(sessionDoc));
         if (sessionRoundTrip?.Texts.Single().Binding != sessionBinding) throw new Exception("HUD session binding serialization");
+        var stateText=bound with{Text="Quest: ",Binding=sessionBinding,StateLabels=[new(0,"Active"),new(1,"Done")],
+            UnknownStateLabel="Unknown",StateGateKey="Quest.Accepted",StateGateLabel="Not accepted",
+            QuestReference=new(Guid.NewGuid(),Guid.NewGuid(),sessionBinding.SessionKey!)};
+        var stateDoc=document with{Texts=[stateText]};HudLayout.Validate(stateDoc);
+        var stateRoundTrip=System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(stateDoc))!.Texts.Single();
+        if(stateRoundTrip.QuestReference!=stateText.QuestReference||!stateRoundTrip.StateLabels!.SequenceEqual(stateText.StateLabels!)||
+            HudLayout.DisplayText(stateRoundTrip,0,0)!="Quest: Not accepted"||HudLayout.DisplayText(stateRoundTrip,0,1)!="Quest: Active"||
+            HudLayout.DisplayText(stateRoundTrip,1,1)!="Quest: Done"||HudLayout.DisplayText(stateRoundTrip,9,1)!="Quest: Unknown"||
+            HudLayout.DisplayText(stateRoundTrip,1,2)!="Quest: Unknown"||legacyJson.Contains("state_labels")||legacyJson.Contains("quest_reference"))
+            throw new Exception("Mapped quest state did not preserve its reference or display exact values.");
+        foreach(var invalid in new[]{stateText with{StateLabels=[new(0,"One"),new(0,"Two")]},stateText with{StateGateLabel=null},
+            stateText with{QuestReference=stateText.QuestReference! with{StateKey="Different"}},stateText with{Binding=null}})
+        {
+            bool rejected=false;try{HudLayout.Validate(document with{Texts=[invalid]});}catch(InvalidDataException){rejected=true;}
+            if(!rejected)throw new Exception("HUD accepted ambiguous or invalid state mapping.");
+        }
         foreach (var source in new[] { HudValueSource.PlayerSpeedPercent, HudValueSource.PlayerMoving })
         {
             var motionDoc = document with { Texts = [bound with { Binding = new HudBinding { Source = source } }] };

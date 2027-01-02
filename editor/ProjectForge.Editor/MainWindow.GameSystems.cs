@@ -149,6 +149,10 @@ public partial class MainWindow
         }).ToArray();
         Add(GameSystemsWindow.SystemKind.QuestEdit,playerGroup,L("Готовые задания","Existing quests"),L("Выберите конкретное задание для настройки.","Select a specific quest to edit."),
             quests.Length>0?quests:One(L("Сначала создайте задание.","Create a quest first."),false));
+        bool journalExists=SceneHud.Elements(scene).Any(e=>e.Screen==QuestJournalAuthoring.Screen);
+        Add(GameSystemsWindow.SystemKind.QuestJournal,playerGroup,L("Журнал заданий","Quest journal"),L("Модальная панель реальных заданий и прогресса из любых сцен проекта.","Modal panel for actual quests and progress across project scenes."),
+            journalExists?[new GameSystemsWindow.Target(null,L("Журнал уже создан","Journal already created"),L("Настроить состав журнала без сброса прогресса.","Edit journal selection without resetting progress."),!report.Incomplete,ExistingWizard:true)]:
+            One(L("Выберите задания проекта и кнопку открытия.","Choose project quests and the open button."),!report.Incomplete));
         Add(GameSystemsWindow.SystemKind.Npc,world,L("Персонаж NPC","NPC character"),L("Создайте персонажа со спрайтом, патрулём, приближением и обходом статических препятствий.","Create a character with a sprite, patrol, approach and static obstacle routing."),
             One(CanCreatePrototypeGoal(scene)?Ready:MissingPlayer,CanCreatePrototypeGoal(scene)&&CanCreatePrototypeShape()));
         var contactTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
@@ -232,6 +236,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Gear when e is not null: await OpenPlayerGearAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Progression when e is not null: await OpenPlayerProgressionAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.QuestEdit when e is not null&&result.Target.QuestScreen is string questScreen: await OpenProjectQuestEditAsync(scene,e,questScreen);break;
+            case GameSystemsWindow.SystemKind.QuestJournal: await OpenQuestJournalAsync();break;
             case GameSystemsWindow.SystemKind.Quest when e is not null: await OpenProjectQuestAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Day: OnDayCycleClick(this,click);break;
             case GameSystemsWindow.SystemKind.Weather: OnWeatherClick(this,click);break;
