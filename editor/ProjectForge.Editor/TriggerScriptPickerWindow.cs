@@ -313,11 +313,6 @@ internal sealed class TriggerScriptPickerWindow : Window
                 Validate();
             };
         }
-        CraftResource("ScriptCraftFirst",craftFirst,craftFirstAmount,"TriggerCraftFirstItem");
-        CraftResource("ScriptCraftSecond",craftSecond,craftSecondAmount,"TriggerCraftSecondItem");
-        CraftResource("ScriptCraftOutput",craftOutput,craftOutputAmount,"TriggerCraftOutputItem");
-        foreach(var control in new Control[]{Label("ScriptCraftSuccessText"),craftSuccess,Label("GraphConsumableKey"),craftKey,
-            Label("GraphConsumableButton"),craftButton,craftPreview,Label("ScriptCraftHelp")})craftPanel.Children.Add(control);
         body.Children.Add(craftPanel);
         var storageDefaults=StorageTransferSettings.Default;
         var carryKey=CraftField("TriggerStorageCarry",storageDefaults.CarryKey,GraphSessionState.MaxKeyLength);
@@ -354,6 +349,12 @@ internal sealed class TriggerScriptPickerWindow : Window
         var cancel = new Button { Name = "TriggerScriptCancel", Content = EditorLocalization.Get("Cancel") };
         var apply = new Button { Name = "TriggerScriptApply", Content = EditorLocalization.Get("GraphEditor") };
         buttons.Children.Add(cancel); buttons.Children.Add(apply); Grid.SetRow(buttons, 1); grid.Children.Add(buttons);
+        // Connect catalogue selection only after every control captured by Validate has been initialized.
+        CraftResource("ScriptCraftFirst",craftFirst,craftFirstAmount,"TriggerCraftFirstItem");
+        CraftResource("ScriptCraftSecond",craftSecond,craftSecondAmount,"TriggerCraftSecondItem");
+        CraftResource("ScriptCraftOutput",craftOutput,craftOutputAmount,"TriggerCraftOutputItem");
+        foreach(var control in new Control[]{Label("ScriptCraftSuccessText"),craftSuccess,Label("GraphConsumableKey"),craftKey,
+            Label("GraphConsumableButton"),craftButton,craftPreview,Label("ScriptCraftHelp")})craftPanel.Children.Add(control);
         TriggerScriptSelection? Read()
         {
             int recipe = recipes.SelectedIndex;
