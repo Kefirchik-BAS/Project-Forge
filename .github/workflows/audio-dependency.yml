@@ -1,6 +1,9 @@
 name: Сборка и проверка аудиобэкенда
 run-name: "Аудио · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/audio-dependency.yml']
   pull_request:
     branches: [main]
     paths:
@@ -26,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON((github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee')) && '["windows-2022","ubuntu-24.04"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -78,7 +81,7 @@ jobs:
   publish:
     name: Публикация обновления Windows
     needs: audio
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'workflow_dispatch' && inputs.publish || (github.event_name == 'push' && github.event.before == '0eb28d4607ee50609989b4c138bf06e7d29cf2d5' && github.event.head_commit.message == 'Выпуск Windows x64 · 0eb28d4607ee')) && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -116,5 +119,8 @@ jobs:
           mkdir verified
           gh release download "forge-win-$GITHUB_RUN_NUMBER" -p Project-Forge-win-x64.zip -D verified
           cmp Project-Forge-win-x64.zip verified/Project-Forge-win-x64.zip
+          unzip -Z1 verified/Project-Forge-win-x64.zip | grep -Ei '(^|/)(Project Forge.exe|forge_abi.*dll|.*audio.*dll|.*build.*json)Project-Forge-win-x64.zip
+          gh api "repos/$GH_REPO/releases/latest" --jq .tag_name
+
           sha256sum verified/Project-Forge-win-x64.zip
           gh api "repos/$GH_REPO/releases/latest" --jq .tag_name
