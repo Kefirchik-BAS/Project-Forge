@@ -351,7 +351,24 @@ public partial class MainWindow
         OnFirstLevelChecklistClick(this,new RoutedEventArgs());
         await Until(()=>FirstLevelChecklistButton.ContextMenu?.IsOpen==true,"Game creation actions did not open.");
         var menu=FirstLevelChecklistButton.ContextMenu!;
-        menu.Items.OfType<MenuItem>().Single(i=>i.Name=="FirstLevelRunStartup").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(!menu.Items.OfType<MenuItem>().Single(i=>i.Name=="FirstLevelRunStartup").IsEnabled)
+            throw new Exception("Existing first-level startup command unavailable.");
+        menu.Close();await Until(()=>!menu.IsOpen,"First-level menu did not close.");
+        // The same existing launch operation is available from the first-game workflow, without finding another menu.
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Play workflow did not open.");
+        var launchDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var launchSystems=Find<ListBox>(launchDashboard,"GameSystemsRows");
+        launchSystems.SelectedItem=launchSystems.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow{Kind:GameSystemsWindow.SystemKind.Run});
+        var launchPicker=Find<ComboBox>(launchDashboard,"GameSystemsTarget");
+        await Until(()=>launchPicker.IsVisible&&launchPicker.ItemCount==2,"Current and startup play choices were not visible.");
+        var launchChoices=launchPicker.Items.OfType<GameSystemsWindow.Target>().ToArray();
+        if(!launchChoices.Single(t=>!t.RunFromStartup).Label.Contains(draft.Name,StringComparison.Ordinal)||
+            !launchChoices.Single(t=>t.RunFromStartup).Label.Contains(reloaded.Name,StringComparison.Ordinal))
+            throw new Exception("Play workflow did not name the exact current and startup levels.");
+        launchPicker.SelectedItem=launchChoices.Single(t=>t.RunFromStartup);
+        launchDashboard.UpdateLayout();await Task.Delay(80);CaptureTestWindow(launchDashboard,"game-systems-launch-startup");
+        Click(Find<Button>(launchDashboard,"GameSystemsOpen"));
         try
         {
             await Until(()=>_runtimeService is not null&&_runtimePreview is not null&&_runtimeScene?.SceneId==reloaded.SceneId,
