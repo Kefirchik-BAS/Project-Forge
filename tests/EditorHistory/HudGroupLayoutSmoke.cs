@@ -142,11 +142,21 @@ public partial class MainWindow
                 throw new Exception("Invalid HUD form was silently lost during selection.");
             width.Text=b.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
             list.SelectedIndex=0;
-            var initial=Find<CheckBox>(editor,"HudInitialPreview");initial.IsChecked=true;
+            var visibility=Find<TextBlock>(editor,"HudStudioVisibility");
+            var initial=Find<CheckBox>(editor,"HudInitialPreview");
+            var inspector=visibility.GetVisualAncestors().OfType<ScrollViewer>().First();
+            bool InViewport(Control control)=>control.TranslatePoint(new Point(0,0),inspector) is Point top&&
+                control.TranslatePoint(new Point(control.Bounds.Width,control.Bounds.Height),inspector) is Point bottom&&
+                top.Y>=-1&&bottom.Y<=inspector.Bounds.Height+1;
+            await Until(()=>visibility.Text?.Contains("Market.Open")==true&&InViewport(visibility)&&InViewport(initial),
+                "Selected HUD condition or initial preview is hidden below the inspector fold.");
+            initial.IsChecked=true;
             await Until(()=>preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,a.Id)&&x.IsVisible)&&
                 preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,b.Id)&&!x.IsVisible),"HUD launch preview ignored actual condition defaults.");
             initial.IsChecked=false;
-            editor.UpdateLayout();
+            await Until(()=>preview.Children.OfType<Control>().Count(x=>x.IsVisible)==2,
+                "Leaving launch preview did not restore all editable elements.");
+            editor.UpdateLayout();await Task.Delay(100);
             CaptureTestWindow(editor,"studio-graph-hud-screen-conditions");
             // Exercise a single real gesture in the selected screen in this targeted profile.
             var beforeDrag=layer.Document!();
