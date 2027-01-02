@@ -244,16 +244,16 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
         Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес, количество, вместимость, однократный подбор или награда за поражение.","Weighted chance, quantity, capacity, pickup or defeat reward."),ObjectRows(false,true));
-        StorageTransferEditShape[] storageShapes=[];
-        if(source is not null)
-        {
-            try{storageShapes=QuestJournalAuthoring.MakeDraft(scene,catalog,source).StorageTransferEdits(scene);}
-            catch(Exception error)when(error is InvalidOperationException or InvalidDataException or ArgumentException or GraphDiagnosticException){/* Unknown graph stays editable through the regular graph editor. */}
-        }
+        var worldEdits=GuidedWorldEditCatalog.Read(scene,catalog,source);
+        GuidedWorldEditRoute? WorldRoute(string preset,Guid id)=>GuidedWorldEditCatalog.Kind(preset) is {} kind?
+            worldEdits.SingleOrDefault(r=>r.Kind==kind&&r.Owner==id):null;
+        GameSystemsWindow.Target WorldTarget(ForgeSceneEntity e,GuidedWorldEditRoute route)=>new(e.Id,Label(e),
+            L("Редактировать существующую настройку и проверить действие. UUID и связи сохраняются.",
+                "Edit the existing settings and rehearse the action. IDs and links are preserved."),
+            true,ExistingWizard:true,WorldEdit:route);
         var storagePreset=MechanicPreset.All.Single(p=>p.Id=="StorageTransfer");
-        var storageTargets=targets.Where(e=>storageShapes.Any(s=>s.Trigger==e.Id)||ZoneAvailable(e)&&storagePreset.Unavailable(scene,e,false,false) is null).Select(e=>{
-            var shape=storageShapes.SingleOrDefault(s=>s.Trigger==e.Id);
-            if(shape is not null)return Make(e.Id,Label(e),L("Открыть связанный граф для настройки хранилища.","Open the linked graph to edit storage."),true,shape.Entry);
+        var storageTargets=targets.Where(e=>WorldRoute("StorageTransfer",e.Id) is not null||ZoneAvailable(e)&&storagePreset.Unavailable(scene,e,false,false) is null).Select(e=>{
+            if(WorldRoute("StorageTransfer",e.Id) is {} route)return WorldTarget(e,route);
             return Make(e.Id,Label(e),L("Внести или забрать предмет у зоны с сохранением общего количества.","Deposit or withdraw items at this zone, using saved shared stock."),hasPlayer);
         }).ToArray();
         Add(GameSystemsWindow.SystemKind.Storage,world,L("Хранилище","Storage"),L("Предмет из библиотеки, отдельный запас, вместимость и ввод.","Catalogue item, separate stock, capacity and input."),
@@ -283,6 +283,7 @@ public partial class MainWindow
         {
             var preset=MechanicPreset.All.Single(p=>p.Id==presetId);int requiredLevels=kind==GameSystemsWindow.SystemKind.ChoicePortal?2:kind==GameSystemsWindow.SystemKind.LockedPortal?1:0;
             var choices=targets.Select(e=>{
+                if(WorldRoute(presetId,e.Id) is {} existing)return WorldTarget(e,existing);
                 GameSystemsWindow.SystemKind? prerequisite=null;
                 string? reason=null;
                 if(!hasPlayer){reason=MissingPlayer;prerequisite=GameSystemsWindow.SystemKind.Player;}
@@ -337,6 +338,10 @@ public partial class MainWindow
                 RefreshHierarchy(location);FocusSelection();
             }
             return;
+        }
+        if(result.Target.WorldEdit is {} route&&source is not null)
+        {
+            await ShowSceneGraphAsync(initialNode:route.Entry,expectedDigest:source.Digest,initialWorldEdit:route);return;
         }
         if(result.Target.Node is Guid node&&source is not null)
         {

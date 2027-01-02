@@ -2549,6 +2549,11 @@ public partial class MainWindow
         var otherPortal=portal with{Id=Guid.NewGuid(),Name="Другой портал"};var extended=camp with{Entities=[..camp.Entities,otherPortal]};
         var two=Draft(extended,source.Document);two.AttachChoicePortal(otherPortal,new("Other.Choice",garden.SceneId,tower.SceneId,"Другой выбор"));
         var both=two.ChoicePortalEdits(extended);
+        var routes=GuidedWorldEditCatalog.Read(two,extended).Where(r=>r.Kind==GuidedWorldEditKind.ChoicePortal).ToArray();
+        if(routes.Length!=2||routes.Single(r=>r.Owner==portal.Id).Entry!=both.Single(r=>r.Trigger==portal.Id).Entry||
+            routes.Single(r=>r.Owner==otherPortal.Id).Entry!=both.Single(r=>r.Trigger==otherPortal.Id).Entry||
+            GuidedWorldEditCatalog.Read(altered,camp).Any(r=>r.Kind==GuidedWorldEditKind.ChoicePortal&&r.Owner==portal.Id))
+            throw new Exception("Guided world route accepted an ambiguous or hand-edited portal.");
         if(both.Length!=2||both.Single(s=>s.Trigger==portal.Id).Nodes.Overlaps(both.Single(s=>s.Trigger==otherPortal.Id).Nodes)||
             !two.ApplyChoicePortalEdit(extended,both.Single(s=>s.Trigger==portal.Id),edited)||
             two.ChoicePortalEdits(extended).Single(s=>s.Trigger==otherPortal.Id).Initial.ChoiceKey!="Other.Choice")
@@ -2593,16 +2598,27 @@ public partial class MainWindow
         byte[] sceneBytes=File.ReadAllBytes(camp.SceneFilePath),graphBefore=source.Bytes.ToArray(),destinationBytes=File.ReadAllBytes(alternate.SceneFilePath);
         DateTime destinationTime=File.GetLastWriteTimeUtc(alternate.SceneFilePath);
         await ShowProjectAsync(project);
-        var opening=ShowSceneGraphAsync();GraphEditorWindow? graph=null;
+        GraphEditorWindow? graph=null;
         static T Find<T>(Window window,string name)where T:Control=>window.GetVisualDescendants().OfType<T>().Single(c=>c.Name==name);
         static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        RefreshHierarchy(portal.Id);
+        var opening=OpenGameSystemsAsync(portal.Id);
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Choice portal dashboard missing");
+        var dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var rows=Find<ListBox>(dashboard,"GameSystemsRows");
+        rows.SelectedItem=rows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.ChoicePortal});
+        if(Find<ComboBox>(dashboard,"GameSystemsTarget").SelectedItem is not GameSystemsWindow.Target {Available:true,ExistingWizard:true,WorldEdit:var route}||
+            route!=new GuidedWorldEditRoute(GuidedWorldEditKind.ChoicePortal,portal.Id,shape.Entry))
+            throw new Exception("Choice portal dashboard lost exact recognized route");
+        Click(Find<Button>(dashboard,"GameSystemsOpen"));
         Button Action(Window window,string resource)=>window.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==L(resource));
         async Task<SceneGraphSource> SavedSource()=>await ProjectService.ReadSceneGraphSourceAsync(project,camp)??throw new Exception("Choice portal edit source disappeared");
         try
         {
             await Until(()=>(graph=OwnedWindows.OfType<GraphEditorWindow>().SingleOrDefault(w=>w.IsVisible)) is not null,"Choice portal edit graph editor missing");
             var window=graph??throw new Exception("Choice portal edit graph null");var launch=Find<Button>(window,"GraphChoicePortalEditButton");
-            if(!launch.IsEffectivelyVisible)throw new Exception("Choice portal edit toolbar action missing");Click(Action(window,"GraphMoreTools"));
+            if(!launch.IsEffectivelyVisible)throw new Exception("Choice portal edit toolbar action missing");
+            await Until(()=>window.OwnedWindows.OfType<ChoicePortalEditWindow>().Any(w=>w.IsVisible),"Dashboard did not directly open existing choice portal form");
             async Task<ChoicePortalEditWindow> Open()
             {
                 Click(launch);await Until(()=>window.OwnedWindows.OfType<ChoicePortalEditWindow>().Any(w=>w.IsVisible),"Choice portal edit modal missing");
@@ -2613,7 +2629,7 @@ public partial class MainWindow
                 var pick=Find<ComboBox>(dialog,"ChoicePortalEditSecond");pick.SelectedItem=pick.Items.OfType<PortalRepairWindow.Destination>().Single(d=>d.Id==alternate.SceneId);
                 Find<TextBox>(dialog,"ChoicePortalEditBlocked").Text=blocked;
             }
-            var modal=await Open();
+            var modal=window.OwnedWindows.OfType<ChoicePortalEditWindow>().Single(w=>w.IsVisible);
             try
             {
                 var apply=Find<Button>(modal,"ChoicePortalEditApply");var pick=Find<ComboBox>(modal,"ChoicePortalEditSecond");
@@ -2625,6 +2641,7 @@ public partial class MainWindow
                 Set(modal);await Until(()=>apply.IsEnabled,"Choice portal valid draft not restored");Click(Find<Button>(modal,"ChoicePortalEditCancel"));await Until(()=>!modal.IsVisible,"Choice portal edit cancel not closed");
             }finally{if(modal.IsVisible)modal.Close();}
             var afterCancel=await SavedSource();if(Action(window,"GraphUndo").IsEnabled||!graphBefore.SequenceEqual(afterCancel.Bytes))throw new Exception("Choice portal cancel changed graph");
+            Click(Action(window,"GraphMoreTools"));
             // A valid scene file can be edited while the modal is open. Do not silently accept the stale destination snapshot.
             modal=await Open();
             try
