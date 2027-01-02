@@ -208,11 +208,13 @@ internal sealed partial class GraphEditorWindow
             }
             catch(Exception e){status.Text=e.Message;}
             rows.AddRange(_draft.LocalFunctions().Select(f=>new GraphEventCatalog.Entry(f.Name,T("EventLocal"),Local:f)));
+            rows.Add(new(T("GraphUserEventNew"),T("GraphUserEventSection"),NewSignal:true));
+            rows.AddRange(_draft.UserEvents().Select(e=>new GraphEventCatalog.Entry(e.Name,T("GraphUserEventSection"),Signal:e.EntryNodeId)));
             rows.Add(new(T("EventReward"),T("GraphRecipes"),Recipe:"add"));
             rows.Add(new(T("EventSpend"),T("GraphRecipes"),Recipe:"subtract"));
             rows.Add(new(T("EventSet"),T("GraphRecipes"),Recipe:"set"));
             var find=new TextBox{Name="EventSearch",PlaceholderText=T("GraphFindHint")};
-            var sections=new ComboBox{ItemsSource=new[]{T("EventAll"),T("EventSaved"),T("EventLocal"),T("GraphRecipes")},SelectedIndex=0,MinWidth=150};
+            var sections=new ComboBox{ItemsSource=new[]{T("EventAll"),T("EventSaved"),T("EventLocal"),T("GraphRecipes"),T("GraphUserEventSection")},SelectedIndex=0,MinWidth=150};
             var sort=new ComboBox{ItemsSource=new[]{T("EventSort"),"A → Z","Z → A"},SelectedIndex=0,MinWidth=125};
             var list=new ListBox{Name="EventCatalogList"};
             var details=new StackPanel{Spacing=8};
@@ -228,6 +230,16 @@ internal sealed partial class GraphEditorWindow
                 details.Children.Clear();
                 if(list.SelectedItem is not GraphEventCatalog.Entry row)return;
                 details.Children.Add(Label(row.Name,true));
+                if(row.NewSignal||row.Signal.HasValue)
+                {
+                    details.Children.Add(Label(T("GraphUserEventHelp")));
+                    if(row.Signal is Guid receiver)
+                    {
+                        details.Children.Add(Label(EditorLocalization.Format("GraphUserEventReferences",_draft.UserEventReferences(receiver))));
+                        details.Children.Add(MakeButton("GraphUserEventGoReceiver",()=>{dialog.Close(null);FocusNode(receiver);ShowGraphSidebar(GraphSidebarSection.Properties);}));
+                    }
+                    var signal=MakeButton(row.NewSignal?"GraphUserEventNew":"GraphUserEventMakeEmitter",()=>dialog.Close(row));signal.Name="GraphUserEventShelfApply";details.Children.Add(signal);return;
+                }
                 if(row.Recipe is {} recipe)
                 {
                     var key=new TextBox{Text=recipe=="set"?"Quest.Stage":"Inventory.Count",MaxLength=48};
@@ -285,7 +297,8 @@ internal sealed partial class GraphEditorWindow
             find.TextChanged+=(_,_)=>Filter();sections.SelectionChanged+=(_,_)=>Filter();sort.SelectionChanged+=(_,_)=>Filter();
             list.SelectionChanged+=(_,_)=>Detail();Filter();
             if(await dialog.ShowDialog<GraphEventCatalog.Entry?>(this) is not {} picked||!ReferenceEquals(source,_draft.Document))return;
-            if(picked.Local is {} local)TryEdit(()=>InsertEventCall(local.Id));
+            if(picked.NewSignal||picked.Signal.HasValue)TryEdit(()=>InsertLocalSignal(picked.Signal));
+            else if(picked.Local is {} local)TryEdit(()=>InsertEventCall(local.Id));
             else if(picked.Package is {} package)InsertCatalogPackage(package,true);
         }
         catch(Exception e){_status.Text=e.Message;}

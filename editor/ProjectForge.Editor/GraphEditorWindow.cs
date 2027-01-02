@@ -983,6 +983,7 @@ internal sealed partial class GraphEditorWindow : Window
     internal static string NodeLabel(string type) => T(type switch
     {
         GraphNodeTypes.Start => "GraphStart", GraphNodeTypes.MovementStart => "GraphMovementStart", GraphNodeTypes.MovementStop => "GraphMovementStop", GraphNodeTypes.AnimationCompleted => "GraphAnimationCompleted", GraphNodeTypes.AnimationMarker => "GraphAnimationMarker", GraphNodeTypes.BehaviourIntEvent => "GraphBehaviourIntEvent", GraphNodeTypes.TriggerEnter => "GraphTrigger", GraphNodeTypes.TriggerExit => "GraphTriggerExit", GraphNodeTypes.ContactEnter => "GraphContactEnter", GraphNodeTypes.ContactExit => "GraphContactExit", GraphNodeTypes.ContactEnter3D => "GraphContactEnter3D", GraphNodeTypes.ContactExit3D => "GraphContactExit3D", GraphNodeTypes.SensorEnter3D => "GraphSensorEnter3D", GraphNodeTypes.SensorExit3D => "GraphSensorExit3D", GraphNodeTypes.SensorEnter => "GraphSensorEnter", GraphNodeTypes.SensorExit => "GraphSensorExit", GraphNodeTypes.Timer => "GraphTimer", GraphNodeTypes.SessionIntChanged => "GraphSessionIntChanged", GraphNodeTypes.KeyDown => "GraphKeyDown", GraphNodeTypes.KeyUp => "GraphKeyUp", GraphNodeTypes.UiClick => "GraphUiClick",
+        GraphNodeTypes.UserEvent => "GraphUserEvent", GraphNodeTypes.EmitUserEvent => "GraphEmitUserEvent",
         GraphNodeTypes.FunctionEntry => "GraphFunctionEntry", GraphNodeTypes.CallFunction => "GraphCallFunction", GraphNodeTypes.ReturnFunction => "GraphReturnFunction",
         GraphNodeTypes.Message => "GraphMessage", GraphNodeTypes.MessageInt => "GraphMessageInt",
         GraphNodeTypes.ClearMessage => "GraphClearMessage", GraphNodeTypes.SetInt => "GraphSet", GraphNodeTypes.RandomInt => "GraphRandomInt",
@@ -1477,6 +1478,8 @@ internal sealed partial class GraphEditorWindow : Window
             if(_draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id")) is { } definition)
                 Item("GraphFunctionGoDefinition",()=>FocusNode(definition.EntryNodeId));
         }
+        if(node.NodeTypeId==GraphNodeTypes.UserEvent) Item("GraphUserEventMakeEmitter",()=>TryEdit(()=>InsertLocalSignal(node.Id)));
+        if(node.NodeTypeId==GraphNodeTypes.EmitUserEvent&&SceneGraphDraft.ReadId(node,"event_id") is Guid receiver&&_draft.Find(receiver) is not null)Item("GraphUserEventGoReceiver",()=>FocusNode(receiver));
         if (node.NodeTypeId is GraphNodeTypes.SendBehaviourInt or GraphNodeTypes.BehaviourIntEvent &&
             SceneGraphDraft.ReadId(node,"entity_id") is Guid endpoint)
         {
@@ -1832,6 +1835,8 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Resolve the exact authored node label; optional animation facts are scoped to one finder pass.</summary>
     private string Summary(GraphNode node,Dictionary<ForgeSceneEntity,SceneAnimationLibrary?>? animationReads)
     {
+        if(node.NodeTypeId==GraphNodeTypes.UserEvent)return _draft.UserEvents().FirstOrDefault(e=>e.EntryNodeId==node.Id)?.Name??T("GraphMissing");
+        if(node.NodeTypeId==GraphNodeTypes.EmitUserEvent)return _draft.UserEvents().FirstOrDefault(e=>e.EntryNodeId==SceneGraphDraft.ReadId(node,"event_id"))?.Name??("⚠ "+T("GraphMissing"));
         if(node.NodeTypeId==GraphNodeTypes.FunctionEntry) return _draft.LocalFunctions().FirstOrDefault(f=>f.EntryNodeId==node.Id)?.Name??T("GraphMissing");
         if(node.NodeTypeId==GraphNodeTypes.CallFunction) return _draft.LocalFunctions().FirstOrDefault(f=>f.Id==SceneGraphDraft.ReadId(node,"function_id"))?.Name??T("GraphMissing");
         if (node.NodeTypeId == GraphNodeTypes.Message) return SceneGraphDraft.ReadValue(node, "text");
@@ -2221,6 +2226,7 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Render the selected node's actual editable parameters and apply action before supporting tools.</summary>
     private void BuildNodeProperties(GraphNode node,Guid id)
     {
+        if(node.NodeTypeId is GraphNodeTypes.UserEvent or GraphNodeTypes.EmitUserEvent){BuildUserEventInspector(node);return;}
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
         { BuildFunctionInspector(node); return; }
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null, sessionOperationChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;

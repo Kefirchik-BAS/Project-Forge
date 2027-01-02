@@ -240,9 +240,103 @@ internal static class VisualLogicSmoke
         Console.WriteLine("Graph capacity: 1024 authored nodes, "+bytes.Length+" bytes, 256 dispatch steps; rollback and deep cycle PASS.");
     }
 
+    /// <summary>Named sends are real FIFO occurrences, sharing one dispatch transaction with local functions and receivers.</summary>
+    internal static void VerifyNamedUserEvents()
+    {
+        Guid counter=Guid.NewGuid(),function=Guid.NewGuid();
+        const string key="Signal.Tally";
+        GraphNode Node(string type,params(string Key,object Value)[] props)=>new()
+        {Id=Guid.NewGuid(),NodeTypeId=type,NodeVersion=1,Position=new(){X=0,Y=0},
+            Properties=props.ToDictionary(p=>p.Key,p=>JsonSerializer.SerializeToElement(p.Value)),Ports=GraphNodeTypes.Ports(type)};
+        GraphEvent Entry(GraphNode node,string name)=>new(){Id=Guid.NewGuid(),EventTypeId=node.NodeTypeId,EntryNodeId=node.Id,Name=name,PayloadParameters=[]};
+        GraphConnection Link(GraphNode from,GraphNode to)=>new(){Id=Guid.NewGuid(),FromNodeId=from.Id,FromPortId="out",ToNodeId=to.Id,ToPortId="in"};
+        GraphConnection[] Chain(params GraphNode[] nodes)=>nodes.Zip(nodes.Skip(1),Link).ToArray();
+        GraphNode Emit(GraphNode receiver)=>Node(GraphNodeTypes.EmitUserEvent,("event_id",receiver.Id));
+        GraphNode Local(string type,int value)=>Node(type,("variable_id",counter),("value",value));
+        GraphNode Shared(string operation,int value)=>Node(GraphNodeTypes.CommandSessionInt,("key",key),("operation",operation),("value",value));
+        var start=Node(GraphNodeTypes.Start);var receiver=Node(GraphNodeTypes.UserEvent);var nested=Node(GraphNodeTypes.UserEvent);
+        var set=Local(GraphNodeTypes.SetInt,5);var init=Shared("set",0);var first=Emit(receiver);
+        var call=Node(GraphNodeTypes.CallFunction,("function_id",function));var after=Local(GraphNodeTypes.SetInt,10);
+        var done=Node(GraphNodeTypes.End);var fEntry=Node(GraphNodeTypes.FunctionEntry);var fEmit=Emit(receiver);var fReturn=Node(GraphNodeTypes.ReturnFunction);
+        var add=Local(GraphNodeTypes.AddInt,1);var increment=Shared("add",1);var emitNested=Emit(nested);
+        var heal=Node(GraphNodeTypes.ChangeHealth,("value",5));var addNested=Local(GraphNodeTypes.AddInt,10);
+        var incrementNested=Shared("add",10);var speed=Node(GraphNodeTypes.PlayerSpeed,("percent",80));
+        var document=new GraphDocument{Format="forge-graph",SchemaVersion=1,GraphId=Guid.NewGuid(),Name="Named signals",
+            Variables=[new(){Id=counter,Name="Counter",DataType="Int32",DefaultValue=JsonSerializer.SerializeToElement(2)}],
+            Functions=[new GraphFunction(function,"Send again",fEntry.Id).Write()],ExposedParameters=[],
+            Events=[Entry(start,"Start"),Entry(receiver,"Награда"),Entry(nested,"Интерфейс")],
+            Nodes=[start,set,init,first,call,after,done,fEntry,fEmit,fReturn,receiver,add,increment,emitNested,heal,nested,addNested,incrementNested,speed],
+            Connections=[..Chain(start,set,init,first,call,after,done),..Chain(fEntry,fEmit,fReturn),
+                ..Chain(receiver,add,increment,emitNested,heal,done),..Chain(nested,addNested,incrementNested,speed,done)]};
+        static void Reject(Action operation,string code)
+        {
+            try{operation();}
+            catch(GraphDiagnosticException error) when(error.Code==code){return;}
+            throw new Exception("Expected named event diagnostic: "+code);
+        }
+        GraphDocument Mutate(GraphNode source,GraphNode replacement)=>document with
+        {Nodes=document.Nodes.Select(n=>n.Id==source.Id?replacement with{Id=source.Id}:n).ToArray()};
+        var state=GraphSessionState.FromValues([new(key,91)]);
+        var instance=GraphCompiler.Compile(document).Instantiate(session:state);
+        var result=instance.Start();
+        if(instance.ReadInt(counter)!=32||state.Read(key)!=22||
+            !result.Trace.Where(id=>id==receiver.Id||id==nested.Id).SequenceEqual(new[]{receiver.Id,receiver.Id,nested.Id,nested.Id})||
+            Array.IndexOf(result.Trace,receiver.Id)<Array.IndexOf(result.Trace,after.Id)||
+            !result.Commands.Select(c=>c.Kind).SequenceEqual(new[]{GraphGameCommandKind.ChangeHealth,GraphGameCommandKind.ChangeHealth,
+                GraphGameCommandKind.PlayerSpeed,GraphGameCommandKind.PlayerSpeed})||instance.Start().Trace.Length!=0)
+            throw new Exception("Named event sends collapsed, did not run FIFO after source, or outlived their dispatch.");
+        var renamed=GraphJson.Parse(GraphJson.Serialize(document with{Events=document.Events.Select(e=>e.EntryNodeId==receiver.Id?
+            e with{Name="Выдать награду"}:e).ToArray()}));
+        var renamedInstance=GraphCompiler.Compile(renamed).Instantiate();
+        if(renamedInstance.Start().Trace.Count(id=>id==receiver.Id)!=2||renamedInstance.ReadInt(counter)!=32)
+            throw new Exception("Renaming a named receiver broke its exact UUID links.");
+        Reject(()=>GraphCompiler.Compile(Mutate(first,Node(GraphNodeTypes.EmitUserEvent,("event_id",Guid.NewGuid())))),"GRAPH_USER_EVENT_TARGET");
+        Reject(()=>GraphCompiler.Compile(document with{Events=document.Events.Where(e=>e.EntryNodeId!=receiver.Id).ToArray()}),"GRAPH_USER_EVENT_TARGET");
+        Reject(()=>GraphCompiler.Compile(document with{Events=document.Events.Select(e=>e.EntryNodeId==nested.Id?e with{Name="наградА"}:e).ToArray()}),"GRAPH_USER_EVENT_NAME");
+        Reject(()=>GraphCompiler.Compile(document with{Events=document.Events.Select(e=>e.EntryNodeId==nested.Id?e with{Name=" Invalid "}:e).ToArray()}),"GRAPH_USER_EVENT_NAME");
+        var owner=JsonSerializer.SerializeToElement(new Dictionary<string,object>{{GraphEventOwnership.MetadataKey,
+            new Dictionary<string,Guid>{{receiver.Id.ToString("D"),Guid.NewGuid()}}}});
+        Reject(()=>GraphCompiler.Compile(document with{Metadata=owner}),"GRAPH_EVENT_OWNER");
+        // Named receiver → function → same named receiver and reactive session watches are both execution cycles.
+        Reject(()=>GraphCompiler.Compile(Mutate(speed,Node(GraphNodeTypes.CallFunction,("function_id",function)))),"GRAPH_CYCLE");
+        var watch=Node(GraphNodeTypes.SessionIntChanged,("key",key),("change_direction",0)) with{Id=start.Id};
+        var watchDocument=document with{Nodes=document.Nodes.Select(n=>n.Id==start.Id?watch:n.Id==init.Id?
+            Node(GraphNodeTypes.Message,("text","Observe only")) with{Id=init.Id}:n).ToArray(),
+            Events=document.Events.Select(e=>e.EntryNodeId==start.Id?Entry(watch,"Observe counter"):e).ToArray()};
+        Reject(()=>GraphCompiler.Compile(watchDocument),"GRAPH_SESSION_WATCH_CYCLE");
+        Reject(()=>GraphCompiler.Compile(Mutate(speed,Node(GraphNodeTypes.Win))),"GRAPH_USER_EVENT_TERMINAL");
+        // Overflow inside the final receiver discards earlier caller/receiver state and all staged output.
+        var faultyState=GraphSessionState.FromValues([new(key,91)]);
+        var faulty=GraphCompiler.Compile(Mutate(addNested,Local(GraphNodeTypes.AddInt,int.MaxValue))).Instantiate(session:faultyState);
+        Reject(()=>faulty.Start(),"GRAPH_OVERFLOW");
+        if(faulty.ReadInt(counter)!=2||faultyState.Read(key)!=91)throw new Exception("Named receiver fault leaked a partial event.");
+        var limitedState=GraphSessionState.FromValues([new(key,91)]);
+        var limited=GraphCompiler.Compile(document).Instantiate(maxSteps:16,session:limitedState);
+        Reject(()=>limited.Start(),"GRAPH_BUDGET");
+        if(limited.ReadInt(counter)!=2||limitedState.Read(key)!=91)throw new Exception("Named receiver budget leaked a partial event.");
+        // More than 64 sends fail even before actual receiver delivery; count is total, not just queue depth.
+        var many=Enumerable.Range(0,GraphNodeTypes.MaxUserEventEmissions+1).Select(_=>Emit(receiver)).ToArray();
+        var tooMany=document with{Nodes=[start,..many,receiver,done],Functions=[],Events=[Entry(start,"Start"),Entry(receiver,"One")],
+            Connections=[..Chain([start,..many,done]),Link(receiver,done)]};
+        Reject(()=>GraphCompiler.Compile(tooMany).Instantiate().Start(),"GRAPH_USER_EVENT_QUEUE");
+        // Distinct listeners of one key run in one transaction. Their combination must not silently drop signals.
+        var keySource=Node(GraphNodeTypes.KeyDown,("key","K")) with{Id=start.Id};
+        var otherListener=Node(GraphNodeTypes.KeyDown,("key","K"));var terminal=Node(GraphNodeTypes.Win);
+        var owners=JsonSerializer.SerializeToElement(new Dictionary<string,object>{{GraphEventOwnership.MetadataKey,
+            new Dictionary<string,Guid>{{keySource.Id.ToString("D"),Guid.NewGuid()},{otherListener.Id.ToString("D"),Guid.NewGuid()}}}});
+        var combined=document with{Nodes=[..document.Nodes.Select(n=>n.Id==start.Id?keySource:n),otherListener,terminal],
+            Events=[..document.Events.Select(e=>e.EntryNodeId==start.Id?Entry(keySource,"Send"):e),Entry(otherListener,"End game")],
+            Connections=[..document.Connections,Link(otherListener,terminal),Link(terminal,done)],Metadata=owners};
+        var combinedState=GraphSessionState.FromValues([new(key,91)]);
+        var combinedInstance=GraphCompiler.Compile(combined).Instantiate(session:combinedState);
+        Reject(()=>combinedInstance.KeyChanged("K",true,256),"GRAPH_USER_EVENT_TERMINAL");
+        if(combinedInstance.ReadInt(counter)!=2||combinedState.Read(key)!=91)throw new Exception("Combined listener terminal leaked named event state.");
+    }
+
     internal static void Run()
     {
         VerifySeparatedGraphCapacity();
+        VerifyNamedUserEvents();
         Guid variable = Guid.NewGuid(), trigger = Guid.NewGuid();
         GraphNode Node(string type, params (string Key, object Value)[] props) => new()
         {

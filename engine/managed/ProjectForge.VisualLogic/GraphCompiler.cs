@@ -17,6 +17,28 @@ public sealed class GraphDiagnosticException(string code, Guid graphId, Guid? no
 public static class GraphNodeTypes
 {
     public const string Start = "forge.event.start";
+    /// <summary>A named, scene-local receiver; its identity is the entry node UUID and its title is GraphEvent.Name.</summary>
+    public const string UserEvent = "forge.event.user";
+    /// <summary>Queue one exact receiver in the current bounded dispatch; no persisted queue or payload.</summary>
+    public const string EmitUserEvent = "forge.flow.emit_user_event";
+    public const int MaxUserEventNameLength = 64;
+    public const int MaxUserEventEmissions = 64;
+    /// <summary>Names are trimmed, printable, and bounded; uniqueness is checked per graph with OrdinalIgnoreCase.</summary>
+    public static bool ValidUserEventName(string? name)
+    {
+        if(name is null||name.Length is <1 or >MaxUserEventNameLength||string.IsNullOrWhiteSpace(name)||name.Trim()!=name)return false;
+        for(int i=0;i<name.Length;i++)
+        {
+            if(char.GetUnicodeCategory(name,i) is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
+                or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator)return false;
+            if(char.IsSurrogate(name[i]))
+            {
+                if(!char.IsSurrogatePair(name,i))return false;
+                i++;
+            }
+        }
+        return true;
+    }
     public const string TriggerEnter = "forge.event.trigger_enter";
     public const string TriggerExit = "forge.event.trigger_exit";
     public const string ContactEnter = "forge.event.contact_enter";
@@ -394,8 +416,8 @@ public static class GraphNodeTypes
         static GraphPort Output(string id) => new() { Id = id, Direction = "output", DataType = "Flow", Cardinality = "single" };
         return type switch
         {
-            Start or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or SessionIntChanged or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or BehaviourIntEvent or FunctionEntry => [Output("out")],
-            CallFunction or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or RandomInt or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or SetHudText or SetHudButtonText or SetHudButtonEnabled or StoreSessionInt or LoadSessionInt or CommandSessionInt or SendBehaviourInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
+            Start or UserEvent or TriggerEnter or TriggerExit or ContactEnter or ContactExit or ContactEnter3D or ContactExit3D or SensorEnter3D or SensorExit3D or SensorEnter or SensorExit or Timer or SessionIntChanged or KeyDown or KeyUp or UiClick or MovementStart or MovementStop or AnimationCompleted or AnimationMarker or BehaviourIntEvent or FunctionEntry => [Output("out")],
+            CallFunction or EmitUserEvent or ReadTileRouteLength2D or Message or MessageInt or ClearMessage or RandomInt or SetInt or AddInt or SubtractInt or MultiplyInt or DivideInt or ModuloInt or ChangeHealth or PlayerSpeed or ApplyImpulse2D or SetVelocity2D or SetAngularVelocity2D or ApplyAngularImpulse2D or BreakJoint2D or CreateJoint2D or Win or Lose or ChangeScene or SetVisible or SetOpacity or SetMirror or SetTint or SetColor3D or SetVisible3D or SetVelocity3D or SetAngularVelocity3D or ApplyImpulse3D or ApplyAngularImpulse3D or ParticleBurst or SetLightIntensity or SetLightCone or SetLightRadius or SetLightColor or SetLightTint or SetAmbientLight or SetPosition2D or SetRotation2D or Translate2D or Rotate2D or SetScale2D or ReadTransform2D or ReadPosition3D or ReadPose3D or SetPosition3D or Translate3D or SetScale3D or SetRotation3D or Rotate3D or ReadLinearSpeed3D or ReadAngularSpeed3D or ReadSphereCount3D or ControlAnimation or SelectAnimation or ReadAnimationState or SetHudVisible or SetHudText or SetHudButtonText or SetHudButtonEnabled or StoreSessionInt or LoadSessionInt or CommandSessionInt or SendBehaviourInt or ReadGameInt or PlayAudio or PlayMaterialAudio or StopAudio or SetAudioVolume or FollowCamera or ZoomCamera or ResetCamera => [Input(), Output("out")],
             BranchSessionInt or BranchAnimationClip or BranchIntGe or BranchIntGt or BranchIntLe or BranchIntLt or BranchIntEq or BranchIntNe or BranchDistance2D or BranchRay2D or BranchTileRoute2D or BranchRay3D or BranchLastContact3D or BranchPersistentContact3D or BranchSensorContact3D or BranchGround3D or BranchSphere3D or BranchArea2D or BranchJointLength2D or BranchBodySpeed2D or BranchLinearSpeed3D or BranchAngularSpeed3D => [Input(), Output("true"), Output("false")],
             End or ReturnFunction => [Input()],
             _ => throw new ArgumentOutOfRangeException(nameof(type))
@@ -403,7 +425,7 @@ public static class GraphNodeTypes
     }
 }
 
-internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, CommandSessionInt, BranchSessionInt, SendBehaviourInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText, SetHudButtonText, SetHudButtonEnabled, RandomInt, BranchDistance2D }
+internal enum Op { Entry, Message, SetInt, AddInt, BranchGe, End, ChangeHealth, Win, Lose, ChangeScene, SubtractInt, MultiplyInt, DivideInt, ModuloInt, BranchGt, BranchLe, BranchLt, BranchEq, BranchNe, SetVisible, MessageInt, ClearMessage, SetHudVisible, StoreSessionInt, LoadSessionInt, CommandSessionInt, BranchSessionInt, SendBehaviourInt, PlayAudio, StopAudio, SetAudioVolume, FollowCamera, ZoomCamera, ResetCamera, ReadGameInt, ControlAnimation, SelectAnimation, BranchAnimationClip, ReadAnimationState, PlayerSpeed, ApplyImpulse2D, SetOpacity, SetLightIntensity, SetAmbientLight, BranchRay, BranchTileRoute, ReadTileRouteLength, BranchRay3D, BranchArea, BranchJointLength, BreakJoint, CreateJoint, SetVelocity2D, BranchBodySpeed, SetAngularVelocity2D, ApplyAngularImpulse2D, SetPosition2D, SetRotation2D, Translate2D, Rotate2D, SetScale2D, ReadTransform2D, SetMirror, ParticleBurst, SetTint, SetColor3D, SetVisible3D, SetVelocity3D, SetAngularVelocity3D, ApplyImpulse3D, ApplyAngularImpulse3D, BranchLinearSpeed3D, BranchAngularSpeed3D, ReadLinearSpeed3D, ReadAngularSpeed3D, BranchSphere3D, ReadSphereCount3D, BranchLastContact3D, BranchPersistentContact3D, BranchSensorContact3D, BranchGround3D, ReadPosition3D, ReadPose3D, SetPosition3D, Translate3D, SetScale3D, SetRotation3D, Rotate3D, SetLightCone, SetLightRadius, SetLightColor, SetLightTint, PlayMaterialAudio, CallFunction, ReturnFunction, SetHudText, SetHudButtonText, SetHudButtonEnabled, RandomInt, BranchDistance2D, EmitUserEvent }
 internal readonly record struct Instruction(Guid Node, Op Code, int Next, int FalseNext, int Slot, int Value, string? Message, Guid Target = default, int OperandSlot = -1, bool LoopAudio = false, Guid SecondaryTarget = default, int SecondaryValue = 0, bool IncludeRaySensors = false, int AreaHalfWidth = 0, int AreaHalfHeight = 0, GraphJointCreation? JointCreation = null, int SecondaryOperandSlot = -1, int TertiaryValue = 0, int TertiaryOperandSlot = -1, FunctionCallBindings? FunctionBindings = null);
 internal readonly record struct TimerEntry(Guid Node, int Instruction, int IntervalTicks, bool Repeat, int WatchSlot, int Direction, int Threshold, string? WatchKey = null);
 
@@ -640,7 +662,7 @@ public static class GraphCompiler
             var node = graph.Nodes[i];
             var op = node.NodeTypeId switch
             {
-                GraphNodeTypes.Start or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.SessionIntChanged or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.FunctionEntry => Op.Entry,
+                GraphNodeTypes.Start or GraphNodeTypes.UserEvent or GraphNodeTypes.TriggerEnter or GraphNodeTypes.TriggerExit or GraphNodeTypes.ContactEnter or GraphNodeTypes.ContactExit or GraphNodeTypes.ContactEnter3D or GraphNodeTypes.ContactExit3D or GraphNodeTypes.SensorEnter3D or GraphNodeTypes.SensorExit3D or GraphNodeTypes.SensorEnter or GraphNodeTypes.SensorExit or GraphNodeTypes.Timer or GraphNodeTypes.SessionIntChanged or GraphNodeTypes.KeyDown or GraphNodeTypes.KeyUp or GraphNodeTypes.UiClick or GraphNodeTypes.MovementStart or GraphNodeTypes.MovementStop or GraphNodeTypes.AnimationCompleted or GraphNodeTypes.AnimationMarker or GraphNodeTypes.BehaviourIntEvent or GraphNodeTypes.FunctionEntry => Op.Entry,
                 GraphNodeTypes.Message => Op.Message,
                 GraphNodeTypes.MessageInt => Op.MessageInt,
                 GraphNodeTypes.ClearMessage => Op.ClearMessage,
@@ -679,6 +701,7 @@ public static class GraphCompiler
                 GraphNodeTypes.CreateJoint2D => Op.CreateJoint,
                 GraphNodeTypes.End => Op.End,
                 GraphNodeTypes.CallFunction => Op.CallFunction,
+                GraphNodeTypes.EmitUserEvent => Op.EmitUserEvent,
                 GraphNodeTypes.ReturnFunction => Op.ReturnFunction,
                 GraphNodeTypes.ChangeHealth => Op.ChangeHealth,
                 GraphNodeTypes.PlayerSpeed => Op.PlayerSpeed,
@@ -762,6 +785,12 @@ public static class GraphCompiler
                     throw Error("GRAPH_REFERENCE", node.Id, "Local function does not exist.");
                 if(!GraphFunctionBindings.TryCompile(node,functions[target],slots,out functionBindings))
                     throw Error("GRAPH_FUNCTION_BINDING",node.Id,"Invalid argument or result binding for local function.");
+            }
+            else if(op==Op.EmitUserEvent)
+            {
+                Exact(node,"event_id");target=Identity(node,"event_id");
+                if(!nodes.TryGetValue(target,out other)||graph.Nodes[other].NodeTypeId!=GraphNodeTypes.UserEvent)
+                    throw Error("GRAPH_USER_EVENT_TARGET",node.Id,"The named event receiver does not exist in this graph.");
             }
             else if(op==Op.RandomInt)
             {
@@ -1543,13 +1572,23 @@ public static class GraphCompiler
         var behaviourEntries=new Dictionary<(Guid Source,string Name),int>();
         var markerEntries = new Dictionary<(Guid Entity, Guid Marker), int>();
         var entries = new HashSet<int>();
+        var userEvents = new HashSet<int>();
+        var userEventNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in graph.Events)
         {
-            if (entry is null || !Unique(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) ||
+            if (entry is null || !Unique(entry.Id) || (entry.EventTypeId!=GraphNodeTypes.UserEvent&&string.IsNullOrWhiteSpace(entry.Name)) ||
                 entry.PayloadParameters is not { Length: 0 } || !nodes.TryGetValue(entry.EntryNodeId, out int index) ||
                 !entries.Add(index) || graph.Nodes[index].NodeTypeId != entry.EventTypeId)
                 throw Error("GRAPH_EVENT", entry?.EntryNodeId, "Invalid or duplicate event entry.");
             if (entry.EventTypeId == GraphNodeTypes.Start && start == -1) start = index;
+            else if(entry.EventTypeId==GraphNodeTypes.UserEvent)
+            {
+                if(!inputOwnersValid||inputOwners.ContainsKey(entry.EntryNodeId))
+                    throw Error("GRAPH_EVENT_OWNER",entry.EntryNodeId,"Named user events must be global and unowned.");
+                if(!GraphNodeTypes.ValidUserEventName(entry.Name)||!userEventNames.Add(entry.Name))
+                    throw Error("GRAPH_USER_EVENT_NAME",entry.EntryNodeId,"Named event titles must be valid and unique within the graph.");
+                userEvents.Add(index);
+            }
             else if (entry.EventTypeId == GraphNodeTypes.MovementStart && AddInput(movementStart,index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.MovementStop && AddInput(movementStop,index)) { }
             else if (entry.EventTypeId == GraphNodeTypes.AnimationCompleted && animationCompletions.TryAdd(
@@ -1586,8 +1625,11 @@ public static class GraphCompiler
             else if (entry.EventTypeId == GraphNodeTypes.UiClick && uiClicks.TryAdd(instructions[index].Target, index)) { }
             else throw Error("GRAPH_EVENT", entry.EntryNodeId, "Unsupported or duplicate event type/target.");
         }
+        foreach(var instruction in instructions)
+            if(instruction.Code==Op.EmitUserEvent&&!userEvents.Contains(instruction.FalseNext))
+                throw Error("GRAPH_USER_EVENT_TARGET",instruction.Node,"The selected named receiver must be a registered event in this graph.");
         // An event may share its continuation with another event; function bodies must be independent scopes.
-        // Follow only flow edges here: a call's FalseNext stores its separate entry, not an ordinary branch.
+        // Follow only flow edges here: calls and named sends use FalseNext as a separate entry, not an ordinary branch.
         var owners = Enumerable.Repeat(-2, instructions.Length).ToArray();
         void AssignScope(int entry, int owner)
         {
@@ -1607,7 +1649,7 @@ public static class GraphCompiler
                 var instruction=instructions[index];
                 if(owner==-1&&instruction.Code==Op.ReturnFunction||owner>=0&&instruction.Code!=Op.ReturnFunction&&instruction.Next<0)
                     throw Error("GRAPH_FUNCTION_SCOPE",instruction.Node,"Function paths must return; event paths must end.");
-                if(instruction.Code!=Op.CallFunction)pending.Push(instruction.FalseNext);
+                if(instruction.Code is not (Op.CallFunction or Op.EmitUserEvent))pending.Push(instruction.FalseNext);
                 pending.Push(instruction.Next);
             }
         }
@@ -1625,7 +1667,7 @@ public static class GraphCompiler
                     bindings.Outputs.Any(b=>!Available(b.DestinationSlot))))
                 throw Error("GRAPH_FUNCTION_SCOPE",instruction.Node,"Parameter accessed outside its function.");
         }
-        // Tri-colour DFS follows both continuations and call targets, rejecting ordinary cycles and all recursive call chains.
+        // Tri-colour DFS follows continuations, function targets and named receivers, rejecting cycles through any of them.
         // Explicit DFS frames keep compiler depth separate from the unchanged bounded runtime return stack.
         var colour = new byte[instructions.Length];
         void Visit(int entry)
@@ -1637,7 +1679,7 @@ public static class GraphCompiler
                 if(index<0)continue;
                 if(frame.Exit){colour[index]=2;continue;}
                 if(colour[index]==2)continue;
-                if(colour[index]==1)throw Error("GRAPH_CYCLE",instructions[index].Node,"Execution contains a cycle or recursive function call.");
+                if(colour[index]==1)throw Error("GRAPH_CYCLE",instructions[index].Node,"Execution contains a cycle, recursive function call or named-event loop.");
                 colour[index]=1;
                 pending.Push((index,true));
                 pending.Push((instructions[index].FalseNext,false));
@@ -1648,6 +1690,27 @@ public static class GraphCompiler
         foreach (int entry in functionEntryNodes) Visit(entry);
         for (int i = 0; i < owners.Length; i++)
             if (owners[i] == -2) throw Error("GRAPH_UNREACHABLE", instructions[i].Node, "Node is not reachable from an event or function.");
+        // A terminal scene/outcome command can stop later host actions. For named events,
+        // reject a source closure that may both send an event and stage an explicit terminal command.
+        // The runtime also checks combined physical listeners, which share one transaction.
+        if(instructions.Any(action=>action.Code==Op.EmitUserEvent))
+        {
+            foreach(int entry in entries)
+            {
+                var visited=new HashSet<int>();var pending=new Stack<int>();pending.Push(entry);
+                Guid? emission=null,terminal=null;
+                while(pending.TryPop(out int index))
+                {
+                    if(index<0||!visited.Add(index))continue;
+                    var action=instructions[index];
+                    if(action.Code==Op.EmitUserEvent)emission??=action.Node;
+                    if(action.Code is Op.Win or Op.Lose or Op.ChangeScene)terminal??=action.Node;
+                    if(emission.HasValue&&terminal.HasValue)
+                        throw Error("GRAPH_USER_EVENT_TERMINAL",terminal,"Named event dispatch cannot share a source event with an explicit game end or scene transition.");
+                    pending.Push(action.Next);pending.Push(action.FalseNext);
+                }
+            }
+        }
         // Shared watches may schedule acyclic writes to other watched keys on the next tick.
         // Follow both flow arms and compiled function targets; callback writes are not statically knowable.
         if (timers.Any(t=>t.WatchKey is not null))

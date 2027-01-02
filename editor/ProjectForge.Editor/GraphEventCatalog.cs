@@ -5,7 +5,7 @@ namespace ProjectForge.Editor;
 /// <summary>Project-local reusable events use the existing bounded function file format.</summary>
 internal static class GraphEventCatalog
 {
-    internal sealed record Entry(string Name,string Section,GraphFunctionPackage? Package=null,GraphFunction? Local=null,string? Recipe=null,string? Revision=null)
+    internal sealed record Entry(string Name,string Section,GraphFunctionPackage? Package=null,GraphFunction? Local=null,string? Recipe=null,string? Revision=null,Guid? Signal=null,bool NewSignal=false)
     {
         public override string ToString()=>Name+"   ·   "+Section+(Revision is null?"":" · "+Revision);
     }

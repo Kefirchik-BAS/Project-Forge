@@ -120,6 +120,9 @@ internal sealed partial class SceneGraphDraft
         else if (clip.GraphId != Document.GraphId || !ReferenceEquals(clip.Variables, Document.Variables) ||
             !ReferenceEquals(clip.Functions, Document.Functions) || !ReferenceEquals(clip.Parameters, Document.ExposedParameters))
             throw new InvalidOperationException(EditorLocalization.Get("GraphClipboardStale"));
+        if(clip.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.EmitUserEvent&&
+            !UserEvents().Any(e=>e.EntryNodeId==ReadId(n,"event_id"))))
+            throw new InvalidOperationException(EditorLocalization.Get("GraphUserEventInvalid"));
         return PasteClipboardCore(clip, dx, dy, []);
     }
 

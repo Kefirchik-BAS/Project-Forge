@@ -193,6 +193,37 @@ public partial class MainWindow
             for(int wait=0;wait<100&&shelf.IsVisible;wait++)await Task.Delay(20);
             if(shelf.IsVisible||window.StructureSelectedNodeForSmoke!=blockedNode||!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Event dependency navigation changed authoring state or failed to focus the exact node.");
+            // The named scene event is distinct from a saved function, and its UUID survives renaming.
+            async Task<Guid> NewNamedSignal()
+            {
+                Click(Find<Button>("UserEventCatalog"));
+                for(int wait=0;wait<100&&!window.OwnedWindows.Any(w=>w.Name=="EventShelfWindow"&&w.IsVisible);wait++)await Task.Delay(20);
+                var signals=window.OwnedWindows.Single(w=>w.Name=="EventShelfWindow"&&w.IsVisible);
+                signals.GetVisualDescendants().OfType<TextBox>().Single(x=>x.Name=="EventSearch").Text=EditorLocalization.Get("GraphUserEventNew");
+                for(int wait=0;wait<100&&!signals.GetVisualDescendants().OfType<Button>().Any(b=>b.Name=="GraphUserEventShelfApply");wait++)await Task.Delay(20);
+                Click(signals.GetVisualDescendants().OfType<Button>().Single(b=>b.Name=="GraphUserEventShelfApply"));
+                for(int wait=0;wait<100&&(signals.IsVisible||!window.GetVisualDescendants().OfType<TextBox>().Any(t=>t.Name=="GraphUserEventName"));wait++)await Task.Delay(20);
+                window.UpdateLayout();
+                return window.ObjectScriptDocumentForSmoke.Events.Last(e=>e.EventTypeId==GraphNodeTypes.UserEvent).EntryNodeId;
+            }
+            Guid firstSignal=await NewNamedSignal();
+            Find<TextBox>("GraphUserEventName").Text="Квест завершён";
+            Click(Find<Button>("GraphUserEventApply"));
+            Guid secondSignal=await NewNamedSignal();
+            Find<TextBox>("GraphUserEventName").Text="Торговля открыта";
+            Click(Find<Button>("GraphUserEventApply"));
+            Click(Find<Button>("GraphUserEventMakeEmitter"));
+            var namedEmitter=window.ObjectScriptDocumentForSmoke.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.EmitUserEvent);
+            if(SceneGraphDraft.ReadId(namedEmitter,"event_id")!=secondSignal)throw new Exception("Named emitter lost chosen receiver");
+            var namedTarget=Find<ComboBox>("GraphUserEventTarget");
+            namedTarget.SelectedIndex=namedTarget.Items.Cast<object>().Select((x,i)=>(x,i)).Single(x=>x.x.ToString()=="Квест завершён").i;
+            Click(Find<Button>("GraphUserEventApply"));
+            var namedCurrent=window.ObjectScriptDocumentForSmoke;
+            if(SceneGraphDraft.ReadId(namedCurrent.Nodes.Single(n=>n.Id==namedEmitter.Id),"event_id")!=firstSignal||
+                new SceneGraphDraft(namedCurrent,[]).CanRemove(firstSignal))throw new Exception("Named signal retarget/delete guard");
+            await Task.Delay(150);window.UpdateLayout();CaptureTestWindow(window,"studio-named-event");
+            for(int i=0;i<6;i++)Click(Find<Button>("GraphUndoButton"));
+            if(!before.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))throw new Exception("Named event undo lost original graph");
             await FindNode(start); // Restore the original rule before existing caption and variable-focus checks.
             await Task.Delay(80);
             string Variable(string name)=>EditorLocalization.Format("GraphIntVariable",name);
