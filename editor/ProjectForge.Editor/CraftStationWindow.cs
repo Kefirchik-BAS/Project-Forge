@@ -18,7 +18,7 @@ internal sealed class CraftStationWindow:Window
     private sealed record Row(Border Card,ComboBox Output,TextBox Amount,ComboBox[] Inputs,TextBox[] Quantities,ComboBox Gate,TextBox Minimum);
     internal CraftStationWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
         Func<string,Task<InventorySlotIconReview?>> readIcon,Func<CraftStationSettings,CraftStationPlan> previewPlan,Action<CraftStationSettings> validate,
-        CraftStationSettings? existing=null)
+        CraftStationSettings? existing=null,ForgeProjectManifest? project=null)
     {
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
@@ -74,24 +74,31 @@ internal sealed class CraftStationWindow:Window
             Field(L("Требование / минимум","Requirement / minimum"),requirement,minimum);
             var card=StudioAssetCatalog.Surface(content);cards.Children.Add(card);rows.Add(new(card,output,amount,ins,quantities,requirement,minimum));
         }
-        if(existing is not null)
+        bool filling=false;
+        void Fill(CraftStationSettings settings)
         {
             string Num(int value)=>value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            count.SelectedItem=existing.Recipes.Length;count.IsEnabled=false;
-            for(int i=0;i<existing.Recipes.Length;i++)
+            filling=true;
+            try
             {
-                var recipe=existing.Recipes[i];var row=rows[i];
-                row.Output.SelectedItem=choices.Single(c=>c.Item==recipe.Output);row.Output.IsEnabled=false;row.Amount.Text=Num(recipe.Amount);
-                for(int j=0;j<3;j++)
+                count.SelectedItem=settings.Recipes.Length;count.IsEnabled=existing is null;
+                for(int i=0;i<settings.Recipes.Length;i++)
                 {
-                    var ingredient=j<recipe.Inputs.Length?recipe.Inputs[j]:null;
-                    row.Inputs[j].SelectedItem=optional.Single(c=>c.Item==ingredient?.Item);row.Inputs[j].IsEnabled=false;
-                    row.Quantities[j].Text=Num(ingredient?.Amount??1);
+                    var recipe=settings.Recipes[i];var row=rows[i];
+                    row.Output.SelectedItem=choices.Single(c=>c.Item==recipe.Output);row.Output.IsEnabled=existing is null;row.Amount.Text=Num(recipe.Amount);
+                    for(int j=0;j<3;j++)
+                    {
+                        var ingredient=j<recipe.Inputs.Length?recipe.Inputs[j]:null;
+                        row.Inputs[j].SelectedItem=optional.Single(c=>c.Item==ingredient?.Item);row.Inputs[j].IsEnabled=existing is null;
+                        row.Quantities[j].Text=Num(ingredient?.Amount??1);
+                    }
+                    row.Gate.SelectedItem=keys.Single(k=>k.Key==recipe.Requirement?.Key);row.Gate.IsEnabled=existing is null;
+                    row.Minimum.Text=Num(recipe.Requirement?.Minimum??1);
                 }
-                row.Gate.SelectedItem=keys.Single(k=>k.Key==recipe.Requirement?.Key);row.Gate.IsEnabled=false;
-                row.Minimum.Text=Num(recipe.Requirement?.Minimum??1);
             }
+            finally{filling=false;}
         }
+        if(existing is not null)Fill(existing);
         CraftStationSettings? Read()
         {
             if(count.SelectedItem is not int n)return null;
@@ -109,6 +116,7 @@ internal sealed class CraftStationWindow:Window
         }
         async Task Refresh()
         {
+            if(filling)return;
             long request=++generation;int n=count.SelectedItem is int size?size:0;
             apply.IsEnabled=false;preview.ClearDocument();frame.IsVisible=false;summaries.Children.Clear();
             foreach(var (row,i) in rows.Select((r,i)=>(r,i)))
@@ -168,10 +176,57 @@ internal sealed class CraftStationWindow:Window
         };
         cancel.Click+=(_,_)=>Close(null);
         Closed+=(_,_)=>{closed=true;generation++;preview.ClearDocument();summaries.Children.Clear();foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
+        Control? library=null;
+        if(project is not null)
+        {
+            var list=new ComboBox{Name="CraftRecipeLibrary",HorizontalAlignment=HorizontalAlignment.Stretch};
+            var load=new Button{Name="CraftRecipeLoad",Content=L("Загрузить в форму","Load into form"),IsEnabled=false};
+            var reload=new Button{Name="CraftRecipeRefresh",Content=L("Обновить список","Refresh list")};
+            var name=new TextBox{Name="CraftRecipeName",PlaceholderText=L("Имя нового набора","New set name"),MaxLength=80};
+            var save=new Button{Name="CraftRecipeSave",Content=L("Сохранить копию","Save copy")};
+            var notice=Text("");notice.Name="CraftRecipeLibraryStatus";
+            bool busy=false;
+            void Ready(){load.IsEnabled=!busy&&list.SelectedItem is ProjectRecipeLibrary.Entry;reload.IsEnabled=!busy;save.IsEnabled=!busy;}
+            async Task Catalog(Guid? selected=null)
+            {
+                var result=await ProjectRecipeLibrary.ReadCatalogAsync(project);
+                if(closed)return;list.ItemsSource=result.Entries;
+                list.SelectedItem=result.Entries.SingleOrDefault(r=>r.Id==selected)??result.Entries.FirstOrDefault();
+                notice.Text=(result.Entries.Length==0?L("Наборов пока нет.","No recipe sets yet."):L("Наборов: ","Sets: ")+result.Entries.Length)+
+                    (result.Skipped>0?L(" · Пропущено: "," · Skipped: ")+result.Skipped:"")+(result.Incomplete?L(" · Список ограничен."," · List bounded."):"");
+            }
+            async Task Operation(Func<Task> action)
+            {
+                if(busy||closed)return;busy=true;Ready();
+                try{await action();}catch(Exception e){if(!closed)notice.Text=e.Message;}finally{busy=false;if(!closed)Ready();}
+            }
+            list.SelectionChanged+=(_,_)=>Ready();
+            reload.Click+=(_,_)=>_=Operation(()=>Catalog());
+            load.Click+=(_,_)=>_=Operation(async()=>{
+                if(list.SelectedItem is not ProjectRecipeLibrary.Entry selected)return;long before=generation;
+                var asset=await ProjectRecipeLibrary.ReadSelectedAsync(project,selected);
+                if(closed)return;if(before!=generation){notice.Text=L("Форма изменилась. Выберите набор ещё раз.","Form changed. Select the set again.");return;}
+                var settings=ProjectRecipeLibrary.Resolve(asset,items,report);
+                if(existing is not null&&!CraftStationEdit.SameIdentity(existing,settings))throw new InvalidOperationException(L(
+                    "Набор использует другие предметы, порядок или условия. Связи существующей мастерской не заменяются.","The set uses different items, order or gates. Existing workshop links cannot be replaced."));
+                Fill(settings);_=Refresh();notice.Text=L("Набор загружен в форму. Проверьте и примените явно.","Set loaded into the form. Review and apply explicitly.");
+            });
+            save.Click+=(_,_)=>_=Operation(async()=>{
+                if(Read() is not {} settings||!ProjectRecipeLibrary.ValidName(name.Text?.Trim()))throw new InvalidOperationException(L("Укажите имя и корректные рецепты.","Enter a name and valid recipes."));
+                var entry=await ProjectRecipeLibrary.SaveNewAsync(project,name.Text!.Trim(),settings,report);
+                if(closed)return;await Catalog(entry.Id);if(!closed)notice.Text=L("Копия сохранена только в библиотеку: ","Copy saved only to the library: ")+entry.Name;
+            });
+            Opened+=(_,_)=>_=Operation(()=>Catalog());
+            var buttons=new WrapPanel{Orientation=Orientation.Horizontal};buttons.Children.Add(load);buttons.Children.Add(reload);
+            var saveRow=new Grid{ColumnDefinitions=new("*,Auto"),ColumnSpacing=5};saveRow.Children.Add(name);Grid.SetColumn(save,1);saveRow.Children.Add(save);
+            library=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={new TextBlock{Text=L("Библиотека наборов рецептов","Recipe set library"),FontWeight=FontWeight.Bold},
+                Text(L("Наборы можно использовать на разных мастерских проекта. Загрузка меняет только форму; копия не изменяет сцену.","Reuse sets across workshops in this project. Loading changes only the form; saving a copy does not change the scene.")),list,buttons,saveRow,notice}});
+        }
         var left=new StackPanel{Spacing=7,Children={Text(existing is null?L("Укажите 1–4 рецепта. Игрок откроет окно у мастерской. Остатки берутся из общих данных и сохраняются вместе с игрой.",
             "Set one to four recipes. The player opens the panel near the workshop. Stock uses the shared saved game data."):
             L("Предметы, порядок, условия и связи сохранены. Измените количество материалов, результата и минимум существующего требования.",
                 "Items, order, gate keys and links are retained. Edit ingredient and output quantities and the existing minimum.")),Text(L("Количество рецептов","Number of recipes")),count,cards}};
+        if(library is not null)left.Children.Insert(1,library);
         var right=new StackPanel{Spacing=8,Children={Text(L("Реальный интерфейс игры (начальные значения)","Actual game HUD (initial values)")),frame,summaries}};
         var body=new Grid{ColumnDefinitions=new("*,6,*"),ColumnSpacing=6};
         body.Children.Add(StudioDialog.Section(L("Рецепты","Recipes"),new ScrollViewer{Content=left}));StudioDialog.Divider(body,1,0,"CraftStationDivider");

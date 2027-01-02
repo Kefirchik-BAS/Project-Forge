@@ -143,17 +143,52 @@ public partial class MainWindow
         return shape;
     }
 
+    private static async Task<ProjectRecipeLibrary.Entry> VerifyRecipeLibraryCoreAsync(ForgeProjectManifest project,CraftStationSettings settings,
+        ForgeItemDefinition[] items,ProjectSharedKeyReport report)
+    {
+        byte[] manifest=File.ReadAllBytes(project.ProjectFilePath);
+        var entry=await ProjectRecipeLibrary.SaveNewAsync(project,"Workshop set",settings,report);
+        var copy=await ProjectRecipeLibrary.SaveNewAsync(project,"Workshop set",settings,report);
+        var listed=await ProjectRecipeLibrary.ReadCatalogAsync(project);
+        if(entry.Id==copy.Id||!listed.Entries.Contains(entry)||!listed.Entries.Contains(copy)||listed.Incomplete||listed.Skipped!=0||
+            !manifest.SequenceEqual(File.ReadAllBytes(project.ProjectFilePath)))throw new Exception("Recipe snapshots were not independent project assets.");
+        var asset=await ProjectRecipeLibrary.ReadSelectedAsync(project,entry);
+        if(!CraftStationEdit.SameValues(settings,ProjectRecipeLibrary.Resolve(asset,items,report)))throw new Exception("Recipe set lost bindings or quantities.");
+        bool Reject(Action action){try{action();return false;}catch(InvalidDataException){return true;}}
+        var lost=settings.Recipes[0].Output;
+        if(!Reject(()=>ProjectRecipeLibrary.Resolve(asset,items.Where(i=>i.Id!=lost.Id).Append(lost with{Id=Guid.NewGuid()}).ToArray(),report))||
+            !Reject(()=>ProjectRecipeLibrary.Resolve(asset,items.Select(i=>i.Id==lost.Id?i with{QuantityKey="Shop.Other"}:i).ToArray(),report))||
+            !Reject(()=>ProjectRecipeLibrary.Resolve(asset,items.Select(i=>i.Id==lost.Id?i with{Capacity=1}:i).ToArray(),report)))
+            throw new Exception("Recipe set accepted an unrelated item or changed capacity.");
+        var renamed=items.Select(i=>i.Id==lost.Id?i with{Name="Updated item"}:i).ToArray();
+        if(ProjectRecipeLibrary.Resolve(asset,renamed,report).Recipes[0].Output.Name!="Updated item")throw new Exception("Recipe set did not use current item metadata.");
+        string path=Path.Combine(ProjectRecipeLibrary.Folder(project,false)!,copy.Id.ToString("N")+ProjectRecipeLibrary.Extension);
+        byte[] bytes=File.ReadAllBytes(path);await File.AppendAllTextAsync(path," ");bool stale=false;
+        try{_=await ProjectRecipeLibrary.ReadSelectedAsync(project,copy);}catch(InvalidDataException){stale=true;}
+        if(!stale)throw new Exception("Changed library revision accepted.");await File.WriteAllBytesAsync(path,bytes);
+        return entry;
+    }
+
     private async Task VerifyCraftStationAsync(ForgeProjectManifest project,ForgeSceneManifest zone,Guid owner,SceneGraphSource source,
         ForgeItemDefinition[] items,ProjectSharedKeyReport report,string directory)
     {
         var (plan,prepared)=VerifyCraftStationCore(zone,owner,source,items,report);
         var last=plan.Rows[^1];var hud=SceneHud.Read(plan.Scene);
+        var libraryEntry=await VerifyRecipeLibraryCoreAsync(project,plan.Settings,items,report);
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
         static async Task Until(Func<bool> ready,string error){for(int i=0;i<240&&!ready();i++)await Task.Delay(25);if(!ready())throw new Exception(error);}
         var window=new CraftStationWindow("Workshop",items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),
-            s=>CraftStationAuthoring.Create(zone,owner,s),s=>_=CraftStationAuthoring.Prepare(CraftStationAuthoring.Create(zone,owner,s),[zone],source));
+            s=>CraftStationAuthoring.Create(zone,owner,s),s=>_=CraftStationAuthoring.Prepare(CraftStationAuthoring.Create(zone,owner,s),[zone],source),project:project);
         var task=window.ShowDialog<CraftStationWindow.Result?>(this);
         await Until(()=>window.IsVisible,"Workshop wizard missing.");
+        var library=Pick<ComboBox>(window,"CraftRecipeLibrary");
+        await Until(()=>library.Items.OfType<ProjectRecipeLibrary.Entry>().Any(e=>e.Id==libraryEntry.Id),"Recipe sets not available in workshop.");
+        library.SelectedItem=library.Items.OfType<ProjectRecipeLibrary.Entry>().Single(e=>e.Id==libraryEntry.Id);
+        Pick<Button>(window,"CraftRecipeLoad").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>Pick<ComboBox>(window,"CraftStationCount").SelectedItem is int n&&n==4&&Pick<TextBox>(window,"CraftStationAmount3").Text=="2","Recipe set did not prefill actual controls.");
+        Pick<TextBox>(window,"CraftRecipeName").Text="Saved from form";
+        Pick<Button>(window,"CraftRecipeSave").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>library.Items.OfType<ProjectRecipeLibrary.Entry>().Any(e=>e.Name=="Saved from form"),"Recipe set copy not saved from form.");
         Pick<ComboBox>(window,"CraftStationCount").SelectedItem=4;
         void Choose(string name,ForgeItemDefinition item)
         {

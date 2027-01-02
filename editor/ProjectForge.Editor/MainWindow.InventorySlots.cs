@@ -8,6 +8,14 @@ internal static class InventorySlotsAuthoring
 {
     internal sealed record Prepared(SceneGraphDraft Draft,GraphDocument Baseline,Guid Entry);
 
+    /// <summary>Recognize complete existing inventory screens from the current snapshot, not by name alone.</summary>
+    internal static InventorySlotsEdit[] Recognize(ForgeSceneManifest acquired,ForgeSceneManifest[] catalog,SceneGraphSource source)
+    {
+        try{return QuestJournalAuthoring.MakeDraft(acquired,catalog,source).InventorySlotsEdits(acquired);}
+        catch(Exception error)when(error is InvalidOperationException or InvalidDataException or ArgumentException or GraphDiagnosticException or KeyNotFoundException)
+        {return [];}
+    }
+
     /// <summary>The new scene elements cannot be saved as an inert panel after an Undo or incomplete graph edit.</summary>
     internal static void RequireActions(GraphDocument document,InventorySlotsPlan plan)
     {
@@ -44,6 +52,43 @@ internal static class InventorySlotsAuthoring
 public partial class MainWindow
 {
     private bool CanOpenInventorySlots()=>CanOpenFirstLevelChecklist()&&_currentProject is not null&&_currentScene is { } scene&&ConsumableRecipeSettings.HasPlayer(scene);
+
+    /// <summary>Open a verified existing inventory by entry ID without making new HUD or changing the scene.</summary>
+    private async Task OpenExistingInventorySlotsAsync(Guid entry,string expectedDigest)
+    {
+        if(!CanOpenInventorySlots()||_currentProject is not {} project||_currentScene is not {} scene||_confirming||_saving||_switching)return;
+        _confirming=true;
+        try
+        {
+            var acquired=scene with{SourceRevision=_savedSceneRevision};
+            bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&
+                acquired.SourceRevision==_savedSceneRevision&&!_switching&&!_saving;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            var source=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            if(!Current()||source is null||source.Digest!=expectedDigest){SetStatus(EditorLocalization.Get("InventorySlotsEditUnavailable"));return;}
+            var draft=QuestJournalAuthoring.MakeDraft(acquired,catalog,source);
+            var shape=draft.InventorySlotsEdits(acquired).SingleOrDefault(e=>e.Entry==entry&&e.Slots.Any(s=>s.Initial.Action!=InventorySlotAction.None));
+            if(shape is null){SetStatus(EditorLocalization.Get("InventorySlotsEditUnavailable"));return;}
+            var defaults=(project.SessionDefaults??[]).ToDictionary(v=>v.Key,v=>v.Value,StringComparer.Ordinal);
+            var result=await new InventorySlotsEditWindow([shape],entry,defaults).ShowDialog<InventorySlotsEditWindow.Result?>(this);
+            if(result is null||!Current())return;
+            await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+            var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+            if(!Current()||latest?.Digest!=source.Digest||result.Edit.Entry!=entry)
+            {SetStatus(EditorLocalization.Get("InventorySlotsEditUnavailable"));return;}
+            var baseline=draft.Document;
+            if(!draft.EditInventorySlots(acquired,result.Edit,result.Values))
+            {SetStatus(EditorLocalization.Get("InventorySlotsEditNoChange"));return;}
+            var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
+            session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,draft,baseline,entry);
+            var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
+            if(await graph.ShowDialog<bool>(this))SetStatus(EditorLocalization.Get("GraphSaved"));
+            RefreshOwnedParameters();
+        }
+        catch(Exception error){ReportError(EditorLocalization.Get("InventorySlotsEditTitle"),error);}
+        finally{_confirming=false;}
+    }
 
     private async void OnInventorySlotsClick(object? sender,RoutedEventArgs args)
     {

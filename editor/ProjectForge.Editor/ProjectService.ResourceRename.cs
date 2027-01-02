@@ -44,7 +44,7 @@ public sealed partial class ProjectService
     private static (string[] Metadata, string[] Inventory, string[] Blockers) RenameInventory(string root)
     {
         string[] directories = ["Assets", "Assets/Sprites", "Assets/Audio", "Assets/Meshes", "Scenes",
-            "Scenes/Archive", "Prefabs", "Scripts", "Scripts/Logic", "Settings"];
+            "Scenes/Archive", "Prefabs", "Scripts", "Scripts/Logic", "Scripts/Recipes", "Settings"];
         var metadata = new List<string>();
         var inventory = new List<string>();
         var blockers = new List<string>();
@@ -71,6 +71,9 @@ public sealed partial class ProjectService
                 bool isMetadata = child == "Project.forgeproj" || child == TileBrushStore.RelativePath || child == TileStampStore.RelativePath ||
                     (relative is "Scenes" or "Scenes/Archive" && ProjectResourceCatalog.IsSupported(ProjectResourceKind.Scene, name)) ||
                     (relative == "Scripts/Logic" && ProjectResourceCatalog.IsSupported(ProjectResourceKind.Graph, name)) ||
+                    (relative == "Scripts/Recipes" && name.EndsWith(ProjectRecipeLibrary.Extension,StringComparison.Ordinal) &&
+                        Guid.TryParseExact(name[..^ProjectRecipeLibrary.Extension.Length],"N",out Guid recipeId) &&
+                        recipeId!=Guid.Empty && name==recipeId.ToString("N")+ProjectRecipeLibrary.Extension) ||
                     (relative == "Prefabs" && (ProjectResourceCatalog.IsSupported(ProjectResourceKind.Prefab, name) ||
                         name.Length > 37 && ProjectResourceCatalog.IsSupported(ProjectResourceKind.Prefab, name[..^37]) &&
                         IsPrefabBackupName(name[..^37], name)));

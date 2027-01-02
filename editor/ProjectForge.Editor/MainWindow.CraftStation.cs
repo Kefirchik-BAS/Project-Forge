@@ -42,7 +42,7 @@ public partial class MainWindow
                 {
                     var candidate=Candidate(settings);var draft=CraftStationAuthoring.Prepare(candidate,catalog,source);plan=candidate;prepared=draft;
                 }
-            },existing:existing?.Settings);
+            },existing:existing?.Settings,project:project);
             var result=await creator.ShowDialog<CraftStationWindow.Result?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
