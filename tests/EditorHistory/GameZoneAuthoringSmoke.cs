@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using ProjectForge.VisualLogic;
+using ProjectForge.GameUI;
 
 namespace ProjectForge.Editor;
 
@@ -52,6 +53,26 @@ public partial class MainWindow
             return _currentScene!.Entities.Single(e=>e.Name==name);
         }
         var player=await Create(await Open(GameObjectRole.Player,"Runner",0),"Runner");
+        // The dashboard exposes scene signals even before a custom graph exists; cancelling leaves the draft unchanged.
+        var signalBefore=_currentScene!;
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Scene signal dashboard missing.");
+        var gameSystems=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var systemRows=Find<ListBox>(gameSystems,"GameSystemsRows");
+        systemRows.SelectedItem=systemRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.SceneSignals});
+        Click(Find<Button>(gameSystems,"GameSystemsOpen"));
+        await Until(()=>OwnedWindows.OfType<SceneSignalWindow>().Any(w=>w.IsVisible),"Scene signal wizard missing.");
+        var signal=OwnedWindows.OfType<SceneSignalWindow>().Single(w=>w.IsVisible);
+        var signalInput=Find<ComboBox>(signal,"SceneSignalInput");
+        var signalAction=Find<ComboBox>(signal,"SceneSignalAction");signalAction.SelectedIndex=signalAction.Items.Count-1;
+        signalInput.SelectedItem=signalInput.Items.OfType<SceneSignalInputChoice>().Single(i=>i.Input==new SceneSignalInput(SceneSignalInputKind.Key,"J",null));
+        Click(Find<Button>(signal,"SceneSignalInputAdd"));
+        await Until(()=>Find<Button>(signal,"SceneSignalApply").IsEnabled,"Signal input not accepted.");
+        signal.UpdateLayout();await Task.Delay(130);CaptureTestWindow(signal,"prototype-game-scene-signals");
+        Click(Find<Button>(signal,"SceneSignalCancel"));
+        await Until(()=>!signal.IsVisible&&!_confirming,"Scene signal Cancel failed.");
+        if(!ReferenceEquals(signalBefore,_currentScene))throw new Exception("Signal Cancel changed scene.");
+
         // A ready NPC must be an ordinary sprite with one real encounter behaviour, no physics body or duplicate graph.
         var beforeNpc=_currentScene!;
         var npcDialog=await Open(GameObjectRole.Npc,"Patrol character",900,900);
@@ -363,6 +384,64 @@ public partial class MainWindow
     }
 
     /// <summary>A moving independent zone emits graph events without replacing solid physics or legacy trigger behavior.</summary>
+    /// <summary>Several actual input events share one receiver; editing preserves UUIDs and prior routes.</summary>
+    private static void VerifySceneSignalRoutes(ForgeSceneManifest scene,Guid zone,Guid filtered)
+    {
+        var button=new HudButton{Id=Guid.NewGuid(),Text="Notice",Anchor=HudAnchor.TopLeft,OffsetX=8,OffsetY=8,
+            Width=120,Height=35,FontSize=16,Color="#FFFFFF",Background="#254050"};
+        scene=SceneHud.Write(scene,new HudDocument{Version=1,Texts=[],Buttons=[button]});
+        var enter=new SceneSignalInput(SceneSignalInputKind.ZoneEnter,null,zone);
+        var exit=new SceneSignalInput(SceneSignalInputKind.ZoneExit,null,zone);
+        var key=new SceneSignalInput(SceneSignalInputKind.Key,"J",null);
+        var hud=new SceneSignalInput(SceneSignalInputKind.HudButton,null,button.Id);
+        var first=new SceneSignalSettings(null,"Notice",SceneSignalAction.Message,[],"Shared notice",[enter,key,hud]);
+        if(!first.SourcesAvailable(scene,null)||(first with{Inputs=[enter,enter]}).SourcesAvailable(scene,null)||
+            (first with{Inputs=[new(SceneSignalInputKind.ZoneEnter,null,filtered)]}).SourcesAvailable(scene,null))
+            throw new Exception("Signal accepted a duplicate or layer-filtered source.");
+        var prepared=SceneSignalAuthoring.Prepare(scene,[scene],null,first);var document=prepared.Draft.Document;
+        var live=prepared.Draft.Compile().Instantiate();_=live.Start();
+        if(live.Enter(zone).Message!="Shared notice"||live.KeyChanged("J",true,256).Message!="Shared notice"||
+            live.ClickUi(button.Id,256).Message!="Shared notice")throw new Exception("Signal inputs did not share the actual receiver.");
+        if(document.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.EmitUserEvent)!=3||
+            document.Nodes.Where(n=>n.NodeTypeId==GraphNodeTypes.EmitUserEvent).Any(n=>SceneGraphDraft.ReadId(n,"event_id")!=prepared.Entry))
+            throw new Exception("Signal sender lost exact receiver identity.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Signal creation was not one Undo.");
+        var keep=new SceneSignalSettings(prepared.Entry,"Notice",SceneSignalAction.Keep,[],"",[exit]);
+        if((keep with{Inputs=[enter]}).SourcesAvailable(scene,document)||!keep.SourcesAvailable(scene,document))
+            throw new Exception("Signal reused occupied source or rejected a free opposite edge.");
+        var added=SceneSignalAuthoring.Prepare(scene,[scene],new(document,GraphJson.Serialize(document)),keep);
+        if(added.Entry!=prepared.Entry||!document.Nodes.All(n=>ReferenceEquals(n,added.Draft.Find(n.Id))))
+            throw new Exception("Adding signal source modified prior receiver or routes.");
+        var addedDoc=added.Draft.Document;
+        var old=SceneSignalAuthoring.Recognize(scene,addedDoc,added.Entry)??throw new Exception("Canonical receiver not recognized.");
+        var edit=new SceneSignalSettings(added.Entry,"Renamed notice",SceneSignalAction.Message,[],"New notice",[]);
+        var revised=SceneSignalAuthoring.Prepare(scene,[scene],new(addedDoc,GraphJson.Serialize(addedDoc)),edit);
+        var changed=SceneSignalAuthoring.Recognize(scene,revised.Draft.Document,revised.Entry)??throw new Exception("Edited receiver not recognized.");
+        live=revised.Draft.Compile().Instantiate();_=live.Start();
+        if(changed.Name!="Renamed notice"||!old.Actions.SequenceEqual(changed.Actions)||!revised.Draft.Document.Connections.SequenceEqual(addedDoc.Connections)||
+            live.Enter(zone).Message!="New notice"||live.Exit(zone).Message!="New notice"||live.ClickUi(button.Id,256).Message!="New notice")
+            throw new Exception("Signal edit failed to preserve receiver identity/routes or execute actual new message.");
+        revised.Draft.Undo(false);if(!ReferenceEquals(revised.Draft.Document,revised.Baseline))throw new Exception("Signal edit was not one Undo.");
+        var decoration=ForgeSceneSprite2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name="Decoration",Enabled=true},"Assets/Sprites/decor.png");
+        scene=scene with{Entities=[..scene.Entities,decoration]};
+        var visibility=new SceneSignalSettings(null,"Decor",SceneSignalAction.Hide,[decoration.Id],"",[key]);
+        if((visibility with{Targets=[zone]}).SourcesAvailable(scene,null))
+            throw new Exception("Signal visibility accepted physical object.");
+        var hidden=SceneSignalAuthoring.Prepare(scene,[scene],null,visibility);
+        var hiddenShape=SceneSignalAuthoring.Recognize(scene,hidden.Draft.Document,hidden.Entry)??throw new Exception("Visibility receiver not recognized.");
+        live=hidden.Draft.Compile().Instantiate();_=live.Start();
+        if(live.KeyChanged("J",true,256).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:false,EntityId:var target}||target!=decoration.Id)
+            throw new Exception("Visibility action not executed on exact decoration.");
+        var shown=SceneSignalAuthoring.Prepare(scene,[scene],new(hidden.Draft.Document,GraphJson.Serialize(hidden.Draft.Document)),
+            visibility with{Receiver=hidden.Entry,Action=SceneSignalAction.Show,Inputs=[]});
+        if(SceneSignalAuthoring.Recognize(scene,shown.Draft.Document,shown.Entry) is not {} shownShape||!hiddenShape.Actions.SequenceEqual(shownShape.Actions))
+            throw new Exception("Visibility edit replaced identities.");
+        live=shown.Draft.Compile().Instantiate();_=live.Start();
+        if(live.KeyChanged("J",true,256).Commands.Single() is not {Kind:GraphGameCommandKind.SetVisible,Visible:true,EntityId:var shownTarget}||shownTarget!=decoration.Id)
+            throw new Exception("Edited visibility did not affect exact decoration.");
+
+    }
+
     private static void VerifyIndependentTriggerZoneRuntime(string directory)
     {
         ForgeSceneEntity Object(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
@@ -380,6 +459,7 @@ public partial class MainWindow
         SceneTriggerZone2D.ValidateScene(entities);
         // Ready graph-only mechanics reuse the exact independent geometry and never rewrite the collider.
         var scene=new ScenePlayer(actor.Id,60).Write(new ForgeSceneManifest{SceneId=Guid.NewGuid(),Entities=entities});
+        VerifySceneSignalRoutes(scene,solid.Id,denied.Id);
         var quest=MechanicPreset.All.Single(p=>p.Id=="QuestTurnIn");
         var native=MechanicPreset.All.Single(p=>p.Id=="Damage");
         var bounds=MechanicPreset.All.Single(p=>p.Id=="TriggerBounds");

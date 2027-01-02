@@ -223,6 +223,24 @@ public partial class MainWindow
         }).ToArray();
         Add(GameSystemsWindow.SystemKind.Storage,world,L("Хранилище","Storage"),L("Предмет из библиотеки, отдельный запас, вместимость и ввод.","Catalogue item, separate stock, capacity and input."),
             storageTargets.Length>0?storageTargets:One(L("Сначала создайте свободную пассивную зону.","Create an unused passive zone first."),false));
+        var workshops=targets.Select(e=>{
+            if(Existing(e,s=>s==CraftStationAuthoring.Screen(e.Id)) is {} existing)return existing;
+            bool available=hasPlayer&&!report.Incomplete&&items.Length>=2&&ZoneAvailable(e);
+            return Make(e.Id,Label(e),!hasPlayer?MissingPlayer:report.Incomplete?MissingData:items.Length<2?
+                L("Добавьте хотя бы два предмета в библиотеку.","Create at least two catalogue items."):available?
+                L("Настроить до четырёх рецептов, материалы, требования и готовый интерфейс.","Set up to four recipes, materials, requirements and a ready HUD."):
+                L("Нужна свободная зона взаимодействия.","Requires an unused interaction zone."),available);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.CraftStation,world,L("Мастерская","Workshop"),
+            L("Общее окно крафта: 1–4 рецепта, 1–3 материала, вместимость и условия.","Shared crafting panel: 1–4 recipes, 1–3 materials, capacity and requirements."),
+            workshops.Length>0?workshops:One(L("Создайте объект мастерской.","Create a workshop object."),false));
+        var signalInputs=SceneSignalAuthoring.AvailableInputs(scene,graph);
+        var signalReceivers=SceneSignalAuthoring.Receivers(graph);
+        bool signalEditable=signalReceivers.Any(e=>SceneSignalAuthoring.Recognize(scene,graph,e.EntryNodeId) is not null);
+        Add(GameSystemsWindow.SystemKind.SceneSignals,world,L("Сигналы сцены","Scene signals"),
+            L("Соединить клавишу, кнопку HUD или зону с единым именованным действием.","Connect a key, HUD button or zone to one named action."),
+            One(L("Свободных источников: ","Free inputs: ")+signalInputs.Length+L(" · получателей: "," · receivers: ")+signalReceivers.Length,
+                signalInputs.Length>0||signalEditable,edit:signalEditable));
         var breakableTargets=targets.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneBox2D.Read(e) is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false}).Select(e=>{
             string? reason=SceneBreakable2D.UnavailableReason(scene,e);
             if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");
@@ -266,6 +284,8 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.PlayerObjectActionEdit when result.Target.ActionEntry is Guid entry: await OpenPlayerObjectActionEditAsync(entry);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
             case GameSystemsWindow.SystemKind.SharedLoadout: await OpenSharedLoadoutAsync();break;
+            case GameSystemsWindow.SystemKind.SceneSignals: await OpenSceneSignalsAsync();break;
+            case GameSystemsWindow.SystemKind.CraftStation when e is not null: await OpenCraftStationAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Storage when e is not null:
                 try{await ConfigureMechanicScriptAsync(project,scene,e,storagePreset,()=>Current()&&_selectedEntityId==e.Id&&!_fixedObjects.Contains(e.Id)&&
                     SelectedIds().Count()==1&&!_dragEntityId.HasValue&&!_switching&&!_saving&&!_confirming);}
