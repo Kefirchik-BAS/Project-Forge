@@ -1767,6 +1767,47 @@ public partial class MainWindow
             await Task.Delay(100);
             if(!visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Cancelled port search changed the graph.");
+            // Check the scene target on a free output, including an empty filter and a change of action.
+            var visualPicker=await OpenPort(loose,"","изменить цвет объекта","out");
+            var targetQuery=Find<TextBox>(visualPicker,"GraphStepTargetSearch");
+            var applyVisual=Find<Button>(visualPicker,"GraphQuickAddConfirm");
+            targetQuery.Text="нет такого объекта";
+            if(applyVisual.IsEnabled||Find<ComboBox>(visualPicker,"GraphStepTarget").ItemCount!=0)
+                throw new Exception("An empty object filter retained a stale target.");
+            targetQuery.Text=crate.Id.ToString("D");
+            var visualSearch=Find<TextBox>(visualPicker,"GraphQuickAddSearch");
+            visualSearch.Text="изменить прозрачность";
+            visualPicker.UpdateLayout();
+            if(Find<TextBox>(visualPicker,"GraphStepTargetSearch").Text!=crate.Id.ToString("D"))
+                throw new Exception("Switching the operation lost the object selection.");
+            var opacity=Find<TextBox>(visualPicker,"GraphStepVisualValue");
+            opacity.Text="101";
+            if(applyVisual.IsEnabled)throw new Exception("Opacity outside 0-100 was accepted.");
+            opacity.Text="45";
+            visualSearch.Text="выпустить частицы";
+            if(applyVisual.IsEnabled)throw new Exception("An ordinary sprite was offered as a particle emitter.");
+            visualSearch.Text="изменить цвет объекта";
+            visualPicker.UpdateLayout();
+            Find<TextBox>(visualPicker,"GraphStepTargetSearch").Text="studio-door.png";
+            var rgbStep=Find<TextBox>(visualPicker,"GraphStepVisualValue");
+            rgbStep.Text="GGGGGG";
+            if(applyVisual.IsEnabled)throw new Exception("Invalid tint enabled confirmation.");
+            rgbStep.Text="F08432";
+            await Task.Delay(100);
+            if(!applyVisual.IsEnabled||!Find<Button>(visualPicker,"GraphStepVisualValuePalette").IsVisible||
+                !visualPicker.GetVisualDescendants().OfType<Image>().Any(image=>image.Source is not null)||
+                !visualOriginal.SequenceEqual(GraphJson.Serialize(targetWindow.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Target review missed its sprite, palette or changed the graph.");
+            CaptureTestWindow(visualPicker,"studio-graph-visual-step");
+            applyVisual.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(120);
+            var visualResult=targetWindow.ObjectScriptDocumentForSmoke;
+            var visualStep=visualResult.Nodes.Single(n=>!visualDraft.Document.Nodes.Any(old=>old.Id==n.Id));
+            if(visualStep.NodeTypeId!=GraphNodeTypes.SetTint||SceneGraphDraft.ReadId(visualStep,"entity_id")!=door.Id||
+                visualStep.Properties["rgb"].GetInt32()!=0xF08432||
+                !visualResult.Connections.Any(e=>e.FromNodeId==loose&&e.ToNodeId==visualStep.Id))
+                throw new Exception("Visual step lost the target, color or incoming link.");
+            UndoCard();
             var appendPicker=await OpenPort(loose,"","больше","out");
             void ExpectIntent(Window host,string term,string type)
             {

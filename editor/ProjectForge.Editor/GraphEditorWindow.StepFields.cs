@@ -16,8 +16,7 @@ internal sealed partial class GraphEditorWindow
         bool key=SceneGraphDraft.IsKeyEvent(type);
         bool message=type is GraphNodeTypes.Message or GraphNodeTypes.MessageInt;
         bool timer=type==GraphNodeTypes.Timer;
-        bool visibility=type==GraphNodeTypes.SetVisible;
-        if(!integer&&!key&&!message&&!timer&&!visibility&&
+        if(!integer&&!key&&!message&&!timer&&
             type is not (GraphNodeTypes.ChangeHealth or GraphNodeTypes.PlayerSpeed or GraphNodeTypes.ZoomCamera))return null;
 
         var panel=new StackPanel{Spacing=5};
@@ -65,13 +64,6 @@ internal sealed partial class GraphEditorWindow
                         new[]{new Choice(Guid.Empty,T("GraphNumberChoice"))}.Concat(choices).ToArray());
             }
         }
-        if(visibility)
-        {
-            var objects=_scene.Entities.Where(e=>_draft.IsQuickTarget(e.Id)).ToArray();
-            var duplicates=objects.GroupBy(e=>e.Name).Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
-            target=Pick("GraphStepTarget","GraphVisualTarget",objects.Select(e=>new Choice(e.Id,
-                duplicates.Contains(e.Name)?e.Name+" · "+e.Id.ToString("N")[..6]:e.Name)).ToArray());
-        }
         if(integer||timer||type is GraphNodeTypes.ChangeHealth or GraphNodeTypes.ZoomCamera or GraphNodeTypes.PlayerSpeed)
         {
             var (caption,initial)=type switch
@@ -90,9 +82,9 @@ internal sealed partial class GraphEditorWindow
                 operand.SelectionChanged+=(_,_)=>number.IsVisible=operand.SelectedIndex==0;
             }
         }
-        if(timer||visibility)
+        if(timer)
         {
-            flag=new CheckBox{Name="GraphStepFlag",Content=T(timer?"GraphTimerRepeat":"GraphVisible"),IsChecked=timer};
+            flag=new CheckBox{Name="GraphStepFlag",Content=T("GraphTimerRepeat"),IsChecked=true};
             panel.Children.Add(flag);
         }
 
@@ -111,9 +103,9 @@ internal sealed partial class GraphEditorWindow
             if(type==GraphNodeTypes.Message&&string.IsNullOrWhiteSpace(text?.Text))throw new InvalidOperationException(T("GraphMessageInvalid"));
             if(key&&keys?.SelectedItem is not KeyOption)throw new InvalidOperationException(T("GraphKeyInvalid"));
             if(target is not null&&target.SelectedItem is not Choice)
-                throw new InvalidOperationException(T(visibility?"GraphVisualTargetInvalid":"GraphVariableInvalid"));
+                throw new InvalidOperationException(T("GraphVariableInvalid"));
             return new SceneGraphDraft.StepValues((keys?.SelectedItem as KeyOption)?.Key??text?.Text??"",
-                (target?.SelectedItem as Choice)?.Id,value,right,flag?.IsChecked==true,flag?.IsChecked==true);
+                (target?.SelectedItem as Choice)?.Id,value,right,flag?.IsChecked==true);
         }
         return new StepForm(panel,Read);
     }
