@@ -13,9 +13,10 @@
 | FLOW-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | UX-01, EVENT-USER-02 | Логика объекта. Понятно, где начать, что запускает действие, на кого оно влияет и куда ведут «Да» и «Нет» |
 | DIALOGUE-UX-01 | Готово · [#863](https://github.com/Kefirchik-BAS/Project-Forge/pull/863) | DIALOGUE-EDIT-04, DIALOGUE-GATES-01 | Диалоги. Ввести реплику, добавить два ответа на блоке, увидеть последствия, пройти обе ветви и изменить сохранённый текст |
 | HUD-UX-01 | Готово · [#864](https://github.com/Kefirchik-BAS/Project-Forge/pull/864) | HUD-PANEL-COORD-01 | Интерфейс игры. Выбрать экран и элемент, изменить его мышью, понять условия показа и увидеть результат без потери правок |
-| HUD-UX-01-VISIBILITY | На проверке · [dot/HUD-UX-01-VISIBILITY](docs/handoffs/HUD-UX-01-VISIBILITY.md) | HUD-UX-01, PLAY-VERIFY-01 | Видеть фактическое условие выбранного элемента и переключатель начального состояния без прокрутки инспектора |
+| HUD-UX-01-VISIBILITY | Готово · [#866](https://github.com/Kefirchik-BAS/Project-Forge/pull/866) | HUD-UX-01, PLAY-VERIFY-01 | Видеть фактическое условие выбранного элемента и переключатель начального состояния без прокрутки инспектора |
 | RESUME-01 | Очередь | QUEST-DEFEAT-01, WORLD-STATE-03, QUEST-JOURNAL-01 | Приоритет при подтверждённой потере данных. Устранить потерю или повторную выдачу награды после загрузки |
 | PLAY-VERIFY-01 | Готово · [#865](https://github.com/Kefirchik-BAS/Project-Forge/pull/865) | FLOW-01, DIALOGUE-UX-01, HUD-UX-01 | Из объекта открыть разговор, выбрать ответ, проверить последствие в игре и повторно открыть его для правки. Устранить разрывы между окнами |
+| DIALOGUE-CONTACT-DIRECT-01 | На проверке · [dot/DIALOGUE-CONTACT-DIRECT-01](docs/handoffs/DIALOGUE-CONTACT-DIRECT-01.md) | DIALOGUE-UX-01, PLAY-VERIFY-01 | Редактирование уже настроенного диалога из существующего меню «Логика +» без промежуточного подменю, с сохранением двух вариантов создания и контекста объекта. |
 
 ## Реестр выполненных и ранее начатых задач
 
