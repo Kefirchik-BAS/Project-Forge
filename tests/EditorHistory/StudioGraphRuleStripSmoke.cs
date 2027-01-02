@@ -69,10 +69,33 @@ public partial class MainWindow
             var menuEditor=manager.OwnedWindows.OfType<HudEditorWindow>().Single();
             if(ScreenControl<ListBox>(menuEditor,"HudElementList").ItemCount!=3)
                 throw new Exception("Main menu did not open with three independent items.");
+            var focus=ScreenControl<ComboBox>(menuEditor,"HudFocusPolicy");
+            var group=ScreenControl<TextBox>(menuEditor,"HudFocusScreen");
+            if(!group.IsReadOnly||string.IsNullOrWhiteSpace(group.Text)||focus.SelectedIndex!=0)
+                throw new Exception("Isolated screen group or default HUD policy is wrong.");
+            focus.SelectedIndex=1;focus.BringIntoView();await Task.Delay(100);menuEditor.UpdateLayout();
             CaptureTestWindow(menuEditor,"studio-graph-hud-menu");
-            menuEditor.Close();manager.Close();
+            void SaveHud(Window w)=>w.GetVisualDescendants().OfType<Button>().Single(b=>Equals(b.Content,EditorLocalization.Get("SaveNow")))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            SaveHud(menuEditor);await Task.Delay(150);
+            if(manager.IsVisible||menuEditor.IsVisible)throw new Exception("Modal screen did not return to parent draft.");
+            ScreenControl<Button>(screenHost,"HudScreensButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            manager=screenHost.OwnedWindows.Single(w=>w.Name=="HudScreenManager"&&w.IsVisible);
+            var batch=ScreenControl<ComboBox>(manager,"HudScreenFocusPolicy");
+            if(batch.SelectedIndex!=-1)throw new Exception("Mixed modal screen unexpectedly has one policy.");
+            batch.SelectedIndex=1;
+            ScreenControl<Button>(manager,"HudScreenFocusApply").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(100);
+            if(manager.IsVisible||!ScreenControl<Button>(screenHost,"HudGroupLayoutUndo").IsEnabled)
+                throw new Exception("Batch focus did not preserve an exact reversible draft.");
+            SaveHud(screenHost);
+            var savedHud=await screenTask;
+            if(savedHud is not {Buttons.Length:3}||savedHud.Buttons.Any(b=>b.FocusPolicy!=ProjectForge.GameUI.HudFocusPolicy.ModalPanelMember||
+                string.IsNullOrWhiteSpace(b.Screen)||b.ShowKey!="UI.Open"))
+                throw new Exception("Batch focus lost group, visibility condition or element identity.");
         }
-        finally{screenHost.Close();await screenTask;}
+        finally{if(screenHost.IsVisible)screenHost.Close();await screenTask;}
         talk.InsertDialogue(loadedTalk);
         var session=new GraphSessionState();
         var runtime=talk.Compile().Instantiate(session:session);

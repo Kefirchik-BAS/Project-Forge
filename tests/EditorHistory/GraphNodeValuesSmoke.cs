@@ -107,6 +107,27 @@ public partial class MainWindow
         if(!world.QueueHudClick(close)||!world.QueueHudClick(hidden))throw new Exception("Visible HUD input was not queued");
         world.Step();
         if(world.IsHudVisible(hidden)||world.QueueHudClick(hidden))throw new Exception("A queued button fired after a preceding event hid it.");
+
+        world.Dispose();
+        // Conditional screens use the same presentation gate, even for trusted session writes
+        // without graph visibility commands. Their authored and saved values stay untouched.
+        var conditioned=HudDocument.Empty with {Buttons=[
+            primary with {Screen="Alpha",FocusPolicy=HudFocusPolicy.ModalPanelMember,ShowKey="UI.A",ShowValue=1},
+            primary with {Id=hidden,Screen="Beta",FocusPolicy=HudFocusPolicy.ModalPanelMember,ShowKey="UI.B",ShowValue=1},
+            primary with {Id=disabled,FocusPolicy=HudFocusPolicy.HideWhileModal},
+            primary with {Id=close}]};
+        using var focused=EngineRuntimeService.StartScene(directory,[],null,1,SceneMovementKeys.Default,hud:conditioned);
+        if(focused.IsHudVisible(open)||focused.IsHudVisible(hidden)||!focused.IsHudVisible(disabled)||!focused.IsHudVisible(close))
+            throw new Exception("Conditional modal panels were visible at startup.");
+        if(!focused.SessionState.TryWrite("UI.A",1)||!focused.IsHudVisible(open)||focused.IsHudVisible(disabled)||!focused.IsHudVisible(close))
+            throw new Exception("Conditional panel did not hide interaction prompt.");
+        if(!focused.SessionState.TryWrite("UI.B",1)||!focused.IsHudVisible(hidden)||focused.IsHudVisible(open))
+            throw new Exception("New conditional panel did not obtain focus.");
+        if(!focused.SessionState.TryWrite("UI.B",0)||!focused.IsHudVisible(open)||focused.IsHudVisible(hidden)||
+            focused.SessionState.Read("UI.A")!=1)
+            throw new Exception("Closing conditional panel lost previous open state.");
+        if(!focused.SessionState.TryWrite("UI.A",0)||!focused.IsHudVisible(disabled)||!focused.IsHudVisible(close))
+            throw new Exception("Closing final panel did not restore independent prompts.");
     }
 
     /// <summary>Real native fixed steps execute a shared-value observation in the scene host and update the HUD.</summary>

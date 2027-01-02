@@ -89,15 +89,15 @@ internal sealed record InventorySlotsPlan(HudDocument Hud,InventorySlotsSettings
             double countY=compact?imageY+39:grid?imageY+52:-43;
             double selectorY=compact?imageY+66:grid?imageY+90:8;
             var image=new HudImage{Id=Guid.NewGuid(),Text=spec.Name,AssetPath=spec.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=imageY,Width=compact?52:grid?68:100,Height=compact?52:grid?68:100,FontSize=16,Color="#FFFFFF",Stretch=false,Screen=settings.Screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=imageY,Width=compact?52:grid?68:100,Height=compact?52:grid?68:100,FontSize=16,Color="#FFFFFF",Stretch=false,Screen=settings.Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             var count=new HudText{Id=Guid.NewGuid(),Text=spec.Name+" × ",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=spec.Key},
-                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=countY,Width=grid?200:230,Height=compact?24:grid?28:34,FontSize=compact?14:grid?16:18,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
+                Anchor=HudAnchor.Center,OffsetX=x,OffsetY=countY,Width=grid?200:230,Height=compact?24:grid?28:34,FontSize=compact?14:grid?16:18,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
             var selector=Button(spec.Name,x,selectorY,grid?200:230,compact?28:grid?36:44);
             images.Add(image);texts.Add(count);buttons.Add(selector);
             slots.Add(new(spec,image.Id,count.Id,selector.Id));members.AddRange([image.Id,count.Id,selector.Id]);
         }
         var detail=new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("InventorySlotChoose"),Anchor=HudAnchor.Center,
-            OffsetX=0,OffsetY=compact?140:grid?109:76,Width=790,Height=compact?42:58,FontSize=compact?16:19,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true};
+            OffsetX=0,OffsetY=compact?140:grid?109:76,Width=790,Height=compact?42:58,FontSize=compact?16:19,Color="#FFFFFF",Screen=settings.Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
         var apply=Button(EditorLocalization.Get("InventorySlotUse"),-112,compact?207:grid?183:157,200);
         var close=Button(EditorLocalization.Get("InventorySlotClose"),112,compact?207:grid?183:157,200);
         texts.Add(detail);buttons.Add(apply);buttons.Add(close);members.AddRange([detail.Id,apply.Id,close.Id]);
@@ -107,7 +107,7 @@ internal sealed record InventorySlotsPlan(HudDocument Hud,InventorySlotsSettings
         return new(candidate,settings,slots.ToArray(),detail.Id,apply.Id,close.Id,members.ToArray());
 
         HudButton Button(string caption,double x,double y,double width,double height=44)=>new(){Id=Guid.NewGuid(),Text=caption,Anchor=HudAnchor.Center,
-            OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Background="#354457",Screen=settings.Screen,HiddenAtStart=true};
+            OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Background="#354457",Screen=settings.Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
     }
     private static InvalidOperationException Unavailable()=>new(EditorLocalization.Get("InventorySlotsUnavailable"));
 }

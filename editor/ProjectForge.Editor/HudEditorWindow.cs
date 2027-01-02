@@ -56,8 +56,9 @@ internal sealed partial class HudEditorWindow : Window
 
     /// <summary>Creates a localized list/property editor with an independent resolution-scaled preview.</summary>
     internal HudEditorWindow(HudDocument document, GraphVariable[]? variables = null, string? projectDirectory = null, Guid? initialSelection = null,
-        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false)
+        GraphDocument? sessionGraph = null, ForgeSceneEntity[]? sessionEntities = null, HudReuseContext? reuseContext = null, bool isolatedScreen = false,string? screenGroup=null)
     {
+        _screenGroup=screenGroup;
         HudLayout.Validate(document);
         _reuseContext = reuseContext;
         _sessionGraph=sessionGraph;_sessionEntities=sessionEntities??[];
@@ -403,6 +404,7 @@ internal sealed partial class HudEditorWindow : Window
         int index = _list.SelectedIndex;
         bool selected = index >= 0 && index < Items.Length;
         RefreshHudStudioProperties(selected ? Items[index] : null);
+        RefreshFocusFields(selected?Items[index]:null);
         RefreshReadyButtonGuide(selected?Items[index] as HudButton:null);
         RefreshGroupLayoutTools();
         RefreshInventoryCounterTools();RefreshGameDataTools();
@@ -477,7 +479,13 @@ internal sealed partial class HudEditorWindow : Window
         if (index < 0) return true;
         if(!TryReadSelection(index,out var candidate,out var elements))return false;
         // Preserve the exact draft when the property form has no edits; the last layout can still be undone.
-        if (!Items.SequenceEqual(elements)) _draft = candidate;
+        if(!Items.SequenceEqual(elements))
+        {
+            var old=Items[index];
+            if(old.FocusPolicy!=elements[index].FocusPolicy||old.Screen!=elements[index].Screen)
+            { _layoutBefore=_draft;_layoutAfter=candidate; }
+            _draft=candidate;
+        }
         _status.Text = "";
         Refresh(index);
         return true;
@@ -499,8 +507,9 @@ internal sealed partial class HudEditorWindow : Window
         var binding = (_binding.SelectedItem as BindingChoice)?.Binding;
         if (binding?.Source == HudValueSource.SessionInt)
             binding = binding with { SessionKey = _sessionKey.Text };
+        if(!TryReadFocusPolicy(out var focusPolicy,out var group))return false;
         elements[index] = elements[index] with { Text = _text.Text ?? "", Anchor = (HudAnchor)_anchor.SelectedIndex,
-            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Rotation = rotation, Color = _color.Text ?? "", Binding = binding, HiddenAtStart=_initialHidden.IsChecked==true };
+            OffsetX = values[0], OffsetY = values[1], Width = values[2], Height = values[3], FontSize = values[4], Rotation = rotation, Color = _color.Text ?? "", Binding = binding, HiddenAtStart=_initialHidden.IsChecked==true,FocusPolicy=focusPolicy,Screen=group };
         if (elements[index] is HudButton button) elements[index] = button with { Background = _background.Text ?? "", DisabledAtStart=_initialDisabled.IsChecked==true };
         if (elements[index] is HudMeter meter)
         {

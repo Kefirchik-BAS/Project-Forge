@@ -62,11 +62,11 @@ internal static class ObjectDialogueAuthoring
         string screen="Dialogue "+owner.ToString("N");
         if(SceneHud.Elements(scene).Any(h=>h.Screen==screen))throw Unavailable();
         var caption=new HudText{Id=Guid.NewGuid(),Text=EditorLocalization.Get("DialogueBoard"),Anchor=HudAnchor.Center,
-            OffsetX=0,OffsetY=-20,Width=900,Height=100,FontSize=20,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
+            OffsetX=0,OffsetY=-20,Width=900,Height=100,FontSize=20,Color="#FFFFFF",Screen=screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
         var buttons=new List<HudButton>();
         HudButton Button(string text,double x,double y,double width)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,
-            OffsetX=x,OffsetY=y,Width=width,Height=44,FontSize=16,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
-        HudButton? prompt=clickToStart?Button(EditorLocalization.Format("ObjectDialogueTalk",name.Length>60?name[..60]:name),0,146,340):null;
+            OffsetX=x,OffsetY=y,Width=width,Height=44,FontSize=16,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
+        HudButton? prompt=clickToStart?Button(EditorLocalization.Format("ObjectDialogueTalk",name.Length>60?name[..60]:name),0,146,340) with {FocusPolicy=HudFocusPolicy.HideWhileModal}:null;
         if(prompt is not null)buttons.Add(prompt);
         var replies=new List<Guid>();int columns=Math.Min(count,3);
         for(int i=0;i<count;i++)

@@ -177,7 +177,7 @@ internal static class ProjectQuestAuthoring
         var progress=new HudText{Id=Guid.NewGuid(),Text=Progress(0,settings.Goals.Length,settings.Title),Anchor=anchor,
             OffsetX=18,OffsetY=offset+58,Width=420,Height=32,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=settings.RequiresAcceptance};
         var claim=new HudButton{Id=Guid.NewGuid(),Text=L("Получить награду","Claim reward"),Anchor=anchor,
-            OffsetX=18,OffsetY=offset+94,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+            OffsetX=18,OffsetY=offset+94,Width=260,Height=42,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.HideWhileModal};
         var next=hud with{Texts=hud.Texts.Concat([caption,progress]).ToArray(),Buttons=hud.Buttons.Append(claim).ToArray()};
         HudLayout.Validate(next);
         return new(SceneHud.Write(scene,next),settings,caption.Id,progress.Id,claim.Id);

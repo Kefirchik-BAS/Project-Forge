@@ -79,9 +79,9 @@ internal static class ProgressionAuthoring
         if(hud.Texts.Length+4+count>HudLayout.MaxTexts||hud.Buttons.Length+1+count>HudLayout.MaxButtons||
             5+2*count>HudPanelSettings.MaximumElements)throw Unavailable();
         HudText Text(string text,string? key,double y)=>new(){Id=Guid.NewGuid(),Text=text,Binding=key is null?null:new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key},
-            Anchor=HudAnchor.Center,OffsetX=0,OffsetY=y,Width=420,Height=34,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
+            Anchor=HudAnchor.Center,OffsetX=0,OffsetY=y,Width=420,Height=34,FontSize=18,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
         HudButton Button(string text,double x,double y,double width)=>new(){Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
-            Width=width,Height=38,FontSize=16,Color="#FFFFFF",Background="#354457",Screen=Screen,HiddenAtStart=true};
+            Width=width,Height=38,FontSize=16,Color="#FFFFFF",Background="#354457",Screen=Screen,HiddenAtStart=true,FocusPolicy=HudFocusPolicy.ModalPanelMember};
         var status=Text(settings.PanelTitle,null,-168);
         var xp=Text(L("Опыт: ","XP: "),settings.ExperienceKey,-124);var level=Text(L("Уровень: ","Level: "),settings.LevelKey,-88);
         var points=Text(L("Очки навыков: ","Skill points: "),settings.PointsKey,-52);

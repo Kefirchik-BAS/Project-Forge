@@ -14,6 +14,19 @@ internal static class HudLayoutSmoke
         HudLayout.Validate(grouped);
         if(System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(grouped))!.Texts[0]!=grouped.Texts[0])
             throw new Exception("HUD screen did not survive serialization.");
+        var focused=grouped with { Texts=[grouped.Texts[0] with {FocusPolicy=HudFocusPolicy.ModalPanelMember},
+            center with {FocusPolicy=HudFocusPolicy.HideWhileModal}] };
+        HudLayout.Validate(focused);
+        var focusRoundTrip=System.Text.Json.JsonSerializer.Deserialize<HudDocument>(System.Text.Json.JsonSerializer.Serialize(focused));
+        if(focusRoundTrip is null||!focusRoundTrip.Texts.SequenceEqual(focused.Texts)||
+            System.Text.Json.JsonSerializer.Serialize(document).Contains("focus_policy"))
+            throw new Exception("HUD modal policy did not preserve optional legacy serialization.");
+        foreach(var invalid in new[]{item with{FocusPolicy=HudFocusPolicy.ModalPanelMember},item with{FocusPolicy=(HudFocusPolicy)99}})
+        {
+            bool rejected=false;
+            try{HudLayout.Validate(document with{Texts=[invalid]});}catch(InvalidDataException){rejected=true;}
+            if(!rejected)throw new Exception("HUD accepted invalid modal focus policy.");
+        }
         var reference = HudLayout.Arrange(document, 960, 540);
         if (reference.Length != 3 || reference[0].X != 788 || reference[0].Y != 20 ||
             reference[1].X != 380 || reference[1].Y != 265 || reference[2].X != 800 || reference[2].Y != 0)

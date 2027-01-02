@@ -174,6 +174,7 @@ internal sealed partial class HudEditorWindow
         _initialHidden.Content = T("HudInitiallyHidden"); _initialDisabled.Content = T("HudInitiallyDisabled");
         ToolTip.SetTip(_initialHidden, T("HudInitialStateHelp")); ToolTip.SetTip(_initialDisabled, T("HudInitialStateHelp"));
         _studioHudFields.Children.Add(_initialHidden); _studioHudFields.Children.Add(_initialDisabled);
+        _studioHudFields.Children.Add(BuildFocusPolicyFields());
         _studioHudFields.Children.Add(_apply);
         _initialPreview.Content = T("HudInitialPreview"); ToolTip.SetTip(_initialPreview, T("HudInitialPreviewHelp"));
         _initialPreview.IsCheckedChanged += (_, _) => UpdateHudInitialPreview();
