@@ -33,12 +33,12 @@ internal sealed partial class GraphEditorWindow
         var entity=_scene.Entities.SingleOrDefault(e=>e.Id==shape.Trigger);if(entity is null)return;
         try
         {
-            var result=await new StorageTransferEditWindow(shape,entity).ShowDialog<StorageTransferSettings?>(this);
+            var result=await new StorageTransferEditWindow(shape,entity,ProjectItems.List(_project)).ShowDialog<StorageTransferSettings?>(this);
             if(result is null||!IsVisible||_saving)return;
             await ProjectService.VerifyGraphAuthoringSourcesAsync(_project,_scene);
             var fresh=await ProjectService.ReadSceneGraphSourceAsync(_project,_scene);
-            if(!IsVisible||_saving||fresh?.Digest!=_digest){_status.Text=T("ScriptStorageEditUnsupported");return;}
-            TryEdit(()=>{if(!_draft.ApplyStorageTransferEdit(_scene,shape,result))return;_armed=null;Refresh();_status.Text=T("ScriptStorageEditApplied");});
+            if(!IsVisible||_saving||fresh?.Digest!=_digest||!result.CatalogCapacityAllowed(ProjectItems.List(_project))){_status.Text=T("ScriptStorageEditUnsupported");return;}
+            TryEdit(()=>{if(!_draft.ApplyStorageTransferEdit(_scene,shape,result,ProjectItems.List(_project)))return;_armed=null;Refresh();_status.Text=T("ScriptStorageEditApplied");});
         }
         catch(Exception error){_status.Text=error.Message;}
     }
@@ -47,7 +47,7 @@ internal sealed partial class GraphEditorWindow
 /// <summary>Review amount and optional limits for both directions without changing any input or key binding.</summary>
 internal sealed class StorageTransferEditWindow:Window
 {
-    internal StorageTransferEditWindow(StorageTransferEditShape shape,ForgeSceneEntity entity)
+    internal StorageTransferEditWindow(StorageTransferEditShape shape,ForgeSceneEntity entity,IReadOnlyList<ForgeItemDefinition>? items=null)
     {
         string L(string key)=>EditorLocalization.Get(key);
         string Num(int? n)=>n?.ToString(CultureInfo.InvariantCulture)??"";
@@ -97,7 +97,7 @@ internal sealed class StorageTransferEditWindow:Window
         StorageTransferSettings Draft()=>original with{Amount=Read(amount)??0,CarryCapacity=Read(carryCap),StoredCapacity=Read(storedCap)};
         void Update()
         {
-            var draft=Draft();bool valid=draft.IsValid;
+            var draft=Draft();bool valid=draft.IsValid&&draft.CatalogCapacityAllowed(items??[]);
             bool vc=int.TryParse(carry.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int carried);
             bool vs=int.TryParse(stored.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out int saved);
             int from=depositing?carried:saved,to=depositing?saved:carried;
@@ -122,7 +122,7 @@ internal sealed class StorageTransferEditWindow:Window
         deposit.Click+=(_,_)=>{depositing=true;Update();};withdraw.Click+=(_,_)=>{depositing=false;Update();};
         foreach(var field in new[]{amount,carryCap,storedCap})field.TextChanged+=(_,_)=>Update();
         reset.Click+=(_,_)=>{amount.Text=Num(original.Amount);carryCap.Text=Num(original.CarryCapacity);storedCap.Text=Num(original.StoredCapacity);Update();};
-        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&draft!=original)Close(draft);else Update();};
+        cancel.Click+=(_,_)=>Close();apply.Click+=(_,_)=>{var draft=Draft();if(draft.IsValid&&draft.CatalogCapacityAllowed(items??[])&&draft!=original)Close(draft);else Update();};
         Opened+=(_,_)=>amount.Focus();Update();
     }
 }

@@ -166,6 +166,36 @@ public partial class MainWindow
             throw new Exception("Player action wizard changed selected data or priority.");
         var actionGraph=action.Draft.Document;action.Draft.Undo(false);if(!ReferenceEquals(action.Draft.Document,action.Baseline))throw new Exception("Player action was not one Undo.");
         action.Draft.Undo(true);if(!ReferenceEquals(action.Draft.Document,actionGraph))throw new Exception("Player action redo changed identities.");
+        // The existing action is editable without recreating a single object, input or graph identity.
+        var actionShape=PlayerObjectActionEdit.Recognize(actionScene,GraphJson.Parse(GraphJson.Serialize(actionGraph)),actionItems).Single(x=>x.Entry==action.Entry);
+        var tune=actionShape.Settings with{Radius=45,Damage=5,Cost=2};
+        PlayerObjectActionAuthoring.Prepared? tuned=null;
+        var tuneWindow=new PlayerObjectActionWindow(actionScene,actionShape.Source,actionItems,
+            value=>tuned=PlayerObjectActionEdit.Apply(actionShape,value,[actionScene],actionItems),existing:actionShape.Settings);
+        var tuneDialog=tuneWindow.ShowDialog<PlayerObjectActionSettings?>(this);await Task.Delay(150);tuneWindow.UpdateLayout();
+        T TunePick<T>(string name)where T:Control=>tuneWindow.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        if(TunePick<ComboBox>("PlayerActionKey").IsEnabled||TunePick<ComboBox>("PlayerActionButton").IsEnabled||
+            TunePick<ComboBox>("PlayerActionCostItem").IsEnabled||TunePick<Button>("PlayerActionAdd").IsEnabled||
+            TunePick<Button>("PlayerActionUp").IsEnabled||TunePick<Button>("PlayerActionRemove").IsEnabled)
+            throw new Exception("Action editor exposed structure controls.");
+        TunePick<NumericUpDown>("PlayerActionRadius").Value=tune.Radius;TunePick<NumericUpDown>("PlayerActionDamage").Value=tune.Damage;
+        TunePick<NumericUpDown>("PlayerActionCostAmount").Value=tune.Cost;CaptureTestWindow(tuneWindow,"combined-player-action-edit");
+        TunePick<Button>("PlayerActionCreate").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        for(int i=0;i<80&&tuneWindow.IsVisible;i++)await Task.Delay(25);
+        if(tuneWindow.IsVisible){var error=TunePick<TextBlock>("PlayerActionStatus").Text;tuneWindow.Close(null);await tuneDialog;throw new Exception("Action edit refused valid input: "+error);}
+        var tuneChoice=await tuneDialog;
+        if(tuneChoice is null||tuned is null||tuneChoice.Radius!=45||tuneChoice.Damage!=5||tuneChoice.Cost!=2)
+            throw new Exception("Action edit lost selected values.");
+        var tunedGraph=tuned.Draft.Document;
+        if(!tunedGraph.Nodes.Select(n=>n.Id).SequenceEqual(actionGraph.Nodes.Select(n=>n.Id))||
+            !tunedGraph.Connections.SequenceEqual(actionGraph.Connections)||!tunedGraph.Events.Select(e=>e.Id).SequenceEqual(actionGraph.Events.Select(e=>e.Id))||
+            !tunedGraph.Variables.Select(v=>v.Id).SequenceEqual(actionGraph.Variables.Select(v=>v.Id)))throw new Exception("Action edit changed UUIDs or connections.");
+        tuned.Draft.Undo(false);if(!ReferenceEquals(tuned.Draft.Document,tuned.Baseline))throw new Exception("Action edit was not one Undo.");
+        tuned.Draft.Undo(true);if(!ReferenceEquals(tuned.Draft.Document,tunedGraph))throw new Exception("Action edit redo changed identity.");
+        var custom=tunedGraph with{Nodes=tunedGraph.Nodes.Select(n=>n.Id==actionShape.Rows[0].Limit?n with{
+            Properties=new(n.Properties){["value"]=System.Text.Json.JsonSerializer.SerializeToElement(2)}}:n).ToArray()};
+        if(PlayerObjectActionEdit.Recognize(actionScene,custom,actionItems).Any(x=>x.Entry==action.Entry)||
+            actionShape.Accepts(tune with{Targets=[crate.Id,npc.Id,farCrate.Id]}))throw new Exception("Action edit accepted custom structure or different target order.");
         LootAuthoring.RequireActions(actionGraph,npcEdited.Plan);LootAuthoring.RequireActions(actionGraph,cratePlan);
         var compiledDefeats=action.Draft.Compile();
         string npcFlag=CollectibleScriptSettings.FlagKey(npc.Id),crateFlag=CollectibleScriptSettings.FlagKey(crate.Id);
@@ -178,6 +208,14 @@ public partial class MainWindow
             world.Step();world.SetGraphKey("F",false);world.Step();
         }
         void HudAction(EngineRuntimeService world){RequireNative(world.QueueHudClick(actionButton.Id),"Player action HUD input missing.");world.Step();}
+        using(var editedAction=EngineRuntimeService.StartScene(directory,actionScene.Entities,player,80,"WASD",graph:tuned.Draft.Compile(),
+            session:GraphSessionState.FromValues([new(costKey,1)]),hud:SceneHud.Read(actionScene),sceneId:scene.SceneId))
+        {
+            editedAction.SetPaused(true);editedAction.SetPreviewFocus(true);KeyAction(editedAction);
+            RequireNative(editedAction.SessionState.Read(npcDamage)==0&&editedAction.SessionState.Read(costKey)==1,"Edited cost did not prevent an unavailable input.");
+            editedAction.SessionState.TryWrite(costKey,2);HudAction(editedAction);
+            RequireNative(editedAction.SessionState.Read(npcDamage)==5&&editedAction.SessionState.Read(costKey)==0,"Edited radius, amount or cost did not reach gameplay.");
+        }
         using(var defeats=EngineRuntimeService.StartScene(directory,actionScene.Entities,player,80,"WASD",graph:compiledDefeats,
             session:GraphSessionState.FromValues([new(a,6),new(b,0),new(costKey,1)]),hud:SceneHud.Read(actionScene),sceneId:scene.SceneId))
         {

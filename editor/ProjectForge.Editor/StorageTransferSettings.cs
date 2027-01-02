@@ -14,6 +14,11 @@ internal sealed record StorageTransferSettings(string CarryKey,string StoredKey,
     private bool ValidCapacity(int? cap)=>cap is null||cap is int value&&value>=Amount&&value<=1_000_000;
     private static bool ValidInput(string? key,Guid? button)=>(key is not null||button.HasValue)&&
         (key is null||GraphInputKeys.IsSupported(key))&&(!button.HasValue||button.Value!=Guid.Empty);
+    /// <summary>A catalogue quantity cannot be increased beyond that item's declared capacity.
+    /// Existing generic shared stocks remain usable, with no new serialized settings.</summary>
+    internal bool CatalogCapacityAllowed(IReadOnlyList<ForgeItemDefinition> items)=>
+        items.Where(i=>i.QuantityKey==CarryKey).All(i=>i.Capacity is not int cap||CarryCapacity is int chosen&&chosen<=cap)&&
+        items.Where(i=>i.QuantityKey==StoredKey).All(i=>i.Capacity is not int cap||StoredCapacity is int chosen&&chosen<=cap);
     internal int Limit(bool deposit)=>(deposit?StoredCapacity:CarryCapacity)??int.MaxValue;
     internal string Input(bool deposit,bool exact=false)
     {

@@ -5,14 +5,12 @@ namespace ProjectForge.Editor;
 internal sealed partial class SceneGraphDraft
 {
     /// <summary>One repeatable storage station, with both capacity guards preceding atomic transfers.</summary>
-    internal Guid AttachStorageTransfer(ForgeSceneManifest scene,ForgeSceneEntity entity,StorageTransferSettings options)
+    internal Guid AttachStorageTransfer(ForgeSceneManifest scene,ForgeSceneEntity entity,StorageTransferSettings options,IReadOnlyList<ForgeItemDefinition>? items=null)
     {
-        if(!options.SourcesAvailable(scene,entity,Document)||!_triggers.Contains(entity.Id)||!_sceneEntities.Contains(entity.Id)||
+        if(!options.CatalogCapacityAllowed(items??[])||!options.SourcesAvailable(scene,entity,Document)||!_triggers.Contains(entity.Id)||!_sceneEntities.Contains(entity.Id)||
             new[]{options.DepositButton,options.WithdrawButton}.OfType<Guid>().Any(id=>!_sceneButtons.Contains(id)))
             throw new InvalidOperationException(EditorLocalization.Get("ScriptStorageInvalid"));
-        var next=new SceneGraphDraft(Document,_triggers,_sceneTargets,_sceneEntities,_sceneButtons,_hudElements,_sceneAnimations,
-            _animationClips,_dynamicBodies,_solidBodies,_angularBodies,_transformTargets,_sceneLights,_sceneEmitters,
-            _sceneObjects3D,_dynamicBodies3D,_physicalBodies3D,_positionTargets3D,_animationMarkers,_hudTexts,_behaviourKinds);
+        var next=CreateIsolatedDraft();
         double y=Document.Nodes.Length==0?50:Document.Nodes.Max(n=>n.Position.Y)+360;
         if(y>97800||Document.Connections.Length+40>GraphCompiler.MaxGraphConnections)
             throw new InvalidOperationException(EditorLocalization.Get("GraphNodeUnavailable"));
