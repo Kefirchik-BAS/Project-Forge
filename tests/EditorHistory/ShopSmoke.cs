@@ -197,7 +197,9 @@ public partial class MainWindow
         for(int i=0;i<4;i++){Choose("CraftStationOutput"+i,items[2+i]);Choose("CraftStationInput"+i+"_0",items[0]);
             Choose("CraftStationInput"+i+"_1",items[1]);Choose("CraftStationInput"+i+"_2",items[6]);}
         var amount=Pick<TextBox>(window,"CraftStationAmount0");var apply=Pick<Button>(window,"CraftStationCreate");
-        amount.Text="7";await Until(()=>!apply.IsEnabled,"Excess quantity accepted.");amount.Text="2";
+        amount.Text="7";await Until(()=>!apply.IsEnabled&&Pick<TextBlock>(window,"CraftStationStatus").Text is {} hint&&
+            (hint.Contains("Рецепт 1",StringComparison.Ordinal)||hint.Contains("Recipe 1",StringComparison.Ordinal))&&
+            (hint.Contains("количество результата",StringComparison.Ordinal)||hint.Contains("output amount",StringComparison.Ordinal)),"Excess quantity accepted or exact recipe diagnostic missing.");amount.Text="2";
         await Until(()=>apply.IsEnabled,"Valid workshop preview missing.");window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();
         var preview=Pick<HudPreviewCanvas>(window,"CraftStationHudPreview");
         if(preview.Children.OfType<Button>().Count(b=>b.IsVisible)!=5||preview.IsHitTestVisible)throw new Exception("Workshop preview is not the actual HUD.");
@@ -524,7 +526,9 @@ public partial class MainWindow
             Pick<ComboBox>(window,"ShopOfferCount").IsEnabled||Pick<CheckBox>(window,"ShopSaleEnabled0").IsEnabled)
             throw new Exception("Existing shop identities not locked.");
         Pick<TextBox>(window,"ShopPrice0").Text="6";Pick<TextBox>(window,"ShopAmount0").Text="2";Pick<TextBox>(window,"ShopSalePrice0").Text="7";
-        var update=Pick<Button>(window,"ShopCreate");await Until(()=>!update.IsEnabled,"Illegal edited sale above buy accepted.");
+        var update=Pick<Button>(window,"ShopCreate");await Until(()=>!update.IsEnabled&&Pick<TextBlock>(window,"ShopStatus").Text is {} hint&&
+            (hint.Contains("Предложение 1",StringComparison.Ordinal)||hint.Contains("Offer 1",StringComparison.Ordinal))&&
+            (hint.Contains("не выше цены покупки",StringComparison.Ordinal)||hint.Contains("no higher than the buy price",StringComparison.Ordinal)),"Illegal edited sale accepted or exact offer diagnostic missing.");
         Pick<TextBox>(window,"ShopSalePrice0").Text="4";await Until(()=>update.IsEnabled,"Existing shop terms not accepted.");
         window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"merchant-edit");
         Press(update);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Existing shop edit draft missing.");

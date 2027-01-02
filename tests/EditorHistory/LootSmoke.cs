@@ -302,7 +302,9 @@ public partial class MainWindow
             Pick<CheckBox>(window,"LootAllowEmpty").IsEnabled||Pick<TextBox>(window,"LootEmptyWeight").Text!="40")
             throw new Exception("Existing loot edit did not lock table shape.");
         Pick<TextBox>(window,"LootAmount0").Text="7";var update=Pick<Button>(window,"LootCreate");
-        await Until(()=>!update.IsEnabled,"Loot edit exceeded item capacity.");
+        await Until(()=>!update.IsEnabled&&Pick<TextBlock>(window,"LootStatus").Text is {} hint&&
+            (hint.Contains("Вариант 1",StringComparison.Ordinal)||hint.Contains("Outcome 1",StringComparison.Ordinal))&&
+            (hint.Contains("количество",StringComparison.Ordinal)||hint.Contains("amount",StringComparison.Ordinal)),"Loot edit exceeded item capacity or exact outcome diagnostic missing.");
         Pick<TextBox>(window,"LootAmount0").Text="1";Pick<TextBox>(window,"LootAmount1").Text="4";
         Pick<TextBox>(window,"LootWeight0").Text="30";Pick<TextBox>(window,"LootWeight1").Text="50";
         Pick<TextBox>(window,"LootEmptyWeight").Text="60";

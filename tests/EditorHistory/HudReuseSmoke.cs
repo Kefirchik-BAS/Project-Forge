@@ -95,6 +95,35 @@ public partial class MainWindow
                 throw new Exception("Unconfirmed HUD import changed scene or source bytes.");
         }
 
+        // The same exact producer is available in the existing project-wide reference browser.
+        // Narrowing the visible results must never change the selected key or navigation site.
+        var keyCatalog=await _projectService.LoadSceneCatalogAsync(project,baseline);
+        var keyReport=await ProjectService.ReadProjectSharedKeysAsync(project,baseline,null,keyCatalog);
+        var shared= new ProjectSharedKeysWindow(keyReport,"Shared.Stock",baseline.SceneId,acrossScenes:true);
+        var sharedTask=shared.ShowDialog<ProjectSharedKeyNavigation?>(this);
+        try
+        {
+            await Until(()=>shared.IsVisible,"Shared values browser did not open.");
+            var keyRows=Find<ListBox>(shared,"ProjectSharedKeysList");
+            var keySearch=Find<TextBox>(shared,"ProjectSharedKeysSearch");
+            var keySites=Find<ComboBox>(shared,"ProjectSharedKeysLocalSites");
+            var keyJump=Find<Button>(shared,"ProjectSharedKeysJump");
+            bool ExactSite()=>keyRows.SelectedItem is ProjectSharedKeyRow row&&row.Key=="Shared.Stock"&&keyJump.IsEnabled&&
+                keySites.SelectedItem?.ToString()?.Contains(remoteWriter.ToString("D"))==true;
+            await Until(ExactSite,"Exact remote producer was not offered.");
+            keySearch.Text="Other HUD";await Until(ExactSite,"Matching search changed the remote source.");
+            keySearch.Text="__missing_source__";await Until(()=>keyRows.SelectedItem is null&&!keyJump.IsEnabled,"Hidden remote source remained actionable.");
+            keySearch.Text="";await Until(ExactSite,"Clearing search lost the exact remote producer.");
+            shared.UpdateLayout();await Task.Delay(80);CaptureTestWindow(shared,"shared-values-restored-source");
+            Click(keyJump);
+            var destination=await sharedTask;
+            if(destination is null||destination.Key!="Shared.Stock"||destination.SceneId!=source.SceneId||
+                destination.NodeId!=remoteWriter||destination.SavedGraphDigest!=graphBefore.Digest)
+                throw new Exception("Restored shared source returned the wrong navigation identity.");
+            Unchanged();
+        }
+        finally{if(shared.IsVisible)shared.Close();}
+
         async Task<(Task Task,HudEditorWindow Editor)> OpenEditor()
         {
             var task=ShowHudEditorAsync();
@@ -156,6 +185,16 @@ public partial class MainWindow
             rows.SelectedItem=rows.Items.OfType<HudGameDataSources.Row>().Single(r=>r.Binding.SessionKey=="Shared.Stock");
             Find<ComboBox>(dialog,"HudDataMode").SelectedIndex=1;
             Find<TextBox>(dialog,"HudDataMaximum").Text="8";
+            var caption=Find<TextBox>(dialog,"HudDataCaption");caption.Text="Запас деталей: ";
+            var search=Find<TextBox>(dialog,"HudDataSearch");var filter=Find<ComboBox>(dialog,"HudDataFilter");
+            var apply=Find<Button>(dialog,"HudDataApply");
+            bool ExactSource()=>rows.SelectedItem is HudGameDataSources.Row row&&row.Binding.SessionKey=="Shared.Stock"&&
+                caption.Text=="Запас деталей: "&&Find<TextBox>(dialog,"HudDataMaximum").Text=="8"&&apply.IsEnabled;
+            search.Text="Shared.Stock";await Until(ExactSource,"Matching HUD search changed the configured source or draft");
+            filter.SelectedIndex=1;await Until(()=>rows.SelectedItem is null&&!apply.IsEnabled,"Hidden HUD source remained actionable");
+            filter.SelectedIndex=0;await Until(ExactSource,"Restoring HUD filter lost binding or configured draft");
+            search.Text="__no_matching_source__";await Until(()=>rows.SelectedItem is null&&!apply.IsEnabled,"Hidden HUD search could still apply");
+            search.Text="";await Until(ExactSource,"Clearing HUD search did not restore the authored caption and range");
             await Until(()=>Find<Button>(dialog,"HudDataApply").IsEnabled&&
                 Find<SelectableTextBlock>(dialog,"HudDataSourceDetail").Text?.Contains(remoteWriter.ToString("D"))==true,
                 "Actual remote producer, exact binding or meter range was not available.");
@@ -187,7 +226,7 @@ public partial class MainWindow
             "Reviewed remote meter did not stage one exact HUD edit.");
         var gameMeter=layer.Document!().Meters.Single();
         if(gameMeter.Binding!=new HudBinding{Source=HudValueSource.SessionInt,SessionKey="Shared.Stock"}||
-            gameMeter.Minimum!=0||gameMeter.Maximum!=8||!layer.Document!().Texts.SequenceEqual(original.Texts)||
+            gameMeter.Minimum!=0||gameMeter.Maximum!=8||gameMeter.Text!="Запас деталей: "||!layer.Document!().Texts.SequenceEqual(original.Texts)||
             !layer.Document!().Buttons.SequenceEqual(original.Buttons))throw new Exception("HUD data binding changed unrelated fields.");
         Click(Action(hud,"SaveNow"));await editing;
         if(!SceneHud.Read(_currentScene!).Meters.SequenceEqual([gameMeter])||!UndoMenu.IsEnabled||

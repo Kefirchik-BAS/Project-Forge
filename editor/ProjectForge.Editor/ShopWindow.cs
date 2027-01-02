@@ -139,6 +139,47 @@ internal sealed class ShopWindow:Window
             var result=new ShopSettings(key,money.Name.Length>40?money.Name[..40]:money.Name,offers.ToArray(),openSignal);
             return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
         }
+        // Explain the first blocking field in the current form; Settings remains the authoritative validation.
+        string InvalidReason()
+        {
+            if(report.Incomplete)return L("Не удалось прочитать все параметры проекта. Проверьте источники проекта.","Not all project values could be read. Review project sources.");
+            if(currency.SelectedItem is not KeyChoice{Key:string money})return L("Выберите валюту магазина.","Choose a shop currency.");
+            if(count.SelectedItem is not int n)return L("Выберите число предложений.","Choose the number of offers.");
+            var usedKeys=new HashSet<string>(StringComparer.Ordinal){money};
+            var usedItems=new HashSet<Guid>();
+            int sales=0;
+            for(int i=0;i<n;i++)
+            {
+                var row=rows[i];string prefix=L("Предложение ","Offer ")+(i+1)+": ";
+                if(row.Item.SelectedItem is not ItemChoice selected)return prefix+L("выберите предмет.","choose an item.");
+                var item=selected.Item;prefix=L("Предложение ","Offer ")+(i+1)+" · "+item.Name+": ";
+                if(!usedItems.Add(item.Id)||!usedKeys.Add(item.QuantityKey))
+                    return prefix+L("предмет или его параметр уже используется в другом предложении или как валюта.","item or its value is already used by another offer or as currency.");
+                int price=Number(row.Price),amount=Number(row.Amount),limit=Math.Min(1_000_000,item.Capacity??int.MaxValue);
+                if(price is <1 or >1_000_000)return prefix+L("цена покупки должна быть от 1 до 1 000 000.","buy price must be 1 to 1,000,000.");
+                if(amount<1||amount>limit)return prefix+L("количество за сделку должно быть от 1 до ","amount per transaction must be 1 to ")+limit+".";
+                if(row.Stock.SelectedItem is not KeyChoice stock)return prefix+L("выберите запас или «Без ограничения».","choose a stock or Unlimited.");
+                if(stock.Key is string stockKey&&!usedKeys.Add(stockKey))return prefix+L("запас должен иметь отдельный параметр.","stock must use a separate value.");
+                if(row.Requirement.SelectedItem is KeyChoice{Key:not null}&&(Number(row.Minimum) is <1 or >1_000_000))
+                    return prefix+L("минимум требования должен быть от 1 до 1 000 000.","requirement minimum must be 1 to 1,000,000.");
+                if(row.SaleEnabled.IsChecked==true)
+                {
+                    sales++;
+                    int sale=Number(row.SalePrice);
+                    if(sale<1||sale>price)return prefix+L("цена продажи должна быть от 1 и не выше цены покупки (","sell price must be at least 1 and no higher than the buy price (")+price+").";
+                }
+            }
+            if(FromDialogue())
+            {
+                if(signal.SelectedItem is not KeyChoice{Key:string signalKey})
+                    return L("Выберите отдельный сигнал финального ответа.","Choose a separate final-answer signal.");
+                if(usedKeys.Contains(signalKey))return L("Сигнал диалога должен отличаться от валюты и запасов.","Dialogue signal must differ from currency and stock.");
+                if(!GraphNodeTypes.ValidDistance2D(Number(radius)))return L("Расстояние до NPC должно быть от 1 до 500.","NPC distance must be 1 to 500.");
+            }
+            if(n+sales+(FromDialogue()?1:2)>ProjectForge.GameUI.HudLayout.MaxButtons)
+                return L("Слишком много кнопок: уменьшите число предложений или отключите продажу некоторых предметов.","Too many buttons: reduce offers or disable resale for some items.");
+            return L("Источники предложения недоступны. Проверьте предметы и параметры проекта.","Offer sources are unavailable. Review project items and values.");
+        }
         async Task Refresh()
         {
             long request=++generation;int n=count.SelectedItem is int size?size:1;
@@ -156,7 +197,7 @@ internal sealed class ShopWindow:Window
                 if(r.Requirement.SelectedItem is KeyChoice {Key:string req})r.Summary.Text+="\n"+L("Требование: ","Requirement: ")+req+" ≥ "+r.Minimum.Text;
             }
             var settings=Settings();apply.IsEnabled=false;layoutPreview.ClearDocument();layoutFrame.IsVisible=false;
-            if(settings is null){status.Text=L("Выберите разные предметы, валюту и отдельные ключи запасов. Цена и количество должны быть положительными; продажа не дороже покупки. Проверьте сигнал и расстояние, если выбраны. Число кнопок должно укладываться в лимит HUD (16).","Choose distinct items, currency and separate stock keys. Price and amount must be positive; sell price cannot exceed buy price. Check signal and distance if selected. Button count must fit the HUD limit (16).");return;}
+            if(settings is null){status.Text=InvalidReason();return;}
             status.Text=L("Проверяем иконки…","Checking icons…");
             foreach(var r in rows.Take(n))
             {

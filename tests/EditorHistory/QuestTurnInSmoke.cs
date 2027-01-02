@@ -1043,6 +1043,12 @@ public partial class MainWindow
                     Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(graphId.ToString("D"))&&
                     Find<SelectableTextBlock>(modal,"ProjectSharedKeysDetails").Text!.Contains(hudId.ToString("D")),"Project key exact source details missing");
                 await Until(()=>Find<TextBlock>(modal,"StudioSharedKeySelected").Text==key,"Project key selection title missing.");
+                search.Text=key;await Until(()=>list.SelectedItem is ProjectSharedKeyRow row&&row.Key==key&&Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled,
+                    "Matching search lost the exact case-sensitive selected key");
+                search.Text=titleB;await Until(()=>list.ItemCount==1&&list.SelectedItem is null&&!Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled,
+                    "Filtering away the chosen key silently selected a different source");
+                search.Text="";await Until(()=>list.SelectedItem is ProjectSharedKeyRow row&&row.Key==key&&Find<Button>(modal,"ProjectSharedKeysApply").IsEnabled,
+                    "Clearing search did not restore the exact selected key");
                 modal.UpdateLayout();await Task.Delay(80);CaptureTestWindow(modal,"project-shared-key-picker");
                 Click(Find<Button>(modal,"ProjectSharedKeysCancel"));await Until(()=>!modal.IsVisible,"Project key cancel not closed");
             }finally{if(modal.IsVisible)modal.Close();}
@@ -1089,6 +1095,11 @@ public partial class MainWindow
                 var currentSite=exactRow.References.Single(r=>r.SceneId==second.SceneId).Sites!.Single(s=>s.Kind=="SharedKeySiteGraph"&&s.Label==GraphNodeTypes.BranchSessionInt);
                 sitesPicker.SelectedItem=sitesPicker.Items.Cast<object>().Single(o=>o.ToString()!.Contains(currentSite.Id.ToString("D")));
                 await Until(()=>jump.IsEnabled&&!Find<Button>(browser,"ProjectSharedKeysApply").IsVisible,"Read-only browser did not enable exact current node");
+                var search=Find<TextBox>(browser,"ProjectSharedKeysSearch");search.Text=key;
+                bool ExactNode()=>jump.IsEnabled&&sitesPicker.SelectedItem?.ToString()?.Contains(currentSite.Id.ToString("D"))==true;
+                await Until(ExactNode,"Matching search lost exact graph source");
+                search.Text="__no_matching_key__";await Until(()=>!jump.IsEnabled&&rows.SelectedItem is null,"Hidden graph source remained actionable");
+                search.Text="";await Until(ExactNode,"Clearing search lost exact graph UUID");
                 browser.UpdateLayout();await Task.Delay(100);CaptureTestWindow(browser,"project-shared-key-graph-usages");
                 Click(jump);await Until(()=>!browser.IsVisible,"Project key navigation did not close browser");
                 await Until(()=>editor.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid id&&id==currentSite.Id&&

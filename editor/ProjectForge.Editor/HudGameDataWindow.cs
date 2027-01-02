@@ -45,6 +45,8 @@ internal sealed class HudGameDataWindow:Window
         var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};
         Content=StudioAssetCatalog.Build(this,Title,header,search,filters,list,count,new TextBlock{Text=T("HudDataTitle"),FontWeight=FontWeight.SemiBold},configuration,footer,"HudDataCatalog");
         Guid newId=Guid.NewGuid();bool changing=false;
+        // A search changes the visible sources, never the chosen binding or its edited caption/range.
+        HudBinding? remembered=null;
         HudGameDataSources.Request? reviewed=null;HudDocument? candidate=null;
         bool Number(TextBox field,out int number)=>int.TryParse(field.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out number)||
             int.TryParse(field.Text,NumberStyles.Integer,CultureInfo.CurrentCulture,out number);
@@ -68,7 +70,14 @@ internal sealed class HudGameDataWindow:Window
             var row=list.SelectedItem as HudGameDataSources.Row;
             preview.ReadValue=b=>row is not null&&b==row.Binding?row.Sample:readValue?.Invoke(b);
             sample.Text=row is null?"":EditorLocalization.Format("HudDataPreviewSample",row.Sample);
-            if(Read() is not {} request){preview.SetDocument(source);status.Text=T("HudDataInvalid");return;}
+            if(Read() is not {} request)
+            {
+                preview.SetDocument(source);
+                status.Text=row is null&&remembered is not null?ProjectItems.L(
+                    "Выбранный источник скрыт фильтром. Сбросьте фильтр или выберите другой источник.",
+                    "Selected source is hidden by the filter. Clear the filter or choose another source."):T("HudDataInvalid");
+                return;
+            }
             try
             {
                 candidate=HudGameDataSources.Create(source,request,newId,target?.Id,canRebind);
@@ -83,6 +92,7 @@ internal sealed class HudGameDataWindow:Window
         {
             if(changing)return;
             var row=list.SelectedItem as HudGameDataSources.Row;
+            if(row is not null)remembered=row.Binding;
             title.Text=row?.Title??T("HudDataNoSource");detail.Text=row?.Detail??"";
             if(row is not null&&row.Binding!=configured)
             {
@@ -94,11 +104,12 @@ internal sealed class HudGameDataWindow:Window
             }
             Update();
         }
-        void Filter()
+        void Filter(bool initial=false)
         {
-            var previous=(list.SelectedItem as HudGameDataSources.Row)?.Binding;
             var items=rows.Where(r=>HudGameDataSources.Matches(r,search.Text,filter.SelectedIndex)).ToArray();
-            changing=true;list.ItemsSource=items;list.SelectedItem=items.FirstOrDefault(r=>r.Binding==previous)??items.FirstOrDefault();changing=false;
+            changing=true;list.ItemsSource=items;
+            list.SelectedItem=items.SingleOrDefault(r=>r.Binding==remembered)??(initial?items.FirstOrDefault():null);
+            changing=false;
             count.Text=EditorLocalization.Format("StudioSharedKeyCount",items.Length,rows.Length);Selection();
         }
         search.PropertyChanged+=(_,e)=>{if(e.Property==TextBox.TextProperty)Filter();};filter.SelectionChanged+=(_,_)=>Filter();
@@ -114,6 +125,6 @@ internal sealed class HudGameDataWindow:Window
             if(Read() is not {} request||request!=reviewed||candidate is null){Filter();return;}
             Close(new Result(request,candidate,request.Mode==HudGameDataSources.Mode.Rebind?target!.Id:newId));
         };
-        Filter();
+        Filter(initial:true);
     }
 }
