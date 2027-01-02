@@ -22,8 +22,9 @@ public partial class MainWindow
         var player=SceneBox2D.Write(Entity("Player",0),new SceneBox2D(20,20));
         var rain=SceneParticleEmitter.Write(Entity("Rain",55),new ParticleEmitterSettings(60,12,60,90,10,0,4,0xA1B8FF));
         var fog=ForgeSceneSprite2D.Write(Entity("Fog decoration",110),InventoryTestAsset);
+        var cloud=ForgeSceneSprite2D.Write(Entity("Cloud decoration",165),InventoryTestAsset);
         var checkpoint=SceneBox2D.Write(Entity("Checkpoint",24),new SceneBox2D(18,30,IsTrigger:true,TriggerAction:6));
-        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,rain,fog,checkpoint]});
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,rain,fog,cloud,checkpoint]});
         var dayPlan=DayCycleAuthoring.Create(scene,new DayCycleSettings(day,[new(65,1,50),new(100,1,0),new(48,1,75),new(18,1,100)],[]));
         var dayDraft=DayCycleAuthoring.Prepare(dayPlan,[scene],null);
         await _projectService.SaveSceneAsync(project,dayPlan.Scene);scene=await _projectService.LoadMainSceneAsync(project);
@@ -32,13 +33,29 @@ public partial class MainWindow
         WeatherState[] states=[new("Clear",[]),new("Rain",[rain.Id]),new("Fog",[fog.Id])];
         var settings=new WeatherSettings(key,states,1);
         var report=await ProjectService.ReadProjectSharedKeysAsync(project,scene,source.Document,[scene]);
-        if(!settings.SourcesAvailable(scene,source.Document,report)||WeatherSettings.AvailableObjects(scene,source.Document).Select(e=>e.Id).ToHashSet().SetEquals([rain.Id,fog.Id])==false||
+        if(!settings.SourcesAvailable(scene,source.Document,report)||WeatherSettings.AvailableObjects(scene,source.Document).Select(e=>e.Id).ToHashSet().SetEquals([rain.Id,fog.Id,cloud.Id])==false||
             (settings with{States=[new("A",[]),new("B",[])]}).IsValid||
             (settings with{StateKey=day}).SourcesAvailable(scene,source.Document,report))
             throw new Exception("Weather eligibility or shared write conflict invalid.");
         var plan=WeatherAuthoring.Create(scene,settings);var prepared=WeatherAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Weather was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Weather redo changed identities.");
+        var varied=settings with{States=[..states,new("Cloud",[cloud.Id]),new("Wet fog",[rain.Id,fog.Id]),new("Cloud fog",[cloud.Id,fog.Id])],RandomOrder=true};
+        if(!varied.IsValid||(varied with{CycleSeconds=null}).IsValid)throw new Exception("Random weather settings invalid.");
+        var randomPlan=WeatherAuthoring.Create(scene,varied);
+        var randomGraph=WeatherAuthoring.Prepare(randomPlan,[scene],source).Draft.Compile();
+        var randomState=GraphSessionState.FromValues([new(key,0),new(day,0)]);
+        var randomRuntime=randomGraph.Instantiate(session:randomState);_=randomRuntime.Start();
+        void TickRandom(int ticks){for(int i=0;i<ticks;i++)foreach(var due in randomRuntime.AdvanceTimerTick())_=randomRuntime.FireTimer(due,GraphCompiler.MaxExecutionSteps);}
+        for(int i=0;i<18;i++)
+        {
+            int before=randomState.Read(key);TickRandom(59);
+            if(randomState.Read(key)!=before)throw new Exception("Random weather changed early.");
+            TickRandom(1);int after=randomState.Read(key);
+            if(after<0||after>=varied.States.Length||after==before)throw new Exception("Random weather repeated or was out of range.");
+        }
+        randomState.TryWrite(key,99);TickRandom(60);
+        if(randomState.Read(key)!=99)throw new Exception("Random cycle overwrote unknown persisted state.");
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
         await ShowProjectAsync(project);scene=_currentScene!;
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().SingleOrDefault(x=>x.Name==name)??throw new Exception("Missing "+name+"; available: "+string.Join(",",parent.GetVisualDescendants().OfType<T>().Select(x=>x.Name)));
@@ -57,6 +74,16 @@ public partial class MainWindow
         Pick<CheckBox>(window,"WeatherVisual1"+rain.Id.ToString("N")).IsChecked=true;
         Pick<CheckBox>(window,"WeatherVisual2"+fog.Id.ToString("N")).IsChecked=true;
         var apply=Pick<Button>(window,"WeatherCreate");await Until(()=>apply.IsEnabled,"Weather authoring invalid.");
+        Pick<ComboBox>(window,"WeatherCount").SelectedItem=6;window.UpdateLayout();await Until(()=>window.GetVisualDescendants().OfType<CheckBox>().Any(c=>c.Name=="WeatherVisual5"+fog.Id.ToString("N")),"Expanded weather cards did not appear.");window.UpdateLayout();Pick<CheckBox>(window,"WeatherRandom").IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual3"+cloud.Id.ToString("N")).IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual4"+rain.Id.ToString("N")).IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual4"+fog.Id.ToString("N")).IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual5"+cloud.Id.ToString("N")).IsChecked=true;
+        Pick<CheckBox>(window,"WeatherVisual5"+fog.Id.ToString("N")).IsChecked=true;
+        await Until(()=>apply.IsEnabled,"Six-state random weather form invalid.");
+        window.UpdateLayout();await Task.Delay(130);CaptureTestWindow(window,"weather-random-authoring");
+        Pick<CheckBox>(window,"WeatherRandom").IsChecked=false;Pick<ComboBox>(window,"WeatherCount").SelectedItem=3;
+        await Until(()=>apply.IsEnabled,"Sequential weather form corrupted by random preview.");
         window.UpdateLayout();await Task.Delay(120);window.UpdateLayout();CaptureTestWindow(window,"weather-authoring");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Weather draft missing.");
         var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);

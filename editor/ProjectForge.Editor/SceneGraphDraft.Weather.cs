@@ -19,12 +19,12 @@ internal sealed partial class SceneGraphDraft
             Document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&ReadId(n,"element_id")==plan.Caption))
             throw WeatherAuthoring.Unavailable();
         var next=CreateIsolatedDraft();double row=Math.Max(50,Document.Nodes.Select(n=>n.Position.Y).DefaultIfEmpty(0).Max()+360);
-        Guid Node(string type,int col,string text="",Guid? id=null,int value=0,bool visible=true,string? operation=null,bool repeat=false)
+        Guid Node(string type,int col,string text="",Guid? id=null,int value=0,bool visible=true,string? operation=null,bool repeat=false,Guid? operand=null)
         {
             if(row>99500)throw WeatherAuthoring.Unavailable();
             Guid n=next.AddNode(type,40+col*290,row,type==GraphNodeTypes.CallFunction?id:null);
             if(type!=GraphNodeTypes.End&&type!=GraphNodeTypes.CallFunction&&type!=GraphNodeTypes.Start)
-                next.SetProperties(n,text,id,value,visible:visible,sessionOperation:operation,repeat:repeat);
+                next.SetProperties(n,text,id,value,visible:visible,sessionOperation:operation,repeat:repeat,operandVariable:operand);
             return n;
         }
         Guid Phase(int index,int col)=>Node(GraphNodeTypes.BranchSessionInt,col,settings.StateKey,value:index,operation:"eq");
@@ -69,15 +69,36 @@ internal sealed partial class SceneGraphDraft
         if(settings.CycleSeconds is int seconds)
         {
             Guid timer=Node(GraphNodeTypes.Timer,0,value:seconds*60,repeat:true);
-            prior=timer;port="out";
-            for(int i=0;i<settings.States.Length;i++)
+            if(settings.RandomOrder)
             {
-                Guid match=Phase(i,1);
-                Link(prior,port,match);prior=match;port="false";
-                Guid advance=Node(GraphNodeTypes.CommandSessionInt,2,settings.StateKey,value:(i+1)%settings.States.Length,operation:"set");
-                Link(match,"true",advance);Chain(advance,Call(function,3),end);row+=260;
+                // Pick uniformly from all states except the current one: draw in [0,N-2],
+                // skip the current index, and commit only after confirming the old state is valid.
+                string rollName="Weather random index";
+                for(int i=2;next.Document.Variables.Any(v=>v.Name.Equals(rollName,StringComparison.OrdinalIgnoreCase));i++)rollName="Weather random index "+i;
+                Guid roll=next.AddVariable(rollName,0);
+                Guid lower=Node(GraphNodeTypes.BranchSessionInt,1,settings.StateKey,value:0,operation:"ge");
+                Guid upper=Node(GraphNodeTypes.BranchSessionInt,2,settings.StateKey,value:settings.States.Length-1,operation:"le");
+                Chain(timer,lower);Link(lower,"false",end);Link(lower,"true",upper);Link(upper,"false",end);
+                Guid draw=Node(GraphNodeTypes.RandomInt,3,id:roll,value:settings.States.Length-1);
+                Guid skip=Node(GraphNodeTypes.BranchSessionInt,4,settings.StateKey,operation:"le",operand:roll);
+                Link(upper,"true",draw);Chain(draw,skip);
+                Guid increment=Node(GraphNodeTypes.AddInt,5,id:roll,value:1);
+                Guid store=Node(GraphNodeTypes.StoreSessionInt,6,settings.StateKey,id:roll);
+                Link(skip,"true",increment);Chain(increment,store);Link(skip,"false",store);
+                Chain(store,Call(function,7),end);
             }
-            Link(prior,port,end);
+            else
+            {
+                prior=timer;port="out";
+                for(int i=0;i<settings.States.Length;i++)
+                {
+                    Guid match=Phase(i,1);
+                    Link(prior,port,match);prior=match;port="false";
+                    Guid advance=Node(GraphNodeTypes.CommandSessionInt,2,settings.StateKey,value:(i+1)%settings.States.Length,operation:"set");
+                    Link(match,"true",advance);Chain(advance,Call(function,3),end);row+=260;
+                }
+                Link(prior,port,end);
+            }
         }
         _=next.Compile();WeatherAuthoring.RequireActions(next.Document,plan);
         Change(next.Document);return entry;

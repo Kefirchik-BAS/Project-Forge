@@ -20,6 +20,8 @@ internal sealed class DayCycleWindow : Window
         Title=L("Цикл суток · освещение сцены","Day cycle · scene lighting");Name="DayCycleWindow";
         Width=980;Height=690;MinWidth=760;MinHeight=475;WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var key=new TextBox{Name="DayCycleKey",Text="Environment.DayPhase",MaxLength=64};
+        var persistSeconds=new CheckBox{Name="DayCyclePersistSeconds",Content=L("Сохранять оставшиеся секунды фазы","Persist remaining phase seconds")};
+        var remainingKey=new TextBox{Name="DayCycleRemainingKey",Text="Environment.DaySeconds",MaxLength=48,IsEnabled=false};
         var rows=new List<PhaseRow>();var cards=new StackPanel{Spacing=8};
         var defaults=new[]{new DayCyclePhase(65,30,50),new DayCyclePhase(100,120,0),new DayCyclePhase(48,30,75),new DayCyclePhase(18,90,100)};
         var lights=ProjectService.GraphLights(scene).ToHashSet();
@@ -43,25 +45,27 @@ internal sealed class DayCycleWindow : Window
         var status=Text("");status.Name="DayCycleStatus";var apply=new Button{Name="DayCycleCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
         var cancel=new Button{Name="DayCycleCancel",Content=L("Отмена","Cancel")};
         DayCycleSettings Settings()=>new(key.Text?.Trim()??"",rows.Select(r=>new DayCyclePhase(Number(r.Ambient),Number(r.Seconds),Number(r.Light))).ToArray(),
-            lightChoices.Where(l=>l.Check.IsChecked==true).Select(l=>l.Id).ToArray());
+            lightChoices.Where(l=>l.Check.IsChecked==true).Select(l=>l.Id).ToArray(),persistSeconds.IsChecked==true?remainingKey.Text?.Trim()??"":null);
         void Refresh()
         {
-            var settings=Settings();
+            var settings=Settings();remainingKey.IsEnabled=persistSeconds.IsChecked==true;
             for(int i=0;i<4;i++)
             {
                 var val=settings.Phases[i];byte g=(byte)Math.Clamp(val.AmbientPercent*255/100,0,255);rows[i].Sample.Background=new SolidColorBrush(Color.FromRgb(g,g,g));
                 rows[i].Summary.Text=val.IsValid?L("Свет ", "Light ")+val.AmbientPercent+"% · "+val.DurationSeconds+L(" с"," s"):"";
             }
             apply.IsEnabled=settings.SourcesAvailable(scene,source,report);
-            status.Text=apply.IsEnabled?L("Готово: фазы повторяются по кругу. При загрузке сохранённой фазы её отсчёт начинается заново.","Ready: phases repeat in order. Loading the saved phase restarts its duration."):
-                L("Нужен свободный ключ, 1–3600 секунд на фазу, 0–100% света и не более четырёх незанятых источников.","Use an unused key, 1–3600 seconds per phase, 0–100% lighting, and at most four unclaimed lights.");
+            status.Text=apply.IsEnabled?(settings.RemainingKey is null?L("Готово: фазы повторяются по кругу. При загрузке сохранённой фазы её отсчёт начинается заново.","Ready: phases repeat in order. Loading the saved phase restarts its duration."):
+                L("Готово: контрольная точка хранит оставшиеся целые секунды. Доли секунды не сохраняются.","Ready: checkpoints retain whole remaining seconds. Fractions of a second are not saved.")):
+                L("Нужны разные свободные ключи, 1–3600 секунд на фазу, 0–100% света и не более четырёх незанятых источников.","Use distinct unused keys, 1–3600 seconds per phase, 0–100% lighting, and at most four unclaimed lights.");
         }
-        key.TextChanged+=(_,_)=>Refresh();
+        key.TextChanged+=(_,_)=>Refresh();persistSeconds.IsCheckedChanged+=(_,_)=>Refresh();remainingKey.TextChanged+=(_,_)=>Refresh();
         foreach(var r in rows){r.Ambient.TextChanged+=(_,_)=>Refresh();r.Seconds.TextChanged+=(_,_)=>Refresh();r.Light.TextChanged+=(_,_)=>Refresh();}
         foreach(var l in lightChoices)l.Check.IsCheckedChanged+=(_,_)=>Refresh();
         apply.Click+=(_,_)=>{try{var settings=Settings();if(!settings.SourcesAvailable(scene,source,report))return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
-        var left=new StackPanel{Spacing=8,Children={Field(L("Ключ сохранения фазы","Saved phase key"),key),cards}};
+        var left=new StackPanel{Spacing=8,Children={Field(L("Ключ сохранения фазы","Saved phase key"),key),persistSeconds,
+            Field(L("Отдельный ключ оставшихся секунд","Separate remaining seconds key"),remainingKey),cards}};
         var right=new StackPanel{Spacing=10,Children={
             Text(L("Настройте утро, день, вечер и ночь: освещение меняется автоматически по игровому времени. Граф сцены не заменяется.",
                 "Configure morning, day, evening and night: lighting changes automatically with game time. Existing scene logic is retained.")),

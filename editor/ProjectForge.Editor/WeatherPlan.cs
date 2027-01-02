@@ -7,15 +7,16 @@ namespace ProjectForge.Editor;
 internal sealed record WeatherState(string Name,Guid[] Visible)
 {
     internal bool IsValid=>Name is {Length:>0 and <=40}&&Name==Name.Trim()&&!Name.Any(char.IsControl)&&
-        Visible is {Length:<=8}&&Visible.All(id=>id!=Guid.Empty)&&Visible.Distinct().Count()==Visible.Length;
+        Visible is {Length:<=WeatherSettings.MaximumTargets}&&Visible.All(id=>id!=Guid.Empty)&&Visible.Distinct().Count()==Visible.Length;
 }
-internal sealed record WeatherSettings(string StateKey,WeatherState[] States,int? CycleSeconds=null)
+internal sealed record WeatherSettings(string StateKey,WeatherState[] States,int? CycleSeconds=null,bool RandomOrder=false)
 {
+    internal const int MaximumStates=6,MaximumTargets=16;
     internal Guid[] Targets=>States.SelectMany(s=>s.Visible).Distinct().Order().ToArray();
-    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&States is {Length:>=2 and <=3}&&States.All(s=>s is {IsValid:true})&&
-        States.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==States.Length&&Targets.Length is >=1 and <=8&&
+    internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&States is {Length:>=2 and <=MaximumStates}&&States.All(s=>s is {IsValid:true})&&
+        States.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()==States.Length&&Targets.Length is >=1 and <=MaximumTargets&&
         States.Select(s=>string.Join(",",s.Visible.Order())).Distinct(StringComparer.Ordinal).Count()==States.Length&&
-        (CycleSeconds is null||CycleSeconds is >=1 and <=600);
+        (CycleSeconds is null||CycleSeconds is >=1 and <=600)&&(!RandomOrder||CycleSeconds.HasValue);
     internal static bool ConflictingVisual(GraphDocument? source,Guid id)=>source?.Nodes.Any(n=>
         (n.NodeTypeId is GraphNodeTypes.SetVisible or GraphNodeTypes.SetOpacity or GraphNodeTypes.ParticleBurst)&&
         SceneGraphDraft.ReadId(n,"entity_id")==id)==true;
@@ -112,6 +113,11 @@ internal static class WeatherAuthoring
             SceneGraphDraft.ReadValue(n,"key")==settings.StateKey&&SceneGraphDraft.ReadValue(n,"operation")=="set"&&
             n.Properties.TryGetValue("value",out var number)&&number.ValueKind==System.Text.Json.JsonValueKind.Number&&
             number.TryGetInt32(out int actual)&&actual==value&&!n.Properties.ContainsKey("operand_variable_id"));
+        bool RandomRoute()=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.RandomInt&&Executable(n)&&
+            SceneGraphDraft.ReadId(n,"variable_id") is Guid roll&&
+            n.Properties.TryGetValue("value",out var count)&&count.TryGetInt32(out int max)&&max==settings.States.Length-1&&
+            document.Nodes.Any(w=>w.NodeTypeId==GraphNodeTypes.StoreSessionInt&&SceneGraphDraft.ReadValue(w,"key")==settings.StateKey&&
+                SceneGraphDraft.ReadId(w,"variable_id")==roll&&Executable(w)));
         if(!document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.Start&&Executable(n))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SessionIntChanged&&SceneGraphDraft.ReadValue(n,"key")==settings.StateKey&&Executable(n))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==plan.Caption)||
@@ -119,6 +125,6 @@ internal static class WeatherAuthoring
             settings.CycleSeconds is int seconds&&(!document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.Timer&&
                 SceneGraphDraft.ReadValue(n,"interval_ticks")== (seconds*60).ToString(System.Globalization.CultureInfo.InvariantCulture)&&
                 n.Properties.TryGetValue("repeat",out var repeat)&&repeat.ValueKind==System.Text.Json.JsonValueKind.True&&Executable(n))||
-                !Enumerable.Range(0,settings.States.Length).All(State)))throw Unavailable();
+                !(settings.RandomOrder?RandomRoute():Enumerable.Range(0,settings.States.Length).All(State))))throw Unavailable();
     }
 }
