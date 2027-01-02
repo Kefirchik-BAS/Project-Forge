@@ -50,6 +50,8 @@ public partial class MainWindow
         DecorEncounterContact.IsEnabled=eligible&&settings is {Mode:"encounter"}&&entity is {Enabled:true,PrefabInstance:null}&&ScenePlayer.Read(_currentScene).Id.HasValue;
         DecorNpcRelationship.Content=ProjectItems.L("Настроить отношение к игроку","Configure relationship to player");
         DecorNpcRelationship.IsEnabled=DecorEncounterContact.IsEnabled;
+        DecorNpcHealth.Content=ProjectItems.L("Настроить здоровье NPC","Configure NPC health");
+        DecorNpcHealth.IsEnabled=entity is not null&&settings is {Mode:"encounter"}&&SceneNpcHealth2D.Supports(entity);
         DecorEncounterDistance.Text=(settings is {Mode:"encounter"} encounter?encounter.Amplitude:120).ToString("G",CultureInfo.CurrentCulture);
         _encounterRoute=settings is {Mode:"encounter"} routeSettings?routeSettings.Route:"";
         _encounterRoutePingPong=settings is {Mode:"encounter"} routeMode&&routeMode.RoutePingPong;
@@ -242,6 +244,8 @@ public partial class MainWindow
         {SetStatus(EditorLocalization.Get("DecorEncounterKeyConflict"));return;}
         if (before == after) return;
         var updated = after is { } settings ? settings.Write(entity) : SceneDecorBehaviour.Remove(entity);
+        if(SceneNpcHealth2D.Read(entity).HasValue&&!SceneNpcHealth2D.Supports(updated))
+        {SetStatus(ProjectItems.L("Сначала отключите здоровье NPC, чтобы изменить тип поведения.","Remove NPC health before changing the behaviour type."));return;}
         RememberScene();
         _currentScene = scene with { Entities = scene.Entities.Select(item => item.Id == updated.Id ? updated : item).ToArray() };
         RefreshHierarchy(updated.Id);

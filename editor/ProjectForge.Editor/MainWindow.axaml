@@ -1180,6 +1180,7 @@
               <Button x:Name="DecorEncounterRoute" Content="{DynamicResource DecorRouteEdit}" Click="OnDecorEncounterRouteClick" HorizontalAlignment="Stretch"/>
               <Button x:Name="DecorEncounterContact" Click="OnEncounterContactClick" HorizontalAlignment="Stretch" IsEnabled="False"/>
               <Button x:Name="DecorNpcRelationship" Click="OnNpcRelationshipClick" HorizontalAlignment="Stretch" IsEnabled="False"/>
+              <Button x:Name="DecorNpcHealth" Click="OnNpcHealthClick" HorizontalAlignment="Stretch" IsEnabled="False"/>
               <CheckBox x:Name="DecorEncounterNavigation" Content="{DynamicResource DecorEncounterNavigation}"/>
               <TextBlock Text="{DynamicResource DecorEncounterNavigationHint}" FontSize="11" TextWrapping="Wrap"/>
               <TextBlock x:Name="DecorEncounterRouteSummary" Text="{DynamicResource DecorRouteLegacy}" FontSize="11" TextWrapping="Wrap"/>

@@ -54,6 +54,7 @@ internal sealed partial class EngineRuntimeService
             if (scene3D is not null) world.ConfigureScene3D(scene3D, keys, camera3D);
             if (player is not null) world._graphTransformTargets.Remove(player.Id);
             world.InitializeWorldObjects(sceneId,entities,player?.Id,checkpoint?.WorldObjects??worldObjects);
+            world.InitializeNpcHealth(entities,player?.Id,graph);
             world.InitializeBreakables(entities, player?.Id, graph);
             world.InitializeLogic(graph);
             world.InitializeHud(hud);

@@ -28,7 +28,7 @@ internal static class SceneSessionKeyCatalog
             .OrderBy(e=>e.Name,StringComparer.OrdinalIgnoreCase).ThenBy(e=>e.Id)
             .Select(e=>new SceneSessionKeyUsage(SceneBreakable2D.LatchKey(e.Id))
             {
-                Caption=ProjectItems.L("Разрушен","Destroyed")+" · "+SafeLabel(e.Name)+" ["+e.Id.ToString("N")[..8]+"]"
+                Caption=(SceneNpcHealth2D.Read(e).HasValue?ProjectItems.L("NPC побеждён","NPC defeated"):ProjectItems.L("Разрушен","Destroyed"))+" · "+SafeLabel(e.Name)+" ["+e.Id.ToString("N")[..8]+"]"
             }).ToArray();
     }
     /// <summary>Find keys already controlled by known graph or built-in behaviour writers in this scene.</summary>
@@ -93,17 +93,17 @@ internal static class SceneSessionKeyCatalog
                     SafeLabel(element.Text),true,false));
             }
         var sceneEntities=entities.ToArray();
-        var duplicateNames=sceneEntities.Where(e=>SceneBreakable2D.Read(e).HasValue)
+        var duplicateNames=sceneEntities.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneNpcHealth2D.Read(e).HasValue)
             .GroupBy(e=>SafeLabel(e.Name),StringComparer.OrdinalIgnoreCase)
             .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var entity in sceneEntities)
         {
-            if(SceneBreakable2D.Read(entity).HasValue)
+            if(SceneBreakable2D.Read(entity).HasValue||SceneNpcHealth2D.Read(entity).HasValue)
             {
                 string damage=SceneBreakable2D.DamageKey(entity.Id);
                 string name=SafeLabel(entity.Name);
                 if(duplicateNames.Contains(name)||string.IsNullOrWhiteSpace(name))name+=" ["+entity.Id.ToString("N")[..8]+"]";
-                Add(damage,u=>u with{BehaviourReads=u.BehaviourReads+1,Caption=ProjectItems.L("Урон","Damage")+" · "+name});
+                Add(damage,u=>u with{BehaviourReads=u.BehaviourReads+1,Caption=(SceneNpcHealth2D.Read(entity).HasValue?ProjectItems.L("Урон NPC","NPC damage"):ProjectItems.L("Урон","Damage"))+" · "+name});
                 onSite?.Invoke(new(damage,entity.Id,"SharedKeySiteBehaviour",SafeLabel(entity.Name)+" · "+
                     SceneBreakable2D.L("накопленный урон","accumulated damage"),true,false));
             }

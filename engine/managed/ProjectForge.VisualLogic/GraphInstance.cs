@@ -187,6 +187,12 @@ public readonly record struct GraphTransformSample(double X,double Y,double Degr
     }
 }
 
+/// <summary>Optional gameplay eligibility for proximity without hiding an object's last readable pose.</summary>
+public interface IGraphProximityFilter
+{
+    bool IsProximityTarget(Guid entity);
+}
+
 /// <summary>World-local reader of committed native pose; graph commands remain deferred until dispatch succeeds.</summary>
 public interface IGraphTransformReader
 {
@@ -890,6 +896,7 @@ public sealed class GraphInstance
                     {
                         bool near=false;
                         if(game?.TransformReader is {} reader&&
+                            (reader is not IGraphProximityFilter filter||(filter.IsProximityTarget(instruction.Target)&&filter.IsProximityTarget(instruction.SecondaryTarget)))&&
                             reader.TryReadTransform(instruction.Target,out var first)&&
                             reader.TryReadTransform(instruction.SecondaryTarget,out var second)&&
                             double.IsFinite(first.X)&&double.IsFinite(first.Y)&&double.IsFinite(second.X)&&double.IsFinite(second.Y))

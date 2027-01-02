@@ -240,12 +240,12 @@ public sealed partial class ProjectService
 
     /// <summary>Compile with the same scene-scoped reference validation, sharing only this call's animation and collider projections.</summary>
     internal static HashSet<Guid> GraphDestructionTargets(ForgeSceneManifest scene)=>scene.Entities
-        .Where(e=>e.Enabled&&SceneBreakable2D.Read(e).HasValue).Select(e=>e.Id).ToHashSet();
+        .Where(e=>e.Enabled&&(SceneBreakable2D.Read(e).HasValue||SceneNpcHealth2D.Read(e).HasValue)).Select(e=>e.Id).ToHashSet();
 
     private static CompiledGraph CompileSceneGraph(GraphDocument document, ForgeSceneManifest scene, IReadOnlySet<Guid>? targets)
     {
         foreach (var e in scene.Entities)
-            if (SceneBreakable2D.Read(e).HasValue && SceneBreakable2D.HasGraphJointReference(document,e.Id))
+            if ((SceneBreakable2D.Read(e).HasValue||SceneNpcHealth2D.Read(e).HasValue) && SceneBreakable2D.HasGraphJointReference(document,e.Id))
                 throw new InvalidDataException(ProjectItems.L("Разрушаемый объект нельзя соединить физическим соединением в графе.",
                     "A breakable object cannot be a graph joint endpoint."));
         var colliders = GraphColliderTargets(scene);

@@ -16,7 +16,9 @@ internal sealed partial class GraphEditorWindow
                 Math.Max(NodeHeight(GraphNodeTypes.SessionIntChanged),NodeHeight(GraphNodeTypes.End)));
             Guid entry=_draft.EnsureBreakableEvent(_scene,owner,position.X,position.Y,position.X+entryWidth+70);
             _armed=null;_groupNodes.Clear();Refresh();FocusNode(entry);
-            _status.Text=ProjectItems.L("Событие разрушения готово. Добавьте действие между событием и завершением.",
+            _status.Text=_scene.Entities.Any(e=>e.Id==owner&&SceneNpcHealth2D.Read(e).HasValue)?
+                ProjectItems.L("Событие поражения NPC готово. Добавьте действие, например выдачу опыта или предмета.","NPC defeat event ready. Add an action, such as XP or item reward."):
+                ProjectItems.L("Событие разрушения готово. Добавьте действие между событием и завершением.",
                 "Destruction event ready. Add an action between the event and End.");
         });
     }

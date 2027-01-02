@@ -159,6 +159,13 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.NpcRelationship,world,L("Отношения NPC","NPC relationships"),
             L("Свяжите режим поведения с репутацией или фракцией проекта.","Link behaviour to project reputation or faction."),
             relationTargets.Length>0?relationTargets:One(L("Сначала создайте персонажа NPC.","Create an NPC character first."),false));
+        var healthTargets=targets.Where(e=>SceneDecorBehaviour.Read(e) is {Mode:"encounter"}).Select(e=>{
+            var reason=NpcHealthAuthoring.Reason(scene,e,graph);var health=SceneNpcHealth2D.Read(e);
+            return Make(e.Id,Label(e),reason??(health is {} h?L("Здоровье: ","Health: ")+h.MaxHealth:Ready),reason is null,edit:health.HasValue);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.NpcHealth,world,L("Здоровье NPC","NPC health"),
+            L("Максимум здоровья, поражение, остановка поведения и событие для награды.","Maximum health, defeat, behaviour stop and reward event."),
+            healthTargets.Length>0?healthTargets:One(L("Сначала создайте персонажа NPC.","Create an NPC character first."),false));
         Add(GameSystemsWindow.SystemKind.DialogueLibrary,world,L("Диалоги проекта","Project dialogues"),L("Создавайте и сохраняйте реплики и ветвления отдельно от сцены, затем назначайте персонажам.","Create and save dialogue branches independently of scenes, then assign to characters."),
             One(L("Не требуется выбирать персонажа, создавать игрока или сохранять сцену.","No character selection, player, or scene save required.")));
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
@@ -201,6 +208,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Npc: await ShowGameObjectWizardAsync(project,scene,GameObjectRole.Npc);break;
             case GameSystemsWindow.SystemKind.NpcContact when e is not null: await OpenEncounterContactAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.NpcRelationship when e is not null: await OpenNpcRelationshipAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.NpcHealth when e is not null: await OpenNpcHealthAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.DialogueLibrary: OnProjectDialogueClick(this,click);break;
             case GameSystemsWindow.SystemKind.Dialogue when e is not null: await OpenObjectDialogueAsync(scene,e,true);break;
             case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;
