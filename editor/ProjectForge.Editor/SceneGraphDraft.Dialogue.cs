@@ -37,7 +37,7 @@ internal sealed partial class SceneGraphDraft
         var entry=Node(GraphNodeTypes.KeyDown,0,y,plan.Key);
         if(plan.Condition.Length>0)
         {
-            var gate=Node(GraphNodeTypes.BranchSessionInt,1,y,plan.Condition,null,plan.Required,"eq");
+            var gate=Node(GraphNodeTypes.BranchSessionInt,1,y,plan.Condition,null,plan.Required,plan.Comparison);
             next.Connect(entry,"out",gate);next.Connect(gate,"true",targets[0]);next.Connect(gate,"false",end);
         }
         else next.Connect(entry,"out",targets[0]);
@@ -55,6 +55,13 @@ internal sealed partial class SceneGraphDraft
                 next.Connect(previous,port,test);
                 previous=test;port="false";
                 Guid tail=test;string output="true";int column=2;
+                if(answer.Requirement is {} requirement)
+                {
+                    var gate=Node(GraphNodeTypes.BranchSessionInt,column++,y,requirement.Key,null,requirement.Value,requirement.Operation);
+                    var denied=Node(GraphNodeTypes.Message,column++,y,DialogueGateText.Failure(plan.Pages[i].Caption(plan.ReplyKeys),requirement.Caption));
+                    next.Connect(tail,output,gate);next.Connect(gate,"false",denied);next.Connect(denied,"out",end);
+                    tail=gate;output="true";
+                }
                 foreach(var effect in answer.Actions)
                 {
                     var action=Node(GraphNodeTypes.CommandSessionInt,column++,y,effect.Key,null,effect.Amount,effect.Operation);

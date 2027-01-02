@@ -49,7 +49,7 @@ internal static class ObjectDialogueAuthoring
         if(report.Incomplete)return false;
         var keys=report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToHashSet(StringComparer.Ordinal);
         return (plan.Condition.Length==0||keys.Contains(plan.Condition))&&
-            plan.Pages.SelectMany(p=>p.Answers).SelectMany(a=>a.Actions).All(a=>keys.Contains(a.Key));
+            plan.Pages.SelectMany(p=>p.Answers).All(a=>(a.Requirement is null||keys.Contains(a.Requirement.Key))&&a.Actions.All(e=>keys.Contains(e.Key)));
     }
 
     /// <summary>Build hidden, separately editable native HUD controls in a dedicated screen with stable IDs.</summary>

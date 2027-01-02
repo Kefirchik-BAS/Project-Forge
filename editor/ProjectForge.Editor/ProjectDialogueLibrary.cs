@@ -39,7 +39,7 @@ internal static class ProjectDialogueLibrary
     private static bool ValidName(string name)=>!string.IsNullOrWhiteSpace(name)&&name==name.Trim()&&name.Length<=80&&!name.Any(char.IsControl);
     internal static void ValidatePlan(DialoguePlan plan)
     {
-        if(plan.Key is null||plan.ReplyKeys is null||plan.Condition is null||plan.Pages is null||plan.Pages.Any(p=>p is null||p.Speaker is null||p.Line is null||p.Answers is null||p.Answers.Any(a=>a is null||a.Text is null||a.Actions is null||a.Actions.Any(e=>e is null||e.Key is null||e.Operation is null))))throw Invalid();
+        if(plan.Key is null||plan.ReplyKeys is null||plan.Condition is null||plan.Comparison is null||plan.Pages is null||plan.Pages.Any(p=>p is null||p.Speaker is null||p.Line is null||p.Answers is null||p.Answers.Any(a=>a is null||a.Text is null||a.Actions is null||a.Requirement is {} requirement&&(requirement.Key is null||requirement.Operation is null)||a.Actions.Any(e=>e is null||e.Key is null||e.Operation is null))))throw Invalid();
         plan.Check(true);
     }
     private static void CheckDuplicates(JsonElement element)

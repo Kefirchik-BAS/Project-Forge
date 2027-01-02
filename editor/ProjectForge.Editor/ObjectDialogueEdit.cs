@@ -13,7 +13,7 @@ internal sealed record ObjectDialogueEditShape(GraphDocument Source,Guid Owner,G
         return plan.Pages.Count==Rows.Length&&(Condition.HasValue==(plan.Condition.Length>0))&&
             (!Close.HasValue||plan.Pages.SelectMany(p=>p.Answers).Any(a=>a.Next==0))&&
             plan.Pages.Select((p,i)=>p.Answers.Count==Rows[i].Answers.Length&&p.Answers.Select((a,j)=>
-                a.Actions.Count==Rows[i].Answers[j].Effects.Length&&(a.Next!=0||Close.HasValue)).All(x=>x)).All(x=>x)&&PreservesShopSignal(plan);
+                a.Actions.Count==Rows[i].Answers[j].Effects.Length&&(a.Requirement is not null)==Rows[i].Answers[j].Gate.HasValue&&(a.Next!=0||Close.HasValue)).All(x=>x)).All(x=>x)&&PreservesShopSignal(plan);
     }
     internal string? ShopSignalKey=>ProtectedShopEffects?.FirstOrDefault()?.Key;
     internal bool PreservesShopSignal(DialoguePlan plan)
@@ -28,6 +28,11 @@ internal sealed record ObjectDialogueEditShape(GraphDocument Source,Guid Owner,G
                 {
                     var effect=answer.Actions[k];if(effect.Key!=key)continue;
                     if(answer.Next!=0||effect.Operation!="add"||effect.Amount<=0)return false;
+                    if(i>=Initial.Pages.Count||j>=Initial.Pages[i].Answers.Count)return false;
+                    var original=Initial.Pages[i].Answers[j].Requirement;
+                    var current=answer.Requirement;
+                    if((original is null)!=(current is null)||original is not null&&current is not null&&
+                        (original.Key!=current.Key||original.Operation!=current.Operation||original.Value!=current.Value))return false;
                     actual.Add(new(i,j,k,key,effect.Amount));
                 }
             }
@@ -36,7 +41,7 @@ internal sealed record ObjectDialogueEditShape(GraphDocument Source,Guid Owner,G
 }
 internal sealed record ObjectDialogueShopEffect(int Page,int Answer,int Effect,string Key,int Amount);
 internal sealed record ObjectDialogueEditPage(Guid CaptionNode,ObjectDialogueEditAnswer[] Answers);
-internal sealed record ObjectDialogueEditAnswer(Guid LabelNode,Guid[] Effects,Guid DestinationEdge);
+internal sealed record ObjectDialogueEditAnswer(Guid LabelNode,Guid[] Effects,Guid DestinationEdge,Guid? Gate=null,Guid? Rejection=null);
 
 internal static class ObjectDialogueEdit
 {
@@ -94,7 +99,7 @@ internal static class ObjectDialogueEdit
             Guid stage=Ref(hideRoot,"variable_id");Require(stage!=near);Private(stage);Local(hideRoot,GraphNodeTypes.SetInt,stage,0);
             var opening=Next(inSet);Guid? prompt=null;GraphNode? end=null;
             void End(GraphNode n){Shape(n,GraphNodeTypes.End);if(end is null)end=n;else Require(end.Id==n.Id);}
-            GraphNode? condition=null;string conditionKey="";int required=1;
+            GraphNode? condition=null;string conditionKey="",comparison="eq";int required=1;
             // Clicking a prompt or entering directly are both existing authoring modes.
             if(opening.NodeTypeId==GraphNodeTypes.SetHudVisible)
             {
@@ -107,7 +112,7 @@ internal static class ObjectDialogueEdit
             if(opening.NodeTypeId==GraphNodeTypes.BranchSessionInt)
             {
                 condition=Shape(opening,GraphNodeTypes.BranchSessionInt,"key","operation","value");
-                Require(Literal(condition,"operation")=="eq");conditionKey=Literal(condition,"key");required=Num(condition,"value");
+                comparison=Literal(condition,"operation");Require(DialoguePlan.CheckComparison(comparison));conditionKey=Literal(condition,"key");required=Num(condition,"value");
                 End(Next(condition,"false"));opening=Next(condition,"true");
             }
             Local(opening,GraphNodeTypes.SetInt,stage,1);
@@ -125,7 +130,7 @@ internal static class ObjectDialogueEdit
                 n.Properties.TryGetValue("value",out var value)&&value.ValueKind==JsonValueKind.Number&&value.TryGetInt32(out int rank)&&rank>0)
                 .OrderBy(n=>Num(n,"value")).ToArray();
             Require(roots.Length is >=1 and <=24&&roots[0].Id==opening.Id);
-            var plan=new DialoguePlan{Condition=conditionKey,Required=required,Pages=[]};
+            var plan=new DialoguePlan{Condition=conditionKey,Required=required,Comparison=comparison,Pages=[]};
             var rowNodes=new List<(Guid Caption,List<Guid> Labels)>();
             for(int i=0;i<roots.Length;i++)
             {
@@ -168,6 +173,19 @@ internal static class ObjectDialogueEdit
                     if(slot>=rows[i].Answers.Length)continue;
                     var test=Local(branch,GraphNodeTypes.BranchIntEq,stage,i+1);branch=Next(test,"false");
                     var edge=Edge(test,"true");var target=nodes[edge.ToNodeId];var action=plan.Pages[i].Answers[slot];var effects=new List<Guid>();
+                    Guid? gateId=null,rejectionId=null;
+                    if(target.NodeTypeId==GraphNodeTypes.BranchSessionInt)
+                    {
+                        var gate=Shape(target,GraphNodeTypes.BranchSessionInt,"key","operation","value");
+                        string op=Literal(gate,"operation");Require(DialoguePlan.CheckComparison(op));
+                        action.Requirement=new(){Key=Literal(gate,"key"),Operation=op,Value=Num(gate,"value")};
+                        Require(action.Text.EndsWith(" *",StringComparison.Ordinal));action.Text=action.Text[..^2];
+                        var denial=Shape(Next(gate,"false"),GraphNodeTypes.SetHudText,"element_id","text");
+                        Require(Ref(denial,"element_id")==caption&&Literal(denial,"text")==DialogueGateText.Failure(
+                            DialogueGateText.ObjectCaption(plan.Pages[i]),action.Requirement.Caption));
+                        End(Next(denial));gateId=gate.Id;rejectionId=denial.Id;
+                        edge=Edge(gate,"true");target=nodes[edge.ToNodeId];
+                    }
                     while(target.NodeTypeId==GraphNodeTypes.CommandSessionInt)
                     {
                         Require(effects.Count<6);Shape(target,GraphNodeTypes.CommandSessionInt,"key","operation","value");
@@ -176,7 +194,7 @@ internal static class ObjectDialogueEdit
                     }
                     int idx=Array.FindIndex(roots,n=>n.Id==target.Id);
                     if(idx>=0)action.Next=idx+1;else Close(target);
-                    rows[i].Answers[slot]=new(rowNodes[i].Labels[slot],effects.ToArray(),edge.Id);
+                    rows[i].Answers[slot]=new(rowNodes[i].Labels[slot],effects.ToArray(),edge.Id,gateId,rejectionId);
                 }
                 End(branch);
             }
@@ -340,16 +358,21 @@ internal sealed partial class SceneGraphDraft
             ObjectDialogueEdit.Recognize(scene,Document,shape.Owner) is not {} actual||actual.Entry!=shape.Entry||!actual.Accepts(plan))
             throw ObjectDialogueAuthoring.Unavailable();
         var next=CreateIsolatedDraft();var destinations=new Dictionary<Guid,Guid>();
-        if(actual.Condition is Guid condition)next.SetProperties(condition,plan.Condition,null,plan.Required,sessionOperation:"eq");
+        if(actual.Condition is Guid condition)next.SetProperties(condition,plan.Condition,null,plan.Required,sessionOperation:plan.Comparison);
         for(int i=0;i<actual.Rows.Length;i++)
         {
             var row=actual.Rows[i];var page=plan.Pages[i];
-            next.SetProperties(row.CaptionNode,(page.Speaker.Length>0?page.Speaker+" · ":"")+page.Line,actual.Caption,0);
+            next.SetProperties(row.CaptionNode,DialogueGateText.ObjectCaption(page),actual.Caption,0);
             for(int j=0;j<row.Answers.Length;j++)
             {
                 var field=row.Answers[j];var answer=page.Answers[j];
                 var label=Document.Nodes.Single(n=>n.Id==field.LabelNode);
-                next.SetProperties(field.LabelNode,answer.Text,ReadId(label,"button_id"),0);
+                next.SetProperties(field.LabelNode,DialogueGateText.Label(answer),ReadId(label,"button_id"),0);
+                if(field.Gate is Guid gate&&field.Rejection is Guid denial&&answer.Requirement is {} requirement)
+                {
+                    next.SetProperties(gate,requirement.Key,null,requirement.Value,sessionOperation:requirement.Operation);
+                    next.SetProperties(denial,DialogueGateText.Failure(DialogueGateText.ObjectCaption(page),requirement.Caption),actual.Caption,0);
+                }
                 for(int k=0;k<field.Effects.Length;k++)
                 {
                     var effect=answer.Actions[k];next.SetProperties(field.Effects[k],effect.Key,null,effect.Amount,sessionOperation:effect.Operation);

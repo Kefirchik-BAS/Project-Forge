@@ -38,11 +38,11 @@ internal sealed partial class SceneGraphDraft
         {
             var page=dialogue.Pages[i];var target=Set(stage,i+1,0);targets.Add(target);Guid tail=target;int col=1;
             if(plan.Prompt is Guid p){var hide=Show(p,false,col++);Chain(tail,hide);tail=hide;}
-            string text=(page.Speaker.Length>0?page.Speaker+" · ":"")+page.Line;
+            string text=DialogueGateText.ObjectCaption(page);
             var label=Node(GraphNodeTypes.SetHudText,col++,text,plan.Caption);Chain(tail,label);var display=Show(plan.Caption,true,col++);Chain(label,display);tail=display;
             for(int j=0;j<plan.Replies.Length;j++)
             {
-                bool enabled=j<page.Answers.Count;if(enabled){var button=Node(GraphNodeTypes.SetHudButtonText,col++,page.Answers[j].Text,plan.Replies[j]);Chain(tail,button);tail=button;}
+                bool enabled=j<page.Answers.Count;if(enabled){var button=Node(GraphNodeTypes.SetHudButtonText,col++,DialogueGateText.Label(page.Answers[j]),plan.Replies[j]);Chain(tail,button);tail=button;}
                 var visibility=Show(plan.Replies[j],enabled,col++);Chain(tail,visibility);tail=visibility;
             }
             Chain(tail,end);row+=280;
@@ -54,7 +54,7 @@ internal sealed partial class SceneGraphDraft
             Chain(inside,Show(startButton,true,2),end);row+=260;
             Guid click=Event(GraphNodeTypes.UiClick,startButton);var inZone=Is(near,1,1);var idle=Is(stage,0,2);Chain(click,inZone);Connect(inZone,"false",end);Connect(inZone,"true",idle);Connect(idle,"false",end);start=idle;startPort="true";
         }
-        if(dialogue.Condition.Length!=0){var gate=Node(GraphNodeTypes.BranchSessionInt,3,dialogue.Condition,value:dialogue.Required,operation:"eq");Connect(start,startPort,gate);Connect(gate,"false",end);start=gate;startPort="true";}
+        if(dialogue.Condition.Length!=0){var gate=Node(GraphNodeTypes.BranchSessionInt,3,dialogue.Condition,value:dialogue.Required,operation:dialogue.Comparison);Connect(start,startPort,gate);Connect(gate,"false",end);start=gate;startPort="true";}
         Connect(start,startPort,targets[0]);row+=260;
         for(int slot=0;slot<plan.Replies.Length;slot++)
         {
@@ -63,6 +63,14 @@ internal sealed partial class SceneGraphDraft
             {
                 if(dialogue.Pages[i].Answers.Count<=slot)continue;
                 var answer=dialogue.Pages[i].Answers[slot];Guid test=Is(stage,i+1,2);Connect(previous,port,test);previous=test;port="false";Guid tail=test;string output="true";int col=3;
+                if(answer.Requirement is {} requirement)
+                {
+                    var gate=Node(GraphNodeTypes.BranchSessionInt,col++,requirement.Key,value:requirement.Value,operation:requirement.Operation);
+                    Connect(tail,output,gate);
+                    var denied=Node(GraphNodeTypes.SetHudText,col++,DialogueGateText.Failure(DialogueGateText.ObjectCaption(dialogue.Pages[i]),requirement.Caption),plan.Caption);
+                    Connect(gate,"false",denied);Connect(denied,"out",end);
+                    tail=gate;output="true";
+                }
                 foreach(var effect in answer.Actions){var command=Node(GraphNodeTypes.CommandSessionInt,col++,effect.Key,value:effect.Amount,operation:effect.Operation);Connect(tail,output,command);tail=command;output="out";}
                 Connect(tail,output,answer.Next==0?close:targets[answer.Next-1]);row+=260;
             }

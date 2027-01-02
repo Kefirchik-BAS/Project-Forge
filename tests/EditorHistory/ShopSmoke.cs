@@ -67,7 +67,7 @@ public partial class MainWindow
     private static void VerifyDialogueShop(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,ShopSettings baseline)
     {
         const string signal="Shop.Dialogue";
-        var talk=new DialoguePlan{Pages=[new(){Speaker="Merchant",Line="Trade?",Answers=[new(){Text="Trade",Next=0,
+        var talk=new DialoguePlan{Pages=[new(){Speaker="Merchant",Line="Trade?",Answers=[new(){Text="Trade",Next=0,Requirement=new(){Key="Shop.Trust",Operation="ge",Value=2},
             Actions=[new(){Key=signal,Operation="add",Amount=1},new(){Key="Shop.Other",Operation="set",Amount=1}]}]}]};
         var dialogue=ObjectDialogueAuthoring.Create(zone,owner,talk,true);
         Guid talkPrompt=dialogue.Prompt??throw new Exception("Test dialogue has no prompt.");
@@ -86,6 +86,8 @@ public partial class MainWindow
         edited.Pages[0].Line="Trade with me?";edited.Pages[0].Answers[0].Text="Open store";edited.Pages[0].Answers[0].Actions[1].Amount=2;
         var rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Actions[0].Amount=2;
         if(shape.Accepts(rejected))throw new Exception("Linked dialogue accepted a different signal increment.");
+        rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Requirement!.Value=1;
+        if(shape.Accepts(rejected))throw new Exception("Linked dialogue allowed a change to the protected reply requirement.");
         rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Next=1;
         if(shape.PreservesShopSignal(rejected))throw new Exception("Linked dialogue allowed a nonterminal signal.");
         rejected=ProjectDialogueLibrary.Copy(edited);rejected.Pages[0].Answers[0].Actions[1].Key=signal;
@@ -126,7 +128,9 @@ public partial class MainWindow
         GraphDispatchResult Click(Guid id)=>runtime.ClickUi(id,GraphCompiler.MaxExecutionSteps,context);
         for(int i=0;i<6;i++)if(Shown(Tick(),plan.Close,true))throw new Exception("Saved dialogue result auto-opened shop.");
         _=runtime.Enter(owner,game:context);_=Click(talkPrompt);_=Click(dialogue.Replies[0]);
-        var opened=Tick();
+        if(Shown(Tick(),plan.Close,true)||state.Read(signal)!=7||state.Read("Shop.Other")!=0)throw new Exception("Denied reply opened the merchant or changed its values.");
+        if(!state.TryWrite("Shop.Trust",2))throw new Exception("Fixture trust value failed.");
+        _=Click(dialogue.Replies[0]);var opened=Tick();
         if(state.Read(signal)!=8||state.Read("Shop.Other")!=2||!Shown(opened,plan.Close,true)||!Shown(opened,talkPrompt,false))
             throw new Exception("Terminal reply did not open shop or hide dialogue invitation.");
         _=Click(plan.Offers[0].Buy);
