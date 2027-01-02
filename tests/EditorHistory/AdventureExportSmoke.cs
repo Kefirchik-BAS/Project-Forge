@@ -152,7 +152,7 @@ public partial class MainWindow
         if(!ForgeSceneTransform2D.PersistWorld(_currentScene!.Entities.Single(e=>e.Id==rememberedId)))throw new Exception("World marker redo failed.");
         CaptureTestWindow(this,"adventure-edited-world-object");
         if(!await SaveCurrentAsync())throw new Exception("World marker save failed.");
-        main=_currentScene!;catalog=await _projectService.LoadSceneCatalogAsync(project);
+        main=_currentScene! with{SourceRevision=_savedSceneRevision};catalog=await _projectService.LoadSceneCatalogAsync(project);
         if(!ForgeSceneTransform2D.PersistWorld(catalog.Single(s=>s.SceneId==main.SceneId).Entities.Single(e=>e.Id==rememberedId)))
             throw new Exception("World marker roundtrip failed.");
         static void ChangeRemembered(EngineRuntimeService runtime,Guid id)
@@ -185,7 +185,7 @@ public partial class MainWindow
             if(!Displays(graphDialog,EditorLocalization.Get("GraphValid"))) throw new Exception("Edited portal graph invalid");
             Find(graphDialog,"SaveNow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(await Task.WhenAny(graphOpened,Task.Delay(5000))!=graphOpened || !await graphOpened)
-                throw new Exception("Edited adventure graph did not save");
+                throw new Exception("Edited adventure graph did not save: "+string.Join(" | ",graphDialog.GetVisualDescendants().OfType<TextBlock>().Where(b=>b.IsVisible&&!string.IsNullOrWhiteSpace(b.Text)).Select(b=>b.Text).TakeLast(20)));
         }
         finally { if(graphDialog.IsVisible) graphDialog.Close(false); }
         var modified=await ProjectService.ReadSceneGraphSourceAsync(project,main) ?? throw new Exception("Edited graph missing");
