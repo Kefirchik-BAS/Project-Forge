@@ -178,7 +178,7 @@ internal static class GearEdit
                 !n.Properties.Any(p=>ExternalRef(p.Value))));
             return new(source,plan,template,compare.Nodes,compare.Nodes[reference.Entry]);
         }
-        catch(Exception e)when(e is InvalidOperationException or InvalidDataException or ArgumentException or KeyNotFoundException or IndexOutOfRangeException or OverflowException or FormatException or JsonException)
+        catch(Exception e)when(e is InvalidOperationException or InvalidDataException or ArgumentException or KeyNotFoundException or IndexOutOfRangeException or OverflowException or FormatException or JsonException or GraphDiagnosticException)
         {return null;}
     }
 

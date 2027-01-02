@@ -16,8 +16,7 @@ internal sealed partial class SceneGraphDraft
             throw new InvalidOperationException(EditorLocalization.Get(invalid));
         // Verify the exact planned identities and shared bindings against the prospective current scene.
         var hud=SceneHud.Read(scene);
-        if(!hud.Texts.SequenceEqual(plan.Hud.Texts)||!hud.Images.SequenceEqual(plan.Hud.Images)||
-            !hud.Meters.SequenceEqual(plan.Hud.Meters)||!hud.Buttons.SequenceEqual(plan.Hud.Buttons)||
+        if(!SceneHud.Equivalent(hud,plan.Hud)||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||plan.Elements.Length!=3*plan.Slots.Length+3||
             !plan.Elements.ToHashSet().SetEquals(plan.Slots.SelectMany(s=>new[]{s.Icon,s.Count,s.Selector}).Concat([plan.Detail,plan.Use,plan.Close]))||
             plan.Slots.Any(s=>!hud.Images.Any(i=>i.Id==s.Icon&&i.AssetPath==s.Spec.Icon&&i.Screen==plan.Settings.Screen)||

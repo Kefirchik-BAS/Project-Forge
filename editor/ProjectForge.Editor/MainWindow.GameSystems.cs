@@ -15,14 +15,14 @@ public partial class MainWindow
         static string L(string ru,string en)=>ProjectItems.L(ru,en);
         var revision=_savedSceneRevision;
         bool Current()=>ReferenceEquals(project,_currentProject)&&ReferenceEquals(scene,_currentScene)&&revision==_savedSceneRevision;
-        SceneGraphSource? source;ProjectSharedKeyReport report;
+        SceneGraphSource? source;ProjectSharedKeyReport report;ForgeSceneManifest[] catalog;
         _confirming=true;
         try
         {
             var acquired=scene with{SourceRevision=revision};
             await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
             source=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
-            var catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
+            catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
             report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
         }
         catch(Exception error){ReportError(EditorLocalization.Get("GameSystemsTitle"),error);return;}
@@ -134,9 +134,25 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Items,setup,L("Предметы и валюта","Items and currency"),L("Общий каталог для магазина, инвентаря, экипировки и наград.","Shared catalogue for shops, inventory, equipment and rewards."),One(L("Карточек предметов: ","Item cards: ")+items.Length));
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
-        Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),hasPlayer&&actor is not null&&Selectable(actor)&&GearEdit.Recognize(scene,graph,items) is {} gear
-                ?[Make(actor.Id,Label(actor),L("Изменить эффекты скорости существующей экипировки.","Edit existing equipment speed effects."),GearEdit.SourcesAvailable(gear,report,items),edit:true)]
+        Add(GameSystemsWindow.SystemKind.SharedLoadout,playerGroup,L("Наборы из другой сцены","Sets from another scene"),L("Подключить инвентарь и экипировку из другой сцены без создания новых параметров предметов.","Connect inventory and equipment from another scene without creating new item data."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&!report.Incomplete&&report.TotalScenes>1));
+        var existingGear=hasPlayer&&actor is not null&&Selectable(actor)?GearEdit.Recognize(scene,graph,items):null;
+        bool gearEditable=false;
+        if(existingGear is not null&&source is not null)
+        {
+            try{gearEditable=await SharedLoadoutCatalog.CanEditGearAsync(project,scene,source,catalog,report,items,existingGear);}
+            catch(Exception loadoutError)when(loadoutError is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException or GraphDiagnosticException){gearEditable=false;}
+            if(!Current()||!CanOpenGameSystems())return;
+        }
+        Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),existingGear is not null&&actor is not null
+                ?[Make(actor.Id,Label(actor),L("Изменить эффекты скорости экипировки для текущей сцены.","Edit equipment speed effects for the current scene."),gearEditable,edit:true)]
                 :PlayerRows(s=>s==GearAuthoring.Screen));
+        var actionTargets=PlayerObjectActionSettings.EligibleTargets(scene);
+        bool hasActionInput=QuestTurnInSettings.AvailableKeys(scene,graph).Length>0||PlayerObjectActionSettings.AvailableButtons(scene,graph).Length>0;
+        Add(GameSystemsWindow.SystemKind.PlayerObjectAction,playerGroup,L("Действие по объектам","Action on objects"),
+            L("Настройте ввод игрока, воздействие на здоровье или прочность и необязательный расход предмета.","Configure player input, health or durability effects and optional item cost."),
+            One(!hasPlayer?MissingPlayer:actionTargets.Length==0?L("Сначала настройте здоровье NPC или прочность объекта.","Set up NPC health or object durability first."):
+                !hasActionInput?L("Нет свободной клавиши или кнопки HUD.","No free key or HUD button."):
+                L("Подходящих объектов: ","Eligible objects: ")+actionTargets.Length,hasPlayer&&actionTargets.Length>0&&hasActionInput));
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
             hasPlayer&&actor is not null&&Selectable(actor)?[Make(actor.Id,Label(actor),report.Incomplete?MissingData:Ready,!report.Incomplete)]:One(MissingPlayer,false));
@@ -223,7 +239,9 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Player: await ShowGameObjectWizardAsync(project,scene);break;
             case GameSystemsWindow.SystemKind.Items: OnProjectItemsClick(this,click);break;
             case GameSystemsWindow.SystemKind.Defaults: OnSessionDefaultsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.PlayerObjectAction: await OpenPlayerObjectActionAsync();break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
+            case GameSystemsWindow.SystemKind.SharedLoadout: await OpenSharedLoadoutAsync();break;
             case GameSystemsWindow.SystemKind.Npc: await ShowGameObjectWizardAsync(project,scene,GameObjectRole.Npc);break;
             case GameSystemsWindow.SystemKind.NpcContact when e is not null: await OpenEncounterContactAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.NpcRelationship when e is not null: await OpenNpcRelationshipAsync(scene,e);break;
