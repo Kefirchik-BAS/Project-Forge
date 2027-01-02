@@ -12,7 +12,7 @@ internal sealed record QuestGoal(string Title,string? Key,int Required,ForgeItem
             GraphNodeTypes.IsSessionWatchKey(Key)&&(Item is null||
                 Item.Valid&&Key==Item.QuantityKey&&!Exact&&Required is >=1 and <=1_000_000&&Required<=(Item.Capacity??int.MaxValue)));
 }
-internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount)
+internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,ForgeItemDefinition Reward,int RewardAmount,string? ExperienceKey=null,int ExperienceAmount=0)
 {
     internal int Pending=>Goals.Length;
     internal int Done=>Goals.Length+1;
@@ -21,7 +21,9 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
     internal bool IsValid=>GraphNodeTypes.IsSessionWatchKey(StateKey)&&Goals is {Length:>=2 and <=4}&&Goals.All(g=>g is {IsValid:true})&&
         Goals.Select(g=>g.TriggerId).OfType<Guid>().Distinct().Count()==Goals.Count(g=>g.TriggerId.HasValue)&&
         Reward is {Valid:true}&&RewardAmount is >=1 and <=1_000_000&&RewardAmount<=Capacity&&StateKey!=Reward.QuantityKey&&
-        Goals.All(g=>g.Key!=StateKey&&g.Key!=Reward.QuantityKey);
+        Goals.All(g=>g.Key!=StateKey&&g.Key!=Reward.QuantityKey)&&
+        (ExperienceKey is null?ExperienceAmount==0:CollectibleScriptSettings.IsCounterKey(ExperienceKey)&&
+            ExperienceAmount is >=1 and <=1_000_000&&ExperienceKey!=StateKey&&ExperienceKey!=Reward.QuantityKey&&!GoalKeys.Contains(ExperienceKey));
     internal static bool ConflictingGraph(GraphDocument? source,string state)=>source?.Nodes.Any(n=>
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==state)==true;
     internal bool TriggersAvailable(ForgeSceneManifest scene,GraphDocument? source)=>Goals.Where(g=>g.TriggerId.HasValue).All(g=>
@@ -34,7 +36,9 @@ internal sealed record ProjectQuestSettings(string StateKey,QuestGoal[] Goals,Fo
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||ConflictingGraph(source,StateKey)||
             !TriggersAvailable(scene,source)||items.Any(i=>i.QuantityKey==StateKey)||!items.Contains(Reward)||
             Goals.Any(g=>g.Item is {} item&&!items.Contains(item))||
-            !GoalKeys.Append(Reward.QuantityKey).All(key=>report.Rows.Any(row=>row.Key==key)))return false;
+            !GoalKeys.Append(Reward.QuantityKey).All(key=>report.Rows.Any(row=>row.Key==key))||
+            ExperienceKey is not null&&(ProgressionAuthoring.ExperienceKey(scene,source)!=ExperienceKey||items.Any(i=>i.QuantityKey==ExperienceKey)||
+                !report.Rows.Any(r=>r.Key==ExperienceKey)))return false;
         var state=report.Rows.SingleOrDefault(r=>r.Key==StateKey);
         return state is null||state.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
             state.InitialValue is null or 0;
@@ -114,6 +118,7 @@ internal static class ProjectQuestAuthoring
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==plan.Claim&&Executable(n))||
             !new[]{plan.Caption,plan.Progress}.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==id))||
             !Visible(true)||!Visible(false)||!Command(settings.Reward.QuantityKey,"add",settings.RewardAmount)||
-            !Enumerable.Range(1,settings.Done).All(stage=>Command(settings.StateKey,"set",stage)))throw Unavailable();
+            !Enumerable.Range(1,settings.Done).All(stage=>Command(settings.StateKey,"set",stage))||
+            settings.ExperienceKey is string xp&&!Command(xp,"add",settings.ExperienceAmount))throw Unavailable();
     }
 }

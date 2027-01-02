@@ -9,7 +9,7 @@ namespace ProjectForge.Editor;
 /// <summary>One read-only entry point to existing authoring workflows; the window never creates scene data itself.</summary>
 internal sealed class GameSystemsWindow : Window
 {
-    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Gear, Quest, Day, Weather, Hud, Graph, Run, Export }
+    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export }
     internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false)
     {
         public override string ToString()=>Label;

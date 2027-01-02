@@ -82,7 +82,13 @@ internal sealed partial class SceneGraphDraft
             Guid purchase=Event(GraphNodeTypes.UiClick,identity.Buy),nearCheck=Is(near,1,1),openCheck=Is(opened,1,2);
             Chain(purchase,nearCheck);Link(nearCheck,"false",end);Link(nearCheck,"true",openCheck);Link(openCheck,"false",end);
             Guid funds=Shared(GraphNodeTypes.BranchSessionInt,plan.Settings.CurrencyKey,"ge",offer.Price,3);
-            Link(openCheck,"true",funds);Link(funds,"false",Notice(L("Недостаточно валюты.","Not enough currency."),4));
+            if(offer.Requirement is {} requirement)
+            {
+                Guid required=Shared(GraphNodeTypes.BranchSessionInt,requirement.Key,"ge",requirement.Minimum,3);
+                Link(openCheck,"true",required);Link(required,"true",funds);Link(required,"false",Notice(requirement.Denied,4));row+=260;
+            }
+            else Link(openCheck,"true",funds);
+            Link(funds,"false",Notice(L("Недостаточно валюты.","Not enough currency."),4));
             row+=260;
             Guid nonnegative=Shared(GraphNodeTypes.BranchSessionInt,offer.Item.QuantityKey,"ge",0,4);
             Link(funds,"true",nonnegative);Link(nonnegative,"false",Notice(L("Некорректный остаток предмета.","Invalid item quantity."),5));

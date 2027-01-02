@@ -60,7 +60,13 @@ internal sealed partial class SceneGraphDraft
             Guid match=Branch(settings.SlotKey,"eq",option.Value,1);
             Link(prior,port,match);prior=match;port="false";
             Guid owned=Branch(option.Item.QuantityKey,"ge",1,2);Link(match,"true",owned);Link(owned,"false",fallback);
-            Guid speed=Speed(option.SpeedPercent,3);Link(owned,"true",speed);
+            Guid speed=Speed(option.SpeedPercent,4);
+            if(option.Requirement is {} requirement)
+            {
+                Guid required=Branch(requirement.Key,"ge",requirement.Minimum,3);
+                Link(owned,"true",required);Link(required,"false",fallback);Link(required,"true",speed);
+            }
+            else Link(owned,"true",speed);
             Chain(speed,Caption(GearAuthoring.Caption(option),4),apply.Return);row+=260;
         }
         Link(prior,port,fallback);
@@ -74,7 +80,13 @@ internal sealed partial class SceneGraphDraft
         foreach(var option in settings.Options)
         {
             Guid match=Branch(settings.SlotKey,"eq",option.Value,1);Link(prior,port,match);prior=match;port="false";
-            Guid owned=Branch(option.Item.QuantityKey,"ge",1,2);Link(match,"true",owned);Link(owned,"false",clear);Link(owned,"true",run);
+            Guid owned=Branch(option.Item.QuantityKey,"ge",1,2);Link(match,"true",owned);Link(owned,"false",clear);
+            if(option.Requirement is {} requirement)
+            {
+                Guid required=Branch(requirement.Key,"ge",requirement.Minimum,3);
+                Link(owned,"true",required);Link(required,"false",clear);Link(required,"true",run);
+            }
+            else Link(owned,"true",run);
             row+=260;
         }
         Link(prior,port,clear);
@@ -89,12 +101,21 @@ internal sealed partial class SceneGraphDraft
             Chain(watch,Call(function,1),end);row+=260;
         }
         Observe(settings.SlotKey,apply.Function);
-        foreach(var option in settings.Options)Observe(option.Item.QuantityKey,normalize.Function);
+        foreach(var key in settings.Options.Select(o=>o.Item.QuantityKey).Concat(settings.Options.Select(o=>o.Requirement?.Key).OfType<string>()).Distinct(StringComparer.Ordinal))
+            Observe(key,normalize.Function);
         foreach(var identity in plan.Options)
         {
             Guid click=Node(GraphNodeTypes.UiClick,0,id:identity.Equip);
             Guid owned=Branch(identity.Option.Item.QuantityKey,"ge",1,1);Chain(click,owned);
-            Guid choose=Select(identity.Option.Value,2);Link(owned,"true",choose);Chain(choose,Call(apply.Function,3),end);
+            Guid choose=Select(identity.Option.Value,3);
+            if(identity.Option.Requirement is {} requirement)
+            {
+                Guid required=Branch(requirement.Key,"ge",requirement.Minimum,2);
+                Guid denied=Node(GraphNodeTypes.Message,4,requirement.Denied);
+                Link(owned,"true",required);Link(required,"false",denied);Chain(denied,end);Link(required,"true",choose);
+            }
+            else Link(owned,"true",choose);
+            Chain(choose,Call(apply.Function,4),end);
             // Reject unowned items without changing the existing selection, speed or authoritative caption.
             Guid message=Node(GraphNodeTypes.Message,3,GearAuthoring.L("Нет этого предмета.","You do not own this item."));
             Link(owned,"false",message);Chain(message,end);row+=260;

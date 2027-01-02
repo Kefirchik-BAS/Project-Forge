@@ -14,7 +14,7 @@ internal sealed class ShopWindow:Window
     {public override string ToString()=>Label;}
     private sealed record ItemChoice(ForgeItemDefinition Item)
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
-    private sealed record OfferRow(Border Card,ComboBox Item,TextBox Price,TextBox Amount,ComboBox Stock,Image Picture,TextBlock Summary);
+    private sealed record OfferRow(Border Card,ComboBox Item,TextBox Price,TextBox Amount,ComboBox Stock,ComboBox Requirement,TextBox Minimum,Image Picture,TextBlock Summary);
     internal ShopWindow(string ownerName,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
         Func<string,Task<InventorySlotIconReview?>> readIcon,Action<ShopSettings> validatePlan)
     {
@@ -30,6 +30,7 @@ internal sealed class ShopWindow:Window
         var keys=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key))
             .OrderBy(r=>r.ItemName??r.Key,StringComparer.CurrentCultureIgnoreCase).Select(row=>new KeyChoice(row.Key,
             row.Caption+" · "+L("начало","initial")+": "+(row.InitialValue??0),row.ItemName??row.Key)).ToArray();
+        var requirements=keys.Prepend(new KeyChoice(null,L("Без требования","No requirement"),"")).ToArray();
         var stocks=keys.Prepend(new KeyChoice(null,L("Без ограничения","Unlimited"),"")).ToArray();
         var currency=Pick("ShopCurrency",keys,0);var count=Pick("ShopOfferCount",[1,2,3],0);
         var cards=new StackPanel{Spacing=8};
@@ -62,13 +63,15 @@ internal sealed class ShopWindow:Window
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var item=Pick("ShopItem"+suffix,available,Math.Min(i+1,Math.Max(0,available.Length-1)));
             var price=Entry("ShopPrice"+suffix,"5");var amount=Entry("ShopAmount"+suffix,"1");var stock=Pick("ShopStock"+suffix,stocks,0);
+            var requirement=Pick("ShopRequirement"+suffix,requirements,0);var minimum=Entry("ShopMinimum"+suffix,"1");
             var pair=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=8};
             pair.Children.Add(Field(L("Цена за всё количество","Total price"),price));var second=Field(L("Количество за покупку","Amount per purchase"),amount);Grid.SetColumn(second,1);pair.Children.Add(second);
             var card=StudioAssetCatalog.Surface(new StackPanel{Spacing=6,Children={new TextBlock{Text=L("Предложение","Offer")+" "+(i+1),FontWeight=FontWeight.Bold},
-                Field(L("Предмет из библиотеки","Item from library"),item),pair,Field(L("Запас продавца (отдельный параметр)","Seller stock (separate value)"),stock)}});
+                Field(L("Предмет из библиотеки","Item from library"),item),pair,Field(L("Запас продавца (отдельный параметр)","Seller stock (separate value)"),stock),
+                Field(L("Требование (уровень, ранг или параметр)","Requirement (level, rank or value)"),requirement),Field(L("Не меньше","At least"),minimum)}});
             var picture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};var summary=Text("");
             var previewRow=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=8};previewRow.Children.Add(picture);Grid.SetColumn(summary,1);previewRow.Children.Add(summary);
-            previewCards.Children.Add(StudioAssetCatalog.Surface(previewRow));cards.Children.Add(card);rows.Add(new(card,item,price,amount,stock,picture,summary));
+            previewCards.Children.Add(StudioAssetCatalog.Surface(previewRow));cards.Children.Add(card);rows.Add(new(card,item,price,amount,stock,requirement,minimum,picture,summary));
         }
         int Initial(string key)=>report.Rows.FirstOrDefault(r=>r.Key==key)?.InitialValue??0;
         ShopSettings? Settings()
@@ -78,7 +81,7 @@ internal sealed class ShopWindow:Window
             foreach(var r in rows.Take(n))
             {
                 if(r.Item.SelectedItem is not ItemChoice selected||r.Stock.SelectedItem is not KeyChoice stock)return null;
-                offers.Add(new(selected.Item,Number(r.Price),Number(r.Amount),stock.Key));
+                offers.Add(new(selected.Item,Number(r.Price),Number(r.Amount),stock.Key,r.Requirement.SelectedItem is KeyChoice {Key:string req}?new SharedValueRequirement(req,Number(r.Minimum)):null));
             }
             var result=new ShopSettings(key,money.Name.Length>40?money.Name[..40]:money.Name,offers.ToArray());
             return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
@@ -89,12 +92,13 @@ internal sealed class ShopWindow:Window
             wallet.Text=currency.SelectedItem is KeyChoice {Key:{ } key} money?L("Кошелёк: ","Wallet: ")+money.Name+" · "+Initial(key):L("Выберите валюту","Select currency");
             foreach(var (r,i) in rows.Select((r,i)=>(r,i)))
             {
-                r.Card.IsVisible=i<n;previewCards.Children[i].IsVisible=i<n;r.Picture.Source=null;
+                r.Card.IsVisible=i<n;previewCards.Children[i].IsVisible=i<n;r.Picture.Source=null;r.Minimum.IsEnabled=r.Requirement.SelectedItem is KeyChoice {Key:not null};
                 if(i>=n||r.Item.SelectedItem is not ItemChoice selected){r.Summary.Text="";continue;}
                 var item=selected.Item;var stock=r.Stock.SelectedItem as KeyChoice;
                 r.Summary.Text=item.Name+" × "+r.Amount.Text+"\n"+L("Цена: ","Price: ")+r.Price.Text+" · "+L("У игрока: ","Owned: ")+Initial(item.QuantityKey)
                     +"\n"+L("Запас: ","Stock: ")+(stock?.Key is {} stockKey?Initial(stockKey).ToString():L("без ограничения","unlimited"))
                     +" · "+L("Вместимость: ","Capacity: ")+(item.Capacity?.ToString()??"∞");
+                if(r.Requirement.SelectedItem is KeyChoice {Key:string req})r.Summary.Text+="\n"+L("Требование: ","Requirement: ")+req+" ≥ "+r.Minimum.Text;
             }
             var settings=Settings();apply.IsEnabled=false;
             if(settings is null){status.Text=L("Выберите разные предметы, валюту и отдельные ключи запасов. Цена и количество должны быть положительными.","Choose distinct items, currency and separate stock keys. Price and amount must be positive.");return;}
@@ -112,7 +116,7 @@ internal sealed class ShopWindow:Window
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
         currency.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
-        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Price.TextChanged+=Changed;r.Amount.TextChanged+=Changed;}
+        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Stock.SelectionChanged+=Changed;r.Price.TextChanged+=Changed;r.Amount.TextChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.Minimum.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{
             try
             {

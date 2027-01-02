@@ -90,12 +90,12 @@ public partial class MainWindow
                 return Make(e.Id,Label(e),ok?Ready:L("Нужен спрайт и свободный совместимый коллайдер подбора.","A sprite and unused compatible pickup collider are required."),ok);
             }).ToArray();
         }
-        GameSystemsWindow.Target[] PlayerRows(Func<string?,bool> screen)
+        GameSystemsWindow.Target[] PlayerRows(Func<string?,bool> screen,bool needsItems=true)
         {
             var existing=Existing(actor,screen);if(existing is not null)return [existing];
             if(!hasPlayer||actor is null||!Selectable(actor))return One(MissingPlayer,false);
-            bool ok=items.Length>0&&!report.Incomplete;
-            return [Make(actor.Id,Label(actor),items.Length==0?MissingItems:report.Incomplete?MissingData:Ready,ok)];
+            bool ok=(!needsItems||items.Length>0)&&!report.Incomplete;
+            return [Make(actor.Id,Label(actor),needsItems&&items.Length==0?MissingItems:report.Incomplete?MissingData:Ready,ok)];
         }
         GameSystemsWindow.Target[] EnvironmentRows(string screen)
         {
@@ -113,6 +113,7 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
         Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
+        Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и две настраиваемые характеристики.","XP, levels, points and two configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Задания","Quests"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),PlayerRows(s=>s?.StartsWith("Quest ",StringComparison.Ordinal)==true));
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
@@ -146,6 +147,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Loot when e is not null: await OpenObjectLootAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Gear when e is not null: await OpenPlayerGearAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Progression when e is not null: await OpenPlayerProgressionAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Quest when e is not null: await OpenProjectQuestAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Day: OnDayCycleClick(this,click);break;
             case GameSystemsWindow.SystemKind.Weather: OnWeatherClick(this,click);break;
