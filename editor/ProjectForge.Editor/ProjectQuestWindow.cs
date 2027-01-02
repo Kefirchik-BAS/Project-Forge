@@ -89,9 +89,9 @@ internal sealed class ProjectQuestWindow:Window
                 }
             }
             int xp=Number(xpAmount);if(xp<0||xp>0&&experienceKey is null)return null;
-            var title=titleInput.Text?.Trim();
+            var questTitle=titleInput.Text?.Trim();
             var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),selected.Item,Number(rewardAmount),xp>0?experienceKey:null,xp,
-                string.IsNullOrEmpty(title)?null:title,placement.Id);
+                string.IsNullOrEmpty(questTitle)?null:questTitle,placement.Id);
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
         }
         void Refresh()
