@@ -47,6 +47,7 @@ internal static class GameCheckpointPersistence
         if (ImpossibleCheckpointContact(save, player, playerShape, checkpoint, checkpointShape))
             throw new InvalidDataException(EditorLocalization.Get("GameCheckpointPositionIncompatible"));
         var savedKeys=save.Session.ToDictionary(value=>value.Key,value=>value.Value,StringComparer.Ordinal);
+        EngineRuntimeService.ValidateReservedWorldState(scene.Entities,savedKeys);
         foreach(var value in save.WorldObjects??[])
         {
             var level=catalog.SingleOrDefault(s=>s.SceneId==value.SceneId);

@@ -14,15 +14,9 @@ internal sealed partial class EngineRuntimeService
         foreach(var e in entities)if(SceneNpcHealth2D.Read(e) is {} h)_npcHealth.Add(e.Id,h);
         if(_npcHealth.Count==0)return;
         var keys=SessionState.Inspect().ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
-        int required=0;
         foreach(var id in _npcHealth.Keys)
-        {
-            string damage=SceneNpcHealth2D.DamageKey(id),latch=SceneNpcHealth2D.LatchKey(id);
-            if(!keys.ContainsKey(damage))required++;
-            if(!keys.TryGetValue(latch,out int flag))required++;else if(flag is not (0 or 1))throw new InvalidDataException("Invalid NPC defeat state.");
-            if(graph?.SessionWriteKeys.Contains(latch,StringComparer.OrdinalIgnoreCase)==true)throw new InvalidDataException("Private NPC defeat latch.");
-        }
-        if(keys.Count+required>GraphSessionState.MaxKeys)throw new InvalidDataException(ProjectItems.L("Недостаточно общих параметров для здоровья NPC.","Not enough shared values for NPC health."));
+            if(graph?.SessionWriteKeys.Contains(SceneNpcHealth2D.LatchKey(id),StringComparer.OrdinalIgnoreCase)==true)
+                throw new InvalidDataException("Private NPC defeat latch.");
         foreach(var id in _npcHealth.Keys)
         {
             string damage=SceneNpcHealth2D.DamageKey(id),latch=SceneNpcHealth2D.LatchKey(id);
