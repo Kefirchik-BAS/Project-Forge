@@ -248,16 +248,16 @@ public partial class MainWindow
             if(_runtimeScene?.SceneId!=storage.SceneId || !_runtimePaused || _currentScene?.SceneId!=main.SceneId ||
                 _runtimeService?.SessionState.Read("Экспедиция.Этап")!=7 ||
                 _runtimeService?.SessionState.Read(initialKey)!=10 ||
-                !RememberedState(_runtimeService?.CaptureWorldObjects()) ||
+                _runtimeService is not {} destinationRuntime || !RememberedState(destinationRuntime.CaptureWorldObjects()) ||
                 _runtimePreview is null || !Displays(_runtimePreview,savedLabel) || !Displays(_runtimePreview,"Этап: 7") ||
                 !Displays(_runtimePreview,storageObjective) || Displays(_runtimePreview,labObjective) ||
-                _runtimeService.TileMap.Cells.Count!=4 ||
-                _runtimeService.ParticleCount < 1 ||
-                _runtimeService.AmbientLight != 35 || _runtimeService.CaptureLights(_runtimeService.CaptureSnapshot()).Length != 1 ||
+                destinationRuntime.TileMap.Cells.Count!=4 ||
+                destinationRuntime.ParticleCount < 1 ||
+                destinationRuntime.AmbientLight != 35 || destinationRuntime.CaptureLights(destinationRuntime.CaptureSnapshot()).Length != 1 ||
                 !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i => Equals(i.Tag, "forge.light-overlay")) ||
                 !_runtimePreview.GetVisualDescendants().OfType<ParticleCanvas>().Any(c => c.Count > 0) ||
-                _runtimeService.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
-                !_runtimeService.CaptureSnapshot().Single(e=>e.Id==animationAtlasEntity).Region.HasValue ||
+                destinationRuntime.CaptureSnapshot().Single(e=>e.Id==regionEntity).Region!=new TileSourceRect(8,0,8,16) ||
+                !destinationRuntime.CaptureSnapshot().Single(e=>e.Id==animationAtlasEntity).Region.HasValue ||
                 !_runtimePreview.GetVisualDescendants().OfType<Image>().Any(i=>i.Source is Avalonia.Media.Imaging.CroppedBitmap) ||
                 !_runtimePreview.GetVisualDescendants().OfType<TileMapCanvas>().Select(c=>c.Foreground).SequenceEqual([false,true]))
                 throw new Exception("Edited Adventure F5/F6 cross-scene state");
