@@ -10,7 +10,6 @@ internal sealed partial class GraphEditorWindow
     /// <summary>Show the proposed binding and an isolated comparison. No graph execution or variable writes.</summary>
     private Control? BuildIntegerFields(GraphNode node,ComboBox left,ComboBox right,TextBox literal,bool compare)
     {
-        left.Name="GraphIntegerLeft";
         right.Name="GraphIntegerRight";
         _inspector.Children.Add(Label(T(compare?"GraphIntCompareRight":"GraphIntSource")));
         _inspector.Children.Add(right);
