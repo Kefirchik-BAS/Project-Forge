@@ -22023,14 +22023,14 @@ public partial class MainWindow
             var studioCategories=Find<ListBox>(studioHub,"StudioProjectCategories");
             // Follow section identities so inserting a category cannot redirect the all-tools check.
             studioCategories.SelectedItem=EditorLocalization.Get("SessionDefaultsCategory");
-            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==1&&
-                studioResults.Items.OfType<ListBoxItem>().Single().Content is StackPanel defaultsRow&&
-                defaultsRow.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("SessionDefaultsTitle"),
+            // Check each destination exactly once even when more tools join the catalog.
+            bool HasGameSettings()=>new[]{"GameSystemsTitle","ProjectItemsTitle","SessionDefaultsTitle"}.All(key=>
+                studioResults.Items.OfType<ListBoxItem>().Count(item=>item.Content is StackPanel row&&
+                    row.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get(key))==1);
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&HasGameSettings(),
                 "Project settings new-game defaults category failed");
             studioCategories.SelectedItem=EditorLocalization.Get("StudioAll");
-            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount==20&&
-                studioResults.Items.OfType<ListBoxItem>().Any(item=>item.Content is StackPanel allRow&&
-                    allRow.Children.OfType<TextBlock>().FirstOrDefault()?.Text==EditorLocalization.Get("SessionDefaultsTitle")),
+            await UntilDock(()=>studioResults.IsEffectivelyVisible&&studioResults.ItemCount>=22&&HasGameSettings(),
                 "Project settings all-section catalog failed");
             studioCategories.SelectedIndex=0;
             await UntilDock(()=>Find<Border>(studioHub,"StudioProjectGeneral").IsEffectivelyVisible,"Project settings general page reset failed");

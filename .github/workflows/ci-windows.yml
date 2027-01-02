@@ -450,7 +450,7 @@ jobs:
 
 
   windows-recipes:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '99bc1eb8a5724d05191ae41de2aa6ffefdc4197a' && github.event.head_commit.message == 'Выпуск Windows x64 · 99bc1eb8a572 · анимации NPC в обоих профилях'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
     name: Редактор · механики Windows
     runs-on: windows-2022
     timeout-minutes: 22
@@ -503,7 +503,7 @@ jobs:
 
 
   windows-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '99bc1eb8a5724d05191ae41de2aa6ffefdc4197a' && github.event.head_commit.message == 'Выпуск Windows x64 · 99bc1eb8a572 · анимации NPC в обоих профилях'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
     name: Windows 2022 / x64
     runs-on: windows-2022
     timeout-minutes: 30
@@ -791,7 +791,7 @@ jobs:
 
 
   linux-build:
-    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '99bc1eb8a5724d05191ae41de2aa6ffefdc4197a' && github.event.head_commit.message == 'Выпуск Windows x64 · 99bc1eb8a572 · анимации NPC в обоих профилях'))
+    if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.event.before == '3858f1a6318fab947052dd4c926db515457b441d' && github.event.head_commit.message == 'Выпуск Windows x64 · 3858f1a6318f · проверка трёх команд игрового состояния'))
     name: Ubuntu 24.04 / x64
     runs-on: ubuntu-24.04
     timeout-minutes: 30
