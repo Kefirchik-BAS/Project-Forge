@@ -60,25 +60,38 @@ internal static class GameSystemDiscovery
     {
         string Normalize(string s)=>s.Replace('ё','е').Replace('Ё','Е');
         string[] words=Normalize(query.Trim()).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        bool ContainsAll(string text)=>words.All(w=>Normalize(text).Contains(w,StringComparison.CurrentCultureIgnoreCase));
-        // A combined intent + exact object name narrows the targets even when that name is also an intent alias.
-        // A lone generic term remains an ordinary search; repeated object names still return all matching identities.
-        bool NamesExactObject(GameSystemsWindow.Target t)
+        bool ContainsAll(string text,IEnumerable<string> terms)=>terms.All(w=>Normalize(text).Contains(w,StringComparison.CurrentCultureIgnoreCase));
+        string Common(GameSystemsWindow.SystemRow r)=>r.Title+" "+r.Group+" "+r.Summary+" "+Aliases(r.Kind);
+        // Keep the remaining query words separate from the exact object name. A name cannot satisfy a mechanic intent.
+        IEnumerable<(string[] Terms,int NameLength,bool ObjectAtEnd)> IntentTerms(GameSystemsWindow.Target t)
         {
-            if(t.Entity is null||words.Length<2)return false;
+            if(t.Entity is null||words.Length<2)yield break;
             string[] name=Normalize(t.Label.Split(" · ",2,StringSplitOptions.None)[0]).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-            if(name.Length==0||name.Length>=words.Length)return false;
+            if(name.Length==0||name.Length>=words.Length)yield break;
             for(int i=0;i<=words.Length-name.Length;i++)
-                if(name.SequenceEqual(words.Skip(i).Take(name.Length),StringComparer.CurrentCultureIgnoreCase))return true;
-            return false;
+                if(name.SequenceEqual(words.Skip(i).Take(name.Length),StringComparer.CurrentCultureIgnoreCase))
+                    yield return (words.Take(i).Concat(words.Skip(i+name.Length)).ToArray(),name.Length,i+name.Length==words.Length);
         }
-        var candidates=rows.Where(r=>(group is null||r.Group==group)&&(path is null||path.Contains(r.Kind))).Select(r=>{
-            string common=r.Title+" "+r.Group+" "+r.Summary+" "+Aliases(r.Kind);
-            var targets=r.Targets.Where(t=>(entity is null||t.Entity==entity)&&MatchesState(t,state)&&ContainsAll(common+" "+t.Label)).ToArray();
-            return r with{Targets=targets};
-        }).Where(r=>r.Targets.Length>0).ToArray();
-        bool exact=entity is null&&candidates.Any(r=>r.Targets.Any(NamesExactObject));
-        var filtered=exact?candidates.Select(r=>r with{Targets=r.Targets.Where(NamesExactObject).ToArray()}).Where(r=>r.Targets.Length>0):candidates;
+        bool WholeWords(string common,string[] terms)
+        {
+            var tokens=System.Text.RegularExpressions.Regex.Split(Normalize(common),@"[^\p{L}\p{N}_]+").ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+            return terms.All(tokens.Contains);
+        }
+        var eligible=rows.Where(r=>(group is null||r.Group==group)&&(path is null||path.Contains(r.Kind))).Select(r=>
+            r with{Targets=r.Targets.Where(t=>(entity is null||t.Entity==entity)&&MatchesState(t,state)).ToArray()}).Where(r=>r.Targets.Length>0).ToArray();
+        // Full-word mechanic intent wins over incidental substrings ("shop" does not mean "workshop").
+        // Broad aliases can still intentionally match several mechanics; partial search still works where no exact word exists.
+        // If both words are also object names, prefer the longer name and conventional "mechanic object" order.
+        var exact=eligible.Select(r=>{
+            string common=Common(r);return (Row:r,Targets:r.Targets.Select(t=>(Target:t,Score:IntentTerms(t)
+                .Select(intent=>{int match=WholeWords(common,intent.Terms)?2:ContainsAll(common,intent.Terms)?1:0;
+                    return match==0?0:match*1000+intent.NameLength*2+(intent.ObjectAtEnd?1:0);}).DefaultIfEmpty(0).Max())).ToArray());
+        }).ToArray();
+        int best=exact.SelectMany(r=>r.Targets).Select(t=>t.Score).DefaultIfEmpty(0).Max();
+        bool named=eligible.Any(r=>r.Targets.Any(t=>IntentTerms(t).Any()));
+        var filtered=named?exact.Select(r=>r.Row with{Targets=r.Targets.Where(t=>best>0&&t.Score==best).Select(t=>t.Target).ToArray()}):
+            eligible.Select(r=>r with{Targets=r.Targets.Where(t=>ContainsAll(Common(r)+" "+t.Label,words)).ToArray()});
+        filtered=filtered.Where(r=>r.Targets.Length>0);
         return (path is null?filtered:filtered.OrderBy(r=>Array.IndexOf(path,r.Kind))).ToArray();
     }
 }
