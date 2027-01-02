@@ -7,10 +7,10 @@ internal sealed partial class GraphEditorWindow
 {
     private bool _authoringHudPanel;
     private Button? _hudPanelEditButton;
-    private void AddHudPanelButton(WrapPanel toolbar)
+    private void AddHudPanelButton(WrapPanel toolbar, WrapPanel creation)
     {
         var button=MakeButton("HudPanelTitle",OpenHudPanel);
-        button.Name="GraphHudPanelButton";ToolTip.SetTip(button,T("HudPanelHelp"));toolbar.Children.Add(button);
+        button.Name="GraphHudPanelButton";ToolTip.SetTip(button,T("HudPanelHelp"));creation.Children.Add(button);
         _hudPanelEditButton=MakeButton("HudPanelEditTitle",OpenHudPanelEdit);
         _hudPanelEditButton.Name="GraphHudPanelEditButton";ToolTip.SetTip(_hudPanelEditButton,T("HudPanelEditHelp"));toolbar.Children.Add(_hudPanelEditButton);
     }

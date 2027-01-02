@@ -175,6 +175,7 @@ internal sealed partial class GraphEditorWindow : Window
     }
     private readonly Button _undo, _redo, _delete, _duplicate, _disconnect, _save;
     private readonly Dictionary<Guid, Border> _cards = new();
+    private readonly Dictionary<Guid, IBrush> _cardOutlines = new();
     private readonly List<GraphWire> _lines = new();
     private bool _curvedWires = true;
     private bool _readySoundImportBusy;
@@ -392,7 +393,7 @@ internal sealed partial class GraphEditorWindow : Window
             if(await board.ShowDialog<DialoguePlan?>(this) is null)return;
             _selected=entry;_groupNodes.Clear();Refresh();FocusNode(entry);
         }));
-        toolbar.Children.Add(MakeButton("GraphRecipes", async () =>
+        creation.Children.Add(MakeButton("GraphRecipes", async () =>
         {
             var recipeSource=_draft.Document;
             var recipe = await SelectRecipeAsync();
@@ -432,7 +433,7 @@ internal sealed partial class GraphEditorWindow : Window
             });
         }));
         // Existing mechanics expose contextual editors even with the creation shelf closed.
-        AddDialogueTextButton(toolbar);
+        AddDialogueTextButton(toolbar,creation);
         var addFunction=MakeButton("GraphAddFunction",()=>TryEdit(()=>AddLocalFunction()));
         addFunction.Name="GraphAddFunction"; creation.Children.Add(addFunction);
         var library=MakeButton("GraphFunctionLibrary",async ()=>await ImportProjectFunctionAsync());
@@ -1062,7 +1063,7 @@ internal sealed partial class GraphEditorWindow : Window
         bool retainedCanvas = CanRetainClickCanvas(unchangedClickDocument, oldOriginX, oldOriginY, oldWidth, oldHeight);
         if (!retainedCanvas)
         {
-            _canvas.Children.Clear(); _cards.Clear(); _lines.Clear(); _nodeLayouts.Clear(); _regionVisuals.Clear();
+            _canvas.Children.Clear(); _cards.Clear(); _cardOutlines.Clear(); _lines.Clear(); _nodeLayouts.Clear(); _regionVisuals.Clear();
             foreach (var node in _draft.Document.Nodes) AddCard(node);
         }
         DrawEdges();
@@ -1347,6 +1348,10 @@ internal sealed partial class GraphEditorWindow : Window
     }
 
     /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
+    private static bool HasEditableNumber(GraphNode node) =>
+        !node.Properties.ContainsKey("change_direction") && SceneGraphDraft.TryReadInlineLiteral(node, out _);
+
+    /// <summary>Build a role-coloured card and retain its independent edit and drag targets.</summary>
     private void AddCard(GraphNode node)
     {
         var style = _workspace.Style(node.NodeTypeId, node.Id);
@@ -1369,14 +1374,20 @@ internal sealed partial class GraphEditorWindow : Window
         // OD-011 Studio palette: node roles use distinct colors and visible glyphs; amber remains the selection accent.
         var kind=StudioCardRole(node.NodeTypeId,cardPorts.Any(p=>p.Id=="false"));
         var colors=StudioRoleColors(kind);
-        var titleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*"), Margin = new Thickness(4) };
+        _cardOutlines[node.Id]=kind switch {
+            StudioGraphCardRole.Event=>Brushes.Plum,
+            StudioGraphCardRole.Condition=>Brushes.CornflowerBlue,
+            StudioGraphCardRole.Action=>Brushes.SandyBrown,
+            StudioGraphCardRole.Function=>Brushes.MediumAquamarine,
+            _=>Brushes.SlateGray };
+        var titleGrid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,Auto"), Margin = new Thickness(4) };
         var glyph = new TextBlock { Text = StudioCardGlyph(kind), Foreground = Brush.Parse(colors.Item2),
             FontSize = 14, FontWeight = FontWeight.SemiBold };
         var titleLabel = new TextBlock { Text = CardTitle(node), Foreground = Brush.Parse(colors.Item2),
             FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         titleGrid.Children.Add(glyph);
         Grid.SetColumn(titleLabel, 1); titleGrid.Children.Add(titleLabel);
-        var header = new Border { Background = Brush.Parse(colors.Item1), Child = titleGrid };
+        var header = new Border { Background = Brush.Parse(colors.Item1), Child = titleGrid, CornerRadius = new CornerRadius(style.Shape=="rounded"?5:0) };
         Avalonia.Automation.AutomationProperties.SetName(header,T("StudioGraphCard"+kind)+" · "+CardTitle(node));
         PlaceControl(header, layout.Title);
         content.Children.Add(header);
@@ -1442,7 +1453,7 @@ internal sealed partial class GraphEditorWindow : Window
             menu.Items.Add(item);
         }
         InstallCardVisualActions(node, summary, menu);
-        bool nodeLiteral = !node.Properties.ContainsKey("change_direction") && SceneGraphDraft.TryReadInlineLiteral(node, out _);
+        bool nodeLiteral = HasEditableNumber(node);
         // Shared initial value remains distinct from this node's runtime operand.
         if (SceneGraphDraft.ReadId(node, "variable_id") is Guid variableId &&
             _draft.Document.Variables.FirstOrDefault(v => v.Id == variableId) is { } variable)
@@ -1465,9 +1476,22 @@ internal sealed partial class GraphEditorWindow : Window
                     !SceneGraphDraft.TryReadInlineLiteral(current,out int currentLiteral))return;
                 string name=GraphNodeTypes.IsSessionDirect(node.NodeTypeId)||node.NodeTypeId==GraphNodeTypes.SendBehaviourInt
                     ?"InlineSessionLiteral":"InlineNodeLiteral";
-                EditCardInteger(content,width,height,name,currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                EditCardInteger(content,content.Width+4,content.Height+4,name,currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     T("GraphSessionLiteralEdit"),value=>_draft.SetInlineLiteral(current,value));
             }
+            // Share the staged editor, validation, undo and keyboard handling with double-click.
+            var pencil = new Button { Name="GraphEditNumber", Content="✎", FontSize=14,
+                MinWidth=0, MinHeight=0, Width=24, Height=20, Padding=new Thickness(0),
+                HorizontalContentAlignment=HorizontalAlignment.Center, VerticalContentAlignment=VerticalAlignment.Center,
+                Margin=new Thickness(2,0,0,0) };
+            ToolTip.SetTip(pencil,T("GraphSessionLiteralEdit"));
+            Avalonia.Automation.AutomationProperties.SetName(pencil,T("GraphSessionLiteralEdit")+" · "+CardTitle(node));
+            pencil.Click+=(_,e)=>{
+                _groupNodes.Clear(); _selected=node.Id; RefreshSelection(); RefreshInspector();
+                EditLiteral(); e.Handled=true;
+            };
+            Grid.SetColumn(pencil,2);titleGrid.Children.Add(pencil);
+            ApplyOverviewTitle(content,layout);
             ToolTip.SetTip(summary,T("GraphSessionLiteralEdit"));
             summary.DoubleTapped+=(_,e)=>{_selected=node.Id;EditLiteral();e.Handled=true;};
             Item("GraphSessionLiteralEdit",()=>Avalonia.Threading.Dispatcher.UIThread.Post(EditLiteral));
@@ -1524,6 +1548,7 @@ internal sealed partial class GraphEditorWindow : Window
         GraphSnapSession? snapSession = null;
         header.PointerPressed += (_, e) =>
         {
+            if (e.Source is Visual hit && (hit is Button || hit.GetVisualAncestors().Any(v=>v is Button))) return;
             if (_canvasPointerBusy || !e.GetCurrentPoint(header).Properties.IsLeftButtonPressed) return;
             _scroll.Focus();
             if (_zoom < .7 && e.ClickCount == 2 && e.KeyModifiers == KeyModifiers.None)
@@ -1652,10 +1677,10 @@ internal sealed partial class GraphEditorWindow : Window
     /// <summary>Share the exact graph-role palette between the canvas and selected-node inspector.</summary>
     private static (string Background,string Foreground) StudioRoleColors(StudioGraphCardRole kind) => kind switch
     {
-        StudioGraphCardRole.Event => ("#54313F","#FFB3C1"),
-        StudioGraphCardRole.Condition => ("#45375F","#E2D1FF"),
-        StudioGraphCardRole.Action => ("#25473F","#B1F5E0"),
-        StudioGraphCardRole.Function => ("#283D54","#C6E2FF"),
+        StudioGraphCardRole.Event => ("#592D72","#F1D2FF"),
+        StudioGraphCardRole.Condition => ("#1D4773","#D1EDFF"),
+        StudioGraphCardRole.Action => ("#67461D","#FFE3A5"),
+        StudioGraphCardRole.Function => ("#25473F","#B1F5E0"),
         _ => ("#343D49","#D7DEE8")
     };
 
@@ -2144,8 +2169,7 @@ internal sealed partial class GraphEditorWindow : Window
         Guid? scope=_selected is Guid chosen?_draft.FunctionScope(chosen)?.Id:null;
         foreach (var (id, card) in _cards)
             card.BorderBrush = _armed?.Id == id ? Brushes.MediumAquamarine : (_selected == id || _groupNodes.Contains(id)) ? Brushes.Gold :
-                _eventNodes.Contains(id) ? Brushes.MediumAquamarine :
-                scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:Brushes.SlateGray;
+                scope is Guid owner&&_draft.FunctionScope(id)?.Id==owner?Brushes.MediumPurple:_cardOutlines[id];
         bool group = _groupNodes.Count > 1;
         _delete.Content = T(group ? "GraphGroupDeleteTitle" : "GraphDeleteNode");
         _delete.IsEnabled = group ? _draft.CanDeleteGroup(_groupNodes) : _selected is Guid removable && _draft.CanRemove(removable);

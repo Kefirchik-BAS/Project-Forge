@@ -64,9 +64,9 @@ internal sealed partial class GraphEditorWindow
         void Rectangle(double x,double y,double width,double height,string color) =>
             drawing.Children.Add(new GeometryDrawing { Geometry=new RectangleGeometry(new Rect(x,y,width,height)),
                 Brush=Brush.Parse(color) });
-        Rectangle(0,0,cell,cell,"#141B26");
-        Rectangle(0,0,cell,1,"#202B39");
-        Rectangle(0,1,1,cell-1,"#202B39");
+        Rectangle(0,0,cell,cell,"#151922");
+        Rectangle(7,7,2,2,"#384253");
+        Rectangle(23,23,2,2,"#384253");
         return new DrawingBrush { Drawing=drawing,TileMode=TileMode.Tile,Stretch=Stretch.None,
             DestinationRect=new RelativeRect(0,0,cell,cell,RelativeUnit.Absolute) };
     }

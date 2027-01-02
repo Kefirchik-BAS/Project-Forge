@@ -502,11 +502,11 @@ public partial class MainWindow
             {
                 if(Card(id).Child is not Canvas content||content.Children.FirstOrDefault() is not Border header||
                     header.Background is not Avalonia.Media.ISolidColorBrush brush||header.Child is not Grid title||
-                    title.Children.Count!=2||title.Children[0] is not TextBlock icon||title.Children[1] is not TextBlock label)return false;
+                    title.Children.Count is <2 or >3||title.Children[0] is not TextBlock icon||title.Children[1] is not TextBlock label)return false;
                 return brush.Color==Avalonia.Media.Color.Parse(color)&&icon.Text==glyph.TrimEnd()&&!string.IsNullOrWhiteSpace(label.Text);
             }
-            if(!HasRole(start,"⚡ ","#54313F")||!HasRole(branch,"◇ ","#45375F")||
-                !HasRole(yes,"▶ ","#25473F")||!HasRole(end,"■ ","#343D49"))
+            if(!HasRole(start,"⚡ ","#592D72")||!HasRole(branch,"◇ ","#1D4773")||
+                !HasRole(yes,"▶ ","#67461D")||!HasRole(end,"■ ","#343D49"))
                 throw new Exception("Studio graph node role colors or glyphs were not rendered by the actual cards.");
             bool InView(Guid id)
             {
@@ -1330,6 +1330,12 @@ public partial class MainWindow
             }
             static void PressNumber(TextBox field,Key key,KeyModifiers modifiers=KeyModifiers.None)=>
                 field.RaiseEvent(new KeyEventArgs{RoutedEvent=InputElement.KeyDownEvent,Key=key,KeyModifiers=modifiers});
+            Click(Find<Button>(Card(timer),"GraphEditNumber"));
+            var directField=Find<TextBox>(Card(timer),"InlineNodeLiteral");
+            directField.Text="17";
+            PressNumber(directField,Key.Escape);
+            if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("Cancelling the visible number editor changed the graph.");
             var ticksField=await TimerField();
             ticksField.Text="2147483647";
             PressNumber(ticksField,Key.Up);

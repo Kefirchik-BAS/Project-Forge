@@ -11,10 +11,10 @@ internal sealed partial class GraphEditorWindow
 {
     private bool _authoringStageHud;
     private Button? _stageHudEditButton;
-    private void AddStageHudButton(WrapPanel toolbar)
+    private void AddStageHudButton(WrapPanel toolbar, WrapPanel creation)
     {
         var button=MakeButton("StageHudTitle",OpenStageHud);
-        button.Name="GraphStageHudButton";ToolTip.SetTip(button,T("StageHudHelp"));toolbar.Children.Add(button);
+        button.Name="GraphStageHudButton";ToolTip.SetTip(button,T("StageHudHelp"));creation.Children.Add(button);
         _stageHudEditButton=MakeButton("StageHudEditTitle",OpenStageHudEdit);
         _stageHudEditButton.Name="GraphStageHudEditButton";ToolTip.SetTip(_stageHudEditButton,T("StageHudEditHelp"));toolbar.Children.Add(_stageHudEditButton);
     }
