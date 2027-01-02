@@ -69,7 +69,7 @@ internal sealed class ProjectSharedKeysWindow:Window
             details.Text=selected is null?L("ProjectSharedKeysSelect"):
                 selected.Caption+"\n"+(selected.InitialValue is int value?EditorLocalization.Format("SessionDefaultValue",value)+"\n":"")+"\n"+string.Join("\n\n",selected.References.Select(r=>
                     PortalRepairWindow.Destination.Safe(r.SceneName)+" ("+r.SceneFile+")\n"+r.SceneId.ToString("D")+"\n"+
-                    EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.Key,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)+
+                    EditorLocalization.Format("SessionKeyCatalogRow",r.Usage.DisplayCaption,r.Usage.GraphReads,r.Usage.GraphWrites,r.Usage.HudReads,r.Usage.BehaviourReads,r.Usage.BehaviourWrites)+
                     "\n"+string.Join("\n",(r.Sites??[]).Select(site=>
                         L(site.Kind)+" · "+L(site.Reads&&site.Writes?"SharedKeySiteReadWrite":site.Reads?"SharedKeySiteRead":"SharedKeySiteWrite")+
                         " · "+SiteLabel(site)+"\n"+site.Id.ToString("D")))+(r.SitesTruncated?"\n"+L("SharedKeyDetailsClipped"):"")));

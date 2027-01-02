@@ -50,7 +50,7 @@ internal static class HudGameDataSources
                         (site.Kind=="SharedKeySiteGraph"?GraphEditorWindow.NodeLabel(site.Label.Split(" · ",2)[0]):Safe(site.Label))+
                         " · "+site.Id.ToString("D")))));
             if(row.References.Length>12||row.References.Any(r=>r.SitesTruncated||(r.Sites??[]).Count(site=>site.Writes)>8))detail+="\n"+T("SharedKeyDetailsClipped");
-            rows.Add(new(new HudBinding{Source=HudValueSource.SessionInt,SessionKey=row.Key},row.Key,row.Key,detail,sample,Math.Min(0,sample),Math.Max(100,sample),row.References));
+            rows.Add(new(new HudBinding{Source=HudValueSource.SessionInt,SessionKey=row.Key},row.Caption,row.Key,detail,sample,Math.Min(0,sample),Math.Max(100,sample),row.References));
         }
         return rows.ToArray();
     }

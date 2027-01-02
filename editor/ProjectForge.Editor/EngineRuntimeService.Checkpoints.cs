@@ -52,6 +52,7 @@ internal sealed partial class EngineRuntimeService
             // Start/OnCreate must see the final live 3D world, not a later rendering-side replacement.
             if (scene3D is not null) world.ConfigureScene3D(scene3D, keys, camera3D);
             if (player is not null) world._graphTransformTargets.Remove(player.Id);
+            world.InitializeBreakables(entities, player?.Id, graph);
             world.InitializeLogic(graph);
             world.InitializeHud(hud);
             world._sceneAudio = SceneAudioPlayback.Open(directory, graph, materialVoices: SceneMaterials.AudioVoices(entities, materials ?? [], graph),masterVolume:masterAudioVolume);
@@ -59,6 +60,7 @@ internal sealed partial class EngineRuntimeService
             // No controlled player is also a valid graph scene. Start remains idempotent.
             world.StartLogic();
             world.InitializeDecorBehaviours(entities, player?.Id, deferBehaviourSignals, graph?.SessionWriteKeys);
+            world.SyncBreakables();
             return world;
         }
         catch { world.Dispose(); throw; }

@@ -65,6 +65,11 @@ def scopes(paths):
                                       "editor/ProjectForge.Editor/MainWindow.InventorySlots.cs",
                                       "editor/ProjectForge.Editor/SceneGraphDraft.InventorySlots.cs",
                                       "tests/EditorHistory/InventorySlotsSmoke.cs") for p in paths),
+        "studio_breakable": any(p in ("tests/EditorHistory/BreakableSmoke.cs",
+                                      "editor/ProjectForge.Editor/SceneBreakable2D.cs",
+                                      "editor/ProjectForge.Editor/BreakableWindow.cs",
+                                      "editor/ProjectForge.Editor/MainWindow.Breakable.cs",
+                                      "editor/ProjectForge.Editor/EngineRuntimeService.Breakables.cs") for p in paths),
         # NPC-specific native and authoring flow shares the existing Windows editor build.
         "studio_npc": any(p in ("tests/EditorHistory/EncounterNavSmoke.cs","editor/ProjectForge.Editor/EncounterCopyPolicy.cs",
                                 "editor/ProjectForge.Editor/EncounterPatrolRoute.cs",

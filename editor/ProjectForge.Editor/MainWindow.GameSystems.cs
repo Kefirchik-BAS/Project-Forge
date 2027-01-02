@@ -118,6 +118,15 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Dialogue,world,L("Диалог","Dialogue"),L("Реплики, варианты ответов и действия от выбранного персонажа.","Dialogue lines, choices and actions from a chosen character."),ObjectRows(false,false));
         Add(GameSystemsWindow.SystemKind.Shop,world,L("Торговец","Merchant"),L("Товары из каталога, цены, запас и кошелёк.","Catalogue offers, prices, stock and wallet."),ObjectRows(true,false));
         Add(GameSystemsWindow.SystemKind.Loot,world,L("Добыча","Loot"),L("Вес вероятности, количество, вместимость, однократный подбор.","Weighted chance, quantity, capacity and one-time pickup."),ObjectRows(false,true));
+        var breakableTargets=targets.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneBox2D.Read(e) is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false}).Select(e=>{
+            string? reason=SceneBreakable2D.UnavailableReason(scene,e);
+            if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");
+            var existing=SceneBreakable2D.Read(e);
+            return Make(e.Id,Label(e),reason??(existing is {} value?L("Прочность: ","Durability: ")+value.Durability:Ready),reason is null||existing.HasValue);
+        }).ToArray();
+        Add(GameSystemsWindow.SystemKind.Breakable,world,L("Разрушаемые объекты","Breakable objects"),
+            L("Прочность, накопленный урон, отключение реальной коллизии и сохранение состояния.","Durability, damage, removal of actual collision and saved destruction state."),
+            breakableTargets.Length>0?breakableTargets:One(L("Создайте спрайт с неподвижным сплошным коллайдером.","Create a sprite with a stationary solid collider."),false));
         Add(GameSystemsWindow.SystemKind.Day,world,L("Время суток","Day cycle"),L("Четыре фазы, фон и интенсивность фонарей.","Four phases, ambient lighting and light intensity."),EnvironmentRows(DayCycleAuthoring.Screen));
         Add(GameSystemsWindow.SystemKind.Weather,world,L("Погода и декорации","Weather and decorations"),L("Переключайте видимые наборы декораций и эффекты частиц.","Switch visible decoration and particle-effect groups."),EnvironmentRows(WeatherAuthoring.Screen("")));
         Add(GameSystemsWindow.SystemKind.Hud,finish,L("Интерфейс игры","Game interface"),L("Редактируйте видимые панели, кнопки и индикаторы.","Edit visible panels, buttons and indicators."),One(L("Элементов HUD: ","HUD elements: ")+hud.Length));
@@ -146,6 +155,7 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Dialogue when e is not null: await OpenObjectDialogueAsync(scene,e,true);break;
             case GameSystemsWindow.SystemKind.Shop when e is not null: await OpenObjectShopAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Loot when e is not null: await OpenObjectLootAsync(scene,e);break;
+            case GameSystemsWindow.SystemKind.Breakable when e is not null: await OpenObjectBreakableAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Gear when e is not null: await OpenPlayerGearAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Progression when e is not null: await OpenPlayerProgressionAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Quest when e is not null: await OpenProjectQuestAsync(scene,e);break;

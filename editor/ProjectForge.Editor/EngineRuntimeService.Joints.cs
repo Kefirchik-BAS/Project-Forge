@@ -74,6 +74,7 @@ internal sealed partial class EngineRuntimeService
     {
         token = default;
         if (_disposed || !_physicsEnabled || !joint.IsValid || owner == joint.Target ||
+            _breakables.ContainsKey(owner) || _breakables.ContainsKey(joint.Target) ||
             _distanceJoints.Count >= SceneDistanceJoint2D.Limit || _distanceJoints.ContainsKey(owner) ||
             !_boxes.TryGetValue(owner, out var a) || !_boxes.TryGetValue(joint.Target, out var b) ||
             a.Shape.IsTrigger || b.Shape.IsTrigger ||
