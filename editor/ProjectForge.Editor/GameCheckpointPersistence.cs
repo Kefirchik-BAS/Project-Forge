@@ -10,7 +10,8 @@ internal static class GameCheckpointPersistence
     /// <summary>Copies the reached checkpoint, not the current partially simulated world.</summary>
     internal static CheckpointSave Capture(Guid project, Guid scene, PreviewCheckpoint checkpoint) => new()
     {
-        Format = CheckpointSaveCodec.Format, Version = CheckpointSaveCodec.Version,
+        Format = CheckpointSaveCodec.Format, Version = checkpoint.Health.HasValue ? CheckpointSaveCodec.HealthVersion : CheckpointSaveCodec.Version,
+        Health = checkpoint.Health,
         ProjectId = project, SceneId = scene, PlayerId = checkpoint.Player, ZoneId = checkpoint.Zone,
         X = checkpoint.Position.X, Y = checkpoint.Position.Y,
         Collected = checkpoint.Collected.Order().ToArray(), UsedHealing = checkpoint.UsedHealing.Order().ToArray(),
@@ -45,7 +46,7 @@ internal static class GameCheckpointPersistence
             throw new InvalidDataException(EditorLocalization.Get("GameCheckpointPositionIncompatible"));
         var session = GraphSessionState.FromValues(save.Session.Select(value => new KeyValuePair<string, int>(value.Key, value.Value)));
         return (scene, new(save.PlayerId, save.ZoneId, new Vector(save.X, save.Y),
-            save.Collected.ToArray(), save.UsedHealing.ToArray(), session));
+            save.Collected.ToArray(), save.UsedHealing.ToArray(), session, save.Health));
     }
 
     /// <summary>Conservative full-collider envelopes reject a stale pose only if contact is impossible.</summary>

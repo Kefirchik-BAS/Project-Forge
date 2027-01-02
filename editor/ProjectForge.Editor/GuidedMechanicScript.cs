@@ -27,7 +27,7 @@ internal static class GuidedMechanicScript
         }
         var old=SceneBox2D.Read(entity);var box=old??new SceneBox2D(64,48);
         var next=box with{IsTrigger=true,Dynamic=false,Platformer=false,OneWay=false,TravelX=0,TravelY=0,
-            TriggerAction=(int)preset.Value,TriggerAmount=25,TargetScene=null};
+            TriggerAction=(int)preset.Value,TriggerAmount=25,TargetScene=null,PreserveCheckpointHealth=false};
         return old==next?entity:SceneBox2D.Write(entity,next);
     }
 

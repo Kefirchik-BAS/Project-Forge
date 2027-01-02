@@ -1346,6 +1346,9 @@
                 <TextBlock Text="{DynamicResource HealthAmountLabel}" TextWrapping="Wrap" FontSize="11"/>
                 <TextBox x:Name="TriggerAmountInput" Text="25"/>
               </StackPanel>
+              <CheckBox x:Name="CheckpointPreserveHealth" IsVisible="False" ToolTip.Tip="{DynamicResource CheckpointPreserveHealthHelp}">
+                <TextBlock Text="{DynamicResource CheckpointPreserveHealth}" TextWrapping="Wrap"/>
+              </CheckBox>
               <StackPanel x:Name="PortalTargetPanel" Spacing="4" IsVisible="False">
                 <Button Content="{DynamicResource ChoosePortalScene}" Click="OnChoosePortalScene" HorizontalAlignment="Stretch"/>
                 <TextBlock x:Name="PortalTargetStatus" Text="{DynamicResource PortalTargetMissing}" TextWrapping="Wrap" FontSize="11"/>

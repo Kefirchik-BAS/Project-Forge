@@ -29,6 +29,11 @@ internal static class CheckpointSaveSmoke
             throw new Exception("Checkpoint round trip");
         Reject(() => CheckpointSaveCodec.Decode(bytes, Guid.NewGuid()));
         Reject(() => CheckpointSaveCodec.Encode(save with { Version = 2 }, project));
+        Reject(() => CheckpointSaveCodec.Encode(save with { Health = 83 }, project));
+        var injured = save with { Version = CheckpointSaveCodec.HealthVersion, Health = 83 };
+        if (CheckpointSaveCodec.Decode(CheckpointSaveCodec.Encode(injured,project),project).Health != 83 || decoded.Health.HasValue)
+            throw new Exception("Checkpoint health round trip or legacy default");
+        foreach (int bad in new[] { -1, 0, 101 }) Reject(() => CheckpointSaveCodec.Encode(injured with { Health = bad },project));
         Reject(() => CheckpointSaveCodec.Encode(save with { X = double.NaN }, project));
         Reject(() => CheckpointSaveCodec.Encode(save with { Y = -10001 }, project));
         Reject(() => CheckpointSaveCodec.Encode(save with { Collected = [item, item] }, project));
@@ -37,6 +42,7 @@ internal static class CheckpointSaveSmoke
         Reject(() => CheckpointSaveCodec.Encode(save with { Session = [new SavedSessionValue { Key = "../x", Value = 1 }] }, project));
         Reject(() => CheckpointSaveCodec.Decode(new byte[CheckpointSaveCodec.MaxBytes + 1], project));
         var json = Encoding.UTF8.GetString(bytes);
+        Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1]+",\"health\":null}"),project));
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"version\":1", "\"version\":1,\"version\":1")), project));
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json[..^1] + ",\"unknown\":true}"), project));
         Reject(() => CheckpointSaveCodec.Decode(Encoding.UTF8.GetBytes(json.Replace("\"x\":47.25,", "")), project));

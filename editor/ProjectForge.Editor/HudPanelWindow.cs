@@ -103,7 +103,7 @@ internal sealed class HudPanelWindow:Window
             count.Text=F("HudPanelCount",selected.Count,eligible.Length);
             bool valid=Available(values);
             apply.IsEnabled=valid;
-            status.Text=selected.Count is <2 or >16?L("HudPanelCountInvalid"):
+            status.Text=selected.Count is <2 or >HudPanelSettings.MaximumElements?L("HudPanelCountInvalid"):
                 values.OpenButton is Guid opener&&selected.Contains(opener)?L("HudPanelOpenerInGroup"):
                 values.OpenButton.HasValue&&values.OpenButton==values.CloseButton?L("HudPanelInputsDistinct"):
                 values.CloseButton is Guid closer&&buttons.Any(b=>b.Id==closer&&b.HiddenAtStart)&&!selected.Contains(closer)?L("HudPanelHiddenCloser"):

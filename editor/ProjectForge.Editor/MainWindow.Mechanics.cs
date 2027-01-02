@@ -141,7 +141,7 @@ public partial class MainWindow
                     var box = existingBox ?? new SceneBox2D(64, 48);
                     var nextBox = box with { IsTrigger = true, Dynamic = false, Platformer = false,
                         OneWay = false, TravelX = 0, TravelY = 0, TriggerAction = action,
-                        TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null };
+                        TriggerAmount = action is 4 or 5 ? (int)selection.Value : 25, TargetScene = null, PreserveCheckpointHealth = action == 6 && box.PreserveCheckpointHealth };
                     if (existingBox == nextBox)
                     {
                         if (preset.Kind == "scripttrigger") SetStatus(EditorLocalization.Get(preset.Id == "PersistentPickup" ? "PresetCollectibleNext" : preset.Id == "ObjectiveGate" ? "PresetObjectiveNext" : preset.Id == "CompositeGate" ? "PresetCompositeNext" : preset.Id == "QuestTurnIn" ? "PresetQuestNext" : preset.Id == "RepeatableExchange" ? "PresetExchangeNext" : preset.Id == "StorageTransfer" ? "PresetStorageNext" : preset.Id == "TwoResourceCrafting" ? "PresetCraftNext" : preset.Id == "SharedSwitch" ? "PresetSwitchNext" : preset.Id == "ProgressZone" ? "PresetProgressNext" : preset.Id == "TimedActivation" ? "PresetTimedNext" : preset.Id == "ChoicePortal" ? "PresetChoicePortalNext" : preset.Id == "BranchConversation" ? "PresetBranchNext" : preset.Id == "StagedConversation" ? "PresetStagesNext" : preset.Id == "LockedPortal" ? "PresetLockedPortalNext" : "PresetScriptNext"));
@@ -183,7 +183,7 @@ public partial class MainWindow
                     var portalBox = (previousPortal ?? new SceneBox2D(64,48)) with
                     {
                         IsTrigger = true, Dynamic = false, Platformer = false, OneWay = false, TravelX = 0, TravelY = 0,
-                        TriggerAction = 7, TargetScene = destination.Id
+                        TriggerAction = 7, TargetScene = destination.Id, PreserveCheckpointHealth=false
                     };
                     if (previousPortal == portalBox) return;
                     updated = SceneBox2D.Write(entity, portalBox);
