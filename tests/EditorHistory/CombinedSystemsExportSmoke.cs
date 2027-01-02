@@ -268,6 +268,29 @@ public partial class MainWindow
             rows.SelectedItem=rows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow r&&r.Kind==kind);
             if(entity is not null)targetPicker.SelectedItem=targetPicker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.Entity==entity);
         }
+        var query=Find<TextBox>(dashboard,"GameSystemsSearch");
+        var groupFilter=Find<ComboBox>(dashboard,"GameSystemsGroup");
+        var stateFilter=Find<ComboBox>(dashboard,"GameSystemsState");
+        query.Text="trade "+merchant.Name;
+        await Until(()=>rows.Items.OfType<ListBoxItem>().Count()==1,"Intent search did not identify one exact system.");
+        if(rows.Items.OfType<ListBoxItem>().Single().Tag is not GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Shop} searched||
+            searched.Targets.Length!=1||searched.Targets[0].Entity!=merchant.Id||targetPicker.SelectedItem is not GameSystemsWindow.Target {Entity:var suggested}||suggested!=merchant.Id)
+            throw new Exception("Dashboard search lost exact object or merchant route.");
+        stateFilter.SelectedIndex=2;
+        if(rows.Items.OfType<ListBoxItem>().Single().Tag is not GameSystemsWindow.SystemRow linkedRow||!linkedRow.Targets.All(GameSystemDiscovery.Linked))
+            throw new Exception("Dashboard linked state is not actual target evidence.");
+        query.Text="__missing_forge_system__";
+        await Until(()=>rows.Items.Count==0&&!Find<Button>(dashboard,"GameSystemsOpen").IsEnabled,"No results retained a stale action.");
+        Find<Button>(dashboard,"GameSystemsClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        groupFilter.SelectedIndex=groupFilter.Items.Count-3; // The item/economy path is the second of four paths.
+        await Until(()=>rows.Items.Count==9,"Economy path did not list its exact nine steps.");
+        if(!rows.Items.OfType<ListBoxItem>().Select(i=>((GameSystemsWindow.SystemRow)i.Tag!).Kind).SequenceEqual(
+            new[]{GameSystemsWindow.SystemKind.Items,GameSystemsWindow.SystemKind.Defaults,GameSystemsWindow.SystemKind.Inventory,
+            GameSystemsWindow.SystemKind.Gear,GameSystemsWindow.SystemKind.Storage,GameSystemsWindow.SystemKind.CraftStation,
+            GameSystemsWindow.SystemKind.Shop,GameSystemsWindow.SystemKind.Loot,GameSystemsWindow.SystemKind.SharedLoadout}))
+            throw new Exception("Economy workflow order changed or automated authoring.");
+        dashboard.UpdateLayout();await Task.Delay(130);CaptureTestWindow(dashboard,"combined-game-systems-economy-path");
+        Find<Button>(dashboard,"GameSystemsClear").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         SelectSystem(GameSystemsWindow.SystemKind.Shop,merchant.Id);
         // Recognized stores route to the editable wizard instead of sending the user into the raw graph.
         // Require the exact generated graph and owner, and exercise the real dashboard command.
@@ -284,6 +307,26 @@ public partial class MainWindow
         if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
             !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
             throw new Exception("Dashboard merchant cancellation changed authoring files.");
+        RefreshHierarchy(merchant.Id);
+        InspectorLogicChoices(scene,scene.Entities.Single(e=>e.Id==merchant.Id)).Single(m=>m.Name=="InspectorLogicGameSystems")
+            .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Object context did not open scoped systems.");
+        var scopedDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var scopedRows=Find<ListBox>(scopedDashboard,"GameSystemsRows").Items.OfType<ListBoxItem>()
+            .Select(i=>(GameSystemsWindow.SystemRow)i.Tag!).ToArray();
+        if(scopedRows.Length==0||!scopedRows.Any(r=>r.Kind==GameSystemsWindow.SystemKind.Shop)||
+            scopedRows.SelectMany(r=>r.Targets).Any(t=>t.Entity!=merchant.Id))
+            throw new Exception("Object context did not retain exact scoped targets.");
+        // The exact scoped object can be found on canvas without opening a different wizard or changing saved authoring.
+        var scopedList=Find<ListBox>(scopedDashboard,"GameSystemsRows");
+        scopedList.SelectedItem=scopedList.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Shop});
+        var locateObject=Find<Button>(scopedDashboard,"GameSystemsLocate");
+        if(!locateObject.IsVisible)throw new Exception("Exact object route did not expose scene location.");
+        locateObject.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!scopedDashboard.IsVisible&&!_confirming&&_selectedEntityId==merchant.Id,"Scoped locate did not select the exact object.");
+        if(!File.ReadAllBytes(scene.SceneFilePath).SequenceEqual(sceneBytes)||
+            !(await ProjectService.ReadSceneGraphSourceAsync(project,scene))!.Bytes.SequenceEqual(graphBytes))
+            throw new Exception("Object location changed authoring files.");
         OnGameSystemsClick(this,new RoutedEventArgs());
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Dashboard did not reopen after merchant cancellation.");
         dashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);

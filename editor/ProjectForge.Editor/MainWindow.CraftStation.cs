@@ -24,14 +24,25 @@ public partial class MainWindow
             var items=ProjectItems.List(project);
             if(!Current())return;
             if(items.Length<2||report.Incomplete)throw CraftStationAuthoring.Unavailable();
-            var zone=ObjectDialogueAuthoring.ZoneScene(acquired,entity.Id,source?.Document,width,height);
+            bool existingStation=SceneHud.Elements(acquired).Any(t=>t.Screen==CraftStationAuthoring.Screen(entity.Id));
+            var existing=existingStation?CraftStationEdit.Recognize(acquired,source?.Document,entity.Id,items):null;
+            if(existingStation&&(existing is null||!CraftStationEdit.SourcesAvailable(existing,report,items)))throw CraftStationEdit.Unavailable();
+            var zone=existing is null?ObjectDialogueAuthoring.ZoneScene(acquired,entity.Id,source?.Document,width,height):acquired;
             string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
-            CraftStationPlan Candidate(CraftStationSettings settings)=>CraftStationAuthoring.Create(zone,entity.Id,settings);
-            CraftStationPlan? plan=null;CraftStationAuthoring.Prepared? prepared=null;
+            CraftStationPlan Candidate(CraftStationSettings settings)=>existing is null?CraftStationAuthoring.Create(zone,entity.Id,settings):CraftStationEdit.Preview(existing,settings);
+            CraftStationPlan? plan=null;CraftStationAuthoring.Prepared? prepared=null;CraftStationEditResult? edited=null;
             var creator=new CraftStationWindow(entity.Name,items,report,path=>InventorySlotIconReview.ReadAsync(directory,path),Candidate,settings=>{
                 if(!Current()||!settings.SourcesAvailable(report,items))throw CraftStationAuthoring.Unavailable();
-                var candidate=Candidate(settings);var draft=CraftStationAuthoring.Prepare(candidate,catalog,source);plan=candidate;prepared=draft;
-            });
+                if(existing is not null)
+                {
+                    edited=CraftStationEdit.Apply(existing,settings,catalog,items);plan=edited.Plan;
+                    prepared=new(edited.Draft,edited.Baseline,edited.Entry,edited.Expected);
+                }
+                else
+                {
+                    var candidate=Candidate(settings);var draft=CraftStationAuthoring.Prepare(candidate,catalog,source);plan=candidate;prepared=draft;
+                }
+            },existing:existing?.Settings);
             var result=await creator.ShowDialog<CraftStationWindow.Result?>(this);
             if(result is null||plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -43,8 +54,11 @@ public partial class MainWindow
                 if(!Current()||latest?.Digest!=source?.Digest)return false;
                 catalog=await _projectService.LoadSceneCatalogAsync(project,acquired);
                 var fresh=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,latest?.Document,catalog);
-                if(!Current()||!chosen.Settings.SourcesAvailable(fresh,ProjectItems.List(project))||
+                var currentItems=ProjectItems.List(project);
+                if(!Current()||!chosen.Settings.SourcesAvailable(fresh,currentItems)||
                     !chosen.Settings.Recipes.Select(r=>r.Output.Icon).ToHashSet(StringComparer.Ordinal).SetEquals(result.IconDigests.Keys))return false;
+                if(existing is not null&&(CraftStationEdit.Recognize(acquired,latest?.Document,entity.Id,currentItems) is not {} actual||
+                    actual.Entry!=existing.Entry||!actual.Nodes.SetEquals(existing.Nodes)||!actual.Accepts(chosen.Settings)))return false;
                 foreach(var (path,digest) in result.IconDigests)
                 {
                     var reviewed=await SceneSpriteSwap.ReadTargetAsync(directory,new(ProjectResourceKind.Sprite,Path.GetFileName(path),path));
@@ -67,11 +81,14 @@ public partial class MainWindow
                 }
                 _history.Record((scene,selection));UpdateHistoryMenu();staged=true;RefreshHierarchy(entity.Id);
                 return prospective with{SourceRevision=_savedSceneRevision};
-            }){ValidateBeforeSave=document=>CraftStationAuthoring.RequireActions(document,draft)};
+            }){ValidateBeforeSave=document=>{
+                if(edited is {} edit)CraftStationEdit.RequireActions(document,edit,ProjectItems.List(project));
+                else CraftStationAuthoring.RequireActions(document,draft);
+            }};
             var session=new GraphEditorWindow.GraphSession{Pending=pending};
             session.Tabs[prospective.SceneId]=new GraphEditorWindow.GraphTab(prospective,source,draft.Draft,draft.Baseline,draft.Entry);
             var graph=new GraphEditorWindow(project,prospective,source,catalog,allowSceneSwitch:false,session:session);
-            if(await graph.ShowDialog<bool>(this))SetStatus(ProjectItems.L("Мастерская сохранена.","Workshop saved."));
+            if(await graph.ShowDialog<bool>(this))SetStatus(existing is null?ProjectItems.L("Мастерская сохранена.","Workshop saved."):ProjectItems.L("Рецепты мастерской изменены.","Workshop recipes updated."));
             else if(staged)SetStatus(EditorLocalization.Get("PresetGuidedGraphPending"));
             RefreshOwnedParameters();
         }
