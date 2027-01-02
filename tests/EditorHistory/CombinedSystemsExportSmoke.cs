@@ -272,8 +272,13 @@ public partial class MainWindow
         var groupFilter=Find<ComboBox>(dashboard,"GameSystemsGroup");
         var stateFilter=Find<ComboBox>(dashboard,"GameSystemsState");
         query.Text="trade "+merchant.Name;
-        await Until(()=>rows.Items.OfType<ListBoxItem>().Any(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.Shop}),"Broad trade intent did not identify the merchant.");
-        var broadRoutes=rows.Items.OfType<ListBoxItem>().Select(i=>(GameSystemsWindow.SystemRow)i.Tag!).ToArray();
+        // TextChanged filtering is queued by Avalonia. The unfiltered dashboard already contains Shop;
+        // wait for the exact filtered target set, not just for a row that was present before typing.
+        GameSystemsWindow.SystemRow[] BroadRoutes()=>rows.Items.OfType<ListBoxItem>().Select(i=>(GameSystemsWindow.SystemRow)i.Tag!).ToArray();
+        await Until(()=>BroadRoutes() is {Length:>0} filtered&&filtered.SelectMany(r=>r.Targets).All(t=>t.Entity==merchant.Id)&&
+            filtered.Any(r=>r.Kind==GameSystemsWindow.SystemKind.Shop&&r.Targets.Any(t=>t.Available&&t.Entity==merchant.Id)),
+            "Broad trade intent did not resolve only the exact merchant.");
+        var broadRoutes=BroadRoutes();
         // Trade can now mean a shop OR a repeatable exchange; neither may refer to a different object.
         if(broadRoutes.SelectMany(r=>r.Targets).Any(t=>t.Entity!=merchant.Id)||
             !broadRoutes.Single(r=>r.Kind==GameSystemsWindow.SystemKind.Shop).Targets.Any(t=>t.Available&&t.Entity==merchant.Id))
