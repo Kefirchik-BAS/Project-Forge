@@ -597,6 +597,80 @@ public partial class MainWindow
             SceneBox2D.Read(wizardPlayer)!=new SceneBox2D(64,64)||!ReferenceEquals(emptyObject,_currentScene.Entities.Single(e=>e.Id==emptyObject.Id))||
             !Images().SequenceEqual(bootstrapBefore)||!File.ReadAllBytes(existing).SequenceEqual(existingBytes))
             throw new Exception("Configured player did not preserve existing scene, source image or exact settings.");
+        // Continue from the real created player into its resource browser. Searching and moving the
+        // browser must preserve the exact source without leaving hidden assignment/placement actions live.
+        var authoredPlayerScene=_currentScene;
+        var resourcePanels=CapturePanels();
+        const string playerAssetPath="Assets/Sprites/existing.png";
+        T Resource<T>(Control owner,string name) where T:Control=>
+            owner.GetLogicalDescendants().OfType<T>().Single(c=>c.Name==name);
+        try
+        {
+            OnFloatingResourceBrowserClick(this,new RoutedEventArgs());
+            var browser=_floatingResourceBrowser??throw new Exception("Player resource browser did not open.");
+            var resourceView=browser.Browser;
+            await resourceView.LocateAsync(ProjectResourceKind.Sprite,playerAssetPath);
+            await Until(()=>resourceView.Selected?.RelativePath==playerAssetPath&&resourceView.Preview.Source is not null,
+                "Player source was not selected in resources.");
+            var resourceSearch=Resource<TextBox>(resourceView,"ResourceSearch");
+            var resourceRefresh=Resource<Button>(resourceView,"ResourceRefresh");
+            resourceSearch.Text="__hidden_player_resource__";
+            bool Hidden(ResourceBrowserView view)=>view.Selected is null&&view.Preview.Source is null&&
+                !Resource<Button>(view,"ResourceOpen").IsEnabled&&!Resource<Button>(view,"ResourceAssignSelection").IsEnabled&&
+                !Resource<Button>(view,"ResourcePlace").IsEnabled&&view.State.Path==playerAssetPath&&
+                Resource<TextBlock>(view,"ResourceDetails").Text==EditorLocalization.Format("ResourceSelectionHidden",playerAssetPath);
+            await Until(()=>Hidden(resourceView),"Hidden source was lost or remained actionable.");
+            Click(resourceRefresh);
+            await Until(()=>resourceRefresh.IsEnabled&&Hidden(resourceView),"Resource refresh lost the exact hidden source.");
+            await Task.Delay(80);CaptureTestWindow(browser,"prototype-game-resource-hidden");
+            resourceView.DockView!.Invoke();
+            await Until(()=>_resourceDock is {} dock&&Resource<Button>(dock,"ResourceRefresh").IsEnabled&&Hidden(dock),
+                "Moving the hidden source into the dock lost its context.");
+            var restoredDock=_resourceDock!;
+            Resource<TextBox>(restoredDock,"ResourceSearch").Text="";
+            await Until(()=>restoredDock.Selected?.RelativePath==playerAssetPath&&restoredDock.Preview.Source is not null&&
+                Resource<Button>(restoredDock,"ResourceAssignSelection").IsEnabled,"Clearing the dock filter did not restore the source and valid assignment.");
+            await Task.Delay(80);CaptureEditorView("prototype-game-resource-restored");
+
+            // An explicit choice replaces the old remembered sprite, even when that new selection is filtered out.
+            restoredDock.SelectCategory(ProjectResourceKind.Scene);
+            var results=Resource<ListBox>(restoredDock,"ResourceResults");
+            await Until(()=>results.Items.OfType<ProjectResourceEntry>().Any(row=>row.Identity==authoredPlayerScene!.SceneId),
+                "Current scene was not available as an explicit new resource.");
+            results.SelectedItem=results.Items.OfType<ProjectResourceEntry>().Single(row=>row.Identity==authoredPlayerScene!.SceneId);
+            var scenePath=restoredDock.Selected?.RelativePath??throw new Exception("Scene choice not selected.");
+            restoredDock.SelectCategory(ProjectResourceKind.Sprite);
+            await Until(()=>restoredDock.Selected is null&&restoredDock.State.Path==scenePath&&
+                !Resource<Button>(restoredDock,"ResourceAssignSelection").IsEnabled,"Changing category restored a superseded sprite.");
+            restoredDock.SelectCategory(ProjectResourceKind.Scene);
+            await Until(()=>restoredDock.Selected is { } restored&&restored.RelativePath==scenePath&&restored.Identity==authoredPlayerScene!.SceneId,
+                "Explicit replacement was not restored by exact identity.");
+            // A resource actually removed from disk must not become selected again merely because its path reappears.
+            const string temporaryPath="Assets/Sprites/resource-refresh-temporary.png";
+            string temporaryFile=Path.Combine(directory,temporaryPath);
+            File.Copy(existing,temporaryFile);
+            try
+            {
+                await restoredDock.LocateAsync(ProjectResourceKind.Sprite,temporaryPath);
+                await Until(()=>restoredDock.Selected?.RelativePath==temporaryPath,"Temporary source not found.");
+                File.Delete(temporaryFile);
+                await restoredDock.RefreshAsync();
+                await Until(()=>restoredDock.Selected is null&&restoredDock.State.Path is null&&
+                    !Resource<Button>(restoredDock,"ResourceAssignSelection").IsEnabled,"Removed source retained an actionable or remembered reference.");
+                File.Copy(existing,temporaryFile);
+                await restoredDock.RefreshAsync();
+                if(restoredDock.Selected is not null||restoredDock.State.Path is not null)
+                    throw new Exception("Reappearing path silently became the active source.");
+            }
+            finally{File.Delete(temporaryFile);}
+            if(!ReferenceEquals(authoredPlayerScene,_currentScene)||_selectedEntityId!=wizardPlayer.Id||
+                !Images().SequenceEqual(bootstrapBefore)||!File.ReadAllBytes(before.SceneFilePath).SequenceEqual(saved))
+                throw new Exception("Resource browsing changed authored player, selection or project files.");
+        }
+        finally
+        {
+            CloseFloatingResourceBrowser();ApplyPanelProfile(resourcePanels);
+        }
         MoveHistory(false);await Until(()=>ReferenceEquals(plainScene,_currentScene),"Player creation was not one undo step.");
 
         // Author a genuinely different game genre with the same wizard, without a template or separate collider command.

@@ -6,16 +6,19 @@ namespace ProjectForge.Editor;
 internal sealed record ProjectSharedKeyReference(Guid SceneId,string SceneName,string SceneFile,SceneSessionKeyUsage Usage,SceneSessionKeySite[]? Sites=null,bool SitesTruncated=false,string? SavedGraphDigest=null);
 internal sealed record ProjectSharedKeyRow(string Key,ProjectSharedKeyReference[] References,int? InitialValue=null,string? ItemName=null)
 {
-    internal string Caption
+    // The title is optional: an exact key without authored display metadata must remain a key.
+    internal string? FriendlyCaption
     {
         get
         {
-            if(ItemName is {Length:>0})return ItemName+" · "+Key;
+            if(ItemName is {Length:>0})return ItemName;
             var captions=References.Select(r=>r.Usage.Caption).Where(c=>!string.IsNullOrEmpty(c)).Distinct(StringComparer.Ordinal).ToArray();
             // The same exact key can be referenced by several scenes. Don't choose an arbitrary label.
-            return captions.Length==1?captions[0]+" ("+Key+")":Key;
+            return captions.Length==1?captions[0]:null;
         }
     }
+    internal string Caption=>FriendlyCaption is string title?
+        ItemName is {Length:>0}?title+" · "+Key:title+" ("+Key+")":Key;
     public override string ToString()=>Key+" · "+References.Length;
 }
 internal sealed record ProjectSharedKeyReport(ProjectSharedKeyRow[] Rows,int ScannedScenes,int TotalScenes,int UnreadableGraphs,bool Truncated)

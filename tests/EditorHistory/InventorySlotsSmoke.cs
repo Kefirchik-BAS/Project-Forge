@@ -187,10 +187,18 @@ public partial class MainWindow
         const string key="Inventory.Coins",trust="Npc.Trust";
         var project=await _projectService.CreateAsync(root.FullName,"Object dialogue authoring");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(key,3),new(trust,0)]);
+        string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
+        Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
+        File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
+        const string alternate="Inventory.OtherCoins";
+        project=await ProjectService.UpdateItemsAsync(project,[new(Guid.NewGuid(),"Gold coins",key,InventoryTestAsset,1,100,"none",0,0),
+            new(Guid.NewGuid(),"Gold coins",alternate,InventoryTestAsset,1,100,"none",0,0),
+            new(Guid.NewGuid(),"Trust marks",trust,InventoryTestAsset,1,100,"none",0,0)]);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
         var player=Entity("Player",0);var npc=Entity("NPC",200);
-        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,npc]});
+        var lantern=SceneBreakable2D.Write(ForgeSceneSprite2D.Write(Entity("Lantern",-800),InventoryTestAsset),new SceneBreakable2D(10));
+        scene=new ScenePlayer(player.Id,80).Write(scene with{Entities=[player,npc,lantern]});
         var counter=new HudText{Id=Guid.NewGuid(),Text="Coins: ",Anchor=HudAnchor.TopLeft,OffsetX=12,OffsetY=12,
             Width=200,Height=30,FontSize=18,Color="#FFFFFF",Binding=new HudBinding{Source=HudValueSource.SessionInt,SessionKey=key}};
         scene=SceneHud.Write(scene,SceneHud.Read(scene) with{Texts=[counter]});
@@ -276,6 +284,25 @@ public partial class MainWindow
             !board.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Polyline>().Any())
             throw new Exception("Dialogue board did not arrange the loaded cards and links.");
         if(Pick<ComboBox>(board,"DialogueReplyRequirementOperation0_0").SelectedIndex!=2)throw new Exception("Loaded reply condition missing.");
+        var conditionPicker=Pick<ComboBox>(board,"DialogueReplyRequirementKey0_0");
+        var consequencePicker=Pick<ComboBox>(board,"DialogueReplyEffectKey0_0_0");
+        object Choice(ComboBox box,string title)=>box.Items.Cast<object>().Single(o=>o.ToString()==title);
+        if(conditionPicker.SelectedItem?.ToString()!="Trust marks"||consequencePicker.SelectedItem?.ToString()!="Gold coins · "+key||
+            Pick<ComboBox>(board,"DialogueStartCondition").SelectedItem?.ToString()!="Trust marks")
+            throw new Exception("Loaded dialogue exposed technical keys instead of exact known captions.");
+        conditionPicker.SelectedItem=conditionPicker.Items.Cast<object>().Single(o=>o.ToString()!.Contains("Lantern",StringComparison.Ordinal));
+        if(!Equals(ToolTip.GetTip(conditionPicker),conditionPicker.SelectedItem+"\n"+SceneBreakable2D.DamageKey(lantern.Id)))
+            throw new Exception("Known object caption lost its exact data reference.");
+        conditionPicker.SelectedItem=Choice(conditionPicker,"Trust marks");
+        consequencePicker.SelectedItem=Choice(consequencePicker,"Gold coins · "+alternate);
+        consequencePicker.SelectedItem=Choice(consequencePicker,"Gold coins · "+key);
+        ClickButton(Pick<Button>(board,"DialogueBoardPreviewOpen"));
+        await Until(()=>board.OwnedWindows.Any(w=>w.Name=="DialogueBoardPreview"&&w.IsVisible),"Named-data dialogue preview did not open.");
+        var trial=board.OwnedWindows.Single(w=>w.Name=="DialogueBoardPreview"&&w.IsVisible);
+        if(Pick<TextBlock>(trial,"DialoguePreviewOutcome0").Text?.Contains("Gold coins",StringComparison.Ordinal)!=true||
+            !trial.GetVisualDescendants().OfType<TextBlock>().Any(t=>t.Text?.Contains("Trust marks",StringComparison.Ordinal)==true))
+            throw new Exception("Rehearsal no longer describes the same named condition and consequence.");
+        trial.Close();await Until(()=>!trial.IsVisible,"Dialogue preview did not close.");
         CaptureTestWindow(board,"object-dialogue-authoring");
         ClickButton(Pick<Button>(board,"DialogueBoardApply"));
         await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Object dialogue graph draft missing.");
@@ -330,6 +357,8 @@ public partial class MainWindow
         var editBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
         if(Pick<TextBox>(editBoard,"DialogueLine0").Text!="Which route?")throw new Exception("Existing board did not load authored text.");
         Pick<TextBox>(editBoard,"DialogueLine0").Text="Changed in editor";
+        var editedConsequence=Pick<ComboBox>(editBoard,"DialogueReplyEffectKey0_0_0");
+        editedConsequence.SelectedItem=Choice(editedConsequence,"Gold coins · "+alternate);
         editBoard.UpdateLayout();await Task.Delay(130);CaptureTestWindow(editBoard,"object-dialogue-editing");
         ClickButton(Pick<Button>(editBoard,"DialogueBoardApply"));
         await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Edited dialogue graph draft missing.");
@@ -339,7 +368,8 @@ public partial class MainWindow
         ClickButton(Pick<Button>(editGraph,"GraphSaveButton"));
         await Until(()=>!editGraph.IsVisible&&!_confirming,"Edited dialogue Save failed.");
         var finalScene=await _projectService.LoadMainSceneAsync(project);var finalSource=await ProjectService.ReadSceneGraphSourceAsync(project,finalScene);
-        if(ObjectDialogueEdit.Recognize(finalScene,finalSource?.Document,npc.Id)?.Initial.Pages[0].Line!="Changed in editor"||
+        var finalDialogue=ObjectDialogueEdit.Recognize(finalScene,finalSource?.Document,npc.Id)?.Initial;
+        if(finalDialogue is null||finalDialogue.Pages[0].Line!="Changed in editor"||finalDialogue.Pages[0].Answers[0].Actions[0].Key!=alternate||
             !SceneHud.Read(finalScene).Buttons.Select(b=>b.Id).SequenceEqual(SceneHud.Read(reopened).Buttons.Select(b=>b.Id))||
             !finalSource!.Document.Nodes.Select(n=>n.Id).SequenceEqual(existingSource.Document.Nodes.Select(n=>n.Id)))
             throw new Exception("Edited dialogue was not restored with original identities.");
@@ -349,7 +379,9 @@ public partial class MainWindow
         reopenMenu.Close();reopenAction.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await Until(()=>OwnedWindows.OfType<DialogueBoardWindow>().Any(w=>w.IsVisible),"Returning to the saved dialogue did not reopen its board.");
         var restoredBoard=OwnedWindows.OfType<DialogueBoardWindow>().Single(w=>w.IsVisible);
-        if(Pick<TextBox>(restoredBoard,"DialogueLine0").Text!="Changed in editor")throw new Exception("Reopened dialogue board did not restore the edited text.");
+        if(Pick<TextBox>(restoredBoard,"DialogueLine0").Text!="Changed in editor"||
+            Pick<ComboBox>(restoredBoard,"DialogueReplyEffectKey0_0_0").SelectedItem?.ToString()!="Gold coins · "+alternate)
+            throw new Exception("Reopened dialogue board did not restore the edited text and exact named consequence.");
         restoredBoard.Close();await Until(()=>!restoredBoard.IsVisible&&!_confirming,"Reopened dialogue did not close.");
     }
 

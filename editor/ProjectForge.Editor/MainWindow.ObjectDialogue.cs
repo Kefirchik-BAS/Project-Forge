@@ -21,7 +21,7 @@ public partial class MainWindow
             var initial=new DialoguePlan();initial.Pages[0].Answers[0].Text=EditorLocalization.Get("ScriptMultiDialogueContinue");
             // Drafts can be saved even if the bounded key scan is incomplete. Attachment still validates all keys.
             var board=new DialogueBoardWindow(null,initial,project,objectInteraction:true,
-                sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests);
+                sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests,sharedRows:report.Rows);
             await board.ShowDialog(this);
         }
         catch(Exception error){ReportError(EditorLocalization.Get("ProjectDialogueTitle"),error);}
@@ -70,7 +70,7 @@ public partial class MainWindow
                 var candidate=ObjectDialogueAuthoring.Create(zoneScene,entity.Id,dialogue,clickToStart);
                 var result=ObjectDialogueAuthoring.Prepare(candidate,catalog,source);
                 plan=candidate;prepared=result;
-            },initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests);
+            },initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),quests:quests,sharedRows:report.Rows);
             await board.ShowDialog<DialoguePlan?>(this);
             if(plan is null||prepared is null||!Current())return;
             var chosen=plan;var draft=prepared;
@@ -135,7 +135,7 @@ public partial class MainWindow
                 ProjectService.GraphPhysicalBodies3D(acquired),ProjectService.GraphPositionTargets3D(acquired),animation.Markers,
                 ProjectService.GraphHudTexts(acquired),ProjectService.GraphBehaviourKinds(acquired),nativeSensors:colliders.NativeSensors);
             next.UpdateObjectDialogue(acquired,shape,plan);SceneHud.ValidateBindings(acquired,next.Document);edited=next;
-        },shape.Initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),existing:shape,quests:quests);
+        },shape.Initial,project,objectInteraction:true,sharedKeys:report.Rows.Select(row=>row.Key).Where(CollectibleScriptSettings.IsCounterKey).ToArray(),existing:shape,quests:quests,sharedRows:report.Rows);
         var chosen=await board.ShowDialog<DialoguePlan?>(this);
         if(chosen is null||edited is null||!current())return;
         await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
