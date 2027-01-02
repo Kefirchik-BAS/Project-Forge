@@ -12,7 +12,24 @@ public partial class MainWindow
         const string seconds="Environment.DaySeconds";
         var options=settings with{RemainingKey=seconds,Phases=settings.Phases.Select(p=>p with {DurationSeconds=4}).ToArray()};
         var plan=DayCycleAuthoring.Create(scene,options);
-        var compiled=DayCycleAuthoring.Prepare(plan,[plan.Scene],source).Draft.Compile();
+        var prepared=DayCycleAuthoring.Prepare(plan,[plan.Scene],source);
+        var original=prepared.Draft.Document;
+        var shape=DayCycleEdit.Recognize(plan.Scene,original)??throw new Exception("Persistent day cycle was not recognized.");
+        if(shape.Initial.RemainingKey!=seconds||!shape.Initial.Phases.SequenceEqual(options.Phases))
+            throw new Exception("Exact persistent day settings were lost.");
+        var editedOptions=options with{Phases=options.Phases.Select((p,i)=>i==1?p with{DurationSeconds=2,AmbientPercent=83,LightPercent=22}:p).ToArray()};
+        prepared.Draft.UpdateDayCycle(plan.Scene,shape,editedOptions);
+        var edited=prepared.Draft.Document;
+        if(!original.Nodes.Select(n=>n.Id).SequenceEqual(edited.Nodes.Select(n=>n.Id))||!original.Connections.SequenceEqual(edited.Connections)||
+            !original.Variables.SequenceEqual(edited.Variables)||DayCycleEdit.Recognize(plan.Scene,edited)?.Initial.Phases[1]!=editedOptions.Phases[1])
+            throw new Exception("Day edit changed stable identities or failed to reopen.");
+        var changedState=GraphSessionState.FromValues([new(settings.PhaseKey,1),new(seconds,3)]);
+        var changedGraph=prepared.Draft.Compile().Instantiate(session:changedState);_=changedGraph.Start();
+        if(changedState.Read(seconds)!=2)throw new Exception("Shortened day phase did not normalize an invalid saved remainder.");
+        prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,original))throw new Exception("Day edit was not one Undo.");
+        var tampered=original with{Connections=original.Connections.Where(e=>e.FromNodeId!=shape.Fields[0].Ambient).ToArray()};
+        if(DayCycleEdit.Recognize(plan.Scene,tampered) is not null)throw new Exception("Manually changed day route recognized.");
+        var compiled=prepared.Draft.Compile();
         var state=GraphSessionState.FromValues([new(settings.PhaseKey,1),new(seconds,2)]);
         var active=compiled.Instantiate(session:state);_=active.Start();
         void Steps(GraphInstance graph,int count)
@@ -64,6 +81,13 @@ public partial class MainWindow
         var plan=DayCycleAuthoring.Create(scene,settings);var prepared=DayCycleAuthoring.Prepare(plan,[scene],source);var authored=prepared.Draft.Document;
         prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Day cycle was not one Undo.");
         prepared.Draft.Undo(true);if(!ReferenceEquals(prepared.Draft.Document,authored))throw new Exception("Day cycle redo changed identities.");
+        var legacy=DayCycleEdit.Recognize(plan.Scene,authored)??throw new Exception("Legacy day cycle was not recognized.");
+        if(legacy.Initial.RemainingKey is not null||!legacy.Initial.Phases.SequenceEqual(phases))throw new Exception("Legacy day settings were not restored.");
+        var revisedSettings=settings with{Phases=phases.Select((p,i)=>i==0?p with{AmbientPercent=75,DurationSeconds=3}:p).ToArray()};
+        prepared.Draft.UpdateDayCycle(plan.Scene,legacy,revisedSettings);
+        if(DayCycleEdit.Recognize(plan.Scene,prepared.Draft.Document)?.Initial.Phases[0]!=revisedSettings.Phases[0])
+            throw new Exception("Legacy day edit did not preserve the new values.");
+        prepared.Draft.Undo(false);
         var compiled=prepared.Draft.Compile();
         var unknown=GraphSessionState.FromValues([new(key,99)]);
         var started=compiled.Instantiate(session:unknown).Start();
@@ -134,5 +158,26 @@ public partial class MainWindow
         for(int i=0;i<59;i++)loaded.Step();
         if(loaded.SessionState.Read(key)!=phase)throw new Exception("Saved phase advanced too early on load.");
         loaded.Step();if(loaded.SessionState.Read(key)!=(phase+1)%4||loaded.SessionState.Read(secondsKey)!=phases[(phase+1)%4].DurationSeconds)throw new Exception("Restored partial phase did not advance.");
+        // Existing scene command opens the real edit form; it never duplicates the cycle or HUD.
+        var existingScene=_currentScene!;var existingSource=await ProjectService.ReadSceneGraphSourceAsync(project,existingScene)??throw new Exception("Day source missing.");
+        Open();await Until(()=>OwnedWindows.OfType<DayCycleWindow>().Any(w=>w.IsVisible),"Existing day edit did not open.");
+        var editWindow=OwnedWindows.OfType<DayCycleWindow>().Single(w=>w.IsVisible);
+        if(Pick<TextBox>(editWindow,"DayCycleKey").IsEnabled||Pick<TextBox>(editWindow,"DaySeconds3").Text!="1")
+            throw new Exception("Existing day edit reset keys or settings.");
+        Pick<TextBox>(editWindow,"DaySeconds3").Text="0";
+        await Until(()=>!Pick<Button>(editWindow,"DayCycleCreate").IsEnabled,"Invalid day duration accepted.");
+        Pick<TextBox>(editWindow,"DaySeconds3").Text="3";Pick<TextBox>(editWindow,"DayAmbient3").Text="24";
+        var saveEdit=Pick<Button>(editWindow,"DayCycleCreate");await Until(()=>saveEdit.IsEnabled,"Valid day edit rejected.");
+        editWindow.UpdateLayout();await Task.Delay(130);editWindow.UpdateLayout();CaptureTestWindow(editWindow,"day-cycle-edit-authoring");
+        Press(saveEdit);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Day edit draft did not open.");
+        var editGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if((await ProjectService.ReadSceneGraphSourceAsync(project,existingScene))?.Digest!=existingSource.Digest)
+            throw new Exception("Day edit published before explicit save.");
+        Press(Pick<Button>(editGraph,"GraphSaveButton"));await Until(()=>!editGraph.IsVisible&&!_confirming,"Day edit save failed.");
+        var finalScene=await _projectService.LoadMainSceneAsync(project);var finalSource=await ProjectService.ReadSceneGraphSourceAsync(project,finalScene);
+        if(finalSource is null||!existingSource.Document.Nodes.Select(n=>n.Id).SequenceEqual(finalSource.Document.Nodes.Select(n=>n.Id))||
+            !existingSource.Document.Connections.SequenceEqual(finalSource.Document.Connections)||SceneHud.Read(finalScene).Texts.Single(t=>t.Screen==DayCycleAuthoring.Screen).Id!=caption||
+            DayCycleEdit.Recognize(finalScene,finalSource.Document)?.Initial.Phases[3]!=new DayCyclePhase(24,3,100))
+            throw new Exception("Existing day edit did not preserve identities and new values.");
     }
 }

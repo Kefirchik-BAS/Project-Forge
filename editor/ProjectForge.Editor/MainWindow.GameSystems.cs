@@ -104,6 +104,8 @@ public partial class MainWindow
         }
         GameSystemsWindow.Target[] EnvironmentRows(string screen)
         {
+            if(screen==DayCycleAuthoring.Screen&&DayCycleEdit.Recognize(scene,graph) is not null)
+                return One(L("Изменить длительность и освещение существующих фаз.","Edit duration and lighting of existing phases."),!report.Incomplete);
             var existing=Existing(null,s=>s==screen);
             return existing is not null?[existing]:One(report.Incomplete?MissingData:Ready,!report.Incomplete);
         }
@@ -117,7 +119,9 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Items,setup,L("Предметы и валюта","Items and currency"),L("Общий каталог для магазина, инвентаря, экипировки и наград.","Shared catalogue for shops, inventory, equipment and rewards."),One(L("Карточек предметов: ","Item cards: ")+items.Length));
         Add(GameSystemsWindow.SystemKind.Defaults,setup,L("Начальные параметры","Initial values"),L("Настройте стартовые деньги, запасы, флаги и счётчики.","Set starting currency, stock, flags and counters."),One(report.Incomplete?MissingData:L("Известных общих ключей: ","Known shared keys: ")+report.Rows.Length));
         Add(GameSystemsWindow.SystemKind.Inventory,playerGroup,L("Инвентарь и использование","Inventory and use"),L("Готовые слоты и эффекты используемых предметов.","Ready slots and consumable effects."),One(hasPlayer?Ready:MissingPlayer,hasPlayer&&CanOpenInventorySlots()));
-        Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),PlayerRows(s=>s==GearAuthoring.Screen));
+        Add(GameSystemsWindow.SystemKind.Gear,playerGroup,L("Экипировка","Equipment"),L("Выбор и снятие предмета с реальным игровым эффектом.","Equip and remove items with an actual gameplay effect."),hasPlayer&&actor is not null&&Selectable(actor)&&GearEdit.Recognize(scene,graph,items) is {} gear
+                ?[Make(actor.Id,Label(actor),L("Изменить эффекты скорости существующей экипировки.","Edit existing equipment speed effects."),GearEdit.SourcesAvailable(gear,report,items))]
+                :PlayerRows(s=>s==GearAuthoring.Screen));
         Add(GameSystemsWindow.SystemKind.Progression,playerGroup,L("Развитие игрока","Player progression"),L("Опыт, уровни, очки и до шести настраиваемых характеристик.","XP, levels, points and up to six configurable attributes."),PlayerRows(s=>s==ProgressionAuthoring.Screen,false));
         Add(GameSystemsWindow.SystemKind.Quest,playerGroup,L("Новое задание","New quest"),L("Последовательные цели, награды, индикатор прогресса.","Ordered objectives, rewards, progress indicator."),
             hasPlayer&&actor is not null&&Selectable(actor)?[Make(actor.Id,Label(actor),report.Incomplete?MissingData:Ready,!report.Incomplete)]:One(MissingPlayer,false));

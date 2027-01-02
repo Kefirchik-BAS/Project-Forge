@@ -124,7 +124,10 @@
 | QUEST-ACCEPT-01 | Готово · [#838](https://github.com/Kefirchik-BAS/Project-Forge/pull/838) | QUEST-EDIT-04, DIALOGUE-EDIT-04 | Принятие задания по результату NPC/действия, устойчивое состояние после принятия и сохранения |
 | SHOP-DIALOGUE-01 | Готово · [#838](https://github.com/Kefirchik-BAS/Project-Forge/pull/838) | DIALOGUE-EDIT-04, SHOP-SELL-01, GENERIC-PROXIMITY-01 | Торговля того же NPC после завершения диалога, без второй зоны и перекрывающихся приглашений |
 
-| QUEST-DIALOGUE-PICK-01 | На проверке · dot/QUEST-DIALOGUE-LINK-01 | QUEST-ACCEPT-01, DIALOGUE-EDIT-04 | Выбрать реальный ответ NPC по имени персонажа и тексту ответа, точное условие принятия или цели без ручного ввода ключа |
-| DIALOGUE-SHOP-EDIT-01 | На проверке · dot/QUEST-DIALOGUE-LINK-01 | SHOP-DIALOGUE-01, DIALOGUE-EDIT-04 | Редактировать диалог, связанный с магазином, без изменения защищённого сигнала или внешних ссылок |
+| QUEST-DIALOGUE-PICK-01 | Готово · [#839](https://github.com/Kefirchik-BAS/Project-Forge/pull/839) | QUEST-ACCEPT-01, DIALOGUE-EDIT-04 | Выбрать реальный ответ NPC по имени персонажа и тексту ответа, точное условие принятия или цели без ручного ввода ключа |
+| DIALOGUE-SHOP-EDIT-01 | Готово · [#839](https://github.com/Kefirchik-BAS/Project-Forge/pull/839) | SHOP-DIALOGUE-01, DIALOGUE-EDIT-04 | Редактировать диалог, связанный с магазином, без изменения защищённого сигнала или внешних ссылок |
+
+| DAY-CYCLE-EDIT-03 | На проверке · dot/DAY-GEAR-EDIT-01 | DAY-TIME-02 | Редактирование четырёх существующих фаз, длительности и яркости без замены графа, ключей и источников света |
+| GEAR-EDIT-02 | На проверке · dot/DAY-GEAR-EDIT-01 | GEAR-01, GEAR-SLOTS-02 | Изменить скорость существующей экипировки и аксессуара с сохранением предметов, условий, выбранных слотов и UUID |
 
 После слияния укажи «Готово» и номер PR в своей строке. При блокировке укажи причину и условие продолжения в PR.

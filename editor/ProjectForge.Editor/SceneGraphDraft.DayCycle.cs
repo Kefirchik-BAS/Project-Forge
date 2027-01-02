@@ -124,3 +124,30 @@ internal sealed partial class SceneGraphDraft
         Change(next.Document);return entry;
     }
 }
+
+internal sealed partial class SceneGraphDraft
+{
+    /// <summary>Apply all reviewed phase literals in one Undo, checking the generated shape again after compilation.</summary>
+    internal void UpdateDayCycle(ForgeSceneManifest scene,DayCycleEditShape shape,DayCycleSettings values)
+    {
+        if(!ReferenceEquals(shape.Source,Document)||!shape.Accepts(values)||DayCycleEdit.Recognize(scene,Document) is not {} actual||actual.Entry!=shape.Entry)
+            throw DayCycleAuthoring.Unavailable();
+        var next=CreateIsolatedDraft();var nodes=Document.Nodes.ToDictionary(n=>n.Id);
+        for(int i=0;i<4;i++)
+        {
+            var ids=actual.Fields[i];var phase=values.Phases[i];
+            foreach(Guid id in ids.Duration)
+            {
+                var node=nodes[id];
+                if(node.NodeTypeId==GraphNodeTypes.SetInt)next.SetProperties(id,"",ReadId(node,"variable_id"),phase.DurationSeconds);
+                else next.SetProperties(id,actual.Initial.RemainingKey!,null,phase.DurationSeconds,sessionOperation:ReadValue(node,"operation"));
+            }
+            next.SetProperties(ids.Ambient,"",null,phase.AmbientPercent);
+            foreach(Guid id in ids.Lights)next.SetProperties(id,"",ReadId(nodes[id],"entity_id"),phase.LightPercent);
+        }
+        _=next.Compile();
+        if(DayCycleEdit.Recognize(scene,next.Document) is not {} updated||updated.Entry!=actual.Entry||
+            !updated.Initial.Phases.SequenceEqual(values.Phases))throw DayCycleAuthoring.Unavailable();
+        Change(next.Document);
+    }
+}

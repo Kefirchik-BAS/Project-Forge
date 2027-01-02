@@ -21,6 +21,14 @@ public partial class MainWindow
             var report=await ProjectService.ReadProjectSharedKeysAsync(project,acquired,source?.Document,catalog);
             if(!Current())return;
             if(report.Incomplete)throw new InvalidOperationException(EditorLocalization.Get("ScriptMultiDialogueScanIncomplete"));
+            if(source is not null&&DayCycleEdit.Recognize(acquired,source.Document) is {} existing)
+            {
+                await EditDayCycleAsync(project,scene,acquired,source,catalog,report,existing,Current);return;
+            }
+            if(SceneHud.Elements(acquired).Any(e=>e.Screen==DayCycleAuthoring.Screen))
+            {
+                SetStatus(DayCycleAuthoring.L("Цикл изменён вручную. Откройте его обычный граф.","The cycle has manual changes. Open its regular graph."));return;
+            }
             DayCyclePlan? plan=null;DayCycleAuthoring.Prepared? prepared=null;
             var creator=new DayCycleWindow(acquired,source?.Document,report,settings=>{
                 if(!Current()||!settings.SourcesAvailable(acquired,source?.Document,report))throw DayCycleAuthoring.Unavailable();
@@ -65,4 +73,33 @@ public partial class MainWindow
         catch(Exception error){ReportError(ProjectItems.L("Настроить цикл суток","Set up day cycle"),error);}
         finally{_confirming=false;}
     }
+    /// <summary>Change phase literals without replacing existing HUD, graph identities or saved shared keys.</summary>
+    private async Task EditDayCycleAsync(ForgeProjectManifest project,ForgeSceneManifest scene,ForgeSceneManifest acquired,
+        SceneGraphSource source,ForgeSceneManifest[] catalog,ProjectSharedKeyReport report,DayCycleEditShape shape,Func<bool> current)
+    {
+        SceneGraphDraft? edited=null;
+        var wizard=new DayCycleWindow(acquired,source.Document,report,values=>{
+            if(!current()||!shape.Accepts(values))throw DayCycleAuthoring.Unavailable();
+            var colliders=ProjectService.GraphColliderTargets(acquired);var targets=ProjectService.GraphSceneTargets(acquired,catalog);
+            var animation=ProjectService.GraphAnimationTargets(acquired);
+            var draft=new SceneGraphDraft(source.Document,colliders.Triggers,targets,ProjectService.GraphEntities(acquired),
+                ProjectService.GraphButtons(acquired),ProjectService.GraphHudElements(acquired),animation.Animations,animation.Clips,
+                colliders.Dynamic,colliders.Solid,colliders.Angular,ProjectService.GraphTransformTargets(acquired),ProjectService.GraphLights(acquired),
+                ProjectService.GraphEmitters(acquired),ProjectService.GraphObjects3D(acquired),ProjectService.GraphDynamicBodies3D(acquired),
+                ProjectService.GraphPhysicalBodies3D(acquired),ProjectService.GraphPositionTargets3D(acquired),animation.Markers,
+                ProjectService.GraphHudTexts(acquired),ProjectService.GraphBehaviourKinds(acquired),nativeSensors:colliders.NativeSensors);
+            draft.UpdateDayCycle(acquired,shape,values);SceneHud.ValidateBindings(acquired,draft.Document);edited=draft;
+        },shape);
+        var accepted=await wizard.ShowDialog<DayCycleSettings?>(this);
+        if(accepted is null||edited is null||!current())return;
+        await ProjectService.VerifyGraphAuthoringSourcesAsync(project,acquired);
+        var latest=await ProjectService.ReadSceneGraphSourceAsync(project,acquired);
+        if(!current()||latest?.Digest!=source.Digest){SetStatus(EditorLocalization.Get("InspectRepairStale"));return;}
+        var session=new GraphEditorWindow.GraphSession{Pending=PendingGraphScene(project,scene,acquired)};
+        session.Tabs[acquired.SceneId]=new GraphEditorWindow.GraphTab(acquired,source,edited,source.Document,shape.Entry);
+        var graph=new GraphEditorWindow(project,acquired,source,catalog,allowSceneSwitch:false,session:session);
+        if(await graph.ShowDialog<bool>(this))SetStatus(DayCycleAuthoring.L("Цикл суток изменён.","Day cycle updated."));
+        RefreshOwnedParameters();
+    }
+
 }
