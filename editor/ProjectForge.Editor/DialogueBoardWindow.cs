@@ -66,6 +66,8 @@ internal sealed class DialogueBoardWindow : Window
     private readonly bool _objectInteraction;
     private readonly string[] _sharedKeys;
     private string _assetName="";
+    private ProjectDialogueLibrary.Entry? _selectedAsset;
+    private sealed record SaveChoice(string Name,bool Update);
     private bool _libraryBusy;
     private readonly Canvas _board=new();
     private readonly TextBlock _status=new(){TextWrapping=TextWrapping.Wrap};
@@ -216,15 +218,26 @@ internal sealed class DialogueBoardWindow : Window
         {
             if(save)
             {
-                var dialog=new Window{Title=L("Сохранить диалог в проект","Save project dialogue"),Width=460,Height=245,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+                var dialog=new Window{Title=L("Сохранить диалог в проект","Save project dialogue"),Width=540,Height=285,WindowStartupLocation=WindowStartupLocation.CenterOwner};
                 var name=new TextBox{Name="DialogueLibraryName",Text=_assetName,MaxLength=80,PlaceholderText=L("Название диалога","Dialogue name")};
                 var accept=new Button{Name="DialogueLibrarySaveApply",Content=L("Сохранить новую копию","Save new copy")};accept.Classes.Add("primary");
-                accept.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))dialog.Close(name.Text.Trim());};
+                accept.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))dialog.Close(new SaveChoice(name.Text.Trim(),false));};
                 var cancel=new Button{Content=L("Отмена","Cancel")};cancel.Click+=(_,_)=>dialog.Close(null);
-                dialog.Content=new StackPanel{Spacing=10,Margin=new Thickness(16),Children={new TextBlock{Text=L("Диалог сохраняется отдельно. Старые копии и уже созданные графы не изменятся.","The dialogue is saved separately. Older copies and existing graphs will not change."),TextWrapping=TextWrapping.Wrap},name,new WrapPanel{Children={accept,cancel}}}};
-                string? chosen=await dialog.ShowDialog<string?>(this);if(chosen is null)return;
-                var entry=await ProjectDialogueLibrary.SaveNewAsync(_project,chosen,_plan);
-                _assetName=entry.Name;_status.Text=L("Сохранено в проекте: ","Saved in project: ")+entry.Name+" · "+entry.Id.ToString("N")[..8];
+                var options=new WrapPanel{Children={accept}};
+                var previous=_apply is null?_selectedAsset:null;
+                if(previous is not null)
+                {
+                    var update=new Button{Name="DialogueLibraryUpdateApply",Content=L("Обновить выбранный","Update selected")};
+                    update.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(name.Text))dialog.Close(new SaveChoice(name.Text.Trim(),true));};
+                    options.Children.Add(update);
+                }
+                options.Children.Add(cancel);
+                string explanation=previous is null?L("Диалог сохраняется отдельно. Старые копии и уже созданные графы не изменятся.","The dialogue is saved separately. Older copies and existing graphs will not change."):
+                    L("Обновить источник «","Update source “")+previous.Name+L("» или создать независимую копию. Уже созданные графы не изменятся.","” or create an independent copy. Existing graphs will not change.");
+                dialog.Content=new StackPanel{Spacing=10,Margin=new Thickness(16),Children={new TextBlock{Text=explanation,TextWrapping=TextWrapping.Wrap},name,options}};
+                var chosen=await dialog.ShowDialog<SaveChoice?>(this);if(chosen is null)return;
+                var entry=chosen.Update&&previous is not null?await ProjectDialogueLibrary.UpdateAsync(_project,previous,chosen.Name,_plan):await ProjectDialogueLibrary.SaveNewAsync(_project,chosen.Name,_plan);
+                _selectedAsset=entry;_assetName=entry.Name;_status.Text=L("Сохранено в проекте: ","Saved in project: ")+entry.Name+" · "+entry.Id.ToString("N")[..8];
             }
             else
             {
@@ -240,7 +253,7 @@ internal sealed class DialogueBoardWindow : Window
                 dialog.Content=new StackPanel{Margin=new Thickness(16),Spacing=8,Children={search,new TextBlock{Text=L("Найдено: ","Found: ")+listing.Entries.Length+L(" · пропущено: "," · skipped: ")+listing.Skipped+(listing.Incomplete?L(" · список ограничен"," · list limited"):"")},list,new WrapPanel{Children={open,cancel}}}};
                 var selected=await dialog.ShowDialog<ProjectDialogueLibrary.Entry?>(this);if(selected is null)return;
                 var loaded=await ProjectDialogueLibrary.ReadSelectedAsync(_project,selected);
-                _plan=loaded.Plan;_assetName=loaded.Name;RenderBoard();_status.Text=L("Открыта копия: ","Opened a copy: ")+loaded.Name;
+                _plan=loaded.Plan;_selectedAsset=selected;_assetName=loaded.Name;RenderBoard();_status.Text=L("Открыта копия: ","Opened a copy: ")+loaded.Name;
             }
         }
         catch(Exception e){_status.Text=e.Message;}
@@ -345,7 +358,7 @@ internal sealed class DialogueBoardWindow : Window
                 if(files.Count==0)return;
                 await using var stream=await files[0].OpenReadAsync();
                 var loaded=ProjectDialogueLibrary.ParseLegacy(await ProjectDialogueLibrary.ReadBoundedAsync(stream));
-                _plan=loaded;_assetName="";RenderBoard();
+                _plan=loaded;_selectedAsset=null;_assetName="";RenderBoard();
             }
             _status.Text=EditorLocalization.Get("DialogueBoard")+" ✓";
         }

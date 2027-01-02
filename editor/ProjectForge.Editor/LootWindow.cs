@@ -22,7 +22,10 @@ internal sealed class LootWindow:Window
         Title=L("Случайная добыча","Random loot")+" · "+name;Name="LootWindow";Width=900;Height=620;MinWidth=650;MinHeight=450;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
-        var count=new ComboBox{Name="LootCount",ItemsSource=Enumerable.Range(1,Math.Min(3,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var count=new ComboBox{Name="LootCount",ItemsSource=Enumerable.Range(1,Math.Min(LootSettings.MaximumOffers,choices.Length)).ToArray(),SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+        var empty=new CheckBox{Name="LootAllowEmpty",Content=L("Возможен пустой результат","Allow empty result")};
+        var emptyWeight=new TextBox{Name="LootEmptyWeight",Text="10",MaxLength=7,IsEnabled=false};
+        var emptySummary=Text("");emptySummary.Name="LootEmptySummary";
         var rows=new List<Row>();var cards=new StackPanel{Spacing=8};
         var status=Text("");status.Name="LootStatus";
         var apply=new Button{Name="LootCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -45,7 +48,7 @@ internal sealed class LootWindow:Window
             if(!cache.TryGetValue(path,out var task))cache[path]=task=Load(path);
             return task;
         }
-        for(int i=0;i<3;i++)
+        for(int i=0;i<LootSettings.MaximumOffers;i++)
         {
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var pick=new ComboBox{Name="LootItem"+suffix,ItemsSource=choices,SelectedIndex=choices.Length>i?i:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -69,13 +72,16 @@ internal sealed class LootWindow:Window
                 if(r.Item.SelectedItem is not Choice c)return null;
                 offers.Add(new(c.Item,Number(r.Amount),Number(r.Weight)));
             }
-            var result=new LootSettings(offers.ToArray());
+            int miss=empty.IsChecked==true?Number(emptyWeight):0;
+            if(empty.IsChecked==true&&miss<=0)return null;
+            var result=new LootSettings(offers.ToArray(),miss);
             return result.IsValid&&result.SourcesAvailable(report,items)?result:null;
         }
         async Task Refresh()
         {
             long request=++generation;int n=count.SelectedItem is int size?size:0;
-            var settings=Settings();apply.IsEnabled=false;
+            var settings=Settings();apply.IsEnabled=false;emptyWeight.IsEnabled=empty.IsChecked==true;
+            emptySummary.Text=empty.IsChecked!=true?"":L("Шанс пустого результата: ","Empty result chance: ")+(settings is null?"—":(100d*settings.EmptyWeight/settings.TotalWeight).ToString("0.##")+"%");
             for(int i=0;i<rows.Count;i++)
             {
                 var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;
@@ -95,10 +101,10 @@ internal sealed class LootWindow:Window
                 if(icon is not null)rows[i].Icon.Source=icon.Preview;
             }
             if(closed||request!=generation)return;
-            status.Text=L("Готово: будет выдан один из вариантов, только один раз.","Ready: one outcome is granted, once only.");apply.IsEnabled=true;
+            status.Text=settings.EmptyWeight>0?L("Готово: один результат, включая пустой, только один раз.","Ready: one result, including empty, once only."):L("Готово: будет выдан один из вариантов, только один раз.","Ready: one outcome is granted, once only.");apply.IsEnabled=true;
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
-        count.SelectionChanged+=Changed;
+        count.SelectionChanged+=Changed;empty.IsCheckedChanged+=Changed;emptyWeight.TextChanged+=Changed;
         foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Amount.TextChanged+=Changed;r.Weight.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{
             try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}
@@ -108,7 +114,7 @@ internal sealed class LootWindow:Window
         Closed+=(_,_)=>{closed=true;generation++;foreach(var task in cache.Values)if(task.IsCompletedSuccessfully)task.Result?.Dispose();};
         var body=new StackPanel{Spacing=10,Children={
             Text(L("При входе игрока в зону предмета выбирается один вариант пропорционально весу. Например, веса 70 и 30 дают 70% и 30%.","When the player enters the pickup zone, one outcome is drawn proportionally to its weight. Weights 70 and 30 give 70% and 30%.")),
-            Field(L("Число вариантов","Number of outcomes"),count),cards,
+            Field(L("Число вариантов предметов","Number of item outcomes"),count),empty,Field(L("Вес пустого результата","Empty result weight"),emptyWeight),emptySummary,cards,
             Text(L("Для честного розыгрыша необходимо свободное место для каждого возможного результата. Если места нет, объект останется и награда не будет потрачена. После успешного подбора объект скрывается, факт подбора сохраняется контрольной точкой.","Every possible outcome must fit before the draw. If there is no space, the pickup remains and no reward is consumed. After success the pickup is hidden and the checkpoint preserves its collected flag."))
         }};
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};

@@ -4,18 +4,20 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One configured purchase; price is the total cost of Amount items, not the unit price.</summary>
-internal sealed record ShopOffer(ForgeItemDefinition Item,int Price,int Amount,string? StockKey,SharedValueRequirement? Requirement=null)
+internal sealed record ShopOffer(ForgeItemDefinition Item,int Price,int Amount,string? StockKey,SharedValueRequirement? Requirement=null,int? SellPrice=null)
 {
     internal int Capacity=>Item.Capacity??int.MaxValue;
     internal bool IsValid=>Item is {Valid:true}&&Price is >=1 and <=1_000_000&&Amount is >=1 and <=1_000_000&&
-        Amount<=Capacity&&(StockKey is null||CollectibleScriptSettings.IsCounterKey(StockKey))&&(Requirement is null||Requirement.IsValid);
+        Amount<=Capacity&&(StockKey is null||CollectibleScriptSettings.IsCounterKey(StockKey))&&(Requirement is null||Requirement.IsValid)&&
+        (SellPrice is null||SellPrice.Value>=1&&SellPrice.Value<=Price);
 }
 internal sealed record ShopSettings(string CurrencyKey,string CurrencyName,ShopOffer[] Offers)
 {
     internal const int MaximumOffers=8;
+    internal int SaleCount=>Offers.Count(o=>o.SellPrice.HasValue);
     internal bool IsValid=>CollectibleScriptSettings.IsCounterKey(CurrencyKey)&&
         CurrencyName is {Length:>0 and <=40}&&CurrencyName==CurrencyName.Trim()&&!CurrencyName.Any(char.IsControl)&&
-        Offers is {Length:>=1 and <=MaximumOffers}&&Offers.All(o=>o is {IsValid:true})&&
+        Offers is {Length:>=1 and <=MaximumOffers}&&Offers.All(o=>o is {IsValid:true})&&Offers.Length+SaleCount+2<=HudLayout.MaxButtons&&
         Offers.Select(o=>o.Item.Id).Distinct().Count()==Offers.Length&&
         Keys().Distinct(StringComparer.Ordinal).Count()==1+Offers.Length+Offers.Count(o=>o.StockKey is not null);
     internal IEnumerable<string> Keys()=>Offers.Select(o=>o.Item.QuantityKey).Concat(Offers.Select(o=>o.StockKey).OfType<string>()).Prepend(CurrencyKey);
@@ -24,13 +26,13 @@ internal sealed record ShopSettings(string CurrencyKey,string CurrencyName,ShopO
         IsValid&&!report.Incomplete&&Offers.All(o=>items.Contains(o.Item))&&
         Keys().All(key=>report.Rows.Any(row=>row.Key==key))&&Offers.All(o=>o.Requirement is null||o.Requirement.Known(report));
 }
-internal sealed record ShopOfferIdentity(ShopOffer Offer,Guid Icon,Guid Count,Guid Buy,Guid? Stock);
+internal sealed record ShopOfferIdentity(ShopOffer Offer,Guid Icon,Guid Count,Guid Buy,Guid? Stock,Guid? Sell=null);
 internal sealed record ShopPlan(ForgeSceneManifest Scene,Guid Owner,ShopSettings Settings,
     Guid Prompt,Guid Close,Guid Wallet,Guid Status,ShopOfferIdentity[] Offers)
 {
-    internal Guid[] Buttons=>Offers.Select(o=>o.Buy).Prepend(Close).Prepend(Prompt).ToArray();
+    internal Guid[] Buttons=>Offers.Select(o=>o.Buy).Concat(Offers.Select(o=>o.Sell).OfType<Guid>()).Prepend(Close).Prepend(Prompt).ToArray();
     internal Guid[] PanelElements=>Offers.SelectMany(o=>o.Stock is Guid stock?new[]{o.Icon,o.Count,o.Buy,stock}:new[]{o.Icon,o.Count,o.Buy})
-        .Concat([Wallet,Status,Close]).ToArray();
+        .Concat(Offers.Select(o=>o.Sell).OfType<Guid>()).Concat([Wallet,Status,Close]).ToArray();
     internal Guid[] Elements=>PanelElements.Prepend(Prompt).ToArray();
 }
 
@@ -53,9 +55,10 @@ internal static class ShopAuthoring
         if(SceneHud.Elements(zonedScene).Any(e=>e.Screen==screen)||
             hud.Images.Length+settings.Offers.Length>HudLayout.MaxImages||
             hud.Texts.Length+2*settings.Offers.Length+2>HudLayout.MaxTexts||
-            hud.Buttons.Length+settings.Offers.Length+2>HudLayout.MaxButtons)throw Unavailable();
+            hud.Buttons.Length+settings.Offers.Length+settings.SaleCount+2>HudLayout.MaxButtons)throw Unavailable();
         var texts=new List<HudText>(hud.Texts);var images=new List<HudImage>(hud.Images);var buttons=new List<HudButton>(hud.Buttons);
         var offers=new List<ShopOfferIdentity>();
+        bool trade=settings.SaleCount>0;
         string seller=entity.Name.Length>45?entity.Name[..45]:entity.Name;
         var prompt=Button(L("Торговля: ","Trade: ")+seller,0,180,360);
         // Preserve the established one-to-three offer geometry. Larger shops fit two centered
@@ -65,24 +68,27 @@ internal static class ShopAuthoring
         int columns=grid?(total+1)/2:total;
         double spacing=grid?220:total==3?264:330;
         double width=grid?208:246;
-        var close=Button(L("Закрыть","Close"),0,183-(grid?0:19),220);
-        var wallet=Text(settings.CurrencyName+" · ",0,grid?-242:-178,760,36,settings.CurrencyKey);
-        var status=Text(Ready,0,grid?119:104,780,48);
+        var close=Button(L("Закрыть","Close"),0,trade?190:183-(grid?0:19),220);
+        var wallet=Text(settings.CurrencyName+" · ",0,trade?-248:grid?-242:-178,760,trade?32:36,settings.CurrencyKey);
+        var status=Text(trade?L("Купить или продать указанную стопку. Цена за всё количество.","Buy or sell the shown stack. Price is for the full quantity."):Ready,
+            0,trade?129:grid?119:104,780,48);
         for(int i=0;i<total;i++)
         {
             int row=i/columns,column=i%columns,rowCount=Math.Min(columns,total-row*columns);
             var offer=settings.Offers[i];double x=(column-(rowCount-1)/2d)*spacing;
-            double imageY=grid?-193+row*153:-108;
+            double imageY=trade?-210+row*156:grid?-193+row*153:-108;
             var image=new HudImage{Id=Guid.NewGuid(),Text=offer.Item.Name,AssetPath=offer.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=imageY,Width=grid?56:92,Height=grid?56:92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=imageY,Width=trade?40:grid?56:92,Height=trade?40:grid?56:92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
             images.Add(image);
-            var count=Text(offer.Item.Name+" · ",x,grid?imageY+43:-36,width,grid?26:36,offer.Item.QuantityKey);
-            HudText? stock=offer.StockKey is string key?Text(L("У торговца: ","In stock: "),x,grid?imageY+71:4,width,grid?26:30,key):null;
-            if(stock is null)Text(L("Запас не ограничен","Unlimited stock"),x,grid?imageY+71:4,width,grid?26:30);
+            var count=Text(offer.Item.Name+" · ",x,trade?imageY+34:grid?imageY+43:-36,width,trade?24:grid?26:36,offer.Item.QuantityKey);
+            HudText? stock=offer.StockKey is string key?Text(L("У торговца: ","In stock: "),x,trade?imageY+59:grid?imageY+71:4,width,trade?24:grid?26:30,key):null;
+            if(stock is null)Text(L("Запас не ограничен","Unlimited stock"),x,trade?imageY+59:grid?imageY+71:4,width,trade?24:grid?26:30);
             // The unlimited label is intentionally represented as its own identity in the offer, too.
             var stockElement=stock??texts[^1];
-            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price+(offer.Requirement is null?"":" · "+L("условие","gate")),x,grid?imageY+107:54,width,grid?36:44);
-            offers.Add(new(offer,image.Id,count.Id,buy.Id,stockElement.Id));
+            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price+(offer.Requirement is null?"":" · "+L("условие","gate")),x,trade?imageY+86:grid?imageY+107:54,width,trade?28:grid?36:44);
+            var sell=offer.SellPrice is int sellPrice?Button(L("Продать ","Sell ")+offer.Amount+" / "+sellPrice+
+                (offer.Requirement is null?"":" · "+L("условие","gate")),x,imageY+116,width,28):null;
+            offers.Add(new(offer,image.Id,count.Id,buy.Id,stockElement.Id,sell?.Id));
         }
         var result=hud with{Texts=texts.ToArray(),Images=images.ToArray(),Buttons=buttons.ToArray()};
         HudLayout.Validate(result);
@@ -100,7 +106,7 @@ internal static class ShopAuthoring
         HudButton Button(string text,double x,double y,double width,double height=44)
         {
             var item=new HudButton{Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
-                Width=width,Height=height,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+                Width=width,Height=height,FontSize=trade&&height==28?14:17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
             buttons.Add(item);return item;
         }
     }
@@ -151,6 +157,24 @@ internal static class ShopAuthoring
                 offer.Requirement is {} requirement&&!seen.Any(id=>nodes.TryGetValue(id,out var n)&&
                     n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==requirement.Key&&SceneGraphDraft.ReadValue(n,"operation")=="ge"&&
                     n.Properties.TryGetValue("value",out var number)&&number.TryGetInt32(out int actual)&&actual==requirement.Minimum))throw Unavailable();
+            if(offer.SellPrice is int sale)
+            {
+                if(identity.Sell is not Guid sell)throw Unavailable();
+                pending.Enqueue(document.Nodes.Single(n=>n.NodeTypeId==GraphNodeTypes.UiClick&&SceneGraphDraft.ReadId(n,"button_id")==sell).Id);seen.Clear();
+                while(pending.TryDequeue(out var id))
+                    if(seen.Add(id))foreach(var e in outgoing[id])pending.Enqueue(e.ToNodeId);
+                bool Check(string key,string operation,int value)=>seen.Any(id=>nodes.TryGetValue(id,out var n)&&
+                    n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==key&&
+                    SceneGraphDraft.ReadValue(n,"operation")==operation&&!n.Properties.ContainsKey("operand_variable_id")&&
+                    n.Properties.TryGetValue("value",out var number)&&number.TryGetInt32(out int actual)&&actual==value);
+                if(!Command(plan.Settings.CurrencyKey,"add",sale)||!Command(offer.Item.QuantityKey,"subtract",offer.Amount)||
+                    !Check(offer.Item.QuantityKey,"ge",offer.Amount)||!Check(plan.Settings.CurrencyKey,"ge",0)||
+                    !Check(plan.Settings.CurrencyKey,"le",int.MaxValue-sale)||
+                    offer.Requirement is {} sellRequirement&&!Check(sellRequirement.Key,"ge",sellRequirement.Minimum)||
+                    offer.StockKey is string saleStock&&(!Command(saleStock,"add",offer.Amount)||!Check(saleStock,"ge",0)||
+                        !Check(saleStock,"le",int.MaxValue-offer.Amount)))throw Unavailable();
+            }
+            else if(identity.Sell.HasValue)throw Unavailable();
         }
     }
 }

@@ -35,8 +35,8 @@ internal sealed partial class SceneGraphDraft
         Guid restored=Shared(GraphNodeTypes.BranchSessionInt,flag,"eq",1,1),restoreHide=Hide(2);
         Chain(start,restored);Link(restored,"true",restoreHide);Link(restored,"false",continuation);Chain(restoreHide,continuation);
         row+=320;
-        Guid end=Node(GraphNodeTypes.End,18);
-        Guid full=Node(GraphNodeTypes.Message,16,LootAuthoring.CapacityMessage);Chain(full,end);
+        Guid end=Node(GraphNodeTypes.End,2*plan.Settings.Offers.Length+5);
+        Guid full=Node(GraphNodeTypes.Message,2*plan.Settings.Offers.Length+3,LootAuthoring.CapacityMessage);Chain(full,end);
         Guid entry=Node(GraphNodeTypes.TriggerEnter,0,id:plan.Owner);
         Guid unused=Shared(GraphNodeTypes.BranchSessionInt,flag,"eq",0,1);
         Chain(entry,unused);Link(unused,"false",end);
@@ -57,7 +57,7 @@ internal sealed partial class SceneGraphDraft
         {
             var offer=plan.Settings.Offers[i];
             Guid? branch=null;
-            if(i<plan.Settings.Offers.Length-1)
+            if(i<plan.Settings.Offers.Length-1||plan.Settings.EmptyWeight>0)
             {
                 ceiling+=offer.Weight;
                 branch=Node(GraphNodeTypes.BranchIntLt,1,id:roll,value:ceiling);
@@ -71,6 +71,12 @@ internal sealed partial class SceneGraphDraft
             Chain(mark,give,hide,message,end);
             if(branch.HasValue){prior=branch.Value;port="false";}
             row+=280;
+        }
+        if(plan.Settings.EmptyWeight>0)
+        {
+            // The final remainder is an explicitly authored empty result, consumed just like a real reward.
+            Guid mark=Shared(GraphNodeTypes.CommandSessionInt,flag,"set",1,2);
+            Link(prior,port,mark);Chain(mark,Hide(4),Node(GraphNodeTypes.Message,5,LootAuthoring.L("Ничего не найдено.","Nothing found.")),end);
         }
         var owned=WithObjectRuleOwners(next.Document,[new KeyValuePair<Guid,Guid>(entry,plan.Owner)]);
         _=CreateIsolatedDraft(owned).Compile();LootAuthoring.RequireActions(owned,plan);

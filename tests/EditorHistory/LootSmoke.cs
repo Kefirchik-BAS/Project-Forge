@@ -18,7 +18,8 @@ public partial class MainWindow
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
         var one=new ForgeItemDefinition(Guid.NewGuid(),"Gem",a,InventoryTestAsset,1,6,"none",0,0);
         var two=new ForgeItemDefinition(Guid.NewGuid(),"Coin",b,InventoryTestAsset,1,5,"none",0,0);
-        project=await ProjectService.UpdateItemsAsync(project,[one,two]);
+        var extras=Enumerable.Range(0,6).Select(i=>new ForgeItemDefinition(Guid.NewGuid(),"Extra "+i,"Loot.Extra"+i,InventoryTestAsset,1,6,"none",0,0)).ToArray();
+        project=await ProjectService.UpdateItemsAsync(project,[one,two,..extras]);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x)=>ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name,Enabled=true},new ForgeTransform2D(x,0,0,1,1));
         var player=SceneBox2D.Write(Entity("Player",0),new SceneBox2D(20,20));
@@ -57,6 +58,28 @@ public partial class MainWindow
             var restoredState=state.Clone();var restore=runtime.Instantiate(session:restoredState);
             if(!Hidden(restore.Start())||restoredState.Read(a)!=oldA||restoredState.Read(b)!=oldB||restoredState.Read(flag)!=1)throw new Exception("Loot rerolled or failed to hide on restore.");
         }
+        var expanded=new LootSettings([new(one,2,70),new(two,3,30),..extras.Select(e=>new LootOffer(e,1,10))],40);
+        if(!expanded.IsValid||expanded.TotalWeight!=200||(expanded with{EmptyWeight=-1}).IsValid)
+            throw new Exception("Expanded weighted loot limits failed.");
+        var expandedRuntime=LootAuthoring.Prepare(LootAuthoring.Create(scene,pickup.Id,expanded),[scene],source).Draft.Compile();
+        bool OneOrEmpty(GraphSessionState state)
+        {
+            int successes=0;
+            foreach(var o in expanded.Offers)
+            {
+                int count=state.Read(o.Item.QuantityKey);
+                if(count==o.Amount)successes++;else if(count!=0)return false;
+            }
+            return successes<=1;
+        }
+        for(int i=0;i<16;i++)
+        {
+            var state=GraphSessionState.FromValues(expanded.Offers.Select(o=>new KeyValuePair<string,int>(o.Item.QuantityKey,0)));
+            var live=expandedRuntime.Instantiate(session:state);_=live.Start();var result=live.Enter(pickup.Id);
+            if(!Hidden(result)||state.Read(flag)!=1||!OneOrEmpty(state))throw new Exception("Expanded loot did not consume exactly one valid draw.");
+            var snapshot=state.Inspect();_=live.Exit(pickup.Id);_=live.Enter(pickup.Id);
+            if(!snapshot.SequenceEqual(state.Inspect()))throw new Exception("Expanded loot rerolled.");
+        }
         byte[] sceneBytes=File.ReadAllBytes(scene.SceneFilePath);string digest=source.Digest;
         await ShowProjectAsync(project);scene=_currentScene!;RefreshHierarchy(pickup.Id);
         static T Pick<T>(Control parent,string name)where T:Control=>parent.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
@@ -70,14 +93,15 @@ public partial class MainWindow
             throw new Exception("Loot cancel altered source.");
         StartLoot();await Until(()=>OwnedWindows.OfType<LootWindow>().Any(w=>w.IsVisible),"Loot authoring did not reopen.");
         window=OwnedWindows.OfType<LootWindow>().Single(w=>w.IsVisible);
-        Pick<ComboBox>(window,"LootCount").SelectedItem=2;
+        Pick<ComboBox>(window,"LootCount").SelectedItem=8;
         void Select(string name,string match){var box=Pick<ComboBox>(window,name);box.SelectedItem=box.Items.Cast<object>().Single(o=>o.ToString()!.Contains(match,StringComparison.Ordinal));}
-        Select("LootItem0","Gem");Select("LootItem1","Coin");
+        Select("LootItem0","Gem");Select("LootItem1","Coin");for(int i=0;i<extras.Length;i++)Select("LootItem"+(i+2),extras[i].Name);
         Pick<TextBox>(window,"LootAmount0").Text="2";Pick<TextBox>(window,"LootAmount1").Text="3";
         Pick<TextBox>(window,"LootWeight0").Text="70";Pick<TextBox>(window,"LootWeight1").Text="30";
+        Pick<CheckBox>(window,"LootAllowEmpty").IsChecked=true;Pick<TextBox>(window,"LootEmptyWeight").Text="40";
         var apply=Pick<Button>(window,"LootCreate");await Until(()=>apply.IsEnabled,"Loot chart invalid.");
         window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"loot-authoring");
-        if(!(Pick<TextBlock>(window,"LootSummary0").Text??"").Contains("70%")||!(Pick<TextBlock>(window,"LootSummary1").Text??"").Contains("30%"))
+        if(!(Pick<TextBlock>(window,"LootSummary0").Text??"").Contains("35%")||!(Pick<TextBlock>(window,"LootSummary1").Text??"").Contains("15%")||!(Pick<TextBlock>(window,"LootEmptySummary").Text??"").Contains("20%"))
             throw new Exception("Displayed loot weights not exact.");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Loot private graph draft missing.");
         var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
@@ -88,7 +112,7 @@ public partial class MainWindow
         using var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),80,"WASD",
             graph:published.Compiled,session:ForgeSessionDefaults.CreateSession(project));
         world.SetPreviewFocus(true);world.SetPaused(true);world.SetMovementKey(3,true);for(int i=0;i<180&&world.SessionState.Read(flag)==0;i++)world.Step();world.SetMovementKey(3,false);
-        if(world.SessionState.Read(flag)!=1||!((world.SessionState.Read(a)==2&&world.SessionState.Read(b)==0)||(world.SessionState.Read(a)==0&&world.SessionState.Read(b)==3)))
+        if(world.SessionState.Read(flag)!=1||!OneOrEmpty(world.SessionState))
             throw new Exception("Native pickup did not grant one selected outcome.");
     }
 }

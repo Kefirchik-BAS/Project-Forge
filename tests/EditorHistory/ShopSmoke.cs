@@ -54,6 +54,37 @@ public partial class MainWindow
         }
     }
 
+    private static void VerifyShopSale(ForgeSceneManifest zone,Guid owner,SceneGraphSource source,ShopSettings baseline)
+    {
+        var offer=baseline.Offers[0] with {SellPrice=3,Requirement=new SharedValueRequirement("Shop.Level",2)};
+        var settings=baseline with{Offers=[offer,baseline.Offers[1] with {SellPrice=2}]};
+        if((settings with{Offers=[offer with {SellPrice=offer.Price+1}]}).IsValid)throw new Exception("Shop allowed buy/sell arbitrage.");
+        var plan=ShopAuthoring.Create(zone,owner,settings);
+        var draft=ShopAuthoring.Prepare(plan,[plan.Scene],source).Draft;
+        var state=GraphSessionState.FromValues([new(settings.CurrencyKey,10),new(offer.Item.QuantityKey,2),
+            new(offer.StockKey!,4),new("Shop.Level",1),new(settings.Offers[1].Item.QuantityKey,2)]);
+        var runtime=draft.Compile().Instantiate(session:state);_=runtime.Start();
+        void Click(Guid button)=>runtime.ClickUi(button,GraphCompiler.MaxExecutionSteps);
+        Guid sell=plan.Offers[0].Sell!.Value;
+        void Verify(int cash,int owned,int stock)
+        {
+            if(state.Read(settings.CurrencyKey)!=cash||state.Read(offer.Item.QuantityKey)!=owned||
+                state.Read(offer.StockKey!)!=stock)throw new Exception("Sale did not preserve the atomic stock-and-wallet contract.");
+        }
+        Click(sell);Verify(10,2,4);_=runtime.Enter(owner);Click(plan.Prompt);Click(sell);Verify(10,2,4);
+        state.TryWrite("Shop.Level",2);Click(sell);Verify(13,1,5);
+        state.TryWrite(settings.CurrencyKey,int.MaxValue);Click(sell);Verify(int.MaxValue,1,5);
+        state.TryWrite(settings.CurrencyKey,13);state.TryWrite(offer.StockKey!,int.MaxValue);Click(sell);Verify(13,1,int.MaxValue);
+        state.TryWrite(offer.StockKey!,5);Click(sell);Verify(16,0,6);Click(sell);Verify(16,0,6);
+        Click(plan.Offers[0].Buy);Verify(11,1,5);
+        Click(plan.Offers[1].Sell!.Value);
+        if(state.Read(settings.Offers[1].Item.QuantityKey)!=0||state.Read(settings.CurrencyKey)!=13)
+            throw new Exception("Unlimited sale did not return exact price.");
+        _=runtime.Exit(owner);Click(sell);Verify(13,1,5);
+        var restoredState=state.Clone();var restored=draft.Compile().Instantiate(session:restoredState);_=restored.Start();
+        _=restored.ClickUi(sell,GraphCompiler.MaxExecutionSteps);
+        if(!restoredState.Inspect().SequenceEqual(state.Inspect()))throw new Exception("Restored closed shop accepted sale.");
+    }
     /// <summary>One actual merchant path from the selected object to a saved graph and exact persistent item keys.</summary>
     private async Task VerifyShopAsync(DirectoryInfo root)
     {
@@ -84,6 +115,7 @@ public partial class MainWindow
         var zone=ObjectDialogueAuthoring.ZoneScene(scene,merchant.Id,prior,32,32);
         var plan=ShopAuthoring.Create(zone,merchant.Id,settings);
         VerifyExpandedShop(zone,merchant.Id,source);
+        VerifyShopSale(zone,merchant.Id,source,settings);
         var prepared=ShopAuthoring.Prepare(plan,[scene],source);
         var authored=prepared.Draft.Document;prepared.Draft.Undo(false);
         if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Shop draft was not one Undo.");
@@ -128,10 +160,11 @@ public partial class MainWindow
         Select("ShopItem0","Medkit");Select("ShopItem1","Gem");Select("ShopStock0",stock);
         for(int i=2;i<8;i++){Select("ShopItem"+i,extras[i-2].Name);Pick<TextBox>(window,"ShopPrice"+i).Text=(i+5).ToString(System.Globalization.CultureInfo.InvariantCulture);}
         Pick<TextBox>(window,"ShopPrice0").Text="5";Pick<TextBox>(window,"ShopPrice1").Text="4";Pick<TextBox>(window,"ShopAmount1").Text="2";
+        Pick<CheckBox>(window,"ShopSaleEnabled0").IsChecked=true;Pick<TextBox>(window,"ShopSalePrice0").Text="3";
         var apply=Pick<Button>(window,"ShopCreate");await Until(()=>apply.IsEnabled,"Reviewed shop preview unavailable.");
         window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();
         var actualPreview=Pick<HudPreviewCanvas>(window,"ShopHudPreview");
-        if(actualPreview.Children.OfType<Button>().Count(b=>b.IsVisible)!=9||actualPreview.IsHitTestVisible)
+        if(actualPreview.Children.OfType<Button>().Count(b=>b.IsVisible)!=10||actualPreview.IsHitTestVisible)
             throw new Exception("Eight-offer preview did not display the real passive HUD.");
         CaptureTestWindow(window,"merchant-authoring");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Shop draft missing.");
@@ -141,12 +174,13 @@ public partial class MainWindow
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Shop Save Together failed.");
         var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened);
         if(published is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==merchant.Id)) is null||
-            SceneHud.Read(reopened).Buttons.Length!=10||!_history.CanUndo)
+            SceneHud.Read(reopened).Buttons.Length!=11||!_history.CanUndo)
             throw new Exception("Merchant HUD, zone or graph not saved.");
         // Actual native HUD, transaction, exit and checkpoint reload use the authored graph, not the wizard model.
         var hud=SceneHud.Read(reopened);
         Guid prompt=hud.Buttons.Single(b=>b.Text.StartsWith(ShopAuthoring.L("Торговля: ","Trade: "),StringComparison.Ordinal)).Id;
         Guid purchase=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Купить ","Buy ")+"1 / 5").Id;
+        Guid sale=hud.Buttons.Single(b=>b.Text==ShopAuthoring.L("Продать ","Sell ")+"1 / 3").Id;
         string saveDirectory=Path.Combine(root.FullName,"MerchantCheckpointSaves");
         var saveStore=new ProjectForge.Gameplay.CheckpointSaveStore(saveDirectory,project.ProjectId);
         using(var world=EngineRuntimeService.StartScene(directory,reopened.Entities,reopened.Entities.Single(e=>e.Id==player.Id),
@@ -157,15 +191,19 @@ public partial class MainWindow
             world.SetMovementKey(3,true);for(int i=0;i<180&&!world.IsHudVisible(prompt);i++)world.Step();world.SetMovementKey(3,false);
             if(!world.QueueHudClick(prompt))throw new Exception("Native merchant prompt inaccessible.");
             world.Step();
-            if(hud.Buttons.Count(b=>world.IsHudVisible(b.Id))!=9)throw new Exception("Native eight-offer shop did not reveal every offer.");
+            if(hud.Buttons.Count(b=>world.IsHudVisible(b.Id))!=10)throw new Exception("Native eight-offer shop did not reveal every offer.");
             if(!world.IsHudVisible(purchase)||!world.QueueHudClick(purchase))throw new Exception("Native buy button inaccessible.");
             world.Step();
             if(world.SessionState.Read(cash)!=7||world.SessionState.Read(first)!=5||world.SessionState.Read(stock)!=1)
                 throw new Exception("Native merchant purchase was not atomic.");
+            if(!world.IsHudVisible(sale)||!world.QueueHudClick(sale))throw new Exception("Native sell button inaccessible.");
+            world.Step();
+            if(world.SessionState.Read(cash)!=10||world.SessionState.Read(first)!=4||world.SessionState.Read(stock)!=2)
+                throw new Exception("Native sale was not atomic.");
             world.SetMovementKey(1,true);for(int i=0;i<360&&!world.HasCheckpoint;i++)world.Step();world.SetMovementKey(1,false);
             var reached=world.CaptureCheckpoint()??throw new Exception("Merchant checkpoint unreachable.");
             if(reached.Zone!=checkpoint.Id||world.IsHudVisible(purchase)||world.QueueHudClick(purchase)||
-                reached.SharedState is not {} savedState||savedState.Read(cash)!=7||savedState.Read(first)!=5||savedState.Read(stock)!=1)
+                reached.SharedState is not {} savedState||savedState.Read(cash)!=10||savedState.Read(first)!=4||savedState.Read(stock)!=2)
                 throw new Exception("Merchant exit or checkpoint lost purchase.");
             world.SessionState.TryWrite(cash,99);world.SessionState.TryWrite(first,99);world.SessionState.TryWrite(stock,99);
             saveStore.Save(GameCheckpointPersistence.Capture(project.ProjectId,reopened.SceneId,world.CaptureCheckpoint()!));
@@ -179,10 +217,10 @@ public partial class MainWindow
             80,"WASD",restore.Checkpoint,graph:graphAsset.Compiled,hud:loadedHud,session:ForgeSessionDefaults.CreateSession(fresh)))
         {
             world.SetPreviewFocus(true);world.SetPaused(true);
-            if(world.SessionState.Read(cash)!=7||world.SessionState.Read(first)!=5||world.SessionState.Read(stock)!=1||
-                world.ReadHudValue(loadedHud.Texts.Single(t=>t.Binding?.SessionKey==cash).Binding!)!=7||
-                world.ReadHudValue(loadedHud.Texts.Single(t=>t.Binding?.SessionKey==stock).Binding!)!=1||
-                world.IsHudVisible(purchase)||world.QueueHudClick(purchase))
+            if(world.SessionState.Read(cash)!=10||world.SessionState.Read(first)!=4||world.SessionState.Read(stock)!=2||
+                world.ReadHudValue(loadedHud.Texts.Single(t=>t.Binding?.SessionKey==cash).Binding!)!=10||
+                world.ReadHudValue(loadedHud.Texts.Single(t=>t.Binding?.SessionKey==stock).Binding!)!=2||
+                world.IsHudVisible(purchase)||world.QueueHudClick(purchase)||world.IsHudVisible(sale)||world.QueueHudClick(sale))
                 throw new Exception("Reload changed merchant balances, stock or closed state.");
         }
     }
