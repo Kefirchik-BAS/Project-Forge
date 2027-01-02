@@ -21,11 +21,35 @@ internal sealed partial class GraphEditorWindow
         return Math.Ceiling(block.DesiredSize.Height);
     }
 
+    // On narrow cards put the continuation below the label, leaving both controls clickable.
+    private const double PlusSpace=26, SideBySideWidth=88;
+    private static void PlacePortControl(Control control,Rect rect)
+    {
+        if(control is Grid pair)
+        {
+            bool stack=rect.Width<SideBySideWidth;
+            pair.ColumnDefinitions=new ColumnDefinitions(stack?"*":"*,26");
+            pair.RowDefinitions=new RowDefinitions(stack?"*,26":"*");
+            Grid.SetRow(pair.Children[1],stack?1:0);
+            Grid.SetColumn(pair.Children[1],stack?0:1);
+            pair.Children[1].Margin=stack?new Thickness(0,2,0,0):new Thickness(2,0,0,0);
+        }
+        PlaceControl(control,rect);
+    }
+
     /// <summary>Allocate separate rows for title, summary and ports on each side.</summary>
     private CardLayout MeasureCard(GraphNode node, double width, double requestedHeight)
     {
         const double pad = 8, gap = 5;
         var ports = _workspace.Layout(node.NodeTypeId).Select(p => p.Split(':')).ToArray();
+        var definitions=GraphNodeTypes.Ports(node.NodeTypeId);
+        double PortHeight(string id,double span)
+        {
+            bool plus=definitions.Any(p=>p.Id==id&&p.Direction=="output"&&p.DataType=="Flow");
+            bool stack=plus&&span<SideBySideWidth;
+            double labelWidth=span-10-(plus&&!stack?PlusSpace:0);
+            return Math.Max(26,TextHeight(CardPortLabel(node,id),labelWidth,11)+10)+(stack?PlusSpace:0);
+        }
         var boxes = new Dictionary<string, Rect>();
         var anchors = new Dictionary<string, Point>();
         double y = pad;
@@ -34,7 +58,7 @@ internal sealed partial class GraphEditorWindow
             var group = ports.Where(p => p[1] == side).ToArray();
             if (group.Length == 0) return 0;
             double cell = (width - 2 * pad - gap * (group.Length - 1)) / group.Length;
-            double height = group.Max(p => TextHeight(CardPortLabel(node,p[0]), cell - 8, 11) + 10);
+            double height = group.Max(p => PortHeight(p[0],cell));
             for (int i = 0; i < group.Length; i++)
             {
                 double x = pad + i * (cell + gap);
@@ -58,8 +82,8 @@ internal sealed partial class GraphEditorWindow
         for (int i = 0; i < Math.Max(left.Length, right.Length); i++)
         {
             double height = 0;
-            if (i < left.Length) height = TextHeight(CardPortLabel(node,left[i][0]), column - 8, 11) + 10;
-            if (i < right.Length) height = Math.Max(height, TextHeight(CardPortLabel(node,right[i][0]), column - 8, 11) + 10);
+            if (i < left.Length) height = PortHeight(left[i][0],column);
+            if (i < right.Length) height = Math.Max(height, PortHeight(right[i][0],column));
             void Place(string id, double x, bool isLeft)
             {
                 boxes[id] = new Rect(x, y, column, height);
@@ -127,7 +151,7 @@ internal sealed partial class GraphEditorWindow
         PlaceControl(content.Children[0], layout.Title);
         PlaceControl(content.Children[1], layout.Summary);
         var ports = GraphNodeTypes.Ports(node.NodeTypeId);
-        for (int i = 0; i < ports.Length; i++) PlaceControl(content.Children[i + 2], layout.Ports[ports[i].Id]);
+        for (int i = 0; i < ports.Length; i++) PlacePortControl(content.Children[i + 2], layout.Ports[ports[i].Id]);
         ApplyOverviewTitle(content,layout);
         return layout.Height;
     }
