@@ -11,6 +11,7 @@ namespace ProjectForge.Editor;
 internal sealed partial class HudEditorWindow
 {
     private readonly TextBlock _studioHudSelection = new() { Name = "HudStudioSelection", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _studioHudVisibility = new() { Name = "HudStudioVisibility", TextWrapping = TextWrapping.Wrap, FontSize = 11 };
     private readonly TextBlock _studioHudEmpty = new() { TextWrapping = TextWrapping.Wrap, Opacity = .8 };
     private readonly StackPanel _studioHudFields = new() { Name = "HudStudioFields", Spacing = 6 };
     private readonly StackPanel _studioHudBinding = new() { Name = "HudStudioBindingGroup", Spacing = 3 };
@@ -173,6 +174,7 @@ internal sealed partial class HudEditorWindow
         _studioHudFields.Children.Add(_readyButtonGuide);
         _initialHidden.Content = T("HudInitiallyHidden"); _initialDisabled.Content = T("HudInitiallyDisabled");
         ToolTip.SetTip(_initialHidden, T("HudInitialStateHelp")); ToolTip.SetTip(_initialDisabled, T("HudInitialStateHelp"));
+        _studioHudFields.Children.Add(_studioHudVisibility);
         _studioHudFields.Children.Add(_initialHidden); _studioHudFields.Children.Add(_initialDisabled);
         _studioHudFields.Children.Add(BuildFocusPolicyFields());
         _studioHudFields.Children.Add(_apply);
@@ -224,10 +226,23 @@ internal sealed partial class HudEditorWindow
         _=>("T","#AEBED2","HudStudioTypeText")
     };
 
+    /// <summary>Describe the actual saved condition without requiring graph terminology or a tooltip.</summary>
+    private static string HudVisibilityCaption(HudText item)
+    {
+        string screen = item.Screen is { Length: > 0 } group ? ProjectItems.L("Экран: ", "Screen: ") + group
+            : ProjectItems.L("Без группы экрана", "No screen group");
+        string rule = item.ShowKey is { } key
+            ? ProjectItems.L("Показ, когда ", "Shown when ") + key + " = " + item.ShowValue.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : ProjectItems.L("Без условия показа", "No show condition");
+        return screen + "\n" + rule;
+    }
+
     /// <summary>Present only the selected subtype; all fields retain their existing instance and draft semantics.</summary>
     private void RefreshHudStudioProperties(HudText? item)
     {
         _studioHudSelection.IsVisible = item is not null;
+        _studioHudVisibility.Text = item is null ? "" : HudVisibilityCaption(item);
+        _studioHudVisibility.IsVisible = item is not null;
         if(item is null)
         {
             _studioHudSelection.Text="";

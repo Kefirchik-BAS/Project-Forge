@@ -246,12 +246,12 @@ internal sealed class DialogueBoardWindow : Window
             {
                 var row=new StackPanel{Orientation=Orientation.Horizontal,Spacing=4};
                 row.Children.Add(new TextBlock{Text=(p.Answers.IndexOf(a)+1)+".",Foreground=Brushes.MediumAquamarine,VerticalAlignment=VerticalAlignment.Center});
-                row.Children.Add(Field(a.Text,L("Ответ","Reply"),140,120,s=>a.Text=s));
+                row.Children.Add(Field(a.Text,L("Ответ","Reply"),240,120,s=>a.Text=s));
                 bool canEnd=_existing is null||_existing.Close.HasValue;
                 int offset=canEnd?0:1;
                 int answerIndex=p.Answers.IndexOf(a);
                 bool protectedAnswer=_existing?.ProtectedShopEffects?.Any(e=>e.Page==index&&e.Answer==answerIndex)==true;
-                var target=new ComboBox{Name="DialogueReplyDestination"+index+"_"+answerIndex,Width=110,ItemsSource=Choices(offset),
+                var target=new ComboBox{Name="DialogueReplyDestination"+index+"_"+answerIndex,HorizontalAlignment=HorizontalAlignment.Stretch,ItemsSource=Choices(offset),
                     SelectedIndex=a.Next-offset,IsEnabled=!protectedAnswer};
                 target.ItemTemplate=new Avalonia.Controls.Templates.FuncDataTemplate<DestinationChoice>((choice,_)=>{
                     if(choice is null)return null;
@@ -263,13 +263,17 @@ internal sealed class DialogueBoardWindow : Window
                     if(!refreshingDestinations&&target.SelectedItem is DestinationChoice destination&&a.Next!=destination.Number)
                     {a.Next=destination.Number;RenderBoard();}
                 };
-                row.Children.Add(target);
                 if(_existing is null)
                 {
                     var add=Cmd("+ ↗",()=>Append(a));ToolTip.SetTip(add,L("Новая связанная реплика","New linked line"));row.Children.Add(add);
                     if(p.Answers.Count>1)row.Children.Add(Cmd("×",()=>{p.Answers.Remove(a);RenderBoard();}));
                 }
-                body.Children.Add(row);if(a.Next>0)links.Add((index,a.Next-1,row));
+                // Keep the destination readable on its own row; the actual graph wire originates here.
+                body.Children.Add(row);
+                var destinationRow=new Grid{ColumnDefinitions=new("Auto,*"),ColumnSpacing=6};
+                destinationRow.Children.Add(new TextBlock{Text=L("Переход","Go to"),FontSize=11,VerticalAlignment=VerticalAlignment.Center});
+                Grid.SetColumn(target,1);destinationRow.Children.Add(target);body.Children.Add(destinationRow);
+                if(a.Next>0)links.Add((index,a.Next-1,target));
                 string suffix=index.ToString(CultureInfo.InvariantCulture)+"_"+answerIndex.ToString(CultureInfo.InvariantCulture);
                 if(a.Requirement is {} requirement)
                 {

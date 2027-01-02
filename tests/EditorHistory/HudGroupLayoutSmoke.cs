@@ -97,10 +97,77 @@ public partial class MainWindow
         finally{if(shelfWindow?.IsVisible==true)shelfWindow.Close();if(editor?.IsVisible==true)editor.Close();await action;}
     }
 
+    /// <summary>One actual screen-edit path retains typed edits, differing visibility rules and exact selection.</summary>
+    private async Task VerifyHudScreenDraftNavigationAsync()
+    {
+        static T Find<T>(Control owner,string name) where T:Control=>
+            owner.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Until(Func<bool> done,string error)
+        {for(int i=0;i<180;i++){if(done())return;await Task.Delay(20);}throw new Exception(error);}
+        var a=new HudText{Id=Guid.NewGuid(),Text="First",Screen="Market",ShowKey="Market.Open",ShowValue=1,Anchor=HudAnchor.TopLeft,
+            Width=180,Height=45,FontSize=17,Color="#FFFFFF",OffsetX=10,OffsetY=10};
+        var b=a with{Id=Guid.NewGuid(),Text="Second",ShowKey="Market.Stock",ShowValue=2,OffsetY=80};
+        var other=a with{Id=Guid.NewGuid(),Text="Elsewhere",Screen="Inventory",ShowKey=null,ShowValue=0};
+        var original=HudDocument.Empty with{Texts=[a,b,other]};
+        var host=new HudEditorWindow(original,initialSessionValue:key=>key=="Market.Open"?1:0);
+        var task=host.ShowDialog<HudDocument?>(this);
+        Window? manager=null;HudEditorWindow? child=null;
+        try
+        {
+            await Until(()=>host.IsVisible&&Find<ListBox>(host,"HudElementList").ItemCount==3,"HUD screen navigation host unavailable.");
+            Click(Find<Button>(host,"HudScreensButton"));
+            await Until(()=>(manager=host.OwnedWindows.FirstOrDefault(x=>x.IsVisible&&x.Name=="HudScreenManager")) is not null,
+                "HUD screen list did not open.");
+            var managerWindow=manager!;
+            Find<ListBox>(managerWindow,"HudScreenList").SelectedItem="Market";
+            if(Find<TextBox>(managerWindow,"HudScreenKey").Text!=""||Find<TextBox>(managerWindow,"HudScreenValue").Text!="")
+                throw new Exception("Mixed screen conditions were replaced by the first member.");
+            Click(Find<Button>(managerWindow,"HudScreenEdit"));
+            await Until(()=>(child=managerWindow.OwnedWindows.OfType<HudEditorWindow>().FirstOrDefault(w=>w.IsVisible)) is not null,
+                "HUD isolated screen did not open.");
+            var editor=child!;var list=Find<ListBox>(editor,"HudElementList");
+            var layer=editor.GetVisualDescendants().OfType<HudManipulationLayer>().Single();
+            var preview=editor.GetVisualDescendants().OfType<HudPreviewCanvas>().Single();
+            await Until(()=>list.ItemCount==2&&preview.Children.Count==2,"HUD isolated screen included unrelated members.");
+            var text=Find<TextBox>(editor,"HudStudioText");
+            text.Text="First edited";list.SelectedIndex=1;
+            await Until(()=>layer.Selected?.Invoke()==b.Id&&text.Text=="Second","HUD selection and inspector disagree.");
+            if(layer.Document!().Texts.Single(x=>x.Id==a.Id).Text!="First edited"||
+               Find<TextBlock>(editor,"HudStudioVisibility").Text?.Contains("Market.Stock")!=true)
+                throw new Exception("HUD navigation lost draft text or actual condition.");
+            var width=Find<TextBox>(editor,"HudStudioWidth");
+            width.Text="bad";list.SelectedIndex=0;
+            if(list.SelectedIndex!=1||layer.Selected?.Invoke()!=b.Id||width.Text!="bad")
+                throw new Exception("Invalid HUD form was silently lost during selection.");
+            width.Text=b.Width.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            list.SelectedIndex=0;
+            var initial=Find<CheckBox>(editor,"HudInitialPreview");initial.IsChecked=true;
+            await Until(()=>preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,a.Id)&&x.IsVisible)&&
+                preview.Children.OfType<Control>().Any(x=>Equals(x.Tag,b.Id)&&!x.IsVisible),"HUD launch preview ignored actual condition defaults.");
+            initial.IsChecked=false;
+            CaptureTestWindow(editor,"hud-screen-conditions");
+            void Save(Window w)=>Click(w.GetVisualDescendants().OfType<Button>().Single(x=>Equals(x.Content,EditorLocalization.Get("SaveNow"))));
+            Save(editor);
+            await Until(()=>!managerWindow.IsVisible&&!editor.IsVisible,"HUD screen did not return to parent draft.");
+            Save(host);var result=await task;
+            if(result is null||result.Texts.Single(x=>x.Id==a.Id)!=a with{Text="First edited"}||
+               result.Texts.Single(x=>x.Id==b.Id)!=b||result.Texts.Single(x=>x.Id==other.Id)!=other)
+                throw new Exception("HUD screen edit changed another screen, condition or UUID.");
+        }
+        finally
+        {
+            if(child?.IsVisible==true)child.Close();
+            if(manager?.IsVisible==true)manager.Close();
+            if(host.IsVisible)host.Close();await task;
+        }
+    }
+
     /// <summary>Check the actual compact HUD workspace and exact anchor guides without repeating the full group-layout suite.</summary>
     private async Task VerifyHudStudioLayoutAsync(DirectoryInfo root)
     {
         await VerifyHudReadyLayoutShelfAsync(root);
+        await VerifyHudScreenDraftNavigationAsync();
         static T Find<T>(Control parent, string name) where T : Control =>
             parent.GetVisualDescendants().OfType<T>().Single(x => x.Name == name);
         async Task Until(Func<bool> done, string error)
@@ -885,6 +952,7 @@ public partial class MainWindow
                 new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
             await Task.Delay(100);
             editor.UpdateLayout();
+            var beforeDrag=layer.Document!();
             var iconStart = IconCenter(FindElement(image.Id));
             var iconEnd = iconStart + new Vector(-9, -6);
             layer.RaiseEvent(new PointerPressedEventArgs(layer, pointer, editor, At(iconStart), 6,
@@ -903,6 +971,14 @@ public partial class MainWindow
             if (!ReferenceEquals(actualIcon, icon) || !ReferenceEquals(actualIcon.Source, iconSource) ||
                 Math.Abs(actualCenter.X - iconEnd.X) > 1e-6 || Math.Abs(actualCenter.Y - iconEnd.Y) > 1e-6)
                 throw new Exception($"HUD real icon drag lost control/source/geometry: control={ReferenceEquals(actualIcon, icon)} source={ReferenceEquals(actualIcon.Source, iconSource)} position={actualCenter} expected={iconEnd}");
+            var afterDrag=layer.Document!();var redo=Find<Button>(editor,"HudGroupLayoutRedo");
+            if(!undo.IsEnabled)throw new Exception("HUD mouse drag did not create an exact undo.");
+            Click(undo);
+            await Until(()=>ReferenceEquals(layer.Document!(),beforeDrag)&&redo.IsEnabled&&layer.Selected?.Invoke()==image.Id,
+                "HUD mouse drag undo lost exact snapshot or selected element.");
+            Click(redo);
+            await Until(()=>ReferenceEquals(layer.Document!(),afterDrag)&&undo.IsEnabled&&layer.Selected?.Invoke()==image.Id,
+                "HUD mouse drag redo lost exact snapshot or selected element.");
             if (!ReferenceEquals(baseline, _currentScene) || UndoMenu.IsEnabled || HasChanges ||
                 !File.ReadAllBytes(baseline.SceneFilePath).SequenceEqual(source))
                 throw new Exception("HUD draft wrote or committed before Save");

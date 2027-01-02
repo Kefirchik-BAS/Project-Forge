@@ -9,7 +9,7 @@ internal sealed partial class HudEditorWindow
 {
     private readonly ComboBox _layoutMode = new() { Name = "HudGroupLayoutMode", Width = 180 };
     private readonly TextBlock _layoutSelection = new() { Name = "HudGroupLayoutSelection", VerticalAlignment = VerticalAlignment.Center };
-    private Button? _layoutApply, _layoutUndo, _layoutPresets;
+    private Button? _layoutApply, _layoutUndo, _layoutRedo, _layoutPresets;
     private WrapPanel? _layoutCommands;
     private HudDocument? _layoutBefore, _layoutAfter;
 
@@ -23,22 +23,25 @@ internal sealed partial class HudEditorWindow
         ToolTip.SetTip(_layoutMode, T("HudGroupLayoutHint"));
         _layoutApply = Button("HudGroupLayoutApply", ApplyGroupLayout); _layoutApply.Name = "HudGroupLayoutApply";
         _layoutUndo = Button("HudGroupLayoutUndo", UndoGroupLayout); _layoutUndo.Name = "HudGroupLayoutUndo";
+        _layoutUndo.Content=ProjectItems.L("Отменить правку","Undo edit");
+        _layoutRedo = Button("GraphRedo", RedoGroupLayout); _layoutRedo.Name = "HudGroupLayoutRedo";
         _layoutPresets=Button("HudArrangeShort",async()=>await ApplyGroupPresetAsync());_layoutPresets.Name="HudArrangeOpen";
         ToolTip.SetTip(_layoutPresets,T("HudArrangeHelp"));
         ToolTip.SetTip(_layoutApply, T("HudGroupLayoutHint"));
-        ToolTip.SetTip(_layoutUndo, T("HudGroupLayoutUndoHelp"));
+        ToolTip.SetTip(_layoutUndo, ProjectItems.L("Отменить последнюю точную правку HUD.", "Undo the last exact HUD edit."));
+        ToolTip.SetTip(_layoutRedo, ProjectItems.L("Повторить отменённую правку HUD.", "Redo the undone HUD edit."));
         _layoutMode.SelectionChanged += (_, _) => RefreshGroupLayoutTools();
         // Reserve the same real preview geometry with or without a group. Hiding only the ink
         // avoids shifting captured pointers, anchored elements or the exact layout-undo coordinates.
         _layoutCommands = new WrapPanel { Name="HudStudioGroupCommands", Opacity=0, IsHitTestVisible=false,
-            Children = { _layoutMode, _layoutApply, _layoutUndo, _layoutPresets } };
+            Children = { _layoutMode, _layoutApply, _layoutUndo, _layoutRedo, _layoutPresets } };
         return new StackPanel { Spacing=3, Children={_layoutSelection,_layoutCommands} };
     }
 
     /// <summary>Update controls only on actual group/preview/authoring state changes.</summary>
     private void RefreshGroupLayoutTools()
     {
-        if (_layoutApply is null || _layoutUndo is null) return;
+        if (_layoutApply is null || _layoutUndo is null || _layoutRedo is null) return;
         var selection=_manipulation.LayoutSelection();int count=selection.Count;
         _hudReanchor.IsEnabled=_list.SelectedIndex>=0&&count<=1&&!_manipulation.GestureActive;
         _layoutSelection.Text = count > 1 ? EditorLocalization.Format("HudGroupLayoutCount", count) : T("HudGroupLayoutSelect");
@@ -55,9 +58,10 @@ internal sealed partial class HudEditorWindow
         _layoutApply.IsEnabled = _layoutMode.IsEnabled && _layoutMode.SelectedIndex >= 0 &&
             (_layoutMode.SelectedIndex is not (6 or 7) || count >= 3)&&onlyButtons;
         _layoutUndo.IsEnabled = !_manipulation.GestureActive && _layoutBefore is not null && ReferenceEquals(_layoutAfter, _draft);
+        _layoutRedo.IsEnabled = !_manipulation.GestureActive && _layoutAfter is not null && ReferenceEquals(_layoutBefore, _draft);
         if(_layoutCommands is {} commands)
         {
-            bool show=count>1||_layoutUndo.IsEnabled;
+            bool show=count>1||_layoutUndo.IsEnabled||_layoutRedo.IsEnabled;
             commands.Opacity=show?1:0;
             commands.IsHitTestVisible=show;
         }
@@ -107,8 +111,25 @@ internal sealed partial class HudEditorWindow
         if (_layoutUndo?.IsEnabled != true || _manipulation.GestureActive || !Apply()) return;
         if (_layoutBefore is null || !ReferenceEquals(_layoutAfter, _draft))
         { _status.Text = T("HudGroupLayoutUndoUnavailable"); return; }
-        _draft = _layoutBefore; _layoutBefore = _layoutAfter = null;
-        Refresh(_list.SelectedIndex);
-        _status.Text = T("HudGroupLayoutUndone");
+        RestoreHudSnapshot(_layoutBefore);
+        _status.Text = T("Undone");
+    }
+
+    /// <summary>Redo the exact snapshot, never re-run a placement operation with a different viewport or selection.</summary>
+    private void RedoGroupLayout()
+    {
+        if (_layoutRedo?.IsEnabled != true || _manipulation.GestureActive || !Apply() ||
+            _layoutAfter is null || !ReferenceEquals(_layoutBefore, _draft)) return;
+        RestoreHudSnapshot(_layoutAfter);
+        _status.Text = T("Redone");
+    }
+
+    private void RestoreHudSnapshot(HudDocument snapshot)
+    {
+        int priorIndex=_list.SelectedIndex;
+        Guid? selected=priorIndex>=0&&priorIndex<Items.Length?Items[priorIndex].Id:null;
+        _draft=snapshot;
+        int index=selected is Guid id?Array.FindIndex(Items,x=>x.Id==id):-1;
+        Refresh(index<0?priorIndex:index);
     }
 }
