@@ -34,7 +34,7 @@ internal sealed partial class GraphEditorWindow
             var group = ports.Where(p => p[1] == side).ToArray();
             if (group.Length == 0) return 0;
             double cell = (width - 2 * pad - gap * (group.Length - 1)) / group.Length;
-            double height = group.Max(p => TextHeight(PortLabel(p[0]), cell - 8, 11) + 10);
+            double height = group.Max(p => TextHeight(CardPortLabel(node,p[0]), cell - 8, 11) + 10);
             for (int i = 0; i < group.Length; i++)
             {
                 double x = pad + i * (cell + gap);
@@ -45,7 +45,7 @@ internal sealed partial class GraphEditorWindow
         }
         y += Horizontal("top", y);
         // The title grid reserves a separate 20px glyph column and 4px margins.
-        double titleHeight = Math.Max(TextHeight(CardTitle(node), width - 2 * pad - 28 - (HasEditableNumber(node) ? 26 : 0), 14, true),
+        double titleHeight = Math.Max(TextHeight(CardTitle(node), width - 2 * pad - 28 - (HasInlineText(node) || HasEditableNumber(node) ? 26 : 0), 14, true),
             TextHeight("■", 20, 14, true)) + 8;
         var title = new Rect(pad, y, width - 2 * pad, titleHeight);
         y += titleHeight + gap;
@@ -58,8 +58,8 @@ internal sealed partial class GraphEditorWindow
         for (int i = 0; i < Math.Max(left.Length, right.Length); i++)
         {
             double height = 0;
-            if (i < left.Length) height = TextHeight(PortLabel(left[i][0]), column - 8, 11) + 10;
-            if (i < right.Length) height = Math.Max(height, TextHeight(PortLabel(right[i][0]), column - 8, 11) + 10);
+            if (i < left.Length) height = TextHeight(CardPortLabel(node,left[i][0]), column - 8, 11) + 10;
+            if (i < right.Length) height = Math.Max(height, TextHeight(CardPortLabel(node,right[i][0]), column - 8, 11) + 10);
             void Place(string id, double x, bool isLeft)
             {
                 boxes[id] = new Rect(x, y, column, height);

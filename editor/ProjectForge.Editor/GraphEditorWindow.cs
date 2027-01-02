@@ -1347,7 +1347,7 @@ internal sealed partial class GraphEditorWindow : Window
         _status.Text = EditorLocalization.Format("GraphGroupSelected", _groupNodes.Count);
     }
 
-    /// <summary>Renders each node as a card with fixed-position ports and a draggable header.</summary>
+    /// <summary>Only expose the number editor for a genuine editable literal.</summary>
     private static bool HasEditableNumber(GraphNode node) =>
         !node.Properties.ContainsKey("change_direction") && SceneGraphDraft.TryReadInlineLiteral(node, out _);
 
@@ -1422,7 +1422,7 @@ internal sealed partial class GraphEditorWindow : Window
             var button = new Button
             {
                 Tag = new GraphPortButton(node.Id, port.Id, outgoing),
-                Content = new TextBlock { Text = PortLabel(port.Id), FontSize = 11, TextWrapping = TextWrapping.Wrap,
+                Content = new TextBlock { Text = CardPortLabel(node,port.Id), FontSize = 11, TextWrapping = TextWrapping.Wrap,
                     TextAlignment = TextAlignment.Center },
                 Padding = new Thickness(3), MinWidth = 0, MinHeight = 0,
                 HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -1431,7 +1431,7 @@ internal sealed partial class GraphEditorWindow : Window
                     _=>outgoing?Brushes.LightSteelBlue:Brushes.SlateGray }
             };
             PlaceControl(button, layout.Ports[port.Id]);
-            ToolTip.SetTip(button, PortLabel(port.Id) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
+            ToolTip.SetTip(button, CardPortLabel(node,port.Id,true) + " · " + T(outgoing ? "GraphPortDragHelp" : "GraphPortReverseDragHelp"));
             if(outgoing&&port.DataType=="Flow")InstallOutputMenu(button,node,port.Id,width);
             button.Click += (_, _) =>
             {
@@ -1468,7 +1468,29 @@ internal sealed partial class GraphEditorWindow : Window
             Item("ForgeInitial", () => Avalonia.Threading.Dispatcher.UIThread.Post(EditDefault));
         }
         // Prefer the visible node operand over a shared variable default on double-click.
-        if (nodeLiteral)
+        // Keep one entry point for editable fields without changing the draggable header.
+        void AddPencil(string name,string label,Action edit)
+        {
+            var pencil = new Button { Name=name, Content="✎", FontSize=14,
+                MinWidth=0, MinHeight=0, Width=24, Height=20, Padding=new Thickness(0),
+                HorizontalContentAlignment=HorizontalAlignment.Center, VerticalContentAlignment=VerticalAlignment.Center,
+                Margin=new Thickness(2,0,0,0) };
+            ToolTip.SetTip(pencil,T(label));
+            Avalonia.Automation.AutomationProperties.SetName(pencil,T(label)+" · "+CardTitle(node));
+            pencil.Click+=(_,e)=>{
+                _groupNodes.Clear(); _selected=node.Id; RefreshSelection(); RefreshInspector();
+                edit(); e.Handled=true;
+            };
+            Grid.SetColumn(pencil,2);titleGrid.Children.Add(pencil);
+            ApplyOverviewTitle(content,layout);
+        }
+        if (HasInlineText(node))
+        {
+            bool message=node.NodeTypeId==GraphNodeTypes.Message;
+            AddPencil(message?"GraphEditMessage":"GraphEditKey",message?"GraphEditMessageHint":"GraphKeyPhysical",
+                ()=>EditCardText(content,node));
+        }
+        else if (nodeLiteral)
         {
             void EditLiteral()
             {
@@ -1479,19 +1501,7 @@ internal sealed partial class GraphEditorWindow : Window
                 EditCardInteger(content,content.Width+4,content.Height+4,name,currentLiteral.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     T("GraphSessionLiteralEdit"),value=>_draft.SetInlineLiteral(current,value));
             }
-            // Share the staged editor, validation, undo and keyboard handling with double-click.
-            var pencil = new Button { Name="GraphEditNumber", Content="✎", FontSize=14,
-                MinWidth=0, MinHeight=0, Width=24, Height=20, Padding=new Thickness(0),
-                HorizontalContentAlignment=HorizontalAlignment.Center, VerticalContentAlignment=VerticalAlignment.Center,
-                Margin=new Thickness(2,0,0,0) };
-            ToolTip.SetTip(pencil,T("GraphSessionLiteralEdit"));
-            Avalonia.Automation.AutomationProperties.SetName(pencil,T("GraphSessionLiteralEdit")+" · "+CardTitle(node));
-            pencil.Click+=(_,e)=>{
-                _groupNodes.Clear(); _selected=node.Id; RefreshSelection(); RefreshInspector();
-                EditLiteral(); e.Handled=true;
-            };
-            Grid.SetColumn(pencil,2);titleGrid.Children.Add(pencil);
-            ApplyOverviewTitle(content,layout);
+            AddPencil("GraphEditNumber","GraphSessionLiteralEdit",EditLiteral);
             ToolTip.SetTip(summary,T("GraphSessionLiteralEdit"));
             summary.DoubleTapped+=(_,e)=>{_selected=node.Id;EditLiteral();e.Handled=true;};
             Item("GraphSessionLiteralEdit",()=>Avalonia.Threading.Dispatcher.UIThread.Post(EditLiteral));
