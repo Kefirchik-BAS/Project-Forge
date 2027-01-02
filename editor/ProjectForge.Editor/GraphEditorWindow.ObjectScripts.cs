@@ -214,6 +214,7 @@ internal sealed partial class GraphEditorWindow
         Guid? shownOwner=null;
         GraphDocument? shownDocument=null;
         bool updatingRefFilter=false;
+        bool openExistingRule=false;
 
         // Explicit ownership is separate from events merely reaching a node that references this object.
         void ShowReferencePreview()
@@ -245,7 +246,12 @@ internal sealed partial class GraphEditorWindow
                 string line=prefix+label;
                 return line.Length>140?line[..139]+"…":line;
             }
-            refPreview.Text=string.Join("\n",steps.Take(5).Select(Caption))+
+            var animationReads = new Dictionary<ForgeSceneEntity, SceneAnimationLibrary?>();
+            refPreview.Text=string.Join("\n",steps.Take(5).SelectMany(step =>
+                step.Kind == GraphRuleProjection.StepKind.Condition && nodes.TryGetValue(step.Node, out var condition)
+                    ? new[] { Caption(step) }.Concat(RuleOutcomes(shownDocument!, condition, animationReads)
+                        .Select(outcome => "    " + GraphNodeNotes.Preview(outcome.Caption, 140)))
+                    : new[] { Caption(step) })) +
                 (steps.Length>5?"\n"+EditorLocalization.Format("ObjectScriptsMoreSteps",steps.Length-5):"");
         }
 
@@ -276,9 +282,11 @@ internal sealed partial class GraphEditorWindow
             RefreshReferenceRows();
         }
         refFilter.SelectionChanged+=(_,_)=>{if(!updatingRefFilter)RefreshReferenceRows();};
-        var jump = MakeButton("GraphFindGo", () =>
+        var jump = MakeButton("RuleOpenGraph", () =>
         {
-            if (refs.SelectedItem is Choice choice) dialog.Close(choice.Id);
+            if (refs.SelectedItem is not Choice choice || !ReferenceEquals(shownDocument, _draft.Document)) return;
+            openExistingRule = eventEntries.Contains(choice.Id);
+            dialog.Close(choice.Id);
         });
         jump.Name="ObjectScriptsOpenGraph";
         var copy = MakeButton("ObjCopy", async () =>
@@ -296,6 +304,8 @@ internal sealed partial class GraphEditorWindow
         {
             ShowReferencePreview();
             jump.IsEnabled = refs.SelectedItem is Choice;
+            jump.Content = T(refs.SelectedItem is Choice rowChoice && eventEntries.Contains(rowChoice.Id)
+                ? "RuleLookupOpen" : "RuleOpenGraph");
             copy.IsEnabled = refs.SelectedItem is Choice row && nodes.TryGetValue(row.Id, out var selectedNode) &&
                 GraphObjectScriptPackageFile.PortableEvent(selectedNode)&&
                 (!SceneGraphDraft.IsContactEvent(selectedNode.NodeTypeId)||objects.SelectedItem is Choice selectedOwner&&
@@ -801,7 +811,7 @@ internal sealed partial class GraphEditorWindow
                 return;
             }
             var entity = _scene.Entities.First(e => e.Id == owner.Id);
-            selectedTitle.Text = entity.Name;
+            selectedTitle.Text = StudioRuleOwnerCaption(entity.Id, entity, duplicateNames);
             ToolTip.SetTip(selectedTitle, entity.Name + "\n" + entity.Id.ToString("D"));
             newRule.IsEnabled = true;
             var card=ObjectCard(entity,compact:true);card.Name="StudioObjectNavigatorOwner";
@@ -1014,6 +1024,7 @@ internal sealed partial class GraphEditorWindow
         {
             _armed = null;
             if (!nodes.ContainsKey(selected)) Refresh();
+            if (openExistingRule) RevealRuleRoot(selected, scopeToOwner: true);
             FocusNode(selected);
             if (!nodes.ContainsKey(selected)) SelectConnectedGroup(selected, true);
             else ShowGraphSidebar(GraphSidebarSection.Properties);

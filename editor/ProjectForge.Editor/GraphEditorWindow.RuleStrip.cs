@@ -281,7 +281,10 @@ internal sealed partial class GraphEditorWindow
                     BorderBrush = StudioRuleStepBrush(step.Kind), BorderThickness = new Thickness(1) };
                 // Store the role independently of the visible selection; repeated branch references retain exact IDs.
                 _studioRuleStepBrushes[button] = button.BorderBrush!;
-                ToolTip.SetTip(button, caption+"\n"+step.Node.ToString("D"));
+                string outcomes = step.Kind == GraphRuleProjection.StepKind.Condition && node is not null
+                    ? "\n" + string.Join("\n", RuleOutcomes(document, node, animationReads).Select(outcome => outcome.Caption)) : "";
+                ToolTip.SetTip(button, caption+outcomes+"\n"+step.Node.ToString("D"));
+                Avalonia.Automation.AutomationProperties.SetName(button, caption+outcomes);
                 button.Click += (_, _) => { if (_draft.Find(step.Node) is not null) FocusNode(step.Node); };
                 _studioRulePhrase.Children.Add(button);
             }

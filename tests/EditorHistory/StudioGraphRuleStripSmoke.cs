@@ -52,6 +52,15 @@ public partial class MainWindow
             CaptureTestWindow(board,"studio-graph-dialogue-board");
             static T PreviewControl<T>(Window w,string name) where T:Control=>w.GetVisualDescendants().OfType<T>().Single(x=>x.Name==name);
             static void PreviewClick(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var destination=PreviewControl<ComboBox>(board,"DialogueReplyDestination0_0");
+            var destinationLine=PreviewControl<TextBox>(board,"DialogueLine1");
+            if(destination.SelectedIndex!=2||destination.SelectedItem?.ToString()?.Contains("Спасибо")!=true)
+                throw new Exception("Dialogue destination lacks actual authored text.");
+            destinationLine.Text="Новая реплика";
+            if(destination.SelectedIndex!=2||destination.SelectedItem?.ToString()?.Contains("Новая реплика")!=true||
+                !ReferenceEquals(destination,PreviewControl<ComboBox>(board,"DialogueReplyDestination0_0")))
+                throw new Exception("Editing the destination text lost selection or rebuilt the board.");
+            destinationLine.Text="Спасибо";
             PreviewClick(PreviewControl<Button>(board,"DialogueBoardPreviewOpen"));await Task.Delay(130);
             var preview=board.OwnedWindows.Single(w=>w.Name=="DialogueBoardPreview");
             try
@@ -61,6 +70,9 @@ public partial class MainWindow
                 PreviewControl<NumericUpDown>(preview,"DialoguePreviewValue").Value=2;
                 PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewSetValue"));await Task.Delay(50);
                 PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewStart"));await Task.Delay(50);
+                string outcome=PreviewControl<TextBlock>(preview,"DialoguePreviewOutcome0").Text??"";
+                if(!outcome.Contains("Спасибо")||!outcome.Contains("Coins")||!outcome.Contains("3"))
+                    throw new Exception("Dialogue rehearsal conceals real destination or prescribed effect.");
                 PreviewClick(PreviewControl<Button>(preview,"DialoguePreviewReply0"));await Task.Delay(50);
                 if(PreviewControl<TextBlock>(preview,"DialoguePreviewStatus").Text?.Contains("Trust > 0")!=true)throw new Exception("Dry run failed to report denied reply.");
                 CaptureTestWindow(preview,"studio-dialogue-gate-preview");
@@ -604,6 +616,40 @@ public partial class MainWindow
             if (canvas.IsEffectivelyVisible || phrase.IsEffectivelyVisible || zoomBar.IsEffectivelyVisible ||
                 !Find<ComboBox>(window, "GraphRuleRoot").SelectedItem!.ToString()!.Contains(Short(timer)))
                 throw new Exception("Rule edit did not open the same authored event.");
+            // The two visible outcomes navigate exact branch occurrences, even when both paths
+            // meet the same End node. Following the false path must not select the earlier true-path End.
+            var outcomeRows=Find<ListBox>(window,"GraphRuleRows");
+            var branchRow=outcomeRows.Items.OfType<ListBoxItem>().Single(row=>
+                row.Tag is GraphRuleProjection.Step step&&step.Node==branch);
+            outcomeRows.SelectedItem=branchRow;
+            outcomeRows.ScrollIntoView(outcomeRows.SelectedIndex);
+            await Task.Delay(80);
+            window.UpdateLayout();
+            Button Outcome(Guid id)=>branchRow.GetVisualDescendants().OfType<Button>().Single(button=>
+                button.Name=="RuleOutcomeLink"&&Equals(button.Tag,id));
+            var yesOutcome=Outcome(yes);
+            var noOutcome=Outcome(end);
+            if(yesOutcome.Content is not TextBlock yesCaption||!yesCaption.Text!.Contains("Открыть дверь")||
+                noOutcome.Content is not TextBlock noCaption||!noCaption.Text!.StartsWith(ProjectItems.L("Нет","No"))||
+                !yesCaption.Text!.StartsWith(ProjectItems.L("Да","Yes")))
+                throw new Exception("Condition outcomes lost the actual action or branch labels.");
+            CaptureTestWindow(window,"studio-graph-rule-outcomes");
+            Click(yesOutcome);
+            if(outcomeRows.SelectedItem is not ListBoxItem { Tag:GraphRuleProjection.Step truePath }||
+                truePath.Node!=yes||truePath.Parent!=branch||truePath.Port!="true")
+                throw new Exception("True outcome did not navigate to the exact authored branch.");
+            // Select the condition again so its links are visible before following the other output.
+            outcomeRows.SelectedItem=branchRow;
+            outcomeRows.ScrollIntoView(outcomeRows.SelectedIndex);
+            await Task.Delay(80);
+            Click(Outcome(end));
+            if(outcomeRows.SelectedItem is not ListBoxItem { Tag:GraphRuleProjection.Step falsePath }||
+                falsePath.Node!=end||falsePath.Parent!=branch||falsePath.Port!="false"||
+                falsePath.Kind!=GraphRuleProjection.StepKind.Reference||
+                !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                throw new Exception("False outcome switched to a different occurrence or modified the authored graph.");
+            outcomeRows.SelectedItem=outcomeRows.Items.OfType<ListBoxItem>().Single(row=>
+                row.Tag is GraphRuleProjection.Step step&&step.Node==timer);
             Find<ToggleButton>(window, "GraphStudioGraphToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Task.Delay(50);
             if (!canvas.IsEffectivelyVisible || !phrase.IsEffectivelyVisible || !zoomBar.IsEffectivelyVisible || !Equals(Steps()[0].Tag, timer))
@@ -771,7 +817,10 @@ public partial class MainWindow
                 referenceKind.SelectedIndex=1;
                 await Task.Delay(50);
                 if(!References(timer)||previewTitle.Text!=EditorLocalization.Get("ObjectScriptsAttachedReference")||
-                    !rulePreview.Text!.Contains(EditorLocalization.Get("RuleElse")))
+                    !rulePreview.Text!.Contains(EditorLocalization.Get("RuleElse"))||
+                    !rulePreview.Text.Contains(ProjectItems.L("Да","Yes")+" →")||
+                    !rulePreview.Text.Contains(ProjectItems.L("Нет","No")+" →")||
+                    !Equals(Find<Button>(objects,"ObjectScriptsOpenGraph").Content,EditorLocalization.Get("RuleLookupOpen")))
                     throw new Exception("Attached rule group did not show the actual authored owner and both branches.");
                 CaptureTestWindow(objects,"studio-object-attached");
                 referenceKind.SelectedIndex=2;
@@ -803,6 +852,58 @@ public partial class MainWindow
             finally { objects.Close(); }
             if(!original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
                 throw new Exception("Object workspace navigation changed the authored graph.");
+
+            // Open the existing event from its selected object without guessing a node in the raw graph.
+            Click(ownerButton);
+            Window? ruleObjects=null;
+            for(int i=0;i<100&&ruleObjects is null;i++)
+            {
+                ruleObjects=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="ObjectScriptsWindow");
+                if(ruleObjects is null)await Task.Delay(20);
+            }
+            if(ruleObjects is null)throw new Exception("Object rule workspace did not reopen.");
+            try
+            {
+                var references=Find<ListBox>(ruleObjects,"ObjectScriptsReferences");
+                references.SelectedItem=references.Items.Cast<object>().Single(row=>row.ToString()!.Contains(Short(timer)));
+                Click(Find<Button>(ruleObjects,"ObjectScriptsOpenGraph"));
+                for(int i=0;i<100&&ruleObjects.IsVisible;i++)await Task.Delay(20);
+                await Task.Delay(80);
+                if(!Find<ListBox>(window,"GraphRuleRows").IsEffectivelyVisible||
+                    Find<ComboBox>(window,"GraphRuleOwnerFilter").SelectedItem?.ToString()?.Contains(door.Id.ToString("D"))!=true||
+                    Find<ComboBox>(window,"GraphRuleRoot").SelectedItem?.ToString()?.Contains(Short(timer))!=true||
+                    !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                    throw new Exception("Object choice did not reveal the exact owner and existing event in Rules.");
+                // Global lookup must cross the selected object's filter instead of silently ignoring another rule.
+                Click(Find<Button>(window,"OpenRuleLookup"));
+                Window? crossRule=null;
+                for(int i=0;i<100&&crossRule is null;i++)
+                {
+                    crossRule=window.OwnedWindows.FirstOrDefault(w=>w.IsVisible&&w.Name=="RuleLookup");
+                    if(crossRule is null)await Task.Delay(20);
+                }
+                if(crossRule is null)throw new Exception("Global lookup did not open.");
+                try
+                {
+                    Find<TextBox>(crossRule,"RuleLookupText").Text=start.ToString("D");
+                    var hits=Find<ListBox>(crossRule,"RuleLookupResults");
+                    // Avalonia dispatches TextChanged after the current event; wait for the real filtered results.
+                    for(int i=0;i<100&&(hits.ItemCount!=1||hits.SelectedIndex!=0);i++)await Task.Delay(20);
+                    if(hits.ItemCount!=1||hits.SelectedIndex!=0)
+                        throw new Exception("Exact global event was hidden by the current object's scope.");
+                    Click(Find<Button>(crossRule,"OpenFoundRule"));
+                    await Task.Delay(80);
+                    if(Find<ComboBox>(window,"GraphRuleRoot").SelectedItem?.ToString()?.Contains(Short(start))!=true||
+                        !original.SequenceEqual(GraphJson.Serialize(window.ObjectScriptDocumentForSmoke)))
+                        throw new Exception("Global lookup failed to reveal the exact event outside the current owner filter.");
+                }
+                finally{if(crossRule.IsVisible)crossRule.Close();}
+                Click(Find<ToggleButton>(window,"GraphStudioGraphToggle"));
+                await Task.Delay(50);
+                rootPicker.SelectedItem=rootPicker.Items.Cast<object>().Single(item=>item.ToString()!.Contains(door.Name,StringComparison.Ordinal));
+                await Task.Delay(50);
+            }
+            finally{if(ruleObjects.IsVisible)ruleObjects.Close();}
 
             // The common function catalog preserves the exact package identity while browsing and cancelling.
             bool functionWasFavorite=false;
