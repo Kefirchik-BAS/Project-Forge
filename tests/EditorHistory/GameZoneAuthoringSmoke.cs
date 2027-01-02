@@ -75,6 +75,24 @@ public partial class MainWindow
         Find<TextBox>(playerWizard,"GameObjectY").Text="0";
         Find<TextBox>(playerWizard,"GameObjectWidth").Text="32";Find<TextBox>(playerWizard,"GameObjectHeight").Text="32";
         var player=await Create(playerWizard,"Runner");
+        // Existing systems must navigate to the authored component, not spawn another object.
+        async Task LocateExisting(GameSystemsWindow.SystemKind kind,ForgeSceneEntity entity)
+        {
+            var before=_currentScene!;RefreshHierarchy(player.Id);
+            OnGameSystemsClick(this,new RoutedEventArgs());
+            await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Existing object dashboard missing.");
+            var dialog=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+            var row=Find<ListBox>(dialog,"GameSystemsRows");
+            row.SelectedItem=row.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow r&&r.Kind==kind);
+            var picker=Find<ComboBox>(dialog,"GameSystemsTarget");
+            var matched=picker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.Entity==entity.Id);
+            if(!matched.LocateOnly||!matched.Available||!picker.Items.OfType<GameSystemsWindow.Target>().Any(t=>t.Entity is null&&!t.LocateOnly))
+                throw new Exception("Existing object and new creation were not separated.");
+            picker.SelectedItem=matched;Click(Find<Button>(dialog,"GameSystemsOpen"));
+            await Until(()=>!dialog.IsVisible&&_selectedEntityId==entity.Id,"Existing object did not navigate to its exact identity.");
+            if(!ReferenceEquals(before,_currentScene)||OwnedWindows.Any(w=>w.IsVisible&&w.Name=="GameObjectWizardWindow"))
+                throw new Exception("Locating an authored object changed the scene or opened a generator.");
+        }
         // New trigger zone route must open the correct role, and cancelling cannot publish a draft.
         var createdBefore=_currentScene!;
         OnGameSystemsClick(this,new RoutedEventArgs());
@@ -140,6 +158,7 @@ public partial class MainWindow
         if(SceneDecorBehaviour.Read(npc) is not {Mode:"encounter",Rate:75,StopDistance:20,NavigateTiles:true}||
             SceneBox2D.Read(npc).HasValue||!npc.Components.Any(c=>c.TypeId=="forge.sprite2d")||_selectedEntityId!=npc.Id)
             throw new Exception("NPC wizard did not create its real movement component and sprite.");
+        await LocateExisting(GameSystemsWindow.SystemKind.Npc,npc);
         MoveHistory(false);if(!ReferenceEquals(beforeNpc,_currentScene))throw new Exception("NPC creation not one Undo.");
         MoveHistory(true);if(!ReferenceEquals(afterNpc,_currentScene))throw new Exception("NPC redo changed the authored scene.");
         MoveHistory(false);
@@ -173,6 +192,7 @@ public partial class MainWindow
             !originalImages.SequenceEqual(Images())||
             ForgeSceneTransform2D.Read(independent)!=new ForgeTransform2D(850,880,0,1,1))
             throw new Exception("Invisible trigger zone created a collider, sprite or wrong geometry.");
+        await LocateExisting(GameSystemsWindow.SystemKind.TriggerZone,independent);
         // Open a selected zone's exact exit event and retain it while adding other sources.
         var zoneSignalBefore=_currentScene!;RefreshHierarchy(independent.Id);_ = OpenGameSystemsAsync(independent.Id);
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Scoped zone signal dashboard missing.");
@@ -239,6 +259,7 @@ public partial class MainWindow
         await Task.Delay(150);
         CaptureTestWindow(checkpointDialog,"prototype-game-checkpoint-health");
         var checkpoint=await Create(checkpointDialog,"Checkpoint");
+        await LocateExisting(GameSystemsWindow.SystemKind.Checkpoint,checkpoint);
         var danger=await Create(await Open(GameObjectRole.Defeat,"Defeat",430,200),"Defeat");
         var beforePortal=_currentScene!;
         var beforeImages=Images();

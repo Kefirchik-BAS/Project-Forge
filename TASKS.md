@@ -23,7 +23,9 @@
 
 | EXISTING-SYSTEMS-UX-02 | Готово · [#870](https://github.com/Kefirchik-BAS/Project-Forge/pull/870) | EXISTING-SYSTEMS-UX-01 | Повторная настройка порога отношений NPC в том же окне и сохранение карточки предмета без лишнего применения и потери незавершённых данных. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-02.md) |
 
-| EXISTING-SYSTEMS-UX-03 | На проверке · dot/EXISTING-SYSTEMS-UX-03 | EXISTING-SYSTEMS-UX-02, QUEST-JOURNAL-01 | Найти и выбрать настоящие задания без потери предпросмотра; мастер ясно объясняет, почему черновик не готов, не выбирает произвольную награду. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-03.md) |
+| EXISTING-SYSTEMS-UX-03 | Готово · [#871](https://github.com/Kefirchik-BAS/Project-Forge/pull/871) | EXISTING-SYSTEMS-UX-02, QUEST-JOURNAL-01 | Найти и выбрать настоящие задания без потери предпросмотра; мастер ясно объясняет, почему черновик не готов, не выбирает произвольную награду. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-03.md) |
+
+| EXISTING-SYSTEMS-UX-04 | На проверке · dot/EXISTING-SYSTEMS-UX-04 | EXISTING-SYSTEMS-UX-03 | Игровые системы выбирают реальный существующий NPC, независимую зону и контрольную точку вместо повторного создания. [Передача](docs/handoffs/EXISTING-SYSTEMS-UX-04.md) |
 
 ## Реестр выполненных и ранее начатых задач
 
