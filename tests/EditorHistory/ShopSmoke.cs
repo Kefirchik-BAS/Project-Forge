@@ -7,6 +7,53 @@ namespace ProjectForge.Editor;
 
 public partial class MainWindow
 {
+    /// <summary>Eight actual offers with finite stock and gates, no changes to project files.</summary>
+    private static void VerifyExpandedShop(ForgeSceneManifest zone,Guid merchant,SceneGraphSource source)
+    {
+        const string cash="Test.Wallet",level="Test.Level";
+        var offers=Enumerable.Range(0,ShopSettings.MaximumOffers).Select(i=>new ShopOffer(
+            new ForgeItemDefinition(Guid.NewGuid(),"Item "+i,"Test.Item"+i,InventoryTestAsset,1,6,"none",0,0),
+            i+1,2,"Test.Stock"+i,new SharedValueRequirement(level,2))).ToArray();
+        foreach(int count in Enumerable.Range(4,ShopSettings.MaximumOffers-3))
+        {
+            var settings=new ShopSettings(cash,"Wallet",offers.Take(count).ToArray());
+            var plan=ShopAuthoring.Create(zone,merchant,settings);
+            var hud=SceneHud.Read(plan.Scene);
+            var memberIds=plan.PanelElements.ToHashSet();
+            foreach(var (w,h) in new[]{(1920d,1080d),(1024d,768d),(768d,1024d)})
+            {
+                var layout=ProjectForge.GameUI.HudLayout.Arrange(hud,w,h).Where(p=>memberIds.Contains(p.Element.Id)).ToArray();
+                if(layout.Length!=4*count+3||layout.Any(p=>p.X<0||p.Y<0||p.X+p.Width>w+.001||p.Y+p.Height>h+.001))
+                    throw new Exception("Expanded shop clipping.");
+                for(int i=0;i<layout.Length;i++)for(int j=i+1;j<layout.Length;j++)
+                    if(Math.Min(layout[i].X+layout[i].Width,layout[j].X+layout[j].Width)-Math.Max(layout[i].X,layout[j].X)>.001&&
+                       Math.Min(layout[i].Y+layout[i].Height,layout[j].Y+layout[j].Height)-Math.Max(layout[i].Y,layout[j].Y)>.001)
+                        throw new Exception("Expanded shop overlap.");
+            }
+            var prepared=ShopAuthoring.Prepare(plan,[plan.Scene],source);
+            var authored=prepared.Draft.Document;
+            if(authored.Nodes.Length>GraphCompiler.MaxGraphNodes||!source.Document.Events.All(e=>authored.Events.Contains(e)))
+                throw new Exception("Expanded shop graph capacity.");
+            ShopAuthoring.RequireActions(authored,plan);
+            var state=new GraphSessionState();
+            state.TryWrite(cash,100);state.TryWrite(level,1);
+            foreach(var offer in settings.Offers)state.TryWrite(offer.StockKey!,4);
+            var runtime=prepared.Draft.Compile().Instantiate(session:state);_=runtime.Start();_=runtime.Enter(merchant);
+            GraphDispatchResult Click(Guid id)=>runtime.ClickUi(id,GraphCompiler.MaxExecutionSteps);
+            if(Click(plan.Prompt).Commands.Count(c=>c.Kind==GraphGameCommandKind.SetHudVisible&&c.Visible==true&&c.HudElementId is Guid id&&memberIds.Contains(id))!=memberIds.Count)
+                throw new Exception("Expanded shop didn't reveal all offers.");
+            var last=plan.Offers[^1];_=Click(last.Buy);
+            if(state.Read(cash)!=100||state.Read(last.Offer.Item.QuantityKey)!=0)throw new Exception("Expanded shop ignored level gate.");
+            state.TryWrite(level,2);_=Click(last.Buy);
+            if(state.Read(cash)!=100-last.Offer.Price||state.Read(last.Offer.Item.QuantityKey)!=2||
+                state.Read(last.Offer.StockKey!)!=2||state.Read(plan.Offers[0].Offer.Item.QuantityKey)!=0)
+                throw new Exception("Expanded shop wrong resource transaction.");
+            _=Click(plan.Close);_=Click(last.Buy);
+            if(state.Read(last.Offer.Item.QuantityKey)!=2)throw new Exception("Expanded shop accepted a closed purchase.");
+            prepared.Draft.Undo(false);if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Expanded shop Undo.");
+        }
+    }
+
     /// <summary>One actual merchant path from the selected object to a saved graph and exact persistent item keys.</summary>
     private async Task VerifyShopAsync(DirectoryInfo root)
     {
@@ -18,7 +65,8 @@ public partial class MainWindow
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,InventoryTestAsset));
         var medkit=new ForgeItemDefinition(Guid.NewGuid(),"Medkit",first,InventoryTestAsset,1,6,"heal",1,25);
         var gem=new ForgeItemDefinition(Guid.NewGuid(),"Gem",second,InventoryTestAsset,1,6,"none",0,0);
-        project=await ProjectService.UpdateItemsAsync(project,[medkit,gem]);
+        var extras=Enumerable.Range(0,6).Select(i=>new ForgeItemDefinition(Guid.NewGuid(),"Offer "+(i+3),"Shop.Extra"+i,InventoryTestAsset,1,6,"none",0,0)).ToArray();
+        project=await ProjectService.UpdateItemsAsync(project,[medkit,gem,..extras]);
         var scene=await _projectService.LoadMainSceneAsync(project);
         ForgeSceneEntity Entity(string name,double x)=>SceneBox2D.Write(ForgeSceneTransform2D.Write(new ForgeSceneEntity{Id=Guid.NewGuid(),Name=name},new ForgeTransform2D(x,0,0,1,1)),new SceneBox2D(20,20));
         var player=Entity("Player",0);var merchant=Entity("Merchant",150);
@@ -35,6 +83,7 @@ public partial class MainWindow
             throw new Exception("Shop accepted aliased wallet/item/stock keys.");
         var zone=ObjectDialogueAuthoring.ZoneScene(scene,merchant.Id,prior,32,32);
         var plan=ShopAuthoring.Create(zone,merchant.Id,settings);
+        VerifyExpandedShop(zone,merchant.Id,source);
         var prepared=ShopAuthoring.Prepare(plan,[scene],source);
         var authored=prepared.Draft.Document;prepared.Draft.Undo(false);
         if(!ReferenceEquals(prepared.Draft.Document,prepared.Baseline))throw new Exception("Shop draft was not one Undo.");
@@ -75,11 +124,16 @@ public partial class MainWindow
         {
             var box=Pick<ComboBox>(window,name);box.SelectedItem=box.Items.Cast<object>().Single(o=>o.ToString()!.Contains(match,StringComparison.Ordinal));
         }
-        Select("ShopCurrency",cash);Pick<ComboBox>(window,"ShopOfferCount").SelectedItem=2;
+        Select("ShopCurrency",cash);Pick<ComboBox>(window,"ShopOfferCount").SelectedItem=8;
         Select("ShopItem0","Medkit");Select("ShopItem1","Gem");Select("ShopStock0",stock);
+        for(int i=2;i<8;i++){Select("ShopItem"+i,extras[i-2].Name);Pick<TextBox>(window,"ShopPrice"+i).Text=(i+5).ToString(System.Globalization.CultureInfo.InvariantCulture);}
         Pick<TextBox>(window,"ShopPrice0").Text="5";Pick<TextBox>(window,"ShopPrice1").Text="4";Pick<TextBox>(window,"ShopAmount1").Text="2";
         var apply=Pick<Button>(window,"ShopCreate");await Until(()=>apply.IsEnabled,"Reviewed shop preview unavailable.");
-        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();CaptureTestWindow(window,"merchant-authoring");
+        window.UpdateLayout();await Task.Delay(130);window.UpdateLayout();
+        var actualPreview=Pick<HudPreviewCanvas>(window,"ShopHudPreview");
+        if(actualPreview.Children.OfType<Button>().Count(b=>b.IsVisible)!=9||actualPreview.IsHitTestVisible)
+            throw new Exception("Eight-offer preview did not display the real passive HUD.");
+        CaptureTestWindow(window,"merchant-authoring");
         Press(apply);await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Shop draft missing.");
         var graph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
         if(!sceneBytes.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||(await ProjectService.ReadSceneGraphSourceAsync(project,scene))?.Digest!=digest)
@@ -87,7 +141,7 @@ public partial class MainWindow
         Press(Pick<Button>(graph,"GraphSaveButton"));await Until(()=>!graph.IsVisible&&!_confirming,"Shop Save Together failed.");
         var reopened=await _projectService.LoadMainSceneAsync(project);var published=await ProjectService.LoadSceneGraphAsync(project,reopened);
         if(published is null||SceneTriggerZone2D.Read(reopened.Entities.Single(e=>e.Id==merchant.Id)) is null||
-            SceneHud.Read(reopened).Buttons.Length!=4||!_history.CanUndo)
+            SceneHud.Read(reopened).Buttons.Length!=10||!_history.CanUndo)
             throw new Exception("Merchant HUD, zone or graph not saved.");
         // Actual native HUD, transaction, exit and checkpoint reload use the authored graph, not the wizard model.
         var hud=SceneHud.Read(reopened);
@@ -103,6 +157,7 @@ public partial class MainWindow
             world.SetMovementKey(3,true);for(int i=0;i<180&&!world.IsHudVisible(prompt);i++)world.Step();world.SetMovementKey(3,false);
             if(!world.QueueHudClick(prompt))throw new Exception("Native merchant prompt inaccessible.");
             world.Step();
+            if(hud.Buttons.Count(b=>world.IsHudVisible(b.Id))!=9)throw new Exception("Native eight-offer shop did not reveal every offer.");
             if(!world.IsHudVisible(purchase)||!world.QueueHudClick(purchase))throw new Exception("Native buy button inaccessible.");
             world.Step();
             if(world.SessionState.Read(cash)!=7||world.SessionState.Read(first)!=5||world.SessionState.Read(stock)!=1)

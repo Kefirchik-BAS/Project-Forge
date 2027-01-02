@@ -12,9 +12,10 @@ internal sealed record ShopOffer(ForgeItemDefinition Item,int Price,int Amount,s
 }
 internal sealed record ShopSettings(string CurrencyKey,string CurrencyName,ShopOffer[] Offers)
 {
+    internal const int MaximumOffers=8;
     internal bool IsValid=>CollectibleScriptSettings.IsCounterKey(CurrencyKey)&&
         CurrencyName is {Length:>0 and <=40}&&CurrencyName==CurrencyName.Trim()&&!CurrencyName.Any(char.IsControl)&&
-        Offers is {Length:>=1 and <=3}&&Offers.All(o=>o is {IsValid:true})&&
+        Offers is {Length:>=1 and <=MaximumOffers}&&Offers.All(o=>o is {IsValid:true})&&
         Offers.Select(o=>o.Item.Id).Distinct().Count()==Offers.Length&&
         Keys().Distinct(StringComparer.Ordinal).Count()==1+Offers.Length+Offers.Count(o=>o.StockKey is not null);
     internal IEnumerable<string> Keys()=>Offers.Select(o=>o.Item.QuantityKey).Concat(Offers.Select(o=>o.StockKey).OfType<string>()).Prepend(CurrencyKey);
@@ -57,22 +58,30 @@ internal static class ShopAuthoring
         var offers=new List<ShopOfferIdentity>();
         string seller=entity.Name.Length>45?entity.Name[..45]:entity.Name;
         var prompt=Button(L("Торговля: ","Trade: ")+seller,0,180,360);
-        var close=Button(L("Закрыть","Close"),0,164,220);
-        var wallet=Text(settings.CurrencyName+" · ",0,-178,760,36,settings.CurrencyKey);
-        var status=Text(Ready,0,104,780,48);
-        double spacing=settings.Offers.Length==3?264:330;
-        for(int i=0;i<settings.Offers.Length;i++)
+        // Preserve the established one-to-three offer geometry. Larger shops fit two centered
+        // rows of up to four goods on the same reference canvas, without changing HUD quotas.
+        int total=settings.Offers.Length;
+        bool grid=total>3;
+        int columns=grid?(total+1)/2:total;
+        double spacing=grid?220:total==3?264:330;
+        double width=grid?208:246;
+        var close=Button(L("Закрыть","Close"),0,183-(grid?0:19),220);
+        var wallet=Text(settings.CurrencyName+" · ",0,grid?-242:-178,760,36,settings.CurrencyKey);
+        var status=Text(Ready,0,grid?119:104,780,48);
+        for(int i=0;i<total;i++)
         {
-            var offer=settings.Offers[i];double x=(i-(settings.Offers.Length-1)/2d)*spacing;
+            int row=i/columns,column=i%columns,rowCount=Math.Min(columns,total-row*columns);
+            var offer=settings.Offers[i];double x=(column-(rowCount-1)/2d)*spacing;
+            double imageY=grid?-193+row*153:-108;
             var image=new HudImage{Id=Guid.NewGuid(),Text=offer.Item.Name,AssetPath=offer.Item.Icon,Anchor=HudAnchor.Center,
-                OffsetX=x,OffsetY=-108,Width=92,Height=92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
+                OffsetX=x,OffsetY=imageY,Width=grid?56:92,Height=grid?56:92,FontSize=16,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
             images.Add(image);
-            var count=Text(offer.Item.Name+" · ",x,-36,246,36,offer.Item.QuantityKey);
-            HudText? stock=offer.StockKey is string key?Text(L("У торговца: ","In stock: "),x,4,246,30,key):null;
-            if(stock is null)Text(L("Запас не ограничен","Unlimited stock"),x,4,246,30);
+            var count=Text(offer.Item.Name+" · ",x,grid?imageY+43:-36,width,grid?26:36,offer.Item.QuantityKey);
+            HudText? stock=offer.StockKey is string key?Text(L("У торговца: ","In stock: "),x,grid?imageY+71:4,width,grid?26:30,key):null;
+            if(stock is null)Text(L("Запас не ограничен","Unlimited stock"),x,grid?imageY+71:4,width,grid?26:30);
             // The unlimited label is intentionally represented as its own identity in the offer, too.
             var stockElement=stock??texts[^1];
-            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price+(offer.Requirement is null?"":" · "+L("условие","gate")),x,54,246);
+            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price+(offer.Requirement is null?"":" · "+L("условие","gate")),x,grid?imageY+107:54,width,grid?36:44);
             offers.Add(new(offer,image.Id,count.Id,buy.Id,stockElement.Id));
         }
         var result=hud with{Texts=texts.ToArray(),Images=images.ToArray(),Buttons=buttons.ToArray()};
@@ -88,10 +97,10 @@ internal static class ShopAuthoring
                 Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,Width=width,Height=height,FontSize=18,Color="#FFFFFF",Screen=screen,HiddenAtStart=true};
             texts.Add(item);return item;
         }
-        HudButton Button(string text,double x,double y,double width)
+        HudButton Button(string text,double x,double y,double width,double height=44)
         {
             var item=new HudButton{Id=Guid.NewGuid(),Text=text,Anchor=HudAnchor.Center,OffsetX=x,OffsetY=y,
-                Width=width,Height=44,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
+                Width=width,Height=height,FontSize=17,Color="#FFFFFF",Background="#354457",Screen=screen,HiddenAtStart=true};
             buttons.Add(item);return item;
         }
     }
