@@ -53,6 +53,7 @@ internal sealed partial class RuntimePreviewWindow : Window
     private readonly Button _newSession = new() { Name = "GameNewSession", IsVisible = false };
     private readonly ComboBox _saveSlots = new() { Name = "GameSaveSlotChoice", IsVisible = false, Margin = new Thickness(3), MinWidth = 112 };
     private readonly TextBlock _saveSlotStatus = new() { Name = "GameSaveSlotStatus", IsVisible = false, Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap };
+    private readonly Button _refreshCheckpoint = new() { Name="GameRefreshCheckpoint", IsVisible = false };
     private readonly Button _saveCheckpoint = new() { IsVisible = false };
     private readonly Button _loadCheckpoint = new() { IsVisible = false };
     private readonly TextBlock _autoSaveStatus = new() { Margin = new Thickness(10, 4), TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -296,7 +297,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         _stop.Click += (_, _) => Close();
         _followCameraButton.Click += (_, _) => ToggleFollowCamera();
         _followCameraButton.IsEnabled = camera.Target.HasValue;
-        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry, _newSession, _saveCheckpoint, _loadCheckpoint })
+        foreach (var button in new[] { _pause, _step, _stop, _followCameraButton, _physicsButton, _retry, _newSession, _refreshCheckpoint, _saveCheckpoint, _loadCheckpoint })
         {
             button.Margin = new Thickness(3);
             button.Padding = new Thickness(10, 5);
@@ -400,6 +401,7 @@ internal sealed partial class RuntimePreviewWindow : Window
         RefreshGameControlsLabel();
         RefreshGameNavigationLabels();
         _newSession.Content = EditorLocalization.Get("GameNewSession");
+        _refreshCheckpoint.Content=EditorLocalization.Get("GameRefreshCheckpoint");
         _saveCheckpoint.Content = EditorLocalization.Get("GameSaveCheckpoint");
         _loadCheckpoint.Content = EditorLocalization.Get("GameLoadCheckpoint");
         _pause.Content = EditorLocalization.Get(paused ? "ButtonResume" : "ButtonPause") + "  F7";

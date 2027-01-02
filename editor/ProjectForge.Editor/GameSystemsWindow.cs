@@ -9,8 +9,8 @@ namespace ProjectForge.Editor;
 /// <summary>One read-only entry point to existing authoring workflows; the window never creates scene data itself.</summary>
 internal sealed class GameSystemsWindow : Window
 {
-    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship }
-    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false)
+    internal enum SystemKind { Player, Items, Defaults, Inventory, Dialogue, Shop, Loot, Breakable, Gear, Progression, Quest, Day, Weather, Hud, Graph, Run, Export, DialogueLibrary, Npc, NpcContact, NpcRelationship, QuestEdit }
+    internal sealed record Target(Guid? Entity,string Label,string Detail,bool Available,Guid? Node=null,bool OpenHud=false,string? QuestScreen=null)
     {
         public override string ToString()=>Label;
     }
@@ -29,7 +29,7 @@ internal sealed class GameSystemsWindow : Window
         Grid.SetColumnSpan(heading,2);root.Children.Add(heading);
         ListBoxItem RowItem(SystemRow row)
         {
-            bool available=row.Targets.Any(t=>t.Available),linked=row.Targets.Any(t=>t.Node is not null||t.OpenHud);
+            bool available=row.Targets.Any(t=>t.Available),linked=row.Targets.Any(t=>t.Node is not null||t.OpenHud||t.QuestScreen is not null);
             string state=linked?L("есть связи","linked"):available?L("доступно","available"):L("нужна настройка","needs setup");
             var stateColor=Brush.Parse(linked?"#91D4A8":available?"#B4C1D3":"#FFC070");
             return new ListBoxItem{Tag=row,Content=new StackPanel{Spacing=2,Children={
@@ -60,12 +60,13 @@ internal sealed class GameSystemsWindow : Window
             detail.Foreground=Brush.Parse(t?.Available==true?"#D9E3F1":"#FFC070");
             open.IsEnabled=t?.Available==true;
             open.Content=t?.Node is not null?L("Открыть связанный узел","Open linked node"):
-                t?.OpenHud==true?L("Открыть HUD","Open HUD"):L("Открыть","Open");
+                t?.OpenHud==true?L("Открыть HUD","Open HUD"):t?.QuestScreen is not null?L("Настроить задание","Edit quest"):L("Открыть","Open");
         }
         void UpdateRow()
         {
             if(Row() is not {} row)return;
             title.Text=row.Title;summary.Text=row.Summary;
+            pickerLabel.Text=row.Kind==SystemKind.QuestEdit?L("Задание","Quest"):L("Объект сцены","Scene object");
             picker.ItemsSource=row.Targets;pickerLabel.IsVisible=picker.IsVisible=row.Targets.Any(t=>t.Entity.HasValue);
             picker.SelectedItem=row.Targets.FirstOrDefault(t=>selected.HasValue&&t.Entity==selected)??row.Targets.FirstOrDefault(t=>t.Available)??row.Targets.FirstOrDefault();
             UpdateTarget();

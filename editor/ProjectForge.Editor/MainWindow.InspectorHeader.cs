@@ -195,6 +195,23 @@ public partial class MainWindow
                 await OpenProjectQuestAsync(scene,entity);
             };
             items.Add(quest);
+            var questScreens=ProjectQuestEdit.Screens(scene);
+            if(questScreens.Length>0)
+            {
+                var edits=new MenuItem{Name="InspectorQuestEdit",Header=ProjectItems.L("Настроить готовое задание","Edit existing quest")};
+                foreach(string screen in questScreens)
+                {
+                    var item=new MenuItem{Header=screen[6..]};
+                    item.Click+=async(_,_)=>{
+                        if(stillAvailable?.Invoke()==false||_hierarchyDrag is not null||!TryInspectorHeaderTarget(out var actualScene,out var actual)||
+                            !ReferenceEquals(scene,actualScene)||actual.Id!=entity.Id)return;
+                        await OpenProjectQuestEditAsync(scene,entity,screen);
+                    };
+                    edits.Items.Add(item);
+                }
+                items.Add(edits);
+            }
+
 
         }
         if (SceneBreakable2D.Read(entity).HasValue || SceneBox2D.Read(entity) is { IsTrigger:false, Dynamic:false, Moving:false, OneWay:false })

@@ -13,6 +13,7 @@ internal sealed partial class RuntimePreviewWindow
     // Exact active-scene identity for window smoke tests; game chrome is intentionally stable.
     internal Guid? GameSceneIdForTest { get; private set; }
     internal PreviewCheckpoint? GameCheckpointForTest=>_runtimeService.CaptureCheckpoint();
+    internal bool GameCheckpointRefreshAvailableForTest=>_runtimeService.CheckpointRefreshAvailable;
     internal GraphSessionState GameSessionStateForTest=>_runtimeService.SessionState;
 #endif
     private bool _boundGamePreview, _hasUserBehaviour;
@@ -32,12 +33,20 @@ internal sealed partial class RuntimePreviewWindow
         RefreshGameNavigation();
         _newSession.IsEnabled=_newSession.IsVisible&&!_newSessionConfirming&&!_overwriteConfirming&&!_gameExitConfirming;
         _saveSlots.IsEnabled=!_newSessionConfirming&&!_overwriteConfirming&&!_gameExitConfirming;
+        _refreshCheckpoint.IsVisible=show&&!AutoSlotSelected&&_runtimeService.HasCheckpoint;
+        _refreshCheckpoint.IsEnabled=_refreshCheckpoint.IsVisible&&_paused&&!_runtimeService.GameEnded&&
+            !_newSessionConfirming&&!_overwriteConfirming&&!_gameExitConfirming&&!_gameControlsOpen&&_runtimeService.CheckpointRefreshAvailable;
         _saveCheckpoint.IsEnabled = show && _saveStorageAvailable && _slotReviewAvailable && !AutoSlotSelected && _runtimeService.HasCheckpoint && !_newSessionConfirming && !_overwriteConfirming && !_gameExitConfirming;
         _loadCheckpoint.IsEnabled = show && _hasSaveSlot && !_newSessionConfirming && !_overwriteConfirming && !_gameExitConfirming;
         if (show)
         {
             string summary=_selectedSlotSummary??EditorLocalization.Get("GameSaveSlotEmpty");
-            if(!AutoSlotSelected)summary+="\n"+(_describeCurrentCheckpoint?.Invoke() is {} place?EditorLocalization.Format("GameSlotCurrent",place):EditorLocalization.Get("GameSlotNoCurrent"));
+            if(!AutoSlotSelected)
+            {
+                summary+="\n"+(_describeCurrentCheckpoint?.Invoke() is {} place?EditorLocalization.Format("GameSlotCurrent",place):EditorLocalization.Get("GameSlotNoCurrent"));
+                string progress=DescribeCurrentCheckpointProgress();
+                if(progress.Length!=0)summary+="\n"+progress;
+            }
             if(_saveSlotStatus.Text!=summary)_saveSlotStatus.Text=summary;
         }
         _saveStatus.IsVisible = show && !string.IsNullOrEmpty(_saveStatus.Text);
@@ -293,6 +302,13 @@ internal sealed partial class RuntimePreviewWindow
             clock.Restart();
             Render(_runtimeService.CaptureSnapshot());
         };
+        _refreshCheckpoint.Click+=(_,_) =>
+        {
+            if(failed||_gameExitConfirming||_gameControlsOpen||_newSessionConfirming||_overwriteConfirming||AutoSlotSelected||!_paused||_runtimeService.GameEnded)return;
+            _saveStatus.Text=EditorLocalization.Get(_runtimeService.TryRefreshCheckpoint()?
+                "GameCheckpointRefreshDone":"GameCheckpointRefreshUnavailable");
+            RefreshGameSaveControls();
+        };
         _saveCheckpoint.Click += async (_, _) =>
         {
             if (failed || _gameExitConfirming || _newSessionConfirming || _overwriteConfirming || AutoSlotSelected || !(_paused || _runtimeService.GameEnded) || SelectedStore() is not { } saves ||
@@ -306,7 +322,8 @@ internal sealed partial class RuntimePreviewWindow
                 {
                     _overwriteConfirming=true;RefreshGameSaveControls();
                     if(!await ConfirmSlotOverwriteAsync(EditorLocalization.Format("GameSaveSlot",selection+1),
-                        DescribeSlot(review,project.ProjectId,catalog,false),DescribeCheckpoint(catalog,replacement.SceneId,replacement.ZoneId)))return;
+                        DescribeSlot(review,project.ProjectId,catalog,false),
+                        DescribeCheckpoint(catalog,replacement.SceneId,replacement.ZoneId)+"\n"+DescribeSnapshot(replacement)))return;
                     if(!IsVisible||failed||!ReferenceEquals(original,_runtimeService)||selection!=_saveSlots.SelectedIndex||!(_paused||_runtimeService.GameEnded))return;
                 }
                 saves.SaveReviewed(replacement,review);
