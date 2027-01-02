@@ -109,6 +109,23 @@ public partial class MainWindow
         await Until(()=>!signal.IsVisible&&!_confirming,"Scene signal Cancel failed.");
         if(!ReferenceEquals(signalBefore,_currentScene))throw new Exception("Signal Cancel changed scene.");
 
+        // First-game finish routes open the actual authored controls and presentation windows, not placeholders.
+        async Task OpenFinishRoute(GameSystemsWindow.SystemKind kind,Type expected)
+        {
+            var before=_currentScene!;OnGameSystemsClick(this,new RoutedEventArgs());
+            await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Finish route dashboard missing.");
+            var page=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);var rows=Find<ListBox>(page,"GameSystemsRows");
+            rows.SelectedItem=rows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow row&&row.Kind==kind);
+            Click(Find<Button>(page,"GameSystemsOpen"));
+            await Until(()=>OwnedWindows.Any(w=>w.IsVisible&&w.GetType()==expected),"Finish route did not open "+expected.Name);
+            var opened=OwnedWindows.Single(w=>w.IsVisible&&w.GetType()==expected);opened.Close();
+            await Until(()=>!opened.IsVisible&&!_controlMapBusy,"Finish route did not close.");
+            if(!ReferenceEquals(before,_currentScene))throw new Exception("Cancelled finish route changed the scene.");
+        }
+        await OpenFinishRoute(GameSystemsWindow.SystemKind.Controls,typeof(SceneControlMapWindow));
+        await OpenFinishRoute(GameSystemsWindow.SystemKind.Briefing,typeof(GameBriefingWindow));
+        await OpenFinishRoute(GameSystemsWindow.SystemKind.Ending,typeof(GameEndingWindow));
+
         // A ready NPC must be an ordinary sprite with one real encounter behaviour, no physics body or duplicate graph.
         var beforeNpc=_currentScene!;
         var npcDialog=await Open(GameObjectRole.Npc,"Patrol character",900,900);
@@ -156,6 +173,24 @@ public partial class MainWindow
             !originalImages.SequenceEqual(Images())||
             ForgeSceneTransform2D.Read(independent)!=new ForgeTransform2D(850,880,0,1,1))
             throw new Exception("Invisible trigger zone created a collider, sprite or wrong geometry.");
+        // Open a selected zone's exact exit event and retain it while adding other sources.
+        var zoneSignalBefore=_currentScene!;RefreshHierarchy(independent.Id);_ = OpenGameSystemsAsync(independent.Id);
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Scoped zone signal dashboard missing.");
+        var scopedSignal=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        var scopedRows=Find<ListBox>(scopedSignal,"GameSystemsRows");
+        scopedRows.SelectedItem=scopedRows.Items.OfType<ListBoxItem>().Single(i=>i.Tag is GameSystemsWindow.SystemRow {Kind:GameSystemsWindow.SystemKind.SceneSignals});
+        var zoneSourcePicker=Find<ComboBox>(scopedSignal,"GameSystemsTarget");
+        var exactExit=new SceneSignalInput(SceneSignalInputKind.ZoneExit,null,independent.Id);
+        if(zoneSourcePicker.Items.OfType<GameSystemsWindow.Target>().Any(t=>t.Entity!=independent.Id))throw new Exception("Scoped zone leaked another source.");
+        zoneSourcePicker.SelectedItem=zoneSourcePicker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.SignalInput==exactExit);
+        Click(Find<Button>(scopedSignal,"GameSystemsOpen"));
+        await Until(()=>OwnedWindows.OfType<SceneSignalWindow>().Any(w=>w.IsVisible),"Exact exit signal wizard missing.");
+        var exitSignal=OwnedWindows.OfType<SceneSignalWindow>().Single(w=>w.IsVisible);
+        var lockedInputs=Find<ListBox>(exitSignal,"SceneSignalInputs");
+        if(lockedInputs.Items.OfType<SceneSignalInputChoice>().Single().Input!=exactExit||Find<Button>(exitSignal,"SceneSignalInputRemove").IsEnabled)
+            throw new Exception("Selected exit input was lost or removable.");
+        Click(Find<Button>(exitSignal,"SceneSignalCancel"));await Until(()=>!exitSignal.IsVisible&&!_confirming,"Exit signal cancel failed.");
+        if(!ReferenceEquals(zoneSignalBefore,_currentScene))throw new Exception("Scoped signal cancel changed scene.");
         // Existing ready world recipes are reached by their goal and the exact independent area, not a second generator.
         var guidedBefore=_currentScene!;RefreshHierarchy(independent.Id);OnGameSystemsClick(this,new RoutedEventArgs());
         await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Guided systems dashboard missing.");

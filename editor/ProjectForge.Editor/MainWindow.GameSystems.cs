@@ -302,10 +302,28 @@ public partial class MainWindow
         var signalInputs=SceneSignalAuthoring.AvailableInputs(scene,graph);
         var signalReceivers=SceneSignalAuthoring.Receivers(graph);
         bool signalEditable=signalReceivers.Any(e=>SceneSignalAuthoring.Recognize(scene,graph,e.EntryNodeId) is not null);
+        var signalRows=new List<GameSystemsWindow.Target>{Make(null,L("Все источники и получатели","All inputs and receivers"),
+            L("Свободных источников: ","Free inputs: ")+signalInputs.Length+L(" · получателей: "," · receivers: ")+signalReceivers.Length,
+            signalInputs.Length>0||signalEditable,edit:signalEditable)};
+        // Expose an exact zone direction, never substitute another input or replace a connected event.
+        foreach(var entity in targets)
+        {
+            foreach(var kind in new[]{SceneSignalInputKind.ZoneEnter,SceneSignalInputKind.ZoneExit})
+            {
+                var input=new SceneSignalInput(kind,null,entity.Id);
+                string caption=Label(entity)+" · "+(kind==SceneSignalInputKind.ZoneEnter?L("Вход","Enter"):L("Выход","Exit"));
+                if(signalInputs.Any(c=>c.Input==input))
+                    signalRows.Add(new(entity.Id,caption,L("Подключить это событие к выбранному или новому сигналу.","Connect this exact event to an existing or new signal."),true,SignalInput:input));
+                else
+                {
+                    var existing=(graph?.Nodes??[]).Where(n=>n.NodeTypeId==(kind==SceneSignalInputKind.ZoneEnter?GraphNodeTypes.TriggerEnter:GraphNodeTypes.TriggerExit)&&
+                        SceneGraphDraft.ReadId(n,"entity_id")==entity.Id).Take(2).ToArray();
+                    if(existing.Length==1)signalRows.Add(Make(entity.Id,caption,L("Событие уже связано. Откройте его реальный узел.","This event is already linked. Open its actual node."),true,node:existing[0].Id));
+                }
+            }
+        }
         Add(GameSystemsWindow.SystemKind.SceneSignals,world,L("Сигналы сцены","Scene signals"),
-            L("Соединить клавишу, кнопку HUD или зону с единым именованным действием.","Connect a key, HUD button or zone to one named action."),
-            One(L("Свободных источников: ","Free inputs: ")+signalInputs.Length+L(" · получателей: "," · receivers: ")+signalReceivers.Length,
-                signalInputs.Length>0||signalEditable,edit:signalEditable));
+            L("Соединить клавишу, кнопку HUD или точный вход/выход выбранной зоны с именованным действием.","Connect a key, HUD button, or exact enter/exit of a selected zone to a named action."),signalRows.ToArray());
         var breakableTargets=targets.Where(e=>SceneBreakable2D.Read(e).HasValue||SceneBox2D.Read(e) is {IsTrigger:false,Dynamic:false,Moving:false,OneWay:false}).Select(e=>{
             string? reason=SceneBreakable2D.UnavailableReason(scene,e);
             if(SceneBreakable2D.HasGraphJointReference(graph,e.Id))reason=L("Объект связан с физическим соединением.","Object is a graph joint endpoint.");
@@ -319,6 +337,18 @@ public partial class MainWindow
         Add(GameSystemsWindow.SystemKind.Weather,world,L("Погода и декорации","Weather and decorations"),L("Переключайте видимые наборы декораций и эффекты частиц.","Switch visible decoration and particle-effect groups."),EnvironmentRows(WeatherAuthoring.Screen("")));
         Add(GameSystemsWindow.SystemKind.Hud,finish,L("Интерфейс игры","Game interface"),L("Редактируйте видимые панели, кнопки и индикаторы.","Edit visible panels, buttons and indicators."),One(L("Элементов HUD: ","HUD elements: ")+hud.Length));
         Add(GameSystemsWindow.SystemKind.Graph,finish,L("Визуальная логика","Visual logic"),L("Просматривайте и изменяйте события и функции.","Inspect and edit events and functions."),One(L("Узлов графа: ","Graph nodes: ")+(graph?.Nodes.Length??0)));
+        var controls=SceneControlMap.Build(scene,source);
+        Add(GameSystemsWindow.SystemKind.Controls,finish,L("Управление и карта ввода","Controls and input map"),
+            L("Посмотрите реальные клавиши и кнопки, найдите пересечения и перейдите к связанному событию.","Review actual keys and buttons, find conflicts, and navigate to their event."),
+            One(L("Вводов и кнопок: ","Inputs and buttons: ")+controls.Rows.Length+L(" · предупреждений: "," · warnings: ")+controls.Rows.Count(r=>r.Warnings.Length>0),!_controlMapBusy));
+        var briefing=SceneGameBriefing.Read(scene);var ending=SceneGameEnding.Read(scene);
+        Add(GameSystemsWindow.SystemKind.Briefing,finish,L("Вступление и цель игры","Introduction and objective"),
+            L("Настройте цель и подсказки игроку при запуске.","Set the objective and instructions shown on startup."),
+            One(briefing.HasContent?L("Вступление настроено.","Introduction configured."):L("Необязательно: без текста игра запускается сразу.","Optional: without text the game starts directly."),edit:briefing.HasContent));
+        bool editedEnding=ending.Win.Length>0||ending.Lose.Length>0;
+        Add(GameSystemsWindow.SystemKind.Ending,finish,L("Победа и поражение","Victory and defeat"),
+            L("Задайте собственные финальные сообщения, не меняя условий победы или поражения.","Set custom final messages without changing win or lose conditions."),
+            One(editedEnding?L("Собственные сообщения настроены.","Custom messages configured."):L("Используются стандартные сообщения.","Default messages are used."),edit:editedEnding));
         Add(GameSystemsWindow.SystemKind.Run,finish,L("Запуск игры","Play game"),L("Запустите текущую сцену в редакторе.","Run the current scene in the editor."),One(Ready,RunPreviewButton.IsEnabled));
         Add(GameSystemsWindow.SystemKind.Export,finish,L("Экспорт игры","Export game"),L("Проверьте ресурсы и создайте отдельный Game.exe.","Validate assets and create a standalone Game.exe."),One(L("Откроется действительная предэкспортная проверка.","Opens the actual export readiness check.")));
         var overview=L("Сцена: ","Scene: ")+scene.Name+"   ·   "+L("Игрок: ","Player: ")+(hasPlayer?actor!.Name:L("нет","none"))+
@@ -374,7 +404,7 @@ public partial class MainWindow
                 await OpenExistingInventorySlotsAsync(inventoryEntry,source.Digest);break;
             case GameSystemsWindow.SystemKind.Inventory: OnInventorySlotsClick(this,click);break;
             case GameSystemsWindow.SystemKind.SharedLoadout: await OpenSharedLoadoutAsync();break;
-            case GameSystemsWindow.SystemKind.SceneSignals: await OpenSceneSignalsAsync();break;
+            case GameSystemsWindow.SystemKind.SceneSignals: await OpenSceneSignalsAsync(result.Target.SignalInput);break;
             case GameSystemsWindow.SystemKind.CraftStation when e is not null: await OpenCraftStationAsync(scene,e);break;
             case GameSystemsWindow.SystemKind.Storage when e is not null:
                 try{await ConfigureMechanicScriptAsync(project,scene,e,storagePreset,()=>Current()&&_selectedEntityId==e.Id&&!_fixedObjects.Contains(e.Id)&&
@@ -398,6 +428,9 @@ public partial class MainWindow
             case GameSystemsWindow.SystemKind.Weather: OnWeatherClick(this,click);break;
             case GameSystemsWindow.SystemKind.Hud: OnSceneHudClick(this,click);break;
             case GameSystemsWindow.SystemKind.Graph: OnSceneGraphClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Controls: OnSceneControlMapClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Briefing: OnGameBriefingClick(this,click);break;
+            case GameSystemsWindow.SystemKind.Ending: OnGameEndingClick(this,click);break;
             case GameSystemsWindow.SystemKind.Run: OnRunClick(this,click);break;
             case GameSystemsWindow.SystemKind.Export: OnExportGame(this,click);break;
         }

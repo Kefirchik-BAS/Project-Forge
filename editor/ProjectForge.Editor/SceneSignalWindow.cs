@@ -11,7 +11,7 @@ namespace ProjectForge.Editor;
 internal sealed class SceneSignalWindow:Window
 {
     private sealed record Choice<T>(T Value,string Caption){public override string ToString()=>Caption;}
-    internal SceneSignalWindow(ForgeSceneManifest scene,GraphDocument? source,Action<SceneSignalSettings> validate)
+    internal SceneSignalWindow(ForgeSceneManifest scene,GraphDocument? source,Action<SceneSignalSettings> validate,SceneSignalInput? requiredInput=null)
     {
         static string L(string ru,string en)=>SceneSignalAuthoring.L(ru,en);
         static TextBlock Text(string text)=>new(){Text=text,TextWrapping=TextWrapping.Wrap};
@@ -37,6 +37,7 @@ internal sealed class SceneSignalWindow:Window
             new WrapPanel{Children={targetAdd,targetRemove}},targets}};
         var allInputs=SceneSignalAuthoring.AvailableInputs(scene,source);
         var selectedInputs=new List<SceneSignalInputChoice>();
+        if(requiredInput is not null)selectedInputs.Add(allInputs.Single(c=>c.Input==requiredInput));
         var inputPicker=Combo("SceneSignalInput",allInputs);
         var inputAdd=new Button{Name="SceneSignalInputAdd",Content=L("Подключить источник","Connect source")};
         var inputRemove=new Button{Name="SceneSignalInputRemove",Content=L("Убрать","Remove")};
@@ -87,8 +88,8 @@ internal sealed class SceneSignalWindow:Window
             targetAdd.IsEnabled=targetPanel.IsVisible&&selectedTargets.Count<targetLimit&&targetPicker.SelectedItem is Choice<Guid>;
             targetRemove.IsEnabled=targets.SelectedIndex>=0;
             inputAdd.IsEnabled=selectedInputs.Count<SceneSignalSettings.MaximumInputs&&inputPicker.SelectedItem is SceneSignalInputChoice;
-            inputRemove.IsEnabled=inputs.SelectedIndex>=0;
-            bool valid=settings.SourcesAvailable(scene,source);apply.IsEnabled=valid;
+            inputRemove.IsEnabled=inputs.SelectedIndex>=0&&selectedInputs[inputs.SelectedIndex].Input!=requiredInput;
+            bool valid=settings.SourcesAvailable(scene,source)&&(requiredInput is null||settings.Inputs.Contains(requiredInput));apply.IsEnabled=valid;
             linked.Text=entry is null?L("Новый сигнал · источники будут подключены к одному получателю.","New signal · inputs will share one receiver."):
                 L("Уже подключённых отправителей: ","Existing senders: ")+(source?.Nodes.Count(n=>n.NodeTypeId==GraphNodeTypes.EmitUserEvent&&
                     SceneGraphDraft.ReadId(n,"event_id")==receiverId)??0)+" · "+receiverId.ToString("N")[..8];
@@ -153,7 +154,7 @@ internal sealed class SceneSignalWindow:Window
             {loading=true;selectedTargets.RemoveAt(i);RebindTargets();loading=false;Refresh();}};
         inputAdd.Click+=(_,_)=>{if(inputPicker.SelectedItem is SceneSignalInputChoice input&&selectedInputs.Count<SceneSignalSettings.MaximumInputs&&
             !selectedInputs.Any(x=>x.Input==input.Input)){loading=true;selectedInputs.Add(input);RebindInputs();loading=false;Refresh();}};
-        inputRemove.Click+=(_,_)=>{int i=inputs.SelectedIndex;if(i>=0&&i<selectedInputs.Count)
+        inputRemove.Click+=(_,_)=>{int i=inputs.SelectedIndex;if(i>=0&&i<selectedInputs.Count&&selectedInputs[i].Input!=requiredInput)
             {loading=true;selectedInputs.RemoveAt(i);RebindInputs();loading=false;Refresh();}};
         cancel.Click+=(_,_)=>Close(null);
         apply.Click+=(_,_)=>{try{var s=Read();if(!s.SourcesAvailable(scene,source))throw SceneSignalAuthoring.Unavailable();validate(s);Close(s);}
@@ -161,7 +162,8 @@ internal sealed class SceneSignalWindow:Window
         KeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;Close(null);}};
         var config=new StackPanel{Spacing=7,Children={Text(L("1 · Получатель","1 · Receiver")),Field(L("Выберите сигнал","Choose signal"),receiver),
             linked,Field(L("Имя сигнала","Signal name"),name),Field(L("Действие получателя","Receiver action"),action),message,targetPanel,hint}};
-        var routes=new StackPanel{Spacing=7,Children={Text(L("2 · Источники","2 · Inputs")),Text(L("До четырёх свободных источников подключаются к одному получателю. Уже занятые входы не заменяются.",
+        var routes=new StackPanel{Spacing=7,Children={Text(L("2 · Источники","2 · Inputs")),
+            new TextBlock{IsVisible=requiredInput is not null,TextWrapping=TextWrapping.Wrap,Text=L("Источник выбранного объекта закреплён. Можно добавить другие свободные события.","The selected object input is fixed. Other free inputs may be added.")},Text(L("До четырёх свободных источников подключаются к одному получателю. Уже занятые входы не заменяются.",
             "Up to four free inputs connect to one receiver. Existing inputs are not replaced.")),inputPicker,
             new WrapPanel{Children={inputAdd,inputRemove}},inputs,Text(L("Вход и выход из зоны независимы. Сигнал действует только на текущей сцене.",
                 "Zone entry and exit are independent. Signals apply only within the active scene."))}};

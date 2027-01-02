@@ -54,6 +54,9 @@ internal static class GameSystemDiscovery
         GameSystemsWindow.SystemKind.Graph=>"граф логика визуальное программирование события правила graph logic visual scripting event rule",
         GameSystemsWindow.SystemKind.Run=>"запуск тест играть предпросмотр f5 run play preview",
         GameSystemsWindow.SystemKind.Export=>"экспорт сборка готовая игра выпуск game.exe export build publish",
+        GameSystemsWindow.SystemKind.Controls=>"управление клавиши кнопки карта конфликт ввод controls keyboard key input map conflict",
+        GameSystemsWindow.SystemKind.Briefing=>"начало игры цель инструктаж задание описание briefing introduction instructions objective start",
+        GameSystemsWindow.SystemKind.Ending=>"конец игры победа поражение финал сообщения ending victory defeat win lose result",
         _=>""
     };
     internal static GameSystemsWindow.SystemRow[] Filter(IEnumerable<GameSystemsWindow.SystemRow> rows,string query,string? group,FilterState state,GameSystemsWindow.SystemKind[]? path=null,Guid? entity=null)
