@@ -2,9 +2,6 @@ name: Сборка и тесты Windows и Linux
 run-name: "Движок и редактор · ${{ github.event.pull_request.title || github.event.head_commit.message || format('Запуск №{0}', github.run_number) }}"
 
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/ci-windows.yml']
   pull_request:
     branches: [main]
     paths:
@@ -37,24 +34,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-release:
-    if: github.event_name == 'push' && github.event.before == '12b99668a49a8251f3ccc8dd8f5eaf8ea649a76c'
-    name: Проверка опубликованного обновления 709
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Проверить версию, целостность ZIP и состав архива
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          tag=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
-          echo "$tag"
-          test "$tag" = forge-win-709
-          gh release download "$tag" -p Project-Forge-win-x64.zip
-          unzip -tq Project-Forge-win-x64.zip
-          unzip -Z1 Project-Forge-win-x64.zip | grep -Ei 'Project Forge.exe|forge_abi.*dll|audio.*dll|build.*json'
-          sha256sum Project-Forge-win-x64.zip
   quick:
     if: github.event_name == 'pull_request'
     name: Выборочная проверка изменений
