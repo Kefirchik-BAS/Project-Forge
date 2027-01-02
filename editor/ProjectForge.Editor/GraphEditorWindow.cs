@@ -1828,7 +1828,7 @@ internal sealed partial class GraphEditorWindow : Window
             if (raw.ValueKind!=System.Text.Json.JsonValueKind.String || !raw.TryGetGuid(out var id) || id==Guid.Empty)
                 return "⚠ "+T("GraphIntInvalidReference");
             var name=_draft.VariableNameForNode(node.Id,id);
-            return name is null?"⚠ "+T("GraphMissing")+" ["+id.ToString("N")[..8]+"]":EditorLocalization.Format("GraphIntVariable",name);
+            return name is null?"⚠ "+T("GraphMissing")+" ["+id.ToString("N")[..8]+"]":FormulaName(name);
         }
         string Operand()
         {
@@ -1837,19 +1837,30 @@ internal sealed partial class GraphEditorWindow : Window
             if(!node.Properties.TryGetValue("value",out var raw)||raw.ValueKind!=System.Text.Json.JsonValueKind.Number||!raw.TryGetInt32(out int value))
                 return "⚠ "+T("GraphIntInvalidValue");
             if(value==0&&GraphNodeTypes.RequiresNonZero(node.NodeTypeId))return "⚠ "+T("GraphDivisorInvalid");
-            return EditorLocalization.Format("GraphIntConstant",value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return value.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         string target=Variable("variable_id"), operand=Operand();
-        string operation=node.NodeTypeId switch
+        return IntegerExpression(node.NodeTypeId,target,operand);
+    }
+
+    /// <summary>Keep literal numbers distinct from names that look like values or expressions.</summary>
+    private static string FormulaName(string name) =>
+        name.Length>0 && !char.IsDigit(name[0]) && name.All(c=>char.IsLetterOrDigit(c)||c is '_' or ' ' or '.')
+            ? name : "«"+name+"»";
+
+    /// <summary>Use the same expression for the card, rule, search and uncommitted inspector fields.</summary>
+    private static string IntegerExpression(string type,string target,string operand)
+    {
+        string operation=type switch
         {
             GraphNodeTypes.AddInt=>"+",GraphNodeTypes.SubtractInt=>"−",GraphNodeTypes.MultiplyInt=>"×",
             GraphNodeTypes.DivideInt=>"÷",GraphNodeTypes.ModuloInt=>"%",
             GraphNodeTypes.BranchIntGe=>"≥",GraphNodeTypes.BranchIntGt=>">",GraphNodeTypes.BranchIntLe=>"≤",
             GraphNodeTypes.BranchIntLt=>"<",GraphNodeTypes.BranchIntEq=>"=",GraphNodeTypes.BranchIntNe=>"≠",_=>""
         };
-        return "Int32 · "+(node.NodeTypeId==GraphNodeTypes.SetInt?operand+" → "+target:
-            GraphNodeTypes.IsBranch(node.NodeTypeId)?target+" "+operation+" "+operand:
-            target+" "+operation+" "+operand+" → "+target);
+        return type==GraphNodeTypes.SetInt?target+" ← "+operand:
+            GraphNodeTypes.IsBranch(type)?target+" "+operation+" "+operand:
+            target+" ← "+target+" "+operation+" "+operand;
     }
 
     private string Summary(GraphNode node) => Summary(node,null);
@@ -2232,10 +2243,11 @@ internal sealed partial class GraphEditorWindow : Window
         }
         _inspector.Children.Add(BuildStudioInspectorHeading(node));
         AddRecordedValues(id);
-        AddVariableLinks(node);
+        bool integer=SceneGraphDraft.IsInteger(node.NodeTypeId);
+        if(!integer)AddVariableLinks(node);
         // Keep typed target fields and their Apply action above the longer reference review.
         bool editableObject=GraphObjectContextIndex.HasPrimary2D(node.NodeTypeId);
-        if(!editableObject)BuildLinkedObjectCards(node);
+        if(!editableObject&&!integer)BuildLinkedObjectCards(node);
         var owner = _draft.FunctionScope(id);
         if(owner is not null && owner.EntryNodeId!=id)
         {
@@ -2251,7 +2263,8 @@ internal sealed partial class GraphEditorWindow : Window
         // Primary editable properties first: notes, connections and extraction are supporting tools.
         // Build the selected node's complete typed panel before appending them, even for special node kinds.
         BuildNodeProperties(node,id);
-        if(editableObject)BuildLinkedObjectCards(node);
+        if(integer)AddVariableLinks(node);
+        if(editableObject||integer)BuildLinkedObjectCards(node);
         BuildConnectedNodeNavigation(node);
         BuildNodeNoteEditor(node);
         BuildExtractFunctionTools(node);
@@ -2263,6 +2276,7 @@ internal sealed partial class GraphEditorWindow : Window
         if(node.NodeTypeId is GraphNodeTypes.UserEvent or GraphNodeTypes.EmitUserEvent){BuildUserEventInspector(node);return;}
         if(node.NodeTypeId is GraphNodeTypes.FunctionEntry or GraphNodeTypes.CallFunction or GraphNodeTypes.ReturnFunction)
         { BuildFunctionInspector(node); return; }
+        Control? comparisonTrial=null;
         TextBox? text = null, number = null, secondaryNumber = null, tertiaryNumber = null, areaWidthInput = null, areaHeightInput = null, jointHertzInput = null, jointDampingInput = null; ComboBox? reference = null, keyChoice = null, operandChoice = null, secondaryOperandChoice = null, tertiaryOperandChoice = null, clipChoice = null, markerChoice = null, otherChoice = null, ray3DMaskChoice = null, contactSetChoice = null, sessionOperationChoice = null; CheckBox? repeatTimer = null, visualFlag = null, loopAudio = null, jointCollideFlag = null;
         if (node.NodeTypeId == GraphNodeTypes.Message)
         {
@@ -2802,7 +2816,7 @@ internal sealed partial class GraphEditorWindow : Window
             _inspector.Children.Add(reference);
             if (!trigger)
             {
-                var operandChoices = new[] { new Choice(Guid.Empty, T("GraphOperandConstant")) }.Concat(choices).ToArray();
+                var operandChoices = new[] { new Choice(Guid.Empty, T("GraphNumberChoice")) }.Concat(choices).ToArray();
                 bool hasOperand=node.Properties.ContainsKey("operand_variable_id");
                 Guid? operandId=hasOperand?SceneGraphDraft.ReadId(node,"operand_variable_id"):Guid.Empty;
                 var valueText = SceneGraphDraft.ReadValue(node, "value");
@@ -2810,15 +2824,8 @@ internal sealed partial class GraphEditorWindow : Window
                 operandChoice = new ComboBox { ItemsSource = operandChoices,
                     SelectedIndex = hasOperand&&(!operandId.HasValue||operandId==Guid.Empty)?-1:Array.FindIndex(operandChoices, item => item.Id == operandId),
                     HorizontalAlignment = HorizontalAlignment.Stretch };
-                operandChoice.SelectionChanged += (sender, _) =>
-                    valueInput.IsEnabled = (sender as ComboBox)?.SelectedItem is Choice { Id: var selected } && selected == Guid.Empty;
-                _inspector.Children.Add(Label(T(compare?"GraphIntCompareRight":"GraphIntSource")));
-                _inspector.Children.Add(operandChoice);
-                _inspector.Children.Add(Label(T("GraphValue")));
-                number = valueInput;
-                _inspector.Children.Add(number);
-                var bindingPreview=Label(IntegerBindingSummary(node));bindingPreview.Name="GraphIntegerBindingPreview";
-                _inspector.Children.Add(bindingPreview);
+                number=valueInput;
+                comparisonTrial=BuildIntegerFields(node,reference,operandChoice,valueInput,compare);
             }
         }
         else if (SceneGraphDraft.IsMovementEvent(node.NodeTypeId))
@@ -3288,6 +3295,7 @@ internal sealed partial class GraphEditorWindow : Window
             Refresh();
         }));
         apply.Name="GraphApplyProperties";_inspector.Children.Add(apply);
+        if(comparisonTrial is not null)_inspector.Children.Add(comparisonTrial);
     }
 
     /// <summary>Shows validation failure and selects its source node; does not execute or save the graph.</summary>
