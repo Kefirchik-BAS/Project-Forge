@@ -12,7 +12,8 @@ internal sealed class GearWindow:Window
     internal sealed record Result(GearSettings Settings,IReadOnlyDictionary<string,string> IconDigests);
     private sealed record Choice(ForgeItemDefinition Item)
     {public override string ToString()=>Item.Name+" · "+Path.GetFileName(Item.Icon);}
-    private sealed record Row(Border Card,ComboBox Item,TextBox Speed,Image Icon,TextBlock Summary);
+    private sealed record GateChoice(string? Key,string Label){public override string ToString()=>Label;}
+    private sealed record Row(Border Card,ComboBox Item,TextBox Speed,ComboBox Requirement,TextBox Minimum,Image Icon,TextBlock Summary);
     internal GearWindow(ForgeSceneManifest scene,GraphDocument? source,IReadOnlyList<ForgeItemDefinition> items,ProjectSharedKeyReport report,
         Func<string,Task<InventorySlotIconReview?>> iconReader,Action<GearSettings> validate)
     {
@@ -24,6 +25,7 @@ internal sealed class GearWindow:Window
         Title=L("Слот экипировки · скорость","Equipment slot · speed");Name="GearWindow";Width=920;Height=690;MinWidth=650;MinHeight=470;
         WindowStartupLocation=WindowStartupLocation.CenterOwner;
         var choices=items.OrderBy(i=>i.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(i=>i.Id).Select(x=>new Choice(x)).ToArray();
+        var requirements=report.Rows.Where(r=>CollectibleScriptSettings.IsCounterKey(r.Key)).Select(r=>new GateChoice(r.Key,r.Caption)).Prepend(new GateChoice(null,L("Без требования","No requirement"))).ToArray();
         var key=new TextBox{Name="GearSlotKey",Text="Equipment.Movement",MaxLength=64};
         var keysAvailable=QuestTurnInSettings.AvailableKeys(scene,source);
         var toggle=new ComboBox{Name="GearToggle",ItemsSource=keysAvailable,SelectedItem=keysAvailable.Contains("O")?"O":keysAvailable.FirstOrDefault(),HorizontalAlignment=HorizontalAlignment.Stretch};
@@ -46,12 +48,14 @@ internal sealed class GearWindow:Window
             string suffix=i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var pick=new ComboBox{Name="GearItem"+suffix,ItemsSource=choices,SelectedIndex=choices.Length>i?i:-1,HorizontalAlignment=HorizontalAlignment.Stretch};
             var speed=new TextBox{Name="GearSpeed"+suffix,Text=(110+i*10).ToString(System.Globalization.CultureInfo.InvariantCulture),MaxLength=3};
+            var requirement=new ComboBox{Name="GearRequirement"+suffix,ItemsSource=requirements,SelectedIndex=0,HorizontalAlignment=HorizontalAlignment.Stretch};
+            var minimum=new TextBox{Name="GearMinimum"+suffix,Text="1",MaxLength=7};
             var fields=new Grid{ColumnDefinitions=new("2*,*"),ColumnSpacing=8};fields.Children.Add(Field(L("Предмет","Item"),pick));
             var modifier=Field(L("Скорость, % (80–150)","Speed, % (80–150)"),speed);Grid.SetColumn(modifier,1);fields.Children.Add(modifier);
             var picture=new Image{Width=64,Height=64,Stretch=Stretch.Uniform};var summary=Text("");summary.Name="GearSummary"+suffix;
             var inner=new Grid{ColumnDefinitions=new("72,*"),ColumnSpacing=9};inner.Children.Add(picture);
-            var values=new StackPanel{Spacing=5,Children={fields,summary}};Grid.SetColumn(values,1);inner.Children.Add(values);
-            var card=StudioAssetCatalog.Surface(inner);cards.Children.Add(card);rows.Add(new(card,pick,speed,picture,summary));
+            var values=new StackPanel{Spacing=5,Children={fields,Field(L("Требование (уровень, ранг или параметр)","Requirement (level, rank or value)"),requirement),Field(L("Не меньше","At least"),minimum),summary}};Grid.SetColumn(values,1);inner.Children.Add(values);
+            var card=StudioAssetCatalog.Surface(inner);cards.Children.Add(card);rows.Add(new(card,pick,speed,requirement,minimum,picture,summary));
         }
         GearSettings? Settings()
         {
@@ -59,7 +63,7 @@ internal sealed class GearWindow:Window
             foreach(var r in rows.Take(n))
             {
                 if(r.Item.SelectedItem is not Choice c)return null;
-                options.Add(new(c.Item,GearOption.StableValue(c.Item.Id),Number(r.Speed)));
+                options.Add(new(c.Item,GearOption.StableValue(c.Item.Id),Number(r.Speed),r.Requirement.SelectedItem is GateChoice {Key:string req}?new SharedValueRequirement(req,Number(r.Minimum)):null));
             }
             var result=new GearSettings(key.Text?.Trim()??"",toggle.SelectedItem as string??"",options.ToArray());
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
@@ -70,11 +74,12 @@ internal sealed class GearWindow:Window
             var settings=Settings();apply.IsEnabled=false;
             for(int i=0;i<rows.Count;i++)
             {
-                var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;
+                var r=rows[i];r.Card.IsVisible=i<n;r.Icon.Source=null;r.Minimum.IsEnabled=r.Requirement.SelectedItem is GateChoice {Key:not null};
                 if(i>=n||r.Item.SelectedItem is not Choice choice)continue;
                 int initial=report.Rows.FirstOrDefault(x=>x.Key==choice.Item.QuantityKey)?.InitialValue??0;
                 int speed=Number(r.Speed);r.Summary.Text=L("Начальное количество: ","Initial quantity: ")+initial+
                     " · "+L("Изменение скорости: ","Speed change: ")+(speed-100).ToString("+0;-0;0")+"%";
+                if(r.Requirement.SelectedItem is GateChoice {Key:string req})r.Summary.Text+="\n"+L("Требование: ","Requirement: ")+req+" ≥ "+r.Minimum.Text;
             }
             if(settings is null){status.Text=L("Нужны разные предметы, допустимые проценты, свободная клавиша и незанятый общий ключ.","Select distinct items, valid percentages, an available key and an unused shared slot key.");return;}
             status.Text=L("Проверяем иконки…","Checking icons…");
@@ -90,7 +95,7 @@ internal sealed class GearWindow:Window
         }
         void Changed(object? sender,EventArgs args)=>_=Refresh();
         key.TextChanged+=Changed;toggle.SelectionChanged+=Changed;count.SelectionChanged+=Changed;
-        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Speed.TextChanged+=Changed;}
+        foreach(var r in rows){r.Item.SelectionChanged+=Changed;r.Speed.TextChanged+=Changed;r.Requirement.SelectionChanged+=Changed;r.Minimum.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{
             try
             {

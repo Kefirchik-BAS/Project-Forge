@@ -37,6 +37,9 @@ internal sealed class ProjectQuestWindow:Window
         var state=new TextBox{Name="QuestStateKey",Text=fresh,MaxLength=64};
         var count=Pick("QuestGoalCount",[2,3,4],0);var reward=Pick("QuestReward",choices,Math.Max(0,choices.Length-1));
         var rewardAmount=new TextBox{Name="QuestRewardAmount",Text="1",MaxLength=7};
+        string? experienceKey=ProgressionAuthoring.ExperienceKey(scene,source);
+        if(experienceKey is not null&&items.Any(i=>i.QuantityKey==experienceKey))experienceKey=null;
+        var xpAmount=new TextBox{Name="QuestExperienceAmount",Text="0",MaxLength=7,IsEnabled=experienceKey is not null};
         var cards=new StackPanel{Spacing=8};var rows=new List<Row>();
         var status=Text("");status.Name="QuestStatus";
         var apply=new Button{Name="QuestCreate",Content=L("Создать черновик","Create draft")};apply.Classes.Add("primary");
@@ -77,7 +80,8 @@ internal sealed class ProjectQuestWindow:Window
                     default:return null;
                 }
             }
-            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),selected.Item,Number(rewardAmount));
+            int xp=Number(xpAmount);if(xp<0||xp>0&&experienceKey is null)return null;
+            var result=new ProjectQuestSettings(state.Text?.Trim()??"",goals.ToArray(),selected.Item,Number(rewardAmount),xp>0?experienceKey:null,xp);
             return result.IsValid&&result.SourcesAvailable(scene,source,report,items)?result:null;
         }
         void Refresh()
@@ -98,17 +102,19 @@ internal sealed class ProjectQuestWindow:Window
                 r.Summary.Text=(i+1)+". "+r.Title.Text+"\n"+detail;
             }
             rewardPreview.Text=reward.SelectedItem is ItemChoice choice?L("Награда: ","Reward: ")+choice.Item.Name+" × "+rewardAmount.Text:"";
+            if(Number(xpAmount)>0)rewardPreview.Text+=" + "+xpAmount.Text+" XP";
             var settings=Settings();apply.IsEnabled=settings is not null;
             status.Text=settings is not null?L("Готово. Цепочка выполняется по порядку, награда один раз.","Ready. Objectives advance in order, reward once."):
                 L("Проверьте цели, неповторяющиеся зоны, отдельный ключ состояния и награду.","Review objectives, distinct zones, separate state key and reward.");
         }
         void Changed(object? sender,EventArgs args)=>Refresh();
-        state.TextChanged+=Changed;count.SelectionChanged+=Changed;reward.SelectionChanged+=Changed;rewardAmount.TextChanged+=Changed;
+        state.TextChanged+=Changed;count.SelectionChanged+=Changed;reward.SelectionChanged+=Changed;rewardAmount.TextChanged+=Changed;xpAmount.TextChanged+=Changed;
         foreach(var r in rows){r.Title.TextChanged+=Changed;r.Kind.SelectionChanged+=Changed;r.Key.SelectionChanged+=Changed;r.Item.SelectionChanged+=Changed;r.Zone.SelectionChanged+=Changed;r.Compare.SelectionChanged+=Changed;r.Count.TextChanged+=Changed;}
         apply.Click+=(_,_)=>{try{var settings=Settings();if(settings is null)return;validate(settings);Close(settings);}catch(Exception e){status.Text=e.Message;}};
         cancel.Click+=(_,_)=>Close(null);
         var left=new StackPanel{Spacing=9,Children={Text(L("Цели выполняются последовательно. Выберите готовый результат диалога/действия, количество предметов или вход в зону; ничего вручную связывать в графе не нужно.","Objectives advance in order. Select an existing action/dialogue result, owned items or zone entry; no manual graph wiring required.")),Field(L("Число целей","Number of objectives"),count),cards}};
-        var right=new StackPanel{Spacing=9,Children={new TextBlock{Text=L("План задания","Quest plan"),FontWeight=FontWeight.Bold},preview,Field(L("Предмет награды","Reward item"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),rewardPreview,Field(L("Ключ сохранения прогресса","Saved progression key"),state),
+        var right=new StackPanel{Spacing=9,Children={new TextBlock{Text=L("План задания","Quest plan"),FontWeight=FontWeight.Bold},preview,Field(L("Предмет награды","Reward item"),reward),Field(L("Количество награды","Reward amount"),rewardAmount),
+            Field(experienceKey is null?L("Опыт (сначала настройте развитие)","XP (configure progression first)"):L("Дополнительный опыт · ","Bonus XP · ")+experienceKey,xpAmount),rewardPreview,Field(L("Ключ сохранения прогресса","Saved progression key"),state),
             Text(L("Предметы целей не расходуются. Выдача награды однократная; если места нет, её можно забрать позже. Вход в зону засчитывается только на соответствующем этапе. Контрольная точка сохраняет прогресс.","Objective items are not spent. Completion grants the reward once; if the inventory is full, claim it later. The checkpoint preserves the quest state."))}};
         var content=new Grid{ColumnDefinitions=new("*,*"),ColumnSpacing=12};content.Children.Add(new ScrollViewer{Content=left});var rightScroll=new ScrollViewer{Content=right};Grid.SetColumn(rightScroll,1);content.Children.Add(rightScroll);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Spacing=8,Children={cancel,apply}};

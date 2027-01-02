@@ -16,11 +16,12 @@ public partial class MainWindow
     private async Task VerifyCombinedSystemsExportAsync(DirectoryInfo root)
     {
         const string cash="Wallet.Cash",stock="Shop.Stock",bootKey="Items.Boots",gemKey="Items.Gem",rewardKey="Items.Reward",
-            gearKey="Gear.Slot",questKey="Quest.Stage",dayKey="Environment.Day",weatherKey="Environment.Weather";
+            gearKey="Gear.Slot",questKey="Quest.Stage",dayKey="Environment.Day",weatherKey="Environment.Weather",
+            xpKey="Progress.XP",levelKey="Progress.Level",pointsKey="Progress.Points",masteryKey="Progress.Mastery",enduranceKey="Progress.Endurance";
         const string asset="Assets/Sprites/combined-item.png",speedPrefix="Combined speed: ";
         var project=await _projectService.CreateAsync(root.FullName,"Combined systems export");
         project=await ProjectService.UpdateSessionDefaultsAsync(project,[new(cash,12),new(stock,2),new(bootKey,0),new(gemKey,0),
-            new(rewardKey,0),new(dayKey,0),new(weatherKey,0)]);
+            new(rewardKey,0),new(dayKey,0),new(weatherKey,0),new(xpKey,0)]);
         string directory=Path.GetDirectoryName(project.ProjectFilePath)!;
         Directory.CreateDirectory(Path.Combine(directory,"Assets/Sprites"));
         File.Copy(Path.GetFullPath("samples/2D-Demo/Assets/Sprites/crystal.png"),Path.Combine(directory,asset));
@@ -49,8 +50,55 @@ public partial class MainWindow
         {
             scene=next;_=draft.Compile();source=new SceneGraphSource(draft.Document,GraphJson.Serialize(draft.Document));
         }
+        var progressionSettings=new ProgressionSettings(xpKey,levelKey,pointsKey,100,20,1,"P",
+            [new("Мастерство",masteryKey,1,10),new("Выносливость",enduranceKey,1,10)]);
+        // Start from the actual central window and publish the real progression wizard.
+        await _projectService.SaveSceneAsync(project,scene);
+        await ShowProjectAsync(project);scene=_currentScene!;
+        RefreshHierarchy(player.Id);
+        byte[] beforeProgression=File.ReadAllBytes(scene.SceneFilePath);
+        OnGameSystemsClick(this,new RoutedEventArgs());
+        await Until(()=>OwnedWindows.OfType<GameSystemsWindow>().Any(w=>w.IsVisible),"Progression dashboard did not open.");
+        var startDashboard=OwnedWindows.OfType<GameSystemsWindow>().Single(w=>w.IsVisible);
+        Find<ListBox>(startDashboard,"GameSystemsRows").SelectedItem=Find<ListBox>(startDashboard,"GameSystemsRows").Items.OfType<ListBoxItem>()
+            .Single(i=>i.Tag is GameSystemsWindow.SystemRow r&&r.Kind==GameSystemsWindow.SystemKind.Progression);
+        var progressionPicker=Find<ComboBox>(startDashboard,"GameSystemsTarget");
+        progressionPicker.SelectedItem=progressionPicker.Items.OfType<GameSystemsWindow.Target>().Single(t=>t.Entity==player.Id);
+        var startOpen=Find<Button>(startDashboard,"GameSystemsOpen");
+        if(!startOpen.IsEnabled)throw new Exception("Progression not available in central dashboard.");
+        startOpen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<ProgressionWindow>().Any(w=>w.IsVisible),"Actual progression wizard did not open.");
+        var progressionWindow=OwnedWindows.OfType<ProgressionWindow>().Single(w=>w.IsVisible);
+        Find<TextBox>(progressionWindow,"ProgressionName0").Text=progressionSettings.Attributes[0].Name;
+        Find<TextBox>(progressionWindow,"ProgressionName1").Text=progressionSettings.Attributes[1].Name;
+        var createProgression=Find<Button>(progressionWindow,"ProgressionCreate");
+        await Until(()=>createProgression.IsEnabled,"Progression settings not accepted.");
+        progressionWindow.UpdateLayout();await Task.Delay(150);CaptureTestWindow(progressionWindow,"combined-progression-authoring");
+        createProgression.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>OwnedWindows.OfType<GraphEditorWindow>().Any(w=>w.IsVisible),"Actual progression graph draft did not open.");
+        var progressionGraph=OwnedWindows.OfType<GraphEditorWindow>().Single(w=>w.IsVisible);
+        if(!beforeProgression.SequenceEqual(File.ReadAllBytes(scene.SceneFilePath))||await ProjectService.ReadSceneGraphSourceAsync(project,scene) is not null)
+            throw new Exception("Progression draft wrote before confirmation.");
+        Find<Button>(progressionGraph,"GraphSaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Until(()=>!progressionGraph.IsVisible&&!_confirming,"Progression Save Together failed.");
+        scene=await _projectService.LoadMainSceneAsync(project);
+        source=await ProjectService.ReadSceneGraphSourceAsync(project,scene)??throw new Exception("Progression graph did not reopen.");
+        string initialDigest=source.Digest;
+        if(ProgressionAuthoring.ExperienceKey(scene,source.Document)!=xpKey)throw new Exception("Progression XP binding did not persist.");
+        var pTexts=SceneHud.Read(scene).Texts.Where(t=>t.Screen==ProgressionAuthoring.Screen).ToArray();
+        var pButtons=SceneHud.Read(scene).Buttons.Where(b=>b.Screen==ProgressionAuthoring.Screen).ToArray();
+        var progression=new ProgressionPlan(scene,progressionSettings,pTexts[0].Id,pTexts[1].Id,pTexts[2].Id,pTexts[3].Id,
+            pTexts.Skip(4).Select(t=>t.Id).ToArray(),pButtons.Take(2).Select(b=>b.Id).ToArray(),pButtons[2].Id);
+        var initialGraph=(await ProjectService.LoadSceneGraphAsync(project,scene))!.Compiled;
+        var highXp=GraphSessionState.FromValues([new(xpKey,int.MaxValue)]);
+        initialGraph.Instantiate(session:highXp).Start();
+        if(highXp.Read(levelKey)!=20||highXp.Read(pointsKey)!=19)throw new Exception("Progression maximum XP overflowed.");
+        var negative=GraphSessionState.FromValues([new(xpKey,-1),new(masteryKey,11)]);
+        initialGraph.Instantiate(session:negative).Start();
+        if(negative.Read(levelKey)!=1||negative.Read(pointsKey)!=0||negative.Read(masteryKey)!=11)
+            throw new Exception("Progression corrupted invalid persisted values.");
         // Actual authoring cores append to the same prospective scene and exact previous draft snapshot.
-        var shopSettings=new ShopSettings(cash,"Coins",[new(boots,5,1,stock),new(gem,7,1,null)]);
+        var shopSettings=new ShopSettings(cash,"Coins",[new(boots,5,1,stock),new(gem,7,1,null,new SharedValueRequirement(levelKey,3))]);
         if(!shopSettings.SourcesAvailable(await Report(),items))throw new Exception("Combined shop source unavailable.");
         scene=ObjectDialogueAuthoring.ZoneScene(scene,merchant.Id,source?.Document,32,32);
         var shop=ShopAuthoring.Create(scene,merchant.Id,shopSettings);
@@ -60,11 +108,11 @@ public partial class MainWindow
         var pickup=LootAuthoring.Create(scene,loot.Id,lootSettings);
         Accept(pickup.Scene,LootAuthoring.Prepare(pickup,[scene],source).Draft);
         int gearValue=GearOption.StableValue(boots.Id);
-        var gearSettings=new GearSettings(gearKey,"I",[new(boots,gearValue,125),new(gem,GearOption.StableValue(gem.Id),110)]);
+        var gearSettings=new GearSettings(gearKey,"I",[new(boots,gearValue,125),new(gem,GearOption.StableValue(gem.Id),110,new SharedValueRequirement(levelKey,3))]);
         if(!gearSettings.SourcesAvailable(scene,source?.Document,await Report(),items))throw new Exception("Combined gear source unavailable.");
         var gear=GearAuthoring.Create(scene,gearSettings);
         Accept(gear.Scene,GearAuthoring.Prepare(gear,[scene],source).Draft);
-        var questSettings=new ProjectQuestSettings(questKey,[new("Find a gem",gemKey,1,gem),new("Buy boots",bootKey,1,boots)],reward,1);
+        var questSettings=new ProjectQuestSettings(questKey,[new("Find a gem",gemKey,1,gem),new("Buy boots",bootKey,1,boots)],reward,1,xpKey,250);
         if(!questSettings.SourcesAvailable(scene,source?.Document,await Report(),items))throw new Exception("Combined quest source unavailable.");
         var quest=ProjectQuestAuthoring.Create(scene,questSettings);
         Accept(quest.Scene,ProjectQuestAuthoring.Prepare(quest,[scene],source).Draft);
@@ -85,7 +133,7 @@ public partial class MainWindow
         GearAuthoring.RequireActions(composed.Document,gear);ProjectQuestAuthoring.RequireActions(composed.Document,quest);
         DayCycleAuthoring.RequireActions(composed.Document,day);WeatherAuthoring.RequireActions(composed.Document,weather);
         await _projectService.SaveSceneAsync(project,scene);scene=await _projectService.LoadMainSceneAsync(project);
-        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,composed.Document,null);
+        var saved=await ProjectService.SaveSceneGraphAsync(project,scene,composed.Document,initialDigest);
         var graph=await ProjectService.LoadSceneGraphAsync(project,scene)??throw new Exception("Combined graph did not reopen.");
         if(!saved.Bytes.SequenceEqual(graph.Bytes)||!saved.Document.Nodes.Select(n=>n.Id).SequenceEqual(composed.Document.Nodes.Select(n=>n.Id)))
             throw new Exception("Combined authoring changed stored identities.");
@@ -130,7 +178,7 @@ public partial class MainWindow
             OnRunClick(this,new RoutedEventArgs());OnPauseRuntimeClick(this,new RoutedEventArgs());
             var world=_runtimeService??throw new Exception("Combined F5 did not enter native runtime.");
             if(world.AmbientLight!=65||world.CaptureSnapshot().Single(e=>e.Id==decor.Id).Visible||
-                world.SessionState.Read(cash)!=12||world.ReadHudValue(speedHud.Binding!)!=100)
+                world.SessionState.Read(cash)!=12||world.SessionState.Read(levelKey)!=1||world.SessionState.Read(pointsKey)!=0||world.ReadHudValue(speedHud.Binding!)!=100)
                 throw new Exception("Combined F5 did not apply initial project state.");
             for(int i=0;i<60;i++)OnStepRuntimeClick(this,new RoutedEventArgs());
             if(world.SessionState.Read(dayKey)!=1||world.AmbientLight!=100||world.SessionState.Read(weatherKey)!=1||
@@ -178,7 +226,7 @@ public partial class MainWindow
         void Move(bool held)=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=held?KeyDownEvent:KeyUpEvent,PhysicalKey=PhysicalKey.D});
         void Pause()=>game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,Key=Avalonia.Input.Key.Escape});
         bool VisibleEntity(Guid id)=>game.GetVisualDescendants().OfType<Border>().Any(b=>b.Tag is Guid tag&&tag==id&&b.IsVisible);
-        bool ProgressDone()=>Key(questKey)==questSettings.Done&&Key(rewardKey)==1&&Key(gemKey)==1&&Key(bootKey)==1&&Key(cash)==7&&Key(stock)==1;
+        bool ProgressDone()=>Key(questKey)==questSettings.Done&&Key(rewardKey)==1&&Key(gemKey)==1&&Key(bootKey)==1&&Key(cash)==7&&Key(stock)==1&&Key(xpKey)==250&&Key(levelKey)==3;
         CheckpointSave captured;
         try
         {
@@ -186,7 +234,16 @@ public partial class MainWindow
             await Until(()=>Displays(speedPrefix+"100")&&VisibleEntity(loot.Id),"Combined exported startup HUD/world missing.");
             Move(true);
             await Until(()=>Key(gemKey)==1&&Key(questKey)==1&&Hud(shop.Prompt) is not null,"Combined standalone loot/merchant interaction missing.");
-            Move(false);await Click(shop.Prompt);await Click(shop.Offers[0].Buy);
+            Move(false);
+            // The owned gem is not equipable at level one; the trade gate also cannot spend money.
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.I});
+            await Click(gear.Options[1].Equip);
+            if(Key(gearKey)!=0||!Displays(speedPrefix+"100"))throw new Exception("Combined level gate allowed gear early.");
+            await Click(gear.Close);
+            await Click(shop.Prompt);await Click(shop.Offers[1].Buy);
+            if(Key(cash)!=12||Key(gemKey)!=1)throw new Exception("Combined level gate spent money early.");
+            await Click(shop.Offers[0].Buy);
             await Until(ProgressDone,"Combined transaction did not advance/award quest from actual shared item quantities.");
             await Click(shop.Close);
             game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.I});
@@ -197,6 +254,17 @@ public partial class MainWindow
             await Click(gear.Options[0].Equip);
             await Until(()=>Key(gearKey)==gearValue&&ProgressDone()&&Displays(speedPrefix+"125"),"Combined real equipment speed or stock wrong.");
             await Click(gear.Close);
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyDownEvent,PhysicalKey=PhysicalKey.P});
+            game.RaiseEvent(new KeyEventArgs{RoutedEvent=KeyUpEvent,PhysicalKey=PhysicalKey.P});
+            await Until(()=>Key(pointsKey)==2&&Hud(progression.Upgrade[0]) is not null,"Combined XP didn't generate points and panel.");
+            await Click(progression.Upgrade[0]);
+            await Until(()=>Key(masteryKey)==1&&Key(pointsKey)==1,"Combined first attribute upgrade failed.");
+            await Click(progression.Upgrade[1]);
+            await Until(()=>Key(enduranceKey)==1&&Key(pointsKey)==0,"Combined second attribute upgrade failed.");
+            await Click(progression.Upgrade[0]);
+            if(Key(masteryKey)!=1||Key(pointsKey)!=0)throw new Exception("Combined upgrade incorrectly spent unavailable points.");
+            game.UpdateLayout();await Task.Delay(150);CaptureTestWindow(game,"combined-progression");
+            await Click(progression.Close);
             game.UpdateLayout();await Task.Delay(150);game.UpdateLayout();
             CaptureTestWindow(game,"combined-standalone-playing");
             Move(true);await Until(()=>game.GameCheckpointForTest?.Zone==checkpoint.Id,"Combined checkpoint not reached.");
@@ -206,7 +274,7 @@ public partial class MainWindow
             captured=store.Load();
             int Saved(string key)=>captured.Session.SingleOrDefault(p=>p.Key==key)?.Value??0;
             if(captured.ZoneId!=checkpoint.Id||Saved(cash)!=7||Saved(stock)!=1||Saved(bootKey)!=1||
-                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||
+                Saved(gemKey)!=1||Saved(rewardKey)!=1||Saved(gearKey)!=gearValue||Saved(questKey)!=questSettings.Done||Saved(xpKey)!=250||Saved(levelKey)!=3||Saved(pointsKey)!=0||Saved(masteryKey)!=1||Saved(enduranceKey)!=1||
                 Saved(CollectibleScriptSettings.FlagKey(loot.Id))!=1||Saved(dayKey) is <0 or >3||Saved(weatherKey) is <0 or >1)
                 throw new Exception("Combined actual checkpoint omitted gameplay/environment state.");
         }
@@ -220,7 +288,7 @@ public partial class MainWindow
             Pause();await Until(()=>Control("GameLoadCheckpoint").IsEnabled,"Combined standalone saved slot unavailable.");
             Control("GameLoadCheckpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(()=>ProgressDone()&&Key(gearKey)==gearValue&&Displays(speedPrefix+"125")&&
-                game.GameCheckpointForTest?.Zone==checkpoint.Id,"Combined standalone reopen lost shared state or equipment.");
+                game.GameCheckpointForTest?.Zone==checkpoint.Id&&Key(pointsKey)==0&&Key(masteryKey)==1&&Key(enduranceKey)==1,"Combined standalone reopen lost shared state or equipment.");
             // Real fixed-step environment continues from the restored phase; HUD always reflects a valid live state.
             await Until(()=>Key(dayKey) is >=0 and <=3&&Key(weatherKey) is >=0 and <=1&&
                 Displays(DayCycleAuthoring.Caption(Key(dayKey)))&&Displays(WeatherAuthoring.Caption(states[Key(weatherKey)].Name)),

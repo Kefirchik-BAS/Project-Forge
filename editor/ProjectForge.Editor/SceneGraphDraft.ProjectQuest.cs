@@ -12,6 +12,7 @@ internal sealed partial class SceneGraphDraft
         var settings=plan.Settings;
         if(!settings.IsValid||!ConsumableRecipeSettings.HasPlayer(plan.Scene)||!settings.TriggersAvailable(plan.Scene,Document)||
             ProjectQuestSettings.ConflictingGraph(Document,settings.StateKey)||
+            settings.ExperienceKey is not null&&ProgressionAuthoring.ExperienceKey(plan.Scene,Document)!=settings.ExperienceKey||
             plan.Elements.Distinct().Count()!=plan.Elements.Length||!plan.Elements.All(_hudElements.Contains)||
             !_hudTexts.Contains(plan.Caption)||!_hudTexts.Contains(plan.Progress)||!_sceneButtons.Contains(plan.Claim)||
             !settings.Goals.Select(g=>g.TriggerId).OfType<Guid>().All(_triggers.Contains)||
@@ -89,7 +90,16 @@ internal sealed partial class SceneGraphDraft
         Guid display=Call(render.Function,7);Chain(display,evaluate.Return);
         Link(ready,"true",nonnegative);Link(ready,"false",display);
         Link(nonnegative,"true",room);Link(nonnegative,"false",display);
-        Link(room,"true",award);Link(room,"false",display);Chain(award,finish,display);
+        Link(room,"false",display);
+        if(settings.ExperienceKey is string xp)
+        {
+            // Item and experience reward commit together only when both values are safe.
+            Guid xpValid=Branch(xp,"ge",0,4),xpRoom=Branch(xp,"le",int.MaxValue-settings.ExperienceAmount,5),
+                grantXp=Shared(GraphNodeTypes.CommandSessionInt,xp,"add",settings.ExperienceAmount,6);
+            Link(room,"true",xpValid);Link(xpValid,"false",display);Link(xpValid,"true",xpRoom);
+            Link(xpRoom,"false",display);Link(xpRoom,"true",award);Chain(award,grantXp,finish,display);
+        }
+        else {Link(room,"true",award);Chain(award,finish,display);}
         Chain(evaluate.Entry,route.Count>0?route[0].Match:ready);
         for(int i=0;i<route.Count;i++)
         {

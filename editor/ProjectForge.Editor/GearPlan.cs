@@ -6,7 +6,7 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One stable item choice for the single speed-equipment slot. Zero is reserved for none.</summary>
-internal sealed record GearOption(ForgeItemDefinition Item,int Value,int SpeedPercent)
+internal sealed record GearOption(ForgeItemDefinition Item,int Value,int SpeedPercent,SharedValueRequirement? Requirement=null)
 {
     internal static int StableValue(Guid id)
     {
@@ -14,7 +14,7 @@ internal sealed record GearOption(ForgeItemDefinition Item,int Value,int SpeedPe
         int value=BinaryPrimitives.ReadInt32LittleEndian(SHA256.HashData(id.ToByteArray()))&int.MaxValue;
         return value==0?1:value;
     }
-    internal bool IsValid=>Item is {Valid:true}&&Value==StableValue(Item.Id)&&SpeedPercent is >=80 and <=150;
+    internal bool IsValid=>Item is {Valid:true}&&Value==StableValue(Item.Id)&&SpeedPercent is >=80 and <=150&&(Requirement is null||Requirement.IsValid);
 }
 
 internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[] Options)
@@ -24,7 +24,7 @@ internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[]
         Options.Select(o=>o.Item.Id).Distinct().Count()==Options.Length&&
         Options.Select(o=>o.Item.QuantityKey).Distinct(StringComparer.Ordinal).Count()==Options.Length&&
         Options.Select(o=>o.Value).Distinct().Count()==Options.Length&&
-        Options.All(o=>o.Item.QuantityKey!=SlotKey);
+        Options.All(o=>o.Item.QuantityKey!=SlotKey&&o.Requirement?.Key!=SlotKey);
     internal static bool ConflictingGraph(GraphDocument? source,string slot)=>source?.Nodes.Any(n=>
         n.NodeTypeId==GraphNodeTypes.PlayerSpeed||
         (n.NodeTypeId is GraphNodeTypes.CommandSessionInt or GraphNodeTypes.StoreSessionInt)&&SceneGraphDraft.ReadValue(n,"key")==slot)==true;
@@ -37,7 +37,7 @@ internal sealed record GearSettings(string SlotKey,string ToggleKey,GearOption[]
         if(!IsValid||report.Incomplete||!ConsumableRecipeSettings.HasPlayer(scene)||
             !QuestTurnInSettings.AvailableKeys(scene,source).Contains(ToggleKey,StringComparer.Ordinal)||
             ConflictingGraph(source,SlotKey)||items.Any(i=>i.QuantityKey==SlotKey)||
-            Options.Any(o=>!items.Contains(o.Item)||!report.Rows.Any(row=>row.Key==o.Item.QuantityKey)))return false;
+            Options.Any(o=>!items.Contains(o.Item)||!report.Rows.Any(row=>row.Key==o.Item.QuantityKey)||o.Requirement is {} req&&!req.Known(report)))return false;
         var slot=report.Rows.SingleOrDefault(r=>r.Key==SlotKey);
         return slot is null||slot.References.All(r=>r.Usage.GraphWrites==0&&r.Usage.BehaviourWrites==0)&&
             (slot.InitialValue is null or 0||Options.Any(o=>o.Value==slot.InitialValue));
@@ -78,7 +78,7 @@ internal static class GearAuthoring
                 OffsetX=x,OffsetY=-110,Width=100,Height=100,FontSize=16,Color="#FFFFFF",Screen=Screen,HiddenAtStart=true};
             images.Add(image);
             var count=Text(option.Item.Name+" · ",x,-36,246,36,option.Item.QuantityKey);
-            var equip=Button(L("Надеть · ","Equip · ")+option.SpeedPercent+"%",x,12,246);
+            var equip=Button(L("Надеть · ","Equip · ")+option.SpeedPercent+"%"+(option.Requirement is null?"":" · "+L("условие","gate")),x,12,246);
             options.Add(new(option,image.Id,count.Id,equip.Id));
         }
         var status=Text(None,0,78,780,48);
@@ -142,6 +142,6 @@ internal static class GearAuthoring
             !plan.Elements.All(id=>document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudVisible&&SceneGraphDraft.ReadId(n,"element_id")==id))||
             !document.Nodes.Any(n=>n.NodeTypeId==GraphNodeTypes.SetHudText&&SceneGraphDraft.ReadId(n,"element_id")==plan.Status)||
             !Watch(plan.Settings.SlotKey)||!Speed(100)||!Set(0)||
-            !plan.Settings.Options.All(o=>Watch(o.Item.QuantityKey)&&Speed(o.SpeedPercent)&&Set(o.Value)))throw Unavailable();
+            !plan.Settings.Options.All(o=>Watch(o.Item.QuantityKey)&&Speed(o.SpeedPercent)&&Set(o.Value)&&(o.Requirement is null||Watch(o.Requirement.Key))))throw Unavailable();
     }
 }

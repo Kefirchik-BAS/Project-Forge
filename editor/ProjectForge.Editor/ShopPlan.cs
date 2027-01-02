@@ -4,11 +4,11 @@ using ProjectForge.VisualLogic;
 namespace ProjectForge.Editor;
 
 /// <summary>One configured purchase; price is the total cost of Amount items, not the unit price.</summary>
-internal sealed record ShopOffer(ForgeItemDefinition Item,int Price,int Amount,string? StockKey)
+internal sealed record ShopOffer(ForgeItemDefinition Item,int Price,int Amount,string? StockKey,SharedValueRequirement? Requirement=null)
 {
     internal int Capacity=>Item.Capacity??int.MaxValue;
     internal bool IsValid=>Item is {Valid:true}&&Price is >=1 and <=1_000_000&&Amount is >=1 and <=1_000_000&&
-        Amount<=Capacity&&(StockKey is null||CollectibleScriptSettings.IsCounterKey(StockKey));
+        Amount<=Capacity&&(StockKey is null||CollectibleScriptSettings.IsCounterKey(StockKey))&&(Requirement is null||Requirement.IsValid);
 }
 internal sealed record ShopSettings(string CurrencyKey,string CurrencyName,ShopOffer[] Offers)
 {
@@ -21,7 +21,7 @@ internal sealed record ShopSettings(string CurrencyKey,string CurrencyName,ShopO
     /// <summary>Verify the exact reviewed item definitions and all public resource keys, without allocating new session names.</summary>
     internal bool SourcesAvailable(ProjectSharedKeyReport report,IReadOnlyList<ForgeItemDefinition> items)=>
         IsValid&&!report.Incomplete&&Offers.All(o=>items.Contains(o.Item))&&
-        Keys().All(key=>report.Rows.Any(row=>row.Key==key));
+        Keys().All(key=>report.Rows.Any(row=>row.Key==key))&&Offers.All(o=>o.Requirement is null||o.Requirement.Known(report));
 }
 internal sealed record ShopOfferIdentity(ShopOffer Offer,Guid Icon,Guid Count,Guid Buy,Guid? Stock);
 internal sealed record ShopPlan(ForgeSceneManifest Scene,Guid Owner,ShopSettings Settings,
@@ -72,7 +72,7 @@ internal static class ShopAuthoring
             if(stock is null)Text(L("Запас не ограничен","Unlimited stock"),x,4,246,30);
             // The unlimited label is intentionally represented as its own identity in the offer, too.
             var stockElement=stock??texts[^1];
-            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price,x,54,246);
+            var buy=Button(L("Купить ","Buy ")+offer.Amount+" / "+offer.Price+(offer.Requirement is null?"":" · "+L("условие","gate")),x,54,246);
             offers.Add(new(offer,image.Id,count.Id,buy.Id,stockElement.Id));
         }
         var result=hud with{Texts=texts.ToArray(),Images=images.ToArray(),Buttons=buttons.ToArray()};
@@ -138,7 +138,10 @@ internal static class ShopAuthoring
                 SceneGraphDraft.ReadValue(n,"operation")==operation&&!n.Properties.ContainsKey("operand_variable_id")&&
                 n.Properties.TryGetValue("value",out var number)&&number.TryGetInt32(out int actual)&&actual==value);
             if(!Command(plan.Settings.CurrencyKey,"subtract",offer.Price)||!Command(offer.Item.QuantityKey,"add",offer.Amount)||
-                offer.StockKey is string stock&&!Command(stock,"subtract",offer.Amount))throw Unavailable();
+                offer.StockKey is string stock&&!Command(stock,"subtract",offer.Amount)||
+                offer.Requirement is {} requirement&&!seen.Any(id=>nodes.TryGetValue(id,out var n)&&
+                    n.NodeTypeId==GraphNodeTypes.BranchSessionInt&&SceneGraphDraft.ReadValue(n,"key")==requirement.Key&&SceneGraphDraft.ReadValue(n,"operation")=="ge"&&
+                    n.Properties.TryGetValue("value",out var number)&&number.TryGetInt32(out int actual)&&actual==requirement.Minimum))throw Unavailable();
         }
     }
 }
