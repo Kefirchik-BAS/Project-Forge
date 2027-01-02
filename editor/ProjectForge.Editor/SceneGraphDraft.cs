@@ -792,8 +792,14 @@ internal sealed partial class SceneGraphDraft
     }
 
     internal string[] QuickKeys(string type)=>FreeInputKeys(null,type).ToArray();
-    internal bool IsQuickTarget(Guid id)=>_sceneEntities.Contains(id);
-
+    // Filter the picker with the same component sets used when committing an action.
+    internal bool IsQuickTarget(Guid id,string type)=>_sceneEntities.Contains(id)&&(type switch
+    {
+        GraphNodeTypes.ParticleBurst=>_sceneEmitters.Contains(id),
+        GraphNodeTypes.SetLightIntensity or GraphNodeTypes.SetLightColor or GraphNodeTypes.SetLightTint or
+            GraphNodeTypes.SetLightRadius or GraphNodeTypes.SetLightCone=>_sceneLights.Contains(id),
+        _=>true
+    });
 
     /// <summary>Only an unconnected Flow output can append a new compatible node without replacing any edge.</summary>
     internal bool CanAppendOnOutput(Guid source,string port,string type)

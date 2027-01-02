@@ -238,6 +238,7 @@ internal sealed partial class GraphEditorWindow
                 }
             }
             var forms=new Dictionary<(string Type,bool Connected),StepForm?>();
+            var targets=new Dictionary<string,StepTarget>();
             var fieldHost=new StackPanel{Spacing=5};
             var fieldError=new TextBlock{Name="GraphStepError",Foreground=Brushes.Salmon,TextWrapping=TextWrapping.Wrap};
             var fieldSurface=StudioSurface(new StackPanel{Spacing=4,Children={fieldHost,fieldError}});
@@ -258,16 +259,25 @@ internal sealed partial class GraphEditorWindow
             {
                 var selected = (list.SelectedItem as QuickPaletteRow)?.Choice;
                 StepForm? form=null;
+                StepTarget? visualTarget=null;
                 if(selected is not null)
                 {
                     var key=(selected.Type,shownConnect);
+                    if(StepTargetKind(selected.Type) is {} kind)
+                    {
+                        if(!targets.TryGetValue(kind,out visualTarget))
+                            targets[kind]=visualTarget=BuildStepTarget(selected.Type,kind,ValidateFields);
+                    }
                     if(!forms.TryGetValue(key,out form))
-                        forms[key]=form=CreateStepForm(selected.Type,shownConnect?output?.Id:null,ValidateFields);
+                        forms[key]=form=visualTarget is null
+                            ?CreateStepForm(selected.Type,shownConnect?output?.Id:null,ValidateFields)
+                            :CreateVisualStep(dialog,selected.Type,visualTarget,ValidateFields);
                 }
                 if(!ReferenceEquals(activeForm,form))
                 {
                     activeForm=form;
                     fieldHost.Children.Clear();
+                    if(visualTarget is not null)fieldHost.Children.Add(visualTarget.Panel);
                     if(form is not null)fieldHost.Children.Add(form.Panel);
                 }
                 fieldSurface.IsVisible=activeForm is not null;
